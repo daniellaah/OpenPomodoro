@@ -1,0 +1,358 @@
+.op-view {
+  container-type: inline-size;
+  overflow: auto;
+  background: var(--background-primary);
+  --op-accent: #aa463c;
+  --op-accent-soft: color-mix(in srgb, var(--op-accent) 11%, var(--background-primary));
+  --op-rest: #977346;
+}
+
+.theme-dark .op-view {
+  --op-accent: #f48d7f;
+  --op-rest: #e6b37b;
+}
+
+.op-page {
+  width: min(100%, 1060px);
+  margin: 0 auto;
+  padding: clamp(18px, 4vw, 48px);
+}
+
+.op-page h1,
+.op-page h2,
+.op-page h3,
+.op-page p {
+  margin: 0;
+}
+
+.op-header,
+.op-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.op-header {
+  margin-bottom: 24px;
+}
+
+.op-header h1 {
+  font-size: clamp(26px, 4vw, 38px);
+  line-height: 1.2;
+  letter-spacing: -.035em;
+}
+
+.op-day,
+.op-caption {
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.op-header .op-day {
+  margin-bottom: 5px;
+}
+
+.op-new-task {
+  white-space: nowrap;
+}
+
+.op-columns {
+  display: grid;
+  grid-template-columns: minmax(240px, .95fr) minmax(310px, 1.25fr);
+  align-items: start;
+  gap: 16px;
+}
+
+.op-panel {
+  min-width: 0;
+  padding: clamp(16px, 3vw, 25px);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 16px;
+  background: var(--background-primary);
+}
+
+.op-timer {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  background: color-mix(in srgb, var(--background-secondary) 35%, var(--background-primary));
+}
+
+.op-timer .op-phase {
+  margin-bottom: 6px;
+  color: var(--op-accent);
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-semibold);
+}
+
+.op-timer-title {
+  min-height: 1.4em;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-size: 20px;
+  line-height: 1.35;
+  font-weight: var(--font-semibold);
+}
+
+.op-dial {
+  --op-progress: 100%;
+  --op-ring: var(--op-accent);
+  display: grid;
+  width: min(100%, 184px);
+  aspect-ratio: 1;
+  margin: 22px 0;
+  padding: 5px;
+  border-radius: 50%;
+  background: conic-gradient(var(--op-ring) var(--op-progress), var(--background-modifier-border) 0);
+}
+
+.op-dial[data-phase="break"] {
+  --op-ring: var(--op-rest);
+}
+
+.op-dial-inner {
+  display: grid;
+  place-content: center;
+  gap: 3px;
+  border-radius: 50%;
+  background: var(--background-primary);
+}
+
+.op-countdown {
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--font-semibold);
+  font-size: clamp(34px, 5vw, 48px);
+  line-height: 1;
+  letter-spacing: -.045em;
+}
+
+.op-dial-inner .op-caption {
+  font-size: 10px;
+  font-weight: var(--font-semibold);
+  letter-spacing: .15em;
+}
+
+.op-timer-actions {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: var(--input-height);
+}
+
+.op-section-heading h2 {
+  font-size: 17px;
+}
+
+.op-section-heading h3 {
+  font-size: var(--font-ui-small);
+}
+
+.op-task-section,
+.op-history {
+  margin-top: 16px;
+}
+
+.op-task-section {
+  padding-top: 12px;
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.op-page ul {
+  margin: 7px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.op-task {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 6px;
+  padding: 5px;
+  border-radius: 8px;
+}
+
+.op-task-selected {
+  background: var(--op-accent-soft);
+}
+
+.op-task-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  padding: 2px 0;
+  line-height: 1.35;
+}
+
+.op-task-body button,
+.op-task-tools button,
+button.op-task-check,
+button.op-status,
+.op-form-note button.op-icon {
+  height: auto;
+  background: transparent;
+  box-shadow: none;
+}
+
+.op-task-body button,
+.op-task-name {
+  display: block;
+  max-width: 100%;
+  padding: 1px 0;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.op-task-body .op-task-title {
+  font-weight: var(--font-medium);
+}
+
+.op-task-body .op-note-link {
+  color: var(--text-accent);
+  font-size: var(--font-ui-smaller);
+}
+
+.op-task-body .op-note-link:hover {
+  text-decoration: underline;
+}
+
+.op-task-check,
+.op-task-tools .op-icon,
+.op-form-note .op-icon {
+  padding: 3px;
+  color: var(--text-muted);
+}
+
+.op-task-check svg,
+.op-task-tools svg,
+.op-form-note svg,
+.op-status svg,
+.op-history-icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+.op-task-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px;
+}
+
+.op-task-tools button:disabled {
+  opacity: .32;
+}
+
+.op-task-tools button:hover:not(:disabled),
+.op-task-check:hover {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+.op-page .op-empty {
+  margin-top: 12px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.op-page .op-error {
+  color: var(--text-error);
+}
+
+.op-history-list li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto minmax(30px, auto);
+  align-items: baseline;
+  gap: 10px;
+  padding: 7px 0;
+  font-size: var(--font-ui-small);
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.op-history-list li:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.op-history-title,
+.op-note-path {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.op-history-icon {
+  align-self: center;
+  color: var(--text-muted);
+  line-height: 0;
+}
+
+.op-history-list li > :last-child {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.op-task-form,
+.op-task-form label {
+  display: grid;
+  gap: 6px;
+}
+
+.op-task-form {
+  gap: 14px;
+}
+
+.op-form-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.op-task-form input {
+  width: 100%;
+}
+
+.op-form-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.op-note-path {
+  flex: 1;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+button.op-status {
+  padding: 1px 3px;
+  gap: 4px;
+  font-size: var(--font-ui-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.op-status-icon {
+  display: inline-flex;
+}
+
+@container (max-width: 660px) {
+  .op-columns {
+    grid-template-columns: 1fr;
+  }
+}
+
+@container (max-width: 380px) {
+  .op-header {
+    align-items: flex-end;
+  }
+
+  .op-task-tools {
+    max-width: 48px;
+  }
+
+  .op-history-list li {
+    gap: 5px;
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "name": "openpomodoro",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Daily task management and a Pomodoro timer for Obsidian",
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "build": "tsc --noEmit && node esbuild.config.mjs",
+    "test": "node --test tests/*.test.ts",
+    "deploy": "node deploy.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.19",
+    "esbuild": "0.27.3",
+    "obsidian": "1.14.4",
+    "typescript": "5.9.3"
+  }
+}
