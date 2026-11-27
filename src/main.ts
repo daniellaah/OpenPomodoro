@@ -47,7 +47,7 @@ export default class OpenPomodoro extends Plugin {
     this.tick()
   }
 
-  async act(action: Action): Promise<boolean> {
+  async act(action: Action, reportError?: (message: string) => void): Promise<boolean> {
     if (!this.store) return false
     try {
       await this.store.dispatch(action)
@@ -55,7 +55,9 @@ export default class OpenPomodoro extends Plugin {
       this.tick()
       return true
     } catch (error) {
-      new Notice(error instanceof Error ? error.message : 'Could not save OpenPomodoro.')
+      const message = error instanceof Error ? error.message : 'Could not save OpenPomodoro.'
+      if (reportError) reportError(message)
+      else new Notice(message)
       return false
     }
   }

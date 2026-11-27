@@ -61,7 +61,7 @@ class TaskEditor extends Modal {
     app: App,
     private readonly task: Task | undefined,
     private readonly day: string,
-    private readonly onSave: (input: TaskInput) => Promise<boolean>,
+    private readonly onSave: (input: TaskInput, reportError: (message: string) => void) => Promise<boolean>,
   ) { super(app) }
 
   onOpen() {
@@ -72,8 +72,9 @@ class TaskEditor extends Modal {
     })
     title.value = this.task?.title ?? ''
     const dates = form.createDiv({ cls: 'op-form-fields' })
-    const day = dates.createEl('label', { text: 'Plan date' }).createEl('input', { attr: { type: 'date' } })
+    const day = dates.createEl('label', { text: 'Plan date (optional)' }).createEl('input', { attr: { type: 'date', 'aria-describedby': 'op-plan-date-help' } })
     day.value = this.task ? this.task.day ?? '' : this.day
+    day.parentElement?.createSpan({ text: 'Leave blank to add to Later.', cls: 'op-form-help', attr: { id: 'op-plan-date-help' } })
     const estimate = dates.createEl('label', { text: 'Estimate (minutes)' }).createEl('input', {
       attr: { type: 'number', min: '1', max: '1440', step: '1', placeholder: 'Optional' },
     })
@@ -95,16 +96,33 @@ class TaskEditor extends Modal {
     }, 'op-icon', 'x')
     unlink.hidden = !note
 
+    const error = form.createEl('p', { cls: 'op-task-error', attr: { role: 'alert' } })
+    error.hidden = true
+    const reportError = (message: string) => {
+      error.setText(message)
+      error.hidden = false
+    }
     const footer = form.createDiv({ cls: 'modal-button-container' })
     button(footer, 'Cancel', () => this.close())
     const save = footer.createEl('button', { text: 'Save task', cls: 'mod-cta', attr: { type: 'submit' } })
     form.addEventListener('submit', event => {
       event.preventDefault()
       if (save.disabled) return
+      error.hidden = true
+      if (!title.value.trim()) {
+        reportError('Enter a task title.')
+        title.focus()
+        return
+      }
       inFlight(save, async () => {
-        if (await this.onSave({
-          title: title.value, note, day: day.value || null, estimate: estimate.value ? estimate.valueAsNumber : null,
-        })) this.close()
+        try {
+          const saved = await this.onSave({
+            title: title.value, note, day: day.value || null, estimate: estimate.value ? estimate.valueAsNumber : null,
+          }, reportError)
+          if (saved) this.close()
+        } catch (failure) {
+          reportError(failure instanceof Error ? failure.message : 'Could not save the task.')
+        }
       })
     })
     title.focus()
@@ -131,9 +149,14 @@ export class PlannerView extends ItemView {
 
   addTask() {
     if (!this.plugin.store) return
-    new TaskEditor(this.app, undefined, workDay(Date.now()), input => this.plugin.act({
-      ...input, type: 'add', id: crypto.randomUUID(),
-    })).open()
+    new TaskEditor(this.app, undefined, workDay(Date.now()), async (input, reportError) => {
+      const saved = await this.plugin.act({ ...input, type: 'add', id: crypto.randomUUID() }, reportError)
+      if (saved && (input.day === null || input.day > workDay(Date.now()))) {
+        this.auxiliary = 'later'
+        this.render()
+      }
+      return saved
+    }).open()
   }
 
   render() {
@@ -288,14 +311,14 @@ export class PlannerView extends ItemView {
       const start = button(actions, 'Start break', () => inFlight(start, () => this.plugin.act({ type: 'start-break', id: crypto.randomUUID() })), 'op-timer-button op-solid')
       skip.dataset.opFocus = 'skip-break'
       start.dataset.opFocus = 'timer-action'
-    } else {
-      const start = button(actions, 'Start', () => {
-        if (selected) inFlight(start, () => this.plugin.act({
-          type: 'start-focus', taskId: selected.id, minutes: this.minutes, id: crypto.randomUUID(),
-        }))
-      }, 'op-timer-button op-solid')
+    } else if (selected) {
+      const start = button(actions, 'Start', () => inFlight(start, () => this.plugin.act({
+        type: 'start-focus', taskId: selected.id, minutes: this.minutes, id: crypto.randomUUID(),
+      })), 'op-timer-button op-solid')
       start.dataset.opFocus = 'timer-action'
-      start.disabled = !selected
+    } else {
+      const add = button(actions, 'New task', () => this.addTask(), 'op-timer-button op-solid')
+      add.dataset.opFocus = 'timer-action'
     }
     if (timer) this.paintTimer(Date.now())
     else paintReady()
@@ -425,7 +448,9 @@ export class PlannerView extends ItemView {
         move.dataset.opFocus = this.taskControlKey(task, 'postpone', main)
       }
       const edit = button(tools, 'Edit task', () => {
-        new TaskEditor(this.app, task, workDay(Date.now()), input => this.plugin.act({ ...input, type: 'edit', id: task.id })).open()
+        new TaskEditor(this.app, task, workDay(Date.now()), (input, reportError) =>
+          this.plugin.act({ ...input, type: 'edit', id: task.id }, reportError),
+        ).open()
       }, 'op-icon', 'pencil')
       edit.dataset.opFocus = this.taskControlKey(task, 'edit', main)
     }
