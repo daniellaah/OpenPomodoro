@@ -7,6 +7,7 @@ await build({
   bundle: true,
   external: ['obsidian', 'electron'],
   format: 'cjs',
+  loader: { '.svg': 'dataurl' },
   platform: 'browser',
   target: 'es2022',
   logLevel: 'info',

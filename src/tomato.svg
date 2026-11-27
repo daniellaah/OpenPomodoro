@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 -6 264 264">
+  <title>Workbench tomato</title>
+  <defs>
+    <clipPath id="fruit"><circle cx="132" cy="132" r="100"/></clipPath>
+    <path id="calyx" d="M132 45C123 38 112 36 105 38C107 44 111 49 117 52C99 47 85 48 75 54C82 62 99 67 115 62C109 69 106 76 108 81C119 79 127 72 132 66C137 72 145 79 156 81C158 76 155 69 149 62C165 67 182 62 189 54C179 48 165 47 147 52C153 49 157 44 159 38C152 36 141 38 132 45Z"/>
+  </defs>
+  <g clip-path="url(#fruit)">
+    <circle cx="132" cy="132" r="100" fill="#b9513a"/>
+    <circle cx="146" cy="121" r="104" fill="#cf6046"/>
+    <circle cx="162" cy="109" r="104" fill="#e2714e"/>
+    <path d="M178 70A78 78 0 0 1 206 107" fill="none" stroke="#fff" stroke-opacity=".3" stroke-width="9" stroke-linecap="round"/>
+    <circle cx="209.500" cy="123" r="4.500" fill="#fff" fill-opacity=".3"/>
+    <use href="#calyx" fill="#bb583d" transform="translate(0 5)"/>
+  </g>
+  <use href="#calyx" fill="#7f9d59"/>
+  <path d="M132 53C132 43 132 33 122 25" fill="none" stroke="#56773e" stroke-width="11" stroke-linecap="round"/>
+</svg>
