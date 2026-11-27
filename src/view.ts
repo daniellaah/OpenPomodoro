@@ -57,11 +57,14 @@ class NotePicker extends FuzzySuggestModal<TFile> {
 }
 
 class TaskEditor extends Modal {
+  private titleField?: HTMLInputElement
+
   constructor(
     app: App,
     private readonly task: Task | undefined,
     private readonly day: string,
     private readonly onSave: (input: TaskInput, reportError: (message: string) => void) => Promise<boolean>,
+    private readonly onDismiss: () => void,
   ) { super(app) }
 
   onOpen() {
@@ -71,6 +74,7 @@ class TaskEditor extends Modal {
       attr: { type: 'text', required: '', maxlength: '160', placeholder: 'What do you want to work on?' },
     })
     title.value = this.task?.title ?? ''
+    this.titleField = title
     const dates = form.createDiv({ cls: 'op-form-fields' })
     const day = dates.createEl('label', { text: 'Plan date (optional)' }).createEl('input', { attr: { type: 'date', 'aria-describedby': 'op-plan-date-help' } })
     day.value = this.task ? this.task.day ?? '' : this.day
@@ -125,7 +129,19 @@ class TaskEditor extends Modal {
         }
       })
     })
-    title.focus()
+    this.focusTitle()
+  }
+
+  focusTitle() {
+    const title = this.titleField
+    title?.ownerDocument.defaultView?.requestAnimationFrame(() => {
+      if (this.titleField === title && title.isConnected) title.focus({ preventScroll: true })
+    })
+  }
+
+  onClose() {
+    this.titleField = undefined
+    this.onDismiss()
   }
 }
 
@@ -133,6 +149,7 @@ export class PlannerView extends ItemView {
   private selectedId: string | undefined
   private minutes: (typeof FOCUS_DURATIONS)[number] = 25
   private editing = false
+  private taskEditor?: TaskEditor
   private auxiliary: 'later' | 'done' | null = null
   private ring?: SVGCircleElement
   private knob?: SVGCircleElement
@@ -148,15 +165,26 @@ export class PlannerView extends ItemView {
   async onClose() { this.contentEl.empty() }
 
   addTask() {
+    this.openTaskEditor()
+  }
+
+  private openTaskEditor(task?: Task) {
     if (!this.plugin.store) return
-    new TaskEditor(this.app, undefined, workDay(Date.now()), async (input, reportError) => {
+    if (this.taskEditor) {
+      this.taskEditor.focusTitle()
+      return
+    }
+    const editor = new TaskEditor(this.app, task, workDay(Date.now()), async (input, reportError) => {
+      if (task) return this.plugin.act({ ...input, type: 'edit', id: task.id }, reportError)
       const saved = await this.plugin.act({ ...input, type: 'add', id: crypto.randomUUID() }, reportError)
       if (saved && (input.day === null || input.day > workDay(Date.now()))) {
         this.auxiliary = 'later'
         this.render()
       }
       return saved
-    }).open()
+    }, () => { this.taskEditor = undefined })
+    this.taskEditor = editor
+    editor.open()
   }
 
   render() {
@@ -447,11 +475,7 @@ export class PlannerView extends ItemView {
           inFlight(move, () => this.plugin.act({ type: 'postpone', id: task.id })), 'op-icon', main ? 'calendar-arrow-down' : 'calendar-check')
         move.dataset.opFocus = this.taskControlKey(task, 'postpone', main)
       }
-      const edit = button(tools, 'Edit task', () => {
-        new TaskEditor(this.app, task, workDay(Date.now()), (input, reportError) =>
-          this.plugin.act({ ...input, type: 'edit', id: task.id }, reportError),
-        ).open()
-      }, 'op-icon', 'pencil')
+      const edit = button(tools, 'Edit task', () => this.openTaskEditor(task), 'op-icon', 'pencil')
       edit.dataset.opFocus = this.taskControlKey(task, 'edit', main)
     }
     return scroll
