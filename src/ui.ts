@@ -1,0 +1,63 @@
+import { t } from './locale.ts'
+import { getIcon, setTooltip } from 'obsidian'
+import { MINUTE, categoryName, specificTask, type Task } from './model.ts'
+
+export function displayCategory(task: Pick<Task, 'folder'>) {
+  if (!task.folder) return t('Other', '其他')
+  return task.folder === '/' ? t('Vault root', '仓库根目录') : categoryName(task)
+}
+
+export function displayTask(task: Task) {
+  return specificTask(task) || displayCategory(task)
+}
+
+/** `MM:SS`, rounded up so a countdown shows 25:00 at its start and 00:01 in its last second. */
+export function clockText(ms: number) {
+  const seconds = Math.max(0, Math.ceil(ms / 1000))
+  return [Math.floor(seconds / 60), seconds % 60].map(value => String(value).padStart(2, '0')).join(':')
+}
+
+/** `+MM:SS` for time counted past a deadline. */
+export function overText(ms: number) {
+  const seconds = Math.max(0, Math.floor(ms / 1000))
+  return '+' + [Math.floor(seconds / 60), seconds % 60].map(value => String(value).padStart(2, '0')).join(':')
+}
+
+export function minutesText(ms: number) {
+  const minutes = Math.floor(ms / MINUTE)
+  if (minutes < 60) return minutes + t('m', '分')
+  return Math.floor(minutes / 60) + t('h', '小时') + (minutes % 60 ? ' ' + minutes % 60 + t('m', '分') : '')
+}
+
+/** Draw the first of `names` this Obsidian has. */
+export function drawIcon(parent: HTMLElement, ...names: string[]) {
+  for (const name of names) {
+    const icon = getIcon(name)
+    if (!icon) continue
+    parent.empty()
+    parent.appendChild(icon)
+    return
+  }
+}
+
+export function textButton(parent: HTMLElement, label: string, click: (event: MouseEvent) => void, cls?: string) {
+  const control = parent.createEl('button', { cls, text: label, attr: { type: 'button' } })
+  control.addEventListener('click', click)
+  return control
+}
+
+/** Obsidian's own icon button, with its name as tooltip and accessible label. */
+export function iconButton(parent: HTMLElement, icons: string | string[], label: string, click: (event: MouseEvent) => void, cls?: string) {
+  const control = parent.createEl('button', { cls: 'clickable-icon' + (cls ? ' ' + cls : ''), attr: { type: 'button', 'aria-label': label } })
+  drawIcon(control, ...(typeof icons === 'string' ? [icons] : icons))
+  setTooltip(control, label)
+  control.addEventListener('click', click)
+  return control
+}
+
+/** Keep a control from being pressed twice while its action is saved. */
+export function inFlight(control: HTMLButtonElement, action: () => Promise<unknown>) {
+  if (control.disabled) return
+  control.disabled = true
+  void action().finally(() => { control.disabled = false })
+}

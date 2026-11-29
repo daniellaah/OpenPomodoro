@@ -1,71 +1,192 @@
-import { Notice, Plugin, setIcon } from 'obsidian'
+import { CATEGORIES } from './catalog.ts'
+import { NoteIndex } from './note-index.ts'
+import { errorText, t } from './locale.ts'
+import { Notice, Plugin, type TAbstractFile, TFile, TFolder } from 'obsidian'
 import { PlanStore } from './store.ts'
-import { workDay, type Action } from './model.ts'
-import { clockText, PlannerView, VIEW_TYPE } from './view.ts'
+import { dailyPlan, dayDeadline, availableFocusMinutes, planBasis, advance, phase, workDay, type Action } from './model.ts'
+import { SettingsTab } from './settings.ts'
+import { clockText, drawIcon, overText } from './ui.ts'
+import { PlannerView, VIEW_TYPE } from './view.ts'
 
 export default class OpenPomodoro extends Plugin {
   store?: PlanStore
   loadError = ''
-  private status?: HTMLButtonElement
-  private displayedDay = ''
+  private settingsTab?: SettingsTab
+  private status?: HTMLElement
+  private statusText?: HTMLElement
+  private statusIcon?: HTMLElement
+  private phaseAnnouncement?: HTMLElement
+  private shownDay = ''
+  private shownPhase = ''
   private settling = false
   private lastWriteError = ''
   private opening?: Promise<void>
 
-  async onload() {
+  readonly notes = new NoteIndex(() => this.app.vault.getMarkdownFiles())
+
+  private async loadPlan(retry: boolean) {
     try {
       const data: unknown = await this.loadData()
       const path = [this.app.vault.configDir, 'plugins', this.manifest.id, 'data.json'].join('/')
-      if (data == null && await this.app.vault.adapter.exists(path)) {
+      if (data == null && (retry || await this.app.vault.adapter.exists(path))) {
         throw new Error('OpenPomodoro could not read data.json. Keep a copy before restoring it.')
       }
-      this.store = PlanStore.restore(data, value => this.saveData(value), (_, expired) => {
-        this.renderViews()
-        if (expired) this.notify(expired.kind === 'focus' ? 'Focus complete' : 'Break complete')
-      })
+      this.loadError = ''
+      this.store = PlanStore.restore(data, value => this.saveData(value), () => this.renderViews())
     } catch (error) {
-      this.loadError = error instanceof Error ? error.message : 'OpenPomodoro data could not be loaded.'
+      this.loadError = error instanceof Error ? errorText(error.message) : 'OpenPomodoro data could not be loaded.'
     }
 
-    this.registerView(VIEW_TYPE, leaf => new PlannerView(leaf, this))
-    this.addRibbonIcon('timer', 'Open OpenPomodoro', () => void this.open())
-    this.addCommand({ id: 'open', name: 'Open daily plan', callback: () => void this.open() })
-    this.addCommand({
-      id: 'add-task', name: 'Add a task', callback: () => void this.open().then(() => this.view()?.addTask()),
-    })
-    this.addCommand({
-      id: 'enable-notifications', name: 'Enable system notifications', callback: () => void this.enableNotifications(),
-    })
+  }
 
-    this.status = this.addStatusBarItem().createEl('button', { cls: 'op-status', attr: { type: 'button' } })
+  async retryLoad() {
+    if (!this.store) await this.loadPlan(true)
+    this.renderViews()
+    this.tick()
+  }
+
+  async onload() {
+    await this.loadPlan(false)
+    this.registerView(VIEW_TYPE, leaf => new PlannerView(leaf, this))
+    this.registerHoverLinkSource(VIEW_TYPE, { display: 'OpenPomodoro', defaultMod: true })
+    this.settingsTab = new SettingsTab(this.app, this)
+    this.addSettingTab(this.settingsTab)
+    this.addRibbonIcon(CATEGORIES.focus.icons[0], t('Open Daily Plan', '打开每日计划'), () => void this.open())
+    this.addCommands()
+
+    this.status = this.addStatusBarItem()
+    this.status.addClass('mod-clickable', 'op-status')
+    this.status.tabIndex = 0
+    this.status.setAttribute('role', 'button')
+    this.registerDomEvent(this.status, 'keydown', event => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault()
+        void this.open()
+      }
+    })
+    this.statusIcon = this.status.createSpan({ cls: 'op-status-icon' })
+    this.phaseAnnouncement = this.status.createSpan({ cls: 'op-sr-only', attr: { role: 'status' } })
+    this.statusText = this.status.createSpan({ cls: 'op-status-time' })
     this.registerDomEvent(this.status, 'click', () => void this.open())
     this.registerDomEvent(window, 'focus', () => this.tick())
+    const invalidate = () => this.notes.invalidate()
+    this.registerEvent(this.app.vault.on('create', invalidate))
+    this.registerEvent(this.app.vault.on('delete', invalidate))
     this.registerEvent(this.app.vault.on('rename', (file, from) => {
+      invalidate()
       if (this.store) void this.act({ type: 'rename-note', from, to: file.path })
+    }))
+    this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
+      if (!this.store || !this.linkable(file)) return
+      menu.addItem(item => item.setTitle(t('Add to Daily Plan', '添加到每日计划')).setIcon(CATEGORIES.focus.icons[0]).setSection('action').onClick(() => void this.planNote(file)))
     }))
     this.registerInterval(window.setInterval(() => this.tick(), 1000))
     this.tick()
   }
 
-  async act(action: Action, reportError?: (message: string) => void): Promise<boolean> {
-    if (!this.store) return false
+  /** The file changed underneath: another device synced it, or it was restored. */
+  async onExternalSettingsChange() {
+    if (!this.store) return
     try {
-      await this.store.dispatch(action)
-      this.lastWriteError = ''
+      await this.store.replace(await this.loadData())
       this.tick()
+    } catch (error) {
+      new Notice(error instanceof Error ? errorText(error.message) : 'OpenPomodoro could not read the changed data.')
+    }
+  }
+
+  private addCommands() {
+    const current = () => this.store ? phase(this.store.state, Date.now()).name : undefined
+    const canStart = (focus: boolean) => {
+      const state = this.store?.state
+      if (!state) return false
+      const now = Date.now()
+      const day = workDay(now, state.settings)
+      const cutoff = dayDeadline(state, day)
+      return focus ? availableFocusMinutes(cutoff, now).length > 0 : now < (cutoff ?? Infinity)
+    }
+    const inView = (use: (view: PlannerView) => void) => void this.open().then(() => {
+      const view = this.view()
+      if (view) use(view)
+    })
+    const when = (fits: () => boolean, run: () => void) => (checking: boolean) => {
+      if (!fits()) return false
+      if (!checking) run()
+      return true
+    }
+    this.addCommand({ id: 'open', name: t('Open daily plan', '打开每日计划'), callback: () => void this.open() })
+    this.addCommand({ id: 'add-task', name: t('Add a task', '添加任务'), callback: () => inView(view => view.addTask()) })
+    this.addCommand({
+      id: 'add-note-task', name: t('Add the current note to today’s plan', '将当前笔记添加到今天的计划'),
+      checkCallback: when(() => !!this.store && !!this.app.workspace.getActiveFile(), () => {
+        const file = this.app.workspace.getActiveFile()
+        if (file) void this.planNote(file)
+      }),
+    })
+    this.addCommand({
+      id: 'start-focus', name: t('Start a focus', '开始专注'),
+      checkCallback: when(() => canStart(true) && ['idle', 'break', 'break-overtime'].includes(current() ?? ''), () => inView(view => void view.startFocus())),
+    })
+    this.addCommand({
+      id: 'stop-focus', name: t('Stop the focus', '结束专注'),
+      checkCallback: when(() => ['focus', 'overtime'].includes(current() ?? ''), () => inView(view => void view.stopFocus())),
+    })
+    this.addCommand({
+      id: 'start-break', name: t('Start a break', '开始休息'),
+      checkCallback: when(() => canStart(false) && ['idle', 'overtime'].includes(current() ?? ''), () => void this.act({ type: 'start-break', id: crypto.randomUUID() })),
+    })
+    this.addCommand({
+      id: 'end-break', name: t('End the break', '结束休息'),
+      checkCallback: when(() => ['break', 'break-overtime'].includes(current() ?? ''), () => {
+        const timer = this.store?.state.timer
+        if (timer) void this.act({ type: 'end-break', id: timer.id })
+      }),
+    })
+    this.addCommand({ id: 'later', name: t('Open Later', '打开稍后清单'), callback: () => inView(view => view.openLater()) })
+    this.addCommand({ id: 'add-record', name: t('Add a time record', '补录一段时间'), callback: () => inView(view => view.addRecord()) })
+  }
+
+  /** Make the change and show why when it is refused. */
+  async act(action: Action): Promise<boolean> {
+    try {
+      await this.run(action)
       return true
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Could not save OpenPomodoro.'
-      if (reportError) reportError(message)
-      else new Notice(message)
+      new Notice(error instanceof Error ? errorText(error.message) : t('Could not save OpenPomodoro.', '无法保存每日计划。'))
       return false
     }
+  }
+
+  /** Make the change; throws the sentence to show when it is refused or not saved. */
+  async run(action: Action): Promise<void> {
+    if (!this.store) throw new Error(this.loadError || t('OpenPomodoro is not ready.', '每日计划尚未就绪。'))
+    await this.store.dispatch(action)
+    this.lastWriteError = ''
+    this.tick()
+  }
+
+  private linkable(file: TAbstractFile) {
+    return file instanceof TFolder ? !file.isRoot() : file instanceof TFile && file.extension === 'md'
+  }
+
+  private async planNote(file: TAbstractFile) {
+    const state = this.store?.state
+    if (!state || !this.linkable(file)) return
+    const day = workDay(Date.now(), state.settings)
+    const folder = file instanceof TFolder ? file.path : file.parent?.path ?? null
+    const note = file instanceof TFile ? file.path : null
+    const rows = dailyPlan(state, day)
+    const known = rows.find(row => row.folder === folder)
+    const row = { id: known?.id ?? crypto.randomUUID(), folder, note, title: '', day, estimate: known?.estimate ?? 25, completedAt: null }
+    if (await this.act({ type: 'save-plan', day, basis: planBasis(state, day),
+      rows: known ? rows.map(item => item === known ? row : item) : [...rows, row] })) new Notice(t('Added to today’s plan.', '已加入今天的计划。'))
+
   }
 
   open(): Promise<void> {
     if (!this.opening) {
       this.opening = this.openView().catch(error => {
-        new Notice(error instanceof Error ? error.message : 'Could not open OpenPomodoro.')
+        new Notice(error instanceof Error ? errorText(error.message) : 'Could not open OpenPomodoro.')
       }).finally(() => { this.opening = undefined })
     }
     return this.opening
@@ -80,76 +201,83 @@ export default class OpenPomodoro extends Plugin {
     await this.app.workspace.revealLeaf(leaf)
   }
 
+  private views(): PlannerView[] {
+    return this.app.workspace.getLeavesOfType(VIEW_TYPE).flatMap(leaf => leaf.view instanceof PlannerView ? [leaf.view] : [])
+  }
+
   private view(): PlannerView | undefined {
-    const view = this.app.workspace.getLeavesOfType(VIEW_TYPE)[0]?.view
-    return view instanceof PlannerView ? view : undefined
+    return this.views()[0]
   }
 
   private renderViews() {
-    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
-      if (leaf.view instanceof PlannerView) leaf.view.render()
-    }
+    for (const view of this.views()) view.render()
+    this.settingsTab?.refreshPlanControls()
     this.paintStatus()
   }
 
   private tick() {
     const now = Date.now()
-    const day = workDay(now)
-    if (day !== this.displayedDay) {
-      this.displayedDay = day
+    const state = this.store?.state
+    if (!state) return
+    const current = phase(state, now)
+    const timer = state.timer
+    const key = current.name + ':' + (timer?.id ?? '')
+    const day = workDay(now, state.settings)
+    if (day !== this.shownDay || key !== this.shownPhase) {
+      // Announce a deadline only when it was seen to pass, not one found already over on opening the vault.
+      if (timer && this.shownPhase === timer.kind + ':' + timer.id) {
+        if (current.name === 'overtime') this.notify(t('Time’s up', '专注时间到'), current.timer.title)
+        if (current.name === 'break-overtime') this.notify(t('Break is over', '休息已结束'), t('Ready for the next pomodoro?', '可以开始下一个番茄了。'))
+      }
+      this.shownDay = day
+      this.shownPhase = key
       this.renderViews()
     }
     this.paintStatus(now)
-    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
-      if (leaf.view instanceof PlannerView) leaf.view.paintTimer(now)
-    }
+    for (const view of this.views()) view.paintTimer(now)
 
-    const timer = this.store?.state.timer
-    if (!timer || now < timer.endsAt || this.settling) return
+    if (!timer || this.settling || advance(state, now) === state) return
     this.settling = true
     void this.store?.dispatch().then(() => {
       this.lastWriteError = ''
     }).catch(error => {
-      const message = error instanceof Error ? error.message : 'Could not save the finished timer.'
+      const message = error instanceof Error ? errorText(error.message) : 'Could not save the finished timer.'
       if (message !== this.lastWriteError) new Notice(message)
       this.lastWriteError = message
     }).finally(() => { this.settling = false })
   }
 
   private paintStatus(now = Date.now()) {
-    if (!this.status) return
-    const timer = this.store?.state.timer
-    const state = timer ? (timer.kind === 'focus' ? 'Focus' : 'Break') : 'OpenPomodoro'
-    const label = timer ? state + ' ' + clockText(timer.endsAt - now) : state
-    if (this.status.getAttribute('aria-label') === label) return
-    this.status.empty()
-    setIcon(this.status.createSpan({ cls: 'op-status-icon' }), 'timer')
-    if (timer) this.status.createSpan({ text: clockText(timer.endsAt - now) })
-    this.status.setAttribute('aria-label', label)
-    this.status.title = label
+    const state = this.store?.state
+    if (!this.status || !this.statusText || !state) return
+    const current = phase(state, now)
+    let text = t('Ready', '就绪'), label = t('Daily Plan', '每日计划')
+    if (current.name !== 'idle') {
+      const over = current.name === 'overtime' || current.name === 'break-overtime'
+      text = over ? overText(now - current.endsAt) : clockText(current.endsAt - now)
+      label = (current.timer.kind === 'focus' ? current.timer.title : t('Break', '休息')) + (over ? t(' · overtime', ' · 超时') : '')
+    }
+    if (this.statusText.textContent !== text) this.statusText.setText(text)
+    if (this.status.getAttribute('aria-label') !== label) this.status.setAttribute('aria-label', label)
+    if (this.status.dataset.phase !== current.name && this.statusIcon) {
+      drawIcon(this.statusIcon, ...CATEGORIES[current.name.startsWith('break') ? 'break' : 'focus'].icons)
+      this.phaseAnnouncement?.setText(current.name === 'idle' ? t('Ready', '就绪') : label)
+      this.status.dataset.phase = current.name
+    }
   }
 
-  private notify(message: string) {
-    new Notice(message)
-    if (document.hasFocus() || !('Notification' in window) || Notification.permission !== 'granted') return
+  private notify(title: string, body: string) {
+    new Notice(title + ' — ' + body)
+    if (!this.store?.state.settings.notifications || document.hasFocus()) return
+    if (!('Notification' in window) || Notification.permission !== 'granted') return
     try {
-      const notification = new Notification('OpenPomodoro', { body: message, tag: 'open-pomodoro-timer' })
+      const notification = new Notification(title, { body, tag: 'open-pomodoro-timer' })
       notification.onclick = () => {
         window.focus()
         void this.open()
       }
     } catch {
-      // Obsidian's in-app notice remains available.
-    }
-  }
-
-  private async enableNotifications() {
-    try {
-      if (!('Notification' in window)) throw new Error('System notifications are unavailable.')
-      const status = await Notification.requestPermission()
-      new Notice(status === 'granted' ? 'OpenPomodoro notifications enabled.' : 'System notification permission was not granted.')
-    } catch (error) {
-      new Notice(error instanceof Error ? error.message : 'Could not enable system notifications.')
+      // Obsidian's own notice was shown.
     }
   }
 }

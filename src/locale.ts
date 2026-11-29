@@ -1,0 +1,66 @@
+import { getLanguage } from 'obsidian'
+
+export const locale = typeof getLanguage === 'function' ? getLanguage() : document.documentElement.lang || navigator.language
+export const chinese = /^zh/i.test(locale)
+export const t = (english: string, chineseText: string) => chinese ? chineseText : english
+
+/** Model errors are stable English so stored data and tests are independent of the UI language. */
+const errors: Record<string, string> = {
+  'This record changed. Reopen the editor.': '这条记录已更改，请重新打开编辑器。',
+  'The plan changed. Reload the draft.': '计划已变化，请重新载入草稿。',
+  'Choose unique modules and valid minute targets.': '每个模块只能添加一次，请检查目标分钟。',
+  'Enter a thought of 1–300 characters.': '请填写 1 至 300 字的想法。',
+  'This note has changed.': '这条速记已更改。',
+  'Enter a time as HH:MM.': '请按 HH:MM 填写时间。',
+  'Choose what kind of time this was.': '请选择时间类别。',
+  'Choose a break of 5 to 60 minutes in five-minute steps.': '休息时长可选 5 至 60 分钟，每档 5 分钟。',
+  'Choose a focus of 25 to 60 minutes.': '请选择 25 至 60 分钟的专注时长。',
+  'Focus for at least 15 minutes before stopping. Give up is available earlier.': '满 15 分钟即可记录，提前结束可选择放弃本次。',
+  'This focus is long enough to count. Use Stop to record it.': '本次专注已满 15 分钟，可以结束并记录。',
+  'This break was already started.': '这次休息已经开始。',
+  'This focus was already started.': '这次专注已经开始。',
+  'This task was already added.': '此任务已添加。',
+  'This record was already added.': '此记录已添加。',
+  'Sleep is already recorded for this day.': '当天已有睡眠记录。',
+  'Choose a wake time on the selected date.': '请选择当天的起床时间。',
+  'Enter a length of 1 to 1,440 minutes.': '请输入 1 至 1440 的整数分钟。',
+  'Enter a whole target of 0 to 1,440 minutes.': '目标时长须为 0 至 1440 的整数分钟。',
+  'The end time must be after the start time.': '结束时间须晚于开始时间。',
+  'Enter a valid date and time.': '请输入有效的日期和时间。',
+  'That local time does not exist on this day. Choose another time.': '当天没有这个本地时间，请另选时间。',
+  'A record cannot end in the future.': '结束时间不能晚于现在。',
+  'A record can be at most 24 hours long.': '单条记录最长 24 小时。',
+  'That time overlaps the running timer.': '此时段与正在进行的计时重叠。',
+  'End the running timer before changing when a day starts.': '请先结束当前计时，再更改日界或时区。',
+  'Say what this time was, or choose a type.': '请填写说明或选择活动类型。',
+  'Choose a valid plan date.': '请选择有效的计划日期。',
+  'Choose a task that is still open.': '请选择尚未完成的任务。',
+  'That task is no longer available.': '此任务已不存在。',
+  'This task is no longer available.': '此任务已不存在。',
+  'This record is no longer available.': '此记录已不存在。',
+  'End the current focus before starting another.': '请先结束当前专注，再开始下一次。',
+  'End the current focus before starting a break.': '请先结束当前专注，再开始休息。',
+  'There is no extra focus time to add yet.': '本次专注还未超时。',
+  'That overtime is no longer available.': '本次超时已处理。',
+  'OpenPomodoro data could not be read. Keep a copy of data.json before restoring it.': '无法读取计划数据。请先备份 data.json，再恢复可用版本。',
+  'OpenPomodoro data contains two entries with the same ID.': '计划数据中有重复的记录标识，请检查备份。',
+  'OpenPomodoro could not read data.json. Keep a copy before restoring it.': '无法读取 data.json。请在恢复前保留一份副本。',
+  'OpenPomodoro could not reload data.json. Your current plan is still open. Check the file and retry the reload.': '无法重新读取 data.json。请检查文件并重试，当前已打开的计划仍可查看。',
+}
+
+export function errorText(message: string) {
+  if (!chinese) return message
+  if (errors[message]) return errors[message]
+  const overlap = /^That time overlaps the record from (.+) to (.+)\.$/.exec(message)
+  if (overlap) return '此时段与已有记录 ' + overlap[1] + '–' + overlap[2] + ' 重叠。'
+  const limit = message.match(/([0-9]+) characters\.$/)
+  if (limit) {
+    if (message.startsWith('Keep the task title')) return '任务标题最多 ' + limit[1] + ' 个字符。'
+    if (message.startsWith('Keep the notes')) return '备注最多 ' + limit[1] + ' 个字符。'
+    if (message.startsWith('Say what this focus')) return '请填写本次专注的内容，最多 ' + limit[1] + ' 个字符。'
+  }
+  const hour = message.match(/[0-9]{2}:[0-9]{2}/)?.[0]
+  if (hour && message.startsWith('Focus ended at')) return '今日专注已于 ' + hour + ' 截止。'
+  if (hour && message.startsWith('Choose a focus that')) return '请选择能在 ' + hour + ' 前完成的专注时长。'
+  return message
+}

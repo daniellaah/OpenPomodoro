@@ -1,0 +1,76 @@
+import { access, copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { randomBytes } from 'node:crypto'
+import puppeteer from 'puppeteer-core'
+
+export async function openTestVault(t) {
+  const defaults = {
+    darwin: '/Applications/Obsidian.app/Contents/MacOS/Obsidian',
+    linux: '/opt/Obsidian/obsidian',
+    win32: join(process.env.LOCALAPPDATA ?? '', 'Programs', 'Obsidian', 'Obsidian.exe'),
+  }
+  const executablePath = process.env.OBSIDIAN_BINARY || defaults[process.platform]
+  await access(executablePath).catch(() => {
+    throw new Error('Set OBSIDIAN_BINARY to your installed Obsidian Desktop executable to run the layout suite.')
+  })
+
+  const root = await mkdtemp(join(tmpdir(), 'openpomodoro-layout-'))
+  const profile = join(root, 'profile')
+  const vault = join(root, 'Layout test')
+  const pluginDir = join(vault, '.obsidian', 'plugins', 'open-pomodoro')
+  let browser
+  t.after(async () => {
+    try { await browser?.close() }
+    finally { await rm(root, { recursive: true, force: true, maxRetries: 3 }) }
+  })
+
+  await mkdir(profile)
+  await mkdir(pluginDir, { recursive: true })
+  await writeFile(join(vault, '.obsidian', 'community-plugins.json'), JSON.stringify(['open-pomodoro']))
+  const id = randomBytes(8).toString('hex')
+  await writeFile(join(profile, 'obsidian.json'), JSON.stringify({
+    vaults: { [id]: { path: vault, open: true, ts: Date.now() } },
+  }))
+  for (const file of ['main.js', 'styles.css', 'manifest.json']) {
+    await copyFile(new URL('../../dist/' + file, import.meta.url), join(pluginDir, file))
+  }
+
+  browser = await puppeteer.launch({
+    executablePath, headless: false, pipe: true, ignoreDefaultArgs: true,
+    args: ['--user-data-dir=' + profile, '--lang=en-US', '--disable-backgrounding-occluded-windows',
+      '--disable-renderer-backgrounding', '--disable-background-timer-throttling'],
+    defaultViewport: null, protocolTimeout: 15000,
+  })
+  const target = await browser.waitForTarget(target => target.type() === 'page' && target.url().startsWith('app://obsidian.md/'))
+  const page = await target.page()
+  await page.waitForFunction(() => window.app?.workspace?.layoutReady)
+  await page.waitForFunction(vault => {
+    if (window.app.vault.adapter.getBasePath() !== vault) throw new Error('Unexpected test vault')
+    if (window.app.plugins.plugins['open-pomodoro']) return true
+    const trust = [...document.querySelectorAll('.modal button')].find(button => /trust author|信任/i.test(button.textContent))
+    trust?.click()
+    return false
+  }, { polling: 100 }, vault)
+  return { page, vault }
+}
+
+export async function openPlanner(page, vault, language, now) {
+  await page.evaluate(async (vault, language, now) => {
+    const { workspace, plugins } = window.app
+    if (window.app.vault.adapter.getBasePath() !== vault) throw new Error('Unexpected test vault')
+    if (plugins.plugins['open-pomodoro']) await plugins.disablePlugin('open-pomodoro')
+    localStorage.setItem('language', language)
+    Date.now = () => now
+    await plugins.loadManifests()
+    await plugins.enablePlugin('open-pomodoro')
+    await plugins.plugins['open-pomodoro'].open()
+    workspace.leftSplit.collapse()
+    workspace.rightSplit.collapse()
+    // The host animates the sidebars on first open. Sample the plan after that transition.
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    const transitions = document.getAnimations().filter(animation => animation instanceof CSSTransition)
+    await Promise.allSettled(transitions.map(animation => animation.finished))
+  }, vault, language, now)
+  await page.waitForSelector('.op-view .op-now', { visible: true })
+}

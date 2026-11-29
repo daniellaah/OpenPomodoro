@@ -13,5 +13,5 @@
     <use href="#calyx" fill="#bb583d" transform="translate(0 5)"/>
   </g>
   <use href="#calyx" fill="#7f9d59"/>
-  <path d="M132 53C132 43 132 33 122 25" fill="none" stroke="#56773e" stroke-width="11" stroke-linecap="round"/>
+  <path d="M132 53C132 41 126 31 112 26" fill="none" stroke="#56773e" stroke-width="11" stroke-linecap="round"/>
 </svg>

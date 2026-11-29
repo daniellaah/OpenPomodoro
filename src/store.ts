@@ -1,19 +1,14 @@
-import { advance, readPlan, reduce, type Action, type Plan, type Timer } from './model.ts'
+import { advance, readPlan, reduce, type Action, type Plan } from './model.ts'
 
-/** Serialize expiry and user actions. Only publish a state after its snapshot was saved. */
+/** Serialize what time decides and what the user does. A state is published only after its snapshot was saved. */
 export class PlanStore {
   private tail: Promise<unknown> = Promise.resolve()
   private current: Plan
   private readonly save: (state: Plan) => Promise<void>
-  private readonly onUpdate: (state: Plan, expired: Timer | null) => void
+  private readonly onUpdate: (state: Plan) => void
   private readonly clock: () => number
 
-  constructor(
-    state: Plan,
-    save: (state: Plan) => Promise<void>,
-    onUpdate: (state: Plan, expired: Timer | null) => void,
-    clock: () => number = Date.now,
-  ) {
+  constructor(state: Plan, save: (state: Plan) => Promise<void>, onUpdate: (state: Plan) => void, clock: () => number = Date.now) {
     this.current = state
     this.save = save
     this.onUpdate = onUpdate
@@ -24,33 +19,40 @@ export class PlanStore {
     return this.current
   }
 
-  static restore(
-    value: unknown,
-    save: (state: Plan) => Promise<void>,
-    onUpdate: (state: Plan, expired: Timer | null) => void,
-    clock: () => number = Date.now,
-  ): PlanStore {
+  static restore(value: unknown, save: (state: Plan) => Promise<void>, onUpdate: (state: Plan) => void, clock: () => number = Date.now): PlanStore {
     return new PlanStore(readPlan(value), save, onUpdate, clock)
   }
 
+  /** Without an action, only lets time pass. */
   dispatch(action?: Action): Promise<void> {
-    const pending = this.tail.then(async () => {
+    return this.queue(async () => {
       const now = this.clock()
-      const previous = this.state
-      const settled = advance(previous, now)
-      if (settled !== previous) await this.publish(settled, previous.timer)
+      const settled = advance(this.current, now)
+      if (settled !== this.current) await this.publish(settled, true)
       if (action) {
         const next = reduce(settled, action, now)
-        if (next !== settled) await this.publish(next, null)
+        if (next !== settled) await this.publish(next, true)
       }
     })
+  }
+
+  /** Take over a file that changed underneath (sync, a restore): what is on disk is the truth, and nothing is written. */
+  replace(value: unknown): Promise<void> {
+    return this.queue(() => {
+      if (value == null) throw new Error('OpenPomodoro could not reload data.json. Your current plan is still open. Check the file and retry the reload.')
+      return this.publish(readPlan(value), false)
+    })
+  }
+
+  private queue(step: () => Promise<void>): Promise<void> {
+    const pending = this.tail.then(step)
     this.tail = pending.catch(() => undefined)
     return pending
   }
 
-  private async publish(state: Plan, expired: Timer | null): Promise<void> {
-    await this.save(state)
+  private async publish(state: Plan, write: boolean): Promise<void> {
+    if (write) await this.save(state)
     this.current = state
-    this.onUpdate(state, expired)
+    this.onUpdate(state)
   }
 }

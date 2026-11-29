@@ -4,16 +4,21 @@
   "private": true,
   "description": "Daily task management and a Pomodoro timer for Obsidian",
   "type": "module",
-  "engines": { "node": ">=22.18" },
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
     "build": "tsc --noEmit && node esbuild.config.mjs",
-    "test": "node --test tests/*.test.ts",
-    "deploy": "node deploy.mjs"
+    "test": "npm run test:unit && npm run test:layout",
+    "deploy": "node deploy.mjs",
+    "test:unit": "node --test tests/*.test.ts",
+    "test:layout": "npm run build && node --test tests/layout/stability.test.mjs"
   },
   "devDependencies": {
     "@types/node": "22.19.19",
     "esbuild": "0.27.3",
     "obsidian": "1.14.4",
+    "puppeteer-core": "24.43.1",
     "typescript": "5.9.3"
   }
 }
