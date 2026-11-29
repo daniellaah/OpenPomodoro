@@ -1,10 +1,11 @@
 import { errorText, t } from './locale.ts'
 import { type App, Modal, Setting } from 'obsidian'
 import {
-  MINUTE, localDateTime, recordDay, parseLocalDateTime, shiftDay, wallClock,
+  MINUTE, focusRecordDay, isTimelineRecord, localDateTime, recordDay, parseLocalDateTime, shiftDay, wallClock,
   type Plan, type RecordInput, type RecordKind, type Settings, type TimeRecord,
 } from './model.ts'
-import { recordFields } from './record-fields.ts'
+import { recordFields, type OpenModuleMenu } from './record-fields.ts'
+import { CATEGORIES } from './catalog.ts'
 import { inFlight, intervalText } from './ui.ts'
 
 /** Keep the vault's native searchable list and keyboard controls beside the row that opened it. */
@@ -131,33 +132,56 @@ export function addSleep(app: App, day: string, settings: Settings, save: (start
 export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
   state: Plan; record?: TimeRecord; draft: { start: number; end: number; kind: RecordKind }
   isGap: boolean
+  currentState: () => Plan
+  currentGap: () => { start: number; end: number } | undefined
+  openModuleMenu: OpenModuleMenu
   save: (input: RecordInput) => Promise<void>; remove?: () => Promise<void>; close: () => void
 }) {
   const { state, record, draft, isGap } = options
   const settings: Settings = state.settings
   const header = contentEl.createDiv({ cls: 'op-record-form-header' })
-  header.createEl('h3', { text: record ? t('Edit record', '编辑记录') : isGap ? t('Custom entry', '自定义补录') : t('Add record', '补录记录') })
+  header.createEl('h3', { text: record ? t('Edit record', '编辑记录') : t('Add record', '补录记录') })
   contentEl.addClass('op-form', 'op-record-form')
   const initial = record ?? draft
   let start = initial.start, end = initial.end
   const times: Record<TimeField, string> = {
     length: intervalText(start, end, true), start: localDateTime(start, settings), end: localDateTime(end, settings),
   }
-  // Keep the last two edited fields and derive the third using elapsed minutes.
-  const hasRange = !!record || isGap
-  let held: TimeField[] = hasRange ? ['end', 'start'] : ['start', 'length']
+  let edited: TimeField = 'end'
   const fields = {} as Record<TimeField, HTMLInputElement>
   const resolveTimes = () => {
-    if (held.includes('start')) start = parseLocalDateTime(times.start, settings, start)
-    if (held.includes('end')) end = parseLocalDateTime(times.end, settings, end)
-    if (held.includes('length')) {
+    // Restore exact gap boundaries when the user re-enters their displayed minute.
+    const parse = (field: 'start' | 'end', previous: number) => parseLocalDateTime(times[field], settings,
+      isGap && times[field] === localDateTime(draft[field], settings) ? draft[field] : previous)
+    start = parse('start', start)
+    if (edited === 'length') {
       const minutes = Number(times.length)
       if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) throw new Error('Enter a length of 1 to 1,440 minutes.')
-      if (held.includes('start')) end = start + minutes * MINUTE
-      else start = end - minutes * MINUTE
+      end = start + minutes * MINUTE
+    } else {
+      end = parse('end', end)
     }
     if (end <= start) throw new Error('The end time must be after the start time.')
-    if (isGap && (start < draft.start || end > draft.end)) throw new Error(t('Keep the entry within the selected gap', '请将起止时间设在所选空档内') + ' (' + wallClock(draft.start, settings) + '–' + wallClock(draft.end, settings) + ')')
+  }
+  const validateGap = () => {
+    if (!isGap) return
+    const gap = options.currentGap()
+    if (!gap) throw new Error(t('This gap has changed. Select it again on the timeline.', '空档已变更，请在时间线上重新选择。'))
+    if (end > gap.end) {
+      const current = options.currentState()
+      const clock = (at: number) => wallClock(at, settings) + ':' + String(new Date(at).getUTCSeconds()).padStart(2, '0')
+      const next = current.records.find(row => row.start === gap.end && isTimelineRecord(row))
+      if (next) {
+        const range = clock(next.start) + '–' + clock(next.end)
+        const kind = CATEGORIES[next.kind].name
+        throw new Error(t('This entry would overlap the next record', '补录会与下一条记录重叠') + ' · ' + kind + ' ' + range)
+      }
+      if (current.timer?.startedAt === gap.end) {
+        const kind = CATEGORIES[current.timer.kind].name
+        throw new Error(t('The gap ends when the running timer starts: ', '空档截止于当前计时的开始时间：') + clock(gap.end) + ' (' + kind + ')')
+      }
+    }
+    if (start < gap.start || end > gap.end) throw new Error(t('Keep the entry within the selected gap', '请将起止时间设在所选空档内') + ' (' + wallClock(gap.start, settings) + '–' + wallClock(gap.end, settings) + ')')
   }
   const feedback = {} as Record<TimeField, HTMLElement>
   const showError = (field: TimeField, message: string) => {
@@ -167,17 +191,26 @@ export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
   }
   const setTime = (field: TimeField, value: string) => {
     times[field] = value
-    held = [...held.filter(name => name !== field), field].slice(-2)
-    const free = (['length', 'start', 'end'] as const).find(name => !held.includes(name)) as TimeField
+    edited = field
     for (const name of ['length', 'start', 'end'] as const) showError(name, '')
     try {
       resolveTimes()
-      times[free] = free === 'length' ? intervalText(start, end, true) : localDateTime(free === 'start' ? start : end, settings)
     } catch (error) {
+      if (field !== 'length') fields.length.value = times.length = ''
       showError(field, error instanceof Error ? error.message : String(error))
       return
     }
-    fields[free].value = times[free]
+    if (field === 'length') {
+      fields.end.value = times.end = localDateTime(end, settings)
+    } else {
+      fields.length.value = times.length = intervalText(start, end, true)
+    }
+    try {
+      validateGap()
+      subject.dateChanged()
+    } catch (error) {
+      showError(field, error instanceof Error ? error.message : String(error))
+    }
   }
 
   const timeRow = contentEl.createDiv({ cls: 'op-form-line' })
@@ -207,7 +240,8 @@ export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
     feedback[key] = container.createDiv({ cls: 'op-field-message', attr: { role: 'alert', id: crypto.randomUUID() } })
   }
   const subjectParent = contentEl.createDiv({ cls: 'op-record-details' })
-  const subject = recordFields(app, subjectParent, state, record?.kind ?? options.draft.kind, record)
+  const subject = recordFields(app, subjectParent, state, record?.kind ?? options.draft.kind, record, options.openModuleMenu,
+    () => focusRecordDay(options.currentState(), start, record), options.currentState)
 
   describeSettings(contentEl)
   for (const key of ['length', 'start', 'end'] as const) {
@@ -217,10 +251,11 @@ export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
   footer({ contentEl, close: options.close }, t('Save', '保存'), async () => {
     try {
       resolveTimes()
+      validateGap()
+      subject.dateChanged()
     } catch (error) {
-      const field = held[held.length - 1]
-      showError(field, error instanceof Error ? error.message : String(error))
-      fields[field].focus()
+      showError(edited, error instanceof Error ? error.message : String(error))
+      fields[edited].focus()
       return
     }
     const value = subject.value()
@@ -229,10 +264,9 @@ export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
       await options.save({ ...value, start, end })
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
-      if (!/overlap|future|end time|24 hours/i.test(message)) throw error
-      const field = held.includes('end') ? 'end' : held[held.length - 1]
-      showError(field, message)
-      fields[field].focus()
+      if (!/overlap|future|end time|24 hours|at least one minute/i.test(message)) throw error
+      showError(edited, message)
+      fields[edited].focus()
       return
     }
     options.close()

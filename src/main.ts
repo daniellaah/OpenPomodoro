@@ -3,7 +3,7 @@ import { errorText, t } from './locale.ts'
 import { Notice, Plugin, type TAbstractFile, TFolder } from 'obsidian'
 import { DeviceTimerStorage } from './device-timer.ts'
 import { PlanStore } from './store.ts'
-import { dailyPlan, dayDeadline, availableFocusMinutes, planBasis, advance, phase, activePlanDay, dayLocked, recordContext, type Plan, type Action } from './model.ts'
+import { dailyPlan, dayDeadline, availableFocusMinutes, planBasis, advance, phase, activePlanDay, dayLocked, type Plan, type Action } from './model.ts'
 import { SettingsTab } from './settings.ts'
 import { clockText, drawIcon, overText } from './ui.ts'
 import { PlannerView, VIEW_TYPE } from './view.ts'
@@ -28,7 +28,7 @@ export default class OpenPomodoro extends Plugin {
 
   configuredPlan(state: Plan, day: string) {
     const folders = new Set(this.moduleFolders())
-    return dailyPlan(state, day).filter(row => row.folder !== null && folders.has(row.folder))
+    return dailyPlan(state, day).filter(row => row.folder === null || folders.has(row.folder))
   }
 
   openModuleSettings() {
@@ -98,7 +98,7 @@ export default class OpenPomodoro extends Plugin {
     }))
     this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
       if (!this.store || !this.moduleFor(file)) return
-      menu.addItem(item => item.setTitle(t('Add to Daily Plan', '添加到每日计划')).setIcon(CATEGORIES.focus.icons[0]).setSection('action').onClick(() => void this.planNote(file)))
+      menu.addItem(item => item.setTitle(t('Add module to Daily Plan', '将所属模块添加到每日计划')).setIcon(CATEGORIES.focus.icons[0]).setSection('action').onClick(() => void this.planNote(file)))
     }))
     this.registerInterval(window.setInterval(() => this.tick(), 1000))
     this.tick()
@@ -141,7 +141,7 @@ export default class OpenPomodoro extends Plugin {
     this.addCommand({ id: 'open', name: t('Open daily plan', '打开每日计划'), callback: () => void this.open() })
     this.addCommand({ id: 'add-task', name: t('Add a task', '添加任务'), callback: () => inView(view => view.addTask()) })
     this.addCommand({
-      id: 'add-note-task', name: t('Add the current note to today’s plan', '将当前笔记添加到今天的计划'),
+      id: 'add-note-task', name: t('Add the current note’s module to today’s plan', '将当前笔记的所属模块添加到今天的计划'),
       checkCallback: when(() => !!this.moduleFor(this.app.workspace.getActiveFile()), () => {
         const file = this.app.workspace.getActiveFile()
         if (file) void this.planNote(file)
@@ -195,28 +195,18 @@ export default class OpenPomodoro extends Plugin {
       if (note && (note === folder || (folder !== '/' && !note.startsWith(folder + '/')) || !this.app.vault.getAbstractFileByPath(note)))
         throw new Error(t('Choose an existing file or subfolder inside the module.', '请重新选择模块内存在的文件或子目录。'))
     }
-    if (action.type === 'save-plan') {
+    if (action.type === 'save-default-plan') {
+      for (const row of action.rows) if (row.folder) verify(row.folder, null)
+    } else if (action.type === 'save-plan') {
       const previous = dailyPlan(state, action.day)
       for (const row of action.rows) {
         const prior = previous.find(task => task.folder === row.folder && task.id === row.id)
-        verify(row.folder, prior?.note === row.note ? null : row.note)
+        if (row.folder) verify(row.folder, prior?.note === row.note ? null : row.note)
       }
     }
     if (action.type === 'start-focus') {
-      const row = dailyPlan(state, activePlanDay(state, Date.now())).find(r => r.id === action.taskId) ?? state.tasks.find(r => r.id === action.taskId)
-      verify(row?.folder ?? null, row?.note ?? null)
-    }
-    if ((action.type === 'add-record' || action.type === 'edit-record') && action.record.kind === 'focus') {
-      const previous = state.records.find(r => r.id === action.id && r.kind === 'focus')
-      const context = previous && recordContext(state, previous)
-      const record = action.record
-      const folder = record.folder === undefined ? context?.folder : record.folder
-      const paths = [record.note, ...(record.additionalTasks ?? []).map(task => task.note)]
-      const oldPaths = [context?.note, ...(previous?.additionalTasks ?? []).map(task => task.note)]
-      if (!previous || folder !== context?.folder) verify(folder ?? null, null)
-      for (const path of paths) {
-        if (path && (!previous || folder !== context?.folder || !oldPaths.includes(path))) verify(folder ?? null, path)
-      }
+      const row = dailyPlan(state, activePlanDay(state, Date.now())).find(r => r.id === action.taskId)
+      if (row?.folder) verify(row.folder, action.note ?? null)
     }
   }
 
@@ -231,13 +221,11 @@ export default class OpenPomodoro extends Plugin {
     const folder = this.moduleFor(file)
     if (!state || !folder) return
     const day = activePlanDay(state, Date.now())
-    const note = file.path === folder ? null : file.path
     const rows = this.configuredPlan(state, day)
-    const known = rows.find(row => row.folder === folder)
-    if (known && !note) return
-    const row = { id: known?.id ?? crypto.randomUUID(), folder, note, title: '', day, estimate: known?.estimate ?? 25, completedAt: null }
+    if (rows.some(row => row.folder === folder)) return
+    const row = { id: crypto.randomUUID(), folder, note: null, title: '', day, estimate: 25, completedAt: null }
     if (await this.act({ type: 'save-plan', day, basis: planBasis(state, day),
-      rows: known ? rows.map(item => item === known ? row : item) : [...rows, row] })) new Notice(t('Added to today’s plan.', '已加入今天的计划。'))
+      rows: [...rows, row] })) new Notice(t('Added to today’s plan.', '已加入今天的计划。'))
 
   }
 

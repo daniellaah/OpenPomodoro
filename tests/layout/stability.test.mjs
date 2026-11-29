@@ -7,14 +7,14 @@ const day = '2026-11-28'
 const now = Date.parse(day + 'T15:00:00Z')
 const widths = [1512, 1024, 768, 640, 480, 360]
 const cases = [
-  { name: 'ready', badge: ['Practice', '练习'] },
-  { name: 'focus', badge: ['Focus', '专注'] },
-  { name: 'focus overtime', badge: ['Overtime', '超时'] },
-  { name: 'break', badge: ['Break', '休息'] },
-  { name: 'break overtime', badge: ['Overtime', '超时'] },
-  { name: 'past deadline', badge: ['Closed', '已截止'] },
-  { name: 'near deadline', badge: ['Practice', '练习'] },
-  { name: 'targets met', badge: ['Targets met', '已达标'] },
+  { name: 'ready', badge: ['Ready', '准备专注'] },
+  { name: 'focus', badge: ['Focusing', '专注中'] },
+  { name: 'focus overtime', badge: ['Focus overtime', '专注超时'] },
+  { name: 'break', badge: ['On break', '休息中'] },
+  { name: 'break overtime', badge: ['Break overtime', '休息超时'] },
+  { name: 'past deadline', badge: ['Closed', '今日已截止'] },
+  { name: 'near deadline', badge: ['Under 25 min', '不足一轮'] },
+  { name: 'targets met', badge: ['Targets met', '计划已达标'] },
 ]
 
 function fixture(name) {
@@ -67,13 +67,22 @@ async function measure(state) {
   return {
     sameRow: actionBoxes.every(box => Math.abs(box.top - actionBoxes[0].top) <= 1),
     bounds, viewport: window.innerWidth, badge: view.querySelector('.op-phase').textContent,
-    sleeping: !!view.querySelector('.op-sleep-face'),
+    sleeping: !!view.querySelector('[data-face="closed"] .op-expression'),
     hasTimer: !!view.querySelector('.op-dial [role="timer"]'),
     cardText: view.querySelector('.op-now').textContent,
     closedHeading: view.querySelector('.op-now-title').textContent,
     firstDisabled: buttons[0]?.disabled, overtimeOptions: !!actions.querySelector('[aria-haspopup="menu"]'),
     overflowing: buttons.filter(button => button.scrollWidth > button.clientWidth + 1).map(button => button.innerText),
   }
+}
+
+// A newly inserted editor can still be resizing and scrolling its controls into view.
+async function waitForEditor(page) {
+  const editor = await page.waitForSelector('.op-record-form')
+  await editor.evaluate(async el => {
+    await Promise.allSettled(el.getAnimations().map(animation => animation.finished))
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  })
 }
 
 test('Daily Plan keeps its layout across timer states', async t => {
@@ -120,7 +129,7 @@ test('Daily Plan keeps its layout across timer states', async t => {
 test('timeline edits and Later deletions keep the scrolled pane in place', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'en', now)
-  await page.setViewport({ width: 1024, height: 760 })
+  await page.setViewport({ width: 1024, height: 900 })
   const state = fixture('ready')
   const start = now - 400 * MINUTE
   state.records = Array.from({ length: 50 }, (_, i) => ({
@@ -147,7 +156,7 @@ test('timeline edits and Later deletions keep the scrolled pane in place', async
     await center(edit)
     const beforeOpen = await scroll()
     await page.click(edit)
-    await page.waitForSelector(form)
+    await waitForEditor(page)
     if (id === 30) await unchanged(beforeOpen)
     const memo = form + ' textarea'
     await page.type(memo, 'draft')
@@ -211,7 +220,7 @@ test('timeline edits and Later deletions keep the scrolled pane in place', async
   assert.equal(await active(), 'later-dropped-40')
 })
 
-test('sleeping tomato breathes and its Zs drift unless motion is reduced', async t => {
+test('the sleeping tomato stays still and its Zs drift unless motion is reduced', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'zh', now)
   await page.evaluate(measure, fixture('past deadline'))
@@ -221,7 +230,7 @@ test('sleeping tomato breathes and its Zs drift unless motion is reduced', async
   await motion('no-preference')
   await page.evaluate(() => document.body.classList.remove('mod-reduce-motion'))
   assert.deepEqual(await animations(), [
-    ['op-sleep-breathe', 0], ['op-sleep-drift', 0], ['op-sleep-drift', -1600], ['op-sleep-drift', -3200],
+    ['op-sleep-drift', 0], ['op-sleep-drift', -1600], ['op-sleep-drift', -3200],
   ])
   await motion('reduce')
   assert.deepEqual(await animations(), [])
@@ -230,7 +239,7 @@ test('sleeping tomato breathes and its Zs drift unless motion is reduced', async
   assert.deepEqual(await animations(), [])
 })
 
-test('minute range labels, brief timer details and snapped manual handoffs agree in the planner', async t => {
+test('minute range labels and manual handoffs ignore accidental timers even with short gaps shown', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'zh', now)
   const state = fixture('ready')
@@ -239,22 +248,25 @@ test('minute range labels, brief timer details and snapped manual handoffs agree
   state.records = [
     { ...record, id: 'session', start: at('09:12:43.125'), end: at('10:01:18.500') },
     { ...record, id: 'brief', start: at('12:59:57.000'), end: at('13:00:04.125') },
+    { ...record, id: 'later', start: at('13:30:12.000'), end: at('13:35:12.000') },
+    { ...record, id: 'final', start: at('13:38:00.000'), end: at('13:45:00.000') },
   ]
   await page.evaluate(measure, state)
   const duration = id => page.$eval('[data-op-focus="record-' + id + '"]', button => button.closest('li').querySelector('.op-record-length').textContent)
   assert.equal(await duration('session'), '49分')
   assert.equal(await page.$('[data-op-focus="record-brief"]'), null)
   await page.click('[data-op-focus="short-gaps"]')
-  assert.equal(await duration('brief'), '不足 1 分钟')
+  assert.equal(await page.$('[data-op-focus="record-brief"]'), null)
   await page.click('[data-op-focus="record-session"]')
   assert.equal(await page.$eval('.op-form-time input', field => field.value), '49')
   await page.keyboard.press('Escape')
+  await page.waitForSelector('.op-record-form', { hidden: true })
   await page.$eval('.op-record-gap .op-gap-add', button => button.click())
-  await page.waitForSelector('.op-gap-picks button')
-  await page.$eval('.op-gap-picks button', button => button.click())
-  await page.waitForFunction(() => !document.querySelector('.op-gap-panel'))
+  await waitForEditor(page)
+  await page.click('.op-record-form .mod-cta')
+  await page.waitForFunction(() => !document.querySelector('.op-record-form'))
   const saved = await page.evaluate(() => window.app.plugins.plugins['open-pomodoro'].store.state.records.find(r => r.kind === 'other'))
-  assert.deepEqual([saved.start, saved.end], [state.records[0].end, state.records[1].start])
+  assert.deepEqual([saved.start, saved.end], [state.records[0].end, state.records[2].start])
 })
 
 test('timeline ends at the last confirmed boundary while idle, focusing and resting', async t => {
@@ -316,8 +328,7 @@ test('timeline durations stay on one line at a stable size and wash-up fills the
       }
     }
     await page.$eval('.op-record-gap .op-gap-add', button => button.click())
-    assert.equal(await page.$('.op-form .setting-item'), null)
-    await page.click('.op-gap-custom')
+    await page.waitForSelector('.op-record-form .setting-item')
     for (const width of [1512, 360]) {
       await page.setViewport({ width, height: 900 })
       for (const group of ['.op-record-times', '.op-record-details']) {
@@ -336,9 +347,14 @@ test('timeline durations stay on one line at a stable size and wash-up fills the
     assert.equal(await page.$eval(duration, el => el.getAttribute('aria-invalid')), 'true')
     await editTime(duration, '15')
     if (language === 'zh') {
-      await editTime('.op-form input[type=datetime-local]', day + 'T09:00')
-      assert.equal(await page.$eval('.op-form input[aria-label="结束时间"]', el => el.value), day + 'T09:15')
-      assert.equal(await page.$('.op-record-form .op-gap-merge'), null)
+      const start = '.op-form input[aria-label="开始时间"]'
+      const end = '.op-form input[aria-label="结束时间"]'
+      await editTime(end, day + 'T09:15')
+      assert.equal(await page.$eval(start, el => el.value), day + 'T08:40')
+      assert.equal(await page.$eval(duration, el => el.value), '35')
+      await editTime(start, day + 'T09:00')
+      assert.equal(await page.$eval(end, el => el.value), day + 'T09:15')
+      assert.equal(await page.$eval(duration, el => el.value), '15')
     }
     await page.select('.op-form select:has(option[value="wash-up"])', 'wash-up')
     await page.type('.op-form textarea.op-form-wide', 'AM')
@@ -351,6 +367,7 @@ test('timeline durations stay on one line at a stable size and wash-up fills the
       await page.click('.op-path-actions button')
       assert.equal(await page.$$eval('.op-record-link-chip', els => els.length), 2)
     }
+    await waitForEditor(page)
     await page.click('.op-form .mod-cta')
     await page.waitForFunction(() => !document.querySelector('.op-records .op-form'))
     const saved = await page.evaluate(() => window.app.plugins.plugins['open-pomodoro'].store.state.records.filter(r => r.type === 'wash-up'))
@@ -360,7 +377,8 @@ test('timeline durations stay on one line at a stable size and wash-up fills the
       assert.deepEqual(saved[0].links, [{ path: 'Notes.md' }, { url: 'https://example.org/notes' }])
       assert.equal(await page.$eval('.op-linked-items a[target="_blank"]', el => el.href), 'https://example.org/notes')
     }
-    assert.equal(await page.evaluate(() => document.activeElement.closest('.op-record')?.querySelector('.op-gap-saved')?.textContent), language === 'zh' ? '已补录' : 'Logged')
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.opFocus), 'record-' + saved[0].id)
+    assert.equal(await page.$('.op-record .op-gap-saved'), null)
     const remaining = await page.$$eval('.op-record-gap .op-record-time', els => els.map(el => el.textContent))
     assert.ok(remaining.includes(language === 'zh' ? '09:15–11:20' : '08:55–11:20'))
     if (language === 'zh') assert.ok(remaining.includes('08:40–09:00'))
@@ -380,6 +398,8 @@ test('timeline selects real vault targets, saves remarks and renders historical 
   })
   const state = fixture('ready')
   state.settings.moduleFolders.push('Projects', 'Projects-Archive')
+  const project = { ...state.tasks[0], id: 'outline', folder: 'Projects', title: 'Outline', note: 'Projects/Child/Outline.md' }
+  state.tasks.push(project)
   state.records = [{ ...state.records[0], kind: 'other', type: 'retired-activity', title: '旧备注', planned: null, taskId: null }]
   await page.evaluate(measure, state)
   const rowText = () => page.$$eval('.op-record-title', els => els.map(el => el.textContent))
@@ -387,47 +407,20 @@ test('timeline selects real vault targets, saves remarks and renders historical 
   assert.ok(await page.$('.op-sleep-slot button[aria-label="填写睡眠"]'))
   await page.click('.op-add-record')
   const form = '.op-timeline .op-form'
-  const chooseKind = kind => page.click(form + ' .op-record-kinds label:has(input[value="' + kind + '"])')
+  const chooseKind = async kind => {
+    await waitForEditor(page)
+    await page.click(form + ' .op-record-kinds label:has(input[value="' + kind + '"])')
+  }
   await chooseKind('focus')
   const save = form + ' .mod-cta'
   await page.$eval(save, button => button.click())
   assert.equal(await page.$eval(form + ' button[aria-label^="活动类型 ·"]', el => el.getAttribute('aria-invalid')), 'true')
-  const choose = async (name, path, add = false) => {
-    if (add) await page.click('.op-add-linked-task')
-    else if (name === '活动类型') await page.click(form + ' button[aria-label^="活动类型 ·"]')
-    else await page.$$eval('.op-form .setting-item', (rows, name) => rows.find(r => r.querySelector('.setting-item-name').textContent === name).querySelector('button').click(), name)
-    const input = '.prompt-input'
-    await page.waitForSelector(input, { visible: true })
-    if (name === '任务') {
-      const paths = await page.$$eval('.op-path-result', items => items.map(el => el.dataset.path))
-      assert.ok(paths.every(item => item.startsWith('Projects/') && item.split('/').length === 2))
-      await page.type(input, path)
-      const result = '.op-path-result[data-path="' + path + '"]'
-      await page.waitForSelector(result)
-      await page.click(result)
-      if (path === 'Projects/Child') await page.click('.op-path-use')
-    } else {
-      await page.type(input, path)
-      await page.waitForFunction(path => [...document.querySelectorAll('.suggestion-item')].some(el => el.textContent === path), {}, path)
-      await page.$$eval('.suggestion-item', (items, path) => items.find(el => el.textContent === path).click(), path)
-    }
-    await page.waitForFunction(() => !document.querySelector('.prompt-input'))
-  }
-  await choose('活动类型', 'Projects')
-  assert.equal(await page.$(form + ' input[aria-label="任务名称"]'), null)
-  await page.$eval(save, button => button.click())
-  assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-invalid')), 'true')
-  await choose('任务', 'Projects/Child')
-  await choose('活动类型', 'Projects-Archive')
-  assert.match(await page.$eval(form + ' button[aria-label^="任务 ·"]', el => el.textContent), /选择子目录或文件/)
-  await page.click(form + ' button[aria-label^="任务 ·"]')
-  await page.waitForSelector('.prompt-input')
-  assert.equal(await page.$$eval('.suggestion-item', items => items.length), 0)
-  await page.keyboard.press('Escape')
-  await page.waitForSelector('.op-path-picker', { hidden: true })
-  await choose('活动类型', 'Projects')
-  await choose('任务', 'Projects/Child/Outline.md')
-  assert.equal(await page.$(form + ' .op-path-context'), null)
+  await page.click(form + ' button[aria-label^="活动类型 ·"]')
+  await page.waitForSelector('.op-focus-menu-option')
+  const modules = await page.$$eval('.op-focus-menu-option', els => els.map(el => el.textContent))
+  assert.ok(modules.includes('Projects'))
+  assert.ok(!modules.some(label => label.includes('Projects-Archive')))
+  await page.$$eval('.menu-item', items => items.find(el => el.textContent === 'Projects').click())
   const taskNotes = form + ' .op-task-comment-input'
   await page.type(taskNotes, '第一稿')
   await page.$eval(save, button => button.click())
@@ -467,35 +460,20 @@ test('timeline selects real vault targets, saves remarks and renders historical 
   const edit = () => page.$eval(disclosure, el => el.closest('.op-record').querySelector('button.clickable-icon').click())
   await edit()
   assert.equal(await page.$eval(disclosure, el => el.open), true)
-  await choose('任务', 'Projects/Second.md', true)
-  assert.deepEqual(await page.$$eval(taskNotes, els => els.map(el => el.value)), ['第一稿', ''])
-  await page.type(form + ' .op-task-entry:nth-child(2) .op-task-comment-input', '另一道题')
-  await page.$eval(save, button => button.click())
-  await page.waitForFunction(() => !document.querySelector('.op-form'))
+  assert.equal(await page.$(form + ' .op-add-linked-task'), null)
   await page.evaluate(async () => {
-    const vault = window.app.vault
-    await vault.delete(vault.getAbstractFileByPath('Projects/Child/Outline.md'))
+    const plugin = window.app.plugins.plugins['open-pomodoro']
+    const state = await plugin.loadData()
+    for (const day of Object.keys(state.days)) state.days[day] = state.days[day].filter(row => row.id !== 'outline')
+    await plugin.store.replace(state)
   })
-  await page.evaluate(async () => { const plugin = window.app.plugins.plugins['open-pomodoro']; await plugin.store.replace(await plugin.loadData()) })
-  assert.deepEqual(await taskNames(), ['Outline', 'Second'])
-  assert.deepEqual(await shownNotes(), ['第一稿', '另一道题'])
-  assert.equal(await page.$('.op-record-title [aria-label="打开 Projects/Child/Outline.md"]'), null)
-  await edit()
   await page.$eval(save, button => button.click())
   await page.waitForFunction(() => !document.querySelector('.op-form'))
-  assert.deepEqual(await taskNames(), ['Outline', 'Second'])
-  assert.deepEqual(await shownNotes(), ['第一稿', '另一道题'])
-  await edit()
-  await choose('任务', 'Projects/Child')
-  assert.deepEqual(await page.$$eval(taskNotes, els => els.map(el => el.value)), ['第一稿', '另一道题'])
-  await page.click(form + ' button[aria-label="移除任务 · Child"]')
-  await page.$eval(save, button => button.click())
-  await page.waitForFunction(() => !document.querySelector('.op-form'))
-  assert.deepEqual(await taskNames(), ['Second'])
-  assert.deepEqual(await shownNotes(), ['另一道题'])
+  assert.deepEqual(await taskNames(), ['Outline'])
+  assert.deepEqual(await shownNotes(), ['第一稿'])
   await edit()
   await chooseKind('break')
-  assert.deepEqual(await page.$$eval(form + ' .setting-item[hidden] .setting-item-name', els => els.map(el => el.textContent)), ['任务'])
+  assert.deepEqual(await page.$$eval(form + ' .setting-item[hidden] .setting-item-name', els => els.map(el => el.textContent)), ['任务备注'])
   await page.$eval(save, button => button.click())
   await page.waitForFunction(() => !document.querySelector('.op-form'))
   assert.ok((await rowText()).includes('休息'))
@@ -503,18 +481,28 @@ test('timeline selects real vault targets, saves remarks and renders historical 
   assert.equal(await page.$$eval('.op-record-icon', els => els.every(el => el.querySelector('svg'))), true)
 })
 
-test('historical named focus stays readable and new manual entries list only configured modules', async t => {
+test('historical named focus stays readable and manual entries use the timer module menu', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'zh', now)
   const state = fixture('ready')
+  state.tasks.push({ ...state.tasks[0], id: 'outline', folder: null, title: '整理提纲' })
   state.records = [{ ...state.records[0], activityName: '旧分类', folder: null, note: null, taskId: null, title: '旧任务' }]
   await page.evaluate(measure, state)
   assert.match(await page.$eval('.op-record-title', el => el.textContent), /旧分类/)
   await page.click('.op-add-record')
+  await waitForEditor(page)
   await page.click('.op-record-form label:has(input[value="focus"])')
   await page.click('.op-record-form button[aria-label^="活动类型 ·"]')
-  await page.waitForSelector('.suggestion-item')
-  assert.deepEqual((await page.$$eval('.suggestion-item', els => els.map(el => el.textContent))).sort(), state.settings.moduleFolders.sort())
+  await page.waitForSelector('.op-focus-menu-option')
+  const options = await page.$$eval('.op-focus-menu-option', els => els.map(el => el.textContent))
+  assert.deepEqual(options, state.tasks.map(task => task.folder || task.title))
+  await page.$$eval('.menu-item', items => items.find(el => el.textContent === '整理提纲').click())
+  assert.equal(await page.$('.op-record-form input[aria-label="具体任务"]'), null)
+  await waitForEditor(page)
+  await page.click('.op-record-form .mod-cta')
+  await page.waitForSelector('.op-record-form', { hidden: true })
+  assert.ok(await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.records.some(record =>
+    record.kind === 'focus' && record.folder === null && record.title === '整理提纲')))
 })
 
 test('curve and timeline rows preview each other and navigate only on activation', async t => {
@@ -534,7 +522,7 @@ test('curve and timeline rows preview each other and navigate only on activation
   await page.setViewport({ width: 900, height: 600 })
   await page.evaluate(measure, state)
   const chart = '.op-focus-curve'
-  const readout = () => page.$eval('.op-chart-readout', el => el.textContent)
+  const readout = () => page.$eval('.op-curve-tooltip:not([hidden])', el => el.innerText)
   const activeRow = () => page.$eval('.op-record-preview .op-record-title', el => el.textContent)
   const scroll = () => page.$eval('.op-view', el => el.scrollTop)
   await page.$eval(chart, svg => svg.scrollIntoView({ block: 'center' }))
@@ -578,7 +566,7 @@ test('curve and timeline rows preview each other and navigate only on activation
     button.closest('.op-record').querySelector('.op-record-time').textContent), '09:58–10:01')
   const focusEdit = '[data-op-focus="record-notes"]'
   await page.$eval(focusEdit, button => button.focus({ preventScroll: true }))
-  assert.match(await readout(), /09:00–09:45.*整理访谈笔记/)
+  assert.match(await readout(), /09:00–09:45.*整理访谈笔记/s)
   assert.equal(await page.$eval('.op-curve-interval', el => el.getAttribute('visibility')), 'visible')
 
   await page.$eval(chart, svg => svg.scrollIntoView({ block: 'center' }))
@@ -590,19 +578,19 @@ test('curve and timeline rows preview each other and navigate only on activation
 })
 
 
-test('gap quick picks save in place, preserve short remainders and merge with adjacent records', async t => {
+test('gap entries require saving, preserve short remainders and support adjacent row merges', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'zh', now)
   const state = fixture('ready')
   const stamp = clock => Date.parse(day + 'T' + clock + ':00Z')
   state.records = [
-    { ...state.records[0], start: stamp('09:00'), end: stamp('09:45') },
+    { ...state.records[0], folder: 'Coding', start: stamp('09:00'), end: stamp('09:45') },
     { ...state.records[0], id: 'rest', start: stamp('10:30'), end: stamp('10:35'), planned: null, kind: 'break', taskId: null, title: '' },
   ]
   const read = () => page.evaluate(() => window.app.plugins.plugins['open-pomodoro'].store.state.records)
   const gap = '.op-record-gap .op-gap-add'
-  const open = async () => { await page.click(gap); await page.waitForSelector('.op-gap-options') }
-  const closed = () => page.waitForFunction(() => !document.querySelector('.op-gap-panel'))
+  const open = async () => { await page.click(gap); await waitForEditor(page) }
+  const closed = () => page.waitForFunction(() => !document.querySelector('.op-record-form'))
   await page.setViewport({ width: 390, height: 900 })
   for (const side of ['previous', 'next']) {
     await page.evaluate(measure, state)
@@ -621,26 +609,20 @@ test('gap quick picks save in place, preserve short remainders and merge with ad
     const index = side === 'previous' ? 0 : 1
     assert.deepEqual(records[index], { ...before[index], note: null, ...(side === 'previous' ? { end: stamp('10:30') } : { start: stamp('09:45') }) })
     assert.deepEqual(records[1 - index], before[1 - index])
-    assert.equal(await page.$('.op-gap-panel'), null)
+    assert.equal(await page.$('.op-record-form'), null)
     assert.equal(await page.evaluate(() => document.activeElement.dataset.opFocus), 'record-' + records[index].id)
   }
   assert.equal(await page.$('[data-op-focus="gap-' + stamp('10:35') + '"]'), null)
   await page.setViewport({ width: 1024, height: 900 })
   await page.evaluate(measure, state)
+  const beforeEdit = await read()
   await open()
+  assert.deepEqual(await read(), beforeEdit)
+  await page.select('.op-record-form select:has(option[value="meal"])', 'meal')
   await page.keyboard.press('Escape')
-  assert.equal((await read()).length, 2)
-  await open()
-  await page.keyboard.press('Enter')
   await closed()
-  const quick = (await read()).find(r => r.type === 'meal')
-  assert.ok(quick)
-  assert.deepEqual([quick.start, quick.end], [stamp('09:45'), stamp('10:30')])
-  assert.equal(await page.evaluate(() => document.activeElement.dataset.opFocus), 'record-' + quick.id)
-
-  await page.evaluate(measure, state)
+  assert.deepEqual(await read(), beforeEdit)
   await open()
-  await page.click('.op-gap-custom')
   const duration = '.op-form-time input'
   await page.$eval(duration, field => {
     field.value = '46'
@@ -648,7 +630,7 @@ test('gap quick picks save in place, preserve short remainders and merge with ad
   })
   await page.click('.op-form .mod-cta')
   assert.equal((await read()).length, 2)
-  assert.match(await page.$eval('.op-field-message:not(:empty)', el => el.textContent), /所选空档/)
+  assert.match(await page.$eval('.op-field-message:not(:empty)', el => el.textContent), /与下一条记录重叠|所选空档/)
   await page.$eval(duration, field => {
     field.value = '42'
     field.dispatchEvent(new Event('input', { bubbles: true }))
@@ -658,9 +640,8 @@ test('gap quick picks save in place, preserve short remainders and merge with ad
   const short = '[data-op-focus="gap-' + stamp('10:27') + '"]'
   await page.waitForSelector(short, { visible: true })
   assert.equal(await page.$eval(short, el => el.closest('li').querySelector('.op-record-length').textContent), '3分')
-  await page.click(short)
-  await page.$$eval('.op-gap-merge', buttons => buttons.find(b => b.textContent.startsWith('并入下一段')).click())
-  await closed()
+  await page.click('[data-op-focus="merge-next-' + stamp('10:27') + '"]')
+  await page.waitForFunction(() => document.activeElement.dataset.opFocus === 'record-rest')
   assert.equal((await read()).find(r => r.id === 'rest').start, stamp('10:27'))
   assert.equal(await page.evaluate(() => document.activeElement.closest('li')?.querySelector('.op-gap-saved')?.textContent), '已并入')
 })
@@ -730,12 +711,15 @@ test('Coding task picker browses direct folders and finds nested problems by num
   state.settings.moduleFolders[0] = root
   state.tasks[0].folder = root
   state.tasks[0].title = ''
+  state.tasks = [...state.tasks, { ...state.tasks[0], id: 'old-coding', day: null, folder: 'Attachments/Coding' }]
   await page.evaluate(measure, state)
-  await page.click('[data-op-focus="edit-plan"]')
-  await page.click('.op-task-detail[aria-label$="Coding"]')
+  assert.equal(await page.$eval('[data-op-focus="select-Coding"]', el => el.textContent), 'Coding')
+  await page.click('[data-op-focus="select-Coding"]')
+  await page.click('[data-op-focus="now-task"]')
   const row = path => '.op-path-result[data-path="' + path + '"]'
   const paths = () => page.$$eval('.op-path-result', els => els.map(el => el.dataset.path))
   await page.waitForSelector(row(problems))
+  assert.equal(await page.$eval('.op-path-trail', el => el.textContent), 'Coding')
   assert.deepEqual(await paths(), [root + '/Patterns', problems])
   await page.click(row(problems))
   await page.waitForSelector(row(leetcode))
@@ -753,27 +737,32 @@ test('Coding task picker browses direct folders and finds nested problems by num
   assert.equal((await paths())[0], file)
   await page.keyboard.press('Enter')
   await page.waitForSelector('.op-path-picker', { hidden: true })
-  assert.match(await page.$eval('.op-task-detail[aria-label$="Coding"]', el => el.textContent), /0112_Path_Sum/)
+  assert.match(await page.$eval('[data-op-focus="now-task"]', el => el.textContent), /112 · Path Sum/)
+  await page.click('.op-now-actions .op-solid')
+  await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.timer?.kind === 'focus')
+  const selected = await page.evaluate(day => {
+    const { timer, days } = app.plugins.plugins['open-pomodoro'].store.state
+    return [timer.note, days[day].find(row => row.id === 'Coding').note]
+  }, day)
+  assert.deepEqual(selected, [file, null])
 })
 
-test('off-plan focus uses a configured folder', async t => {
+test('the timer offers only saved tasks and starts the selected Other by ID', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'zh', now)
   const state = fixture('ready')
-  const path = 'Job-Search/Interview-Prep/System Design'
-  state.settings.moduleFolders.push(path)
+  state.settings.moduleFolders.push('System Design')
+  state.tasks.push(...['整理提纲', '整理简历'].map((title, index) => ({ ...state.tasks[0], id: 'other-' + index, folder: null, title })))
   await page.evaluate(measure, state)
-  await page.evaluate(() => app.vault.setConfig('nativeMenus', false))
   await page.click('.op-now-choose')
-  await page.waitForSelector('.menu-item')
-  await page.$$eval('.menu-item', els => els.find(el => el.textContent.includes('选择已配置的模块')).click())
-  await page.type('.prompt-input', path)
-  await page.waitForFunction(() => document.querySelector('.suggestion-item')?.textContent === 'System Design')
-  await page.click('.suggestion-item')
-  await page.waitForFunction(() => document.querySelector('.op-now-choose')?.textContent === 'System Design')
+  await page.waitForSelector('.op-focus-menu-option')
+  assert.deepEqual(await page.$$eval('.op-focus-menu-option', els => els.map(el => el.textContent)),
+    state.tasks.map(task => task.folder || task.title))
+  await page.$$eval('.menu-item', els => els.find(el => el.textContent === '整理简历').click())
   await page.click('.op-now-actions .op-solid')
-  await page.waitForFunction(() => document.querySelector('.op-phase')?.textContent === '专注')
-  assert.equal(await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.timer.folder), path)
+  await page.waitForFunction(() => document.querySelector('.op-phase')?.textContent === '专注中')
+  const timer = await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.timer)
+  assert.deepEqual([timer.taskId, timer.title], ['other-1', '整理简历'])
 })
 
 test('overnight deadline keeps a single plan visible, then locks its records and opens the next sleep slot', async t => {
@@ -836,9 +825,12 @@ test('module settings control plan choices and survive reload, rename and remova
   await page.click('[data-op-focus="edit-plan"]')
   await page.click('.op-add-category')
   await page.waitForSelector('.suggestion-item')
-  assert.deepEqual(await page.$$eval('.suggestion-item', els => els.map(el => el.textContent)), ['System Design'])
+  assert.deepEqual(await page.$$eval('.suggestion-item', els => els.map(el => el.textContent)), ['System Design', 'Other'])
   await choose('System Design')
-  await page.click('.op-task-detail[aria-label$="System Design"]')
+  assert.equal(await page.$('.op-tasks .op-task-detail'), null)
+  await page.click('.op-plan-actions .mod-cta')
+  await page.waitForSelector('[data-op-focus="now-task"]')
+  await page.click('[data-op-focus="now-task"]')
   await page.waitForSelector('.op-path-result')
   assert.deepEqual(await page.$$eval('.op-path-result', els => els.map(el => el.dataset.path)), ['System Design/Cache.md'])
   await page.type('.prompt-input', 'Other')

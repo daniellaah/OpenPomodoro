@@ -17,14 +17,14 @@ export const CATEGORIES: Record<RecordKind, { name: string; icons: string[] }> =
 }
 export const GAP_ICONS = ['circle-dashed', 'circle']
 
-export const RECORD_TYPES: { id: string; name: string; icons: string[]; offered?: boolean; quick?: boolean }[] = [
-  { id: 'meal', quick: true, name: t('Meal', '吃饭'), icons: ['utensils'] },
-  { id: 'poop', quick: true, name: t('Poop', '如厕'), icons: ['toilet', 'bath'] },
-  { id: 'rest', quick: true, name: t('Rest', '小憩'), icons: ['eye-closed', 'eye-off'] },
-  { id: 'distracted', quick: true, name: t('Distracted', '分心'), icons: ['smartphone'] },
+export const RECORD_TYPES: { id: string; name: string; icons: string[]; offered?: boolean }[] = [
+  { id: 'meal', name: t('Meal', '吃饭'), icons: ['utensils'] },
+  { id: 'poop', name: t('Poop', '如厕'), icons: ['toilet', 'bath'] },
+  { id: 'rest', name: t('Rest', '小憩'), icons: ['eye-closed', 'eye-off'] },
+  { id: 'distracted', name: t('Distracted', '分心'), icons: ['smartphone'] },
   { id: 'walk', name: t('Walk', '散步'), icons: ['footprints'] },
   { id: 'exercise', name: t('Exercise', '运动'), icons: ['dumbbell'] },
-  { id: 'wash-up', quick: true, name: t('Wash up', '洗漱'), icons: ['droplets'] },
+  { id: 'wash-up', name: t('Wash up', '洗漱'), icons: ['droplets'] },
   { id: 'shower', name: t('Shower', '淋浴'), icons: ['shower-head', 'droplet'] },
   { id: 'sleep', name: t('Sleep', '睡眠'), icons: ['moon'] },
   { id: 'nap', name: t('Nap', '午睡'), icons: ['bed-double', 'bed'] },
@@ -45,7 +45,6 @@ export const RECORD_TYPES: { id: string; name: string; icons: string[]; offered?
   { id: 'other', name: CATEGORIES.other.name, icons: CATEGORIES.other.icons },
 ]
 
-export const QUICK_TYPES = RECORD_TYPES.filter(type => type.quick && type.offered !== false).map(type => type.id)
 
 const byId = new Map(RECORD_TYPES.map(type => [type.id, type]))
 

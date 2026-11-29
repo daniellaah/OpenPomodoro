@@ -39,21 +39,21 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
   const tip = frame.createDiv({ cls: 'op-curve-tooltip', attr: { 'aria-hidden': 'true' } })
   tip.hidden = true
   const tipTime = tip.createEl('strong', { cls: 'op-tip-time' })
+  const tipContext = tip.createDiv({ cls: 'op-tip-context' })
+  const tipStats = tip.createDiv()
   const metric = (name: string, cls: string) => {
-    const row = tip.createDiv({ cls: 'op-tip-metric ' + cls })
+    const row = tipStats.createDiv({ cls: 'op-tip-metric ' + cls })
     row.createSpan({ text: name })
     return { row, value: row.createEl('strong') }
   }
   const currentMetric = metric(initialTime === null ? t('Focus', '专注') : t('Today', '今天'), 'op-tip-focus')
   const bestMetric = metric(t('Personal best', '历史最佳'), 'op-tip-best')
   bestMetric.row.hidden = !best
-  const tipDelta = tip.createDiv({ cls: 'op-tip-delta' })
-  const readout = parent.createDiv({ cls: 'op-chart-readout', attr: { id: crypto.randomUUID(), role: 'status' } })
+  const tipDelta = tipStats.createDiv({ cls: 'op-tip-delta' })
+  const rowStatus = parent.createDiv({ cls: 'op-sr-only', attr: { role: 'status' } })
   svg.setAttribute('aria-keyshortcuts', 'ArrowLeft ArrowRight ArrowUp ArrowDown Home End Enter')
   const hint = t('Use ← → to explore. Click or press Enter to locate a time span.', '用 ← → 浏览，点击或按 Enter 定位到对应时段。')
   svg.setAttribute('aria-description', hint)
-  const context = readout.createSpan({ text: hint })
-  const spokenStats = readout.createSpan({ cls: 'op-sr-only' })
   const ceiling = Math.max(HOUR, Math.ceil(Math.max(total, goal, bestTotal) / HOUR) * HOUR)
   let width = 0
   const x = (stamp: number) => left + (width - 8 - left) * Math.min(1, Math.max(0, (stamp - begin) / (end - begin)))
@@ -61,6 +61,14 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
   const links: LinkedRow[] = []
   let active: LinkedRow | undefined
   let pointVisible = false
+  const showTip = (time: string, label: string, px: number) => {
+    tipTime.setText(time)
+    tipContext.setText(label)
+    tipContext.hidden = !label
+    tip.style.setProperty('--op-cursor-x', px / width * 100 + '%')
+    tip.toggleClass('op-tip-right', px < width / 2)
+    tip.hidden = false
+  }
   const highlight = (link?: LinkedRow) => {
     if (active !== link) {
       active?.row?.removeClass('op-record-preview')
@@ -80,10 +88,9 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
     const elapsed = now === null || stamp <= now
     const match = elapsed && stamp < end ? links.find(link => stamp >= link.start && stamp < link.end) : undefined
     highlight(match)
-    if (match) values.push(match.label)
-    else if (!elapsed && stamp < end) values.push(t('Upcoming', '尚未开始'))
+    const label = match?.label ?? (!elapsed && stamp < end ? t('Upcoming', '尚未开始') : '')
+    if (label) values.push(label)
     svg.classList.toggle('op-curve-locatable', !!match)
-    const inspection = values.join(' · ')
     const px = x(stamp)
     const current = at(focus, stamp)
     guide.setAttribute('visibility', 'visible')
@@ -92,10 +99,9 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
     marker.setAttribute('visibility', elapsed ? 'visible' : 'hidden')
     marker.setAttribute('cx', String(px))
     marker.setAttribute('cy', String(y(current)))
-    tip.hidden = false
-    tipTime.setText(timeLabel)
-    tip.style.setProperty('--op-cursor-x', px / width * 100 + '%')
-    tip.toggleClass('op-tip-right', px < width / 2)
+    tipStats.hidden = false
+    showTip(timeLabel, label, px)
+    if (rowStatus.textContent) rowStatus.empty()
     currentMetric.value.setText(elapsed ? minutesText(current) : '—')
     if (elapsed) values.push(t('Cumulative focus ', '累计专注 ') + minutesText(current))
     tipDelta.hidden = !best || !elapsed
@@ -115,9 +121,6 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
     const text = values.join(' · ')
     svg.setAttribute('aria-valuenow', String(Math.floor((stamp - begin) / MINUTE)))
     svg.setAttribute('aria-valuetext', text)
-    if (context.textContent !== inspection) context.setText(inspection)
-    const stats = text.slice(inspection.length)
-    if (spokenStats.textContent !== stats) spokenStats.setText(stats)
   }
   let cursor = Math.min(now ?? end, end)
   const hidePoint = () => {
@@ -127,13 +130,15 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
     guide.setAttribute('visibility', 'hidden')
     bestMarker.setAttribute('visibility', 'hidden')
     marker.setAttribute('visibility', 'hidden')
-    spokenStats.empty()
   }
   const showRow = (link: LinkedRow) => {
     hidePoint()
     highlight(link)
-    const text = wallClock(link.start, settings) + '–' + wallClock(link.end, settings) + ' · ' + link.label
-    if (context.textContent !== text) context.setText(text)
+    const range = dayClock(link.start, day, settings) + '–' + dayClock(link.end, day, settings)
+    tipStats.hidden = true
+    showTip(range, link.label, x((link.start + link.end) / 2))
+    const text = range + ' · ' + link.label
+    if (rowStatus.textContent !== text) rowStatus.setText(text)
   }
   const restoreFocus = (focused: Element | null) => {
     if (focused === svg) { show(cursor); return }
@@ -141,7 +146,7 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
     if (link) { showRow(link); return }
     hidePoint()
     highlight()
-    context.setText(hint)
+    rowStatus.empty()
   }
   const locate = () => {
     if (!active) return

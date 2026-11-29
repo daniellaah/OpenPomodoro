@@ -70,7 +70,7 @@ export class TaskPathPicker extends SuggestModal<TAbstractFile> {
         : textButton(trail, name, () => this.navigate(path))
       el.title = path
     }
-    crumb(this.root, this.root === '/' ? displayCategory({ folder: '/' }) : this.root)
+    crumb(this.root, displayCategory({ folder: this.root }))
     let path = this.root === '/' ? '' : this.root
     for (const part of this.current.slice(path.length).split('/').filter(Boolean)) {
       path = path ? path + '/' + part : part
