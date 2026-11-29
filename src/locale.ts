@@ -6,6 +6,7 @@ export const t = (english: string, chineseText: string) => chinese ? chineseText
 
 /** Model errors are stable English so stored data and tests are independent of the UI language. */
 const errors: Record<string, string> = {
+  'This plan day is locked.': '当天计划已截止，记录已锁定。',
   'This record changed. Reopen the editor.': '这条记录已更改，请重新打开编辑器。',
   'The plan changed. Reload the draft.': '计划已变化，请重新载入草稿。',
   'Choose unique modules and valid minute targets.': '每个模块只能添加一次，请检查目标分钟。',

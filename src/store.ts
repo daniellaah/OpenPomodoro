@@ -4,11 +4,11 @@ import { advance, readPlan, reduce, type Action, type Plan } from './model.ts'
 export class PlanStore {
   private tail: Promise<unknown> = Promise.resolve()
   private current: Plan
-  private readonly save: (state: Plan) => Promise<void>
+  private readonly save: (state: Plan, previous: Plan) => Promise<void>
   private readonly onUpdate: (state: Plan) => void
   private readonly clock: () => number
 
-  constructor(state: Plan, save: (state: Plan) => Promise<void>, onUpdate: (state: Plan) => void, clock: () => number = Date.now) {
+  constructor(state: Plan, save: (state: Plan, previous: Plan) => Promise<void>, onUpdate: (state: Plan) => void, clock: () => number = Date.now) {
     this.current = state
     this.save = save
     this.onUpdate = onUpdate
@@ -19,7 +19,7 @@ export class PlanStore {
     return this.current
   }
 
-  static restore(value: unknown, save: (state: Plan) => Promise<void>, onUpdate: (state: Plan) => void, clock: () => number = Date.now): PlanStore {
+  static restore(value: unknown, save: (state: Plan, previous: Plan) => Promise<void>, onUpdate: (state: Plan) => void, clock: () => number = Date.now): PlanStore {
     return new PlanStore(readPlan(value), save, onUpdate, clock)
   }
 
@@ -44,6 +44,10 @@ export class PlanStore {
     })
   }
 
+  reload(load: () => Promise<Plan>): Promise<void> {
+    return this.queue(async () => this.publish(await load(), false))
+  }
+
   private queue(step: () => Promise<void>): Promise<void> {
     const pending = this.tail.then(step)
     this.tail = pending.catch(() => undefined)
@@ -51,7 +55,7 @@ export class PlanStore {
   }
 
   private async publish(state: Plan, write: boolean): Promise<void> {
-    if (write) await this.save(state)
+    if (write) await this.save(state, this.current)
     this.current = state
     this.onUpdate(state)
   }

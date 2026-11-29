@@ -2,8 +2,9 @@ import { CATEGORIES } from './catalog.ts'
 import { NoteIndex } from './note-index.ts'
 import { errorText, t } from './locale.ts'
 import { Notice, Plugin, type TAbstractFile, TFile, TFolder } from 'obsidian'
+import { DeviceTimerStorage } from './device-timer.ts'
 import { PlanStore } from './store.ts'
-import { dailyPlan, dayDeadline, availableFocusMinutes, planBasis, advance, phase, workDay, type Action } from './model.ts'
+import { dailyPlan, dayDeadline, availableFocusMinutes, planBasis, advance, phase, activePlanDay, dayLocked, type Action } from './model.ts'
 import { SettingsTab } from './settings.ts'
 import { clockText, drawIcon, overText } from './ui.ts'
 import { PlannerView, VIEW_TYPE } from './view.ts'
@@ -24,6 +25,12 @@ export default class OpenPomodoro extends Plugin {
 
   readonly notes = new NoteIndex(() => this.app.vault.getMarkdownFiles())
 
+  private readonly persistence = new DeviceTimerStorage(
+    () => this.app.loadLocalStorage('open-pomodoro:device-timer'),
+    value => this.app.saveLocalStorage('open-pomodoro:device-timer', value),
+    value => this.saveData(value),
+  )
+
   private async loadPlan(retry: boolean) {
     try {
       const data: unknown = await this.loadData()
@@ -32,7 +39,7 @@ export default class OpenPomodoro extends Plugin {
         throw new Error('OpenPomodoro could not read data.json. Keep a copy before restoring it.')
       }
       this.loadError = ''
-      this.store = PlanStore.restore(data, value => this.saveData(value), () => this.renderViews())
+      this.store = new PlanStore(await this.persistence.load(data, true), (next, previous) => this.persistence.save(next, previous), () => this.renderViews())
     } catch (error) {
       this.loadError = error instanceof Error ? errorText(error.message) : 'OpenPomodoro data could not be loaded.'
     }
@@ -88,7 +95,11 @@ export default class OpenPomodoro extends Plugin {
   async onExternalSettingsChange() {
     if (!this.store) return
     try {
-      await this.store.replace(await this.loadData())
+      await this.store.reload(async () => {
+        const raw = await this.loadData()
+        if (raw == null) throw new Error('OpenPomodoro could not reload data.json. Your current plan is still open.')
+        return this.persistence.load(raw)
+      })
       this.tick()
     } catch (error) {
       new Notice(error instanceof Error ? errorText(error.message) : 'OpenPomodoro could not read the changed data.')
@@ -101,7 +112,7 @@ export default class OpenPomodoro extends Plugin {
       const state = this.store?.state
       if (!state) return false
       const now = Date.now()
-      const day = workDay(now, state.settings)
+      const day = activePlanDay(state, now)
       const cutoff = dayDeadline(state, day)
       return focus ? availableFocusMinutes(cutoff, now).length > 0 : now < (cutoff ?? Infinity)
     }
@@ -172,7 +183,7 @@ export default class OpenPomodoro extends Plugin {
   private async planNote(file: TAbstractFile) {
     const state = this.store?.state
     if (!state || !this.linkable(file)) return
-    const day = workDay(Date.now(), state.settings)
+    const day = activePlanDay(state, Date.now())
     const folder = file instanceof TFolder ? file.path : file.parent?.path ?? null
     const note = file instanceof TFile ? file.path : null
     const rows = dailyPlan(state, day)
@@ -221,12 +232,12 @@ export default class OpenPomodoro extends Plugin {
     if (!state) return
     const current = phase(state, now)
     const timer = state.timer
-    const key = current.name + ':' + (timer?.id ?? '')
-    const day = workDay(now, state.settings)
+    const key = current.name + ':' + (timer?.id ?? '') + (dayLocked(state, activePlanDay(state, now), now) ? ':locked' : '')
+    const day = activePlanDay(state, now)
     if (day !== this.shownDay || key !== this.shownPhase) {
       // Announce a deadline only when it was seen to pass, not one found already over on opening the vault.
       if (timer && this.shownPhase === timer.kind + ':' + timer.id) {
-        if (current.name === 'overtime') this.notify(t('Time’s up', '专注时间到'), current.timer.title)
+        if (current.name === 'overtime') this.notify(t('Time’s up', '专注时间到'), current.timer.activityName || current.timer.title)
         if (current.name === 'break-overtime') this.notify(t('Break is over', '休息已结束'), t('Ready for the next pomodoro?', '可以开始下一个番茄了。'))
       }
       this.shownDay = day
@@ -255,7 +266,7 @@ export default class OpenPomodoro extends Plugin {
     if (current.name !== 'idle') {
       const over = current.name === 'overtime' || current.name === 'break-overtime'
       text = over ? overText(now - current.endsAt) : clockText(current.endsAt - now)
-      label = (current.timer.kind === 'focus' ? current.timer.title : t('Break', '休息')) + (over ? t(' · overtime', ' · 超时') : '')
+      label = (current.timer.kind === 'focus' ? current.timer.activityName || current.timer.title : t('Break', '休息')) + (over ? t(' · overtime', ' · 超时') : '')
     }
     if (this.statusText.textContent !== text) this.statusText.setText(text)
     if (this.status.getAttribute('aria-label') !== label) this.status.setAttribute('aria-label', label)

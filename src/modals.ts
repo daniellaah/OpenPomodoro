@@ -1,12 +1,13 @@
+import { TaskPathPicker } from './task-path-picker.ts'
 import type { NoteIndex } from './note-index.ts'
 import { errorText, t } from './locale.ts'
 import { type App, FuzzySuggestModal, Modal, Setting, SuggestModal } from 'obsidian'
 import {
-  MINUTE, TITLE_LIMIT, localDateTime, workDay, parseLocalDateTime, shiftDay, wallClock,
+  MINUTE, NOTES_LIMIT, TITLE_LIMIT, localDateTime, recordDay, parseLocalDateTime, shiftDay, wallClock,
   type Plan, type RecordInput, type RecordKind, type Settings, type Task, type TimeRecord,
 } from './model.ts'
 import { recordFields } from './record-fields.ts'
-import { displayCategory, inFlight, minutesText } from './ui.ts'
+import { displayCategory, inFlight, intervalText } from './ui.ts'
 
 /** Keep the vault's native searchable list and keyboard controls beside the row that opened it. */
 export function openPlanPicker(picker: Modal, anchor?: HTMLElement) {
@@ -30,29 +31,44 @@ export function openPlanPicker(picker: Modal, anchor?: HTMLElement) {
 }
 
 export class CategoryPicker extends FuzzySuggestModal<string> {
-  constructor(app: App, private choose: (folder: string | null) => void, private dismissed: () => void, private excluded: (string | null)[] = []) {
+  constructor(app: App, private choose: (folder: string) => void, private dismissed: () => void, private excluded: (string | null)[] = []) {
     super(app)
     this.setPlaceholder(t('Choose a category · search vault folders', '选择大类 · 搜索仓库目录'))
   }
 
   getItems() {
-    return ['', ...this.app.vault.getAllFolders(true).map(folder => folder.path).sort((a, b) => a.localeCompare(b))].filter(path => !this.excluded.includes(path || null))
+    return this.app.vault.getAllFolders(true).map(folder => folder.path).filter(path => !this.excluded.includes(path)).sort((a, b) => a.localeCompare(b))
   }
 
-  getItemText(path: string) { return path === '/' ? t('Vault root (/)', '仓库根目录（/）') : path || t('Other', '其他') }
+  getItemText(path: string) { return path === '/' ? t('Vault root (/)', '仓库根目录（/）') : path }
   renderSuggestion(match: { item: string }, el: HTMLElement) {
     const path = match.item
     const parts = path.split('/')
     el.createSpan({ text: path && path !== '/' ? parts.pop() : this.getItemText(path) })
     if (parts.length && parts.join('/')) el.createDiv({ cls: 'op-hint', text: parts.join('/') })
   }
-  onChooseItem(path: string) { this.choose(path || null) }
+  onChooseItem(path: string) { this.choose(path) }
   onClose() { super.onClose(); this.dismissed() }
 }
 
 type DetailChoice = { label: string; title?: string; note?: string | null }
 
-export class DetailPicker extends SuggestModal<DetailChoice> {
+function detailActions(task: Task, title: string) {
+  const options: DetailChoice[] = [{ label: title ? t('Use task “', '使用任务文字「') + title + t('”', '」') : task.title ? t('Clear task title', '清除任务标题') : t('Leave task empty', '暂不填写具体任务'), title }]
+  if (task.note) options.push({ label: t('Unlink note · ', '取消关联笔记 · ') + task.note, note: null })
+  return options
+}
+
+export function createDetailPicker(app: App, task: Task, notes: NoteIndex, choose: (detail: DetailChoice) => void) {
+  if (!task.folder) return new DetailPicker(app, task, notes, choose)
+  const picker = new TaskPathPicker(app, task.folder, note => choose({ label: note, note }), {
+    actions: query => detailActions(task, query).map(detail => ({ label: detail.label, run: () => choose(detail) })),
+  })
+  picker.inputEl.maxLength = TITLE_LIMIT
+  return picker
+}
+
+class DetailPicker extends SuggestModal<DetailChoice> {
   private readonly task: Task
 
   constructor(app: App, task: Task, private readonly notes: NoteIndex, private choose: (detail: DetailChoice) => void) {
@@ -70,8 +86,7 @@ export class DetailPicker extends SuggestModal<DetailChoice> {
 
   getSuggestions(query: string): DetailChoice[] {
     const title = query.trim()
-    const options: DetailChoice[] = [{ label: title ? t('Use task “', '使用任务文字「') + title + t('”', '」') : this.task.title ? t('Clear task title', '清除任务标题') : t('Leave task empty', '暂不填写具体任务'), title }]
-    if (this.task.note) options.push({ label: t('Unlink note · ', '取消关联笔记 · ') + this.task.note, note: null })
+    const options = detailActions(this.task, title)
     for (const path of this.notes.find(this.task.folder, title, this.limit - options.length)) {
       options.push({ label: path, note: path })
     }
@@ -83,10 +98,7 @@ export class DetailPicker extends SuggestModal<DetailChoice> {
 }
 
 function recordRange(start: number, end: number, settings: Settings) {
-  const first = workDay(start, settings), last = workDay(end - 1, settings)
-  const dates = first === last ? first : first + ' → ' + last
   return localDateTime(start, settings).replace('T', ' ') + ' – ' + localDateTime(end, settings).replace('T', ' ')
-    + ' · ' + t('Planner days: ', '所属计划日：') + dates
 }
 
 export function describeSettings(root: HTMLElement) {
@@ -127,33 +139,33 @@ function footer(modal: Pick<Modal, 'contentEl' | 'close'>, main: string, save: (
   submit.addEventListener('click', () => guard(submit, save))
   // Enter in a field saves, as in a form.
   modal.contentEl.addEventListener('keydown', event => {
-    if (event.key !== 'Enter' || event.isComposing || !(event.target instanceof HTMLInputElement)) return
+    if (event.key !== 'Enter' || event.isComposing || !(event.target instanceof HTMLInputElement) || event.target.type === 'radio') return
     event.preventDefault()
     guard(submit, save)
   })
 }
 
-/** Ask for a line of text; resolves with it, or null when the modal is dismissed. */
-export function askText(app: App, options: { title: string; placeholder: string; action: string }): Promise<string | null> {
+export function askOffPlanFocus(app: App): Promise<{ activityName: string; title: string } | null> {
   return new Promise(resolve => {
     const modal = new Modal(app)
-    let value = '', answer: string | null = null
-    modal.setTitle(options.title)
+    let answer: { activityName: string; title: string } | null = null
+    modal.setTitle(t('Off-plan focus', '计划外专注'))
     modal.contentEl.addClass('op-form')
-    const field = modal.contentEl.createEl('input', { cls: 'op-form-wide', attr: { type: 'text', placeholder: options.placeholder, 'aria-label': options.title, maxlength: String(TITLE_LIMIT) } })
-    field.value = value
-    field.addEventListener('input', () => { value = field.value })
-    footer(modal, options.action, async () => {
-      if (!value.trim()) {
-        field.focus()
-        throw new Error(t('Enter a few words first.', '请先填写专注内容。'))
+    const field = (label: string, limit: number) => new Setting(modal.contentEl).setName(label).controlEl
+      .createEl('input', { cls: 'op-form-wide', attr: { type: 'text', 'aria-label': label, maxlength: String(limit) } })
+    const category = field(t('Focus category', '专注类别'), NOTES_LIMIT)
+    const task = field(t('Task (optional)', '具体任务（选填）'), TITLE_LIMIT)
+    footer(modal, t('Start', '开始'), async () => {
+      if (!category.value.trim()) {
+        category.focus()
+        throw new Error(t('Enter a focus category.', '请填写专注类别。'))
       }
-      answer = value.trim()
+      answer = { activityName: category.value.trim(), title: task.value.trim() }
       modal.close()
     })
     modal.onClose = () => resolve(answer)
     modal.open()
-    field.win.requestAnimationFrame(() => field.focus())
+    category.win.requestAnimationFrame(() => category.focus())
   })
 }
 
@@ -185,12 +197,15 @@ export function addSleep(app: App, day: string, settings: Settings, save: (start
   const modal = new Modal(app)
   modal.setTitle(t('Sleep', '睡眠'))
   modal.contentEl.addClass('op-form')
-  const bedtime = new Setting(modal.contentEl).setName(t('Fell asleep', '入睡'))
-  const date = bedtime.controlEl.createEl('input', { type: 'date', attr: { 'aria-label': t('Bedtime date', '入睡日期'), max: day } })
+  const times = modal.contentEl.createDiv({ cls: 'op-sleep-times' })
+  times.createEl('label', { text: t('Fell asleep', '入睡'), attr: { for: 'op-sleep-start' } })
+  const date = times.createEl('input', { type: 'date', attr: { 'aria-label': t('Bedtime date', '入睡日期'), max: day } })
   date.value = shiftDay(day, -1)
-  const start = bedtime.controlEl.createEl('input', { type: 'time', attr: { 'aria-label': t('Bedtime', '入睡时间') } })
-  const wake = new Setting(modal.contentEl).setName(t('Woke up', '醒来')).setDesc(day)
-  const end = wake.controlEl.createEl('input', { type: 'time', attr: { 'aria-label': t('Wake time', '起床时间') } })
+  const start = times.createEl('input', { type: 'time', attr: { id: 'op-sleep-start', 'aria-label': t('Bedtime', '入睡时间') } })
+  times.createEl('label', { text: t('Woke up', '醒来'), attr: { for: 'op-sleep-end' } })
+  const wakeDate = times.createEl('input', { type: 'date', attr: { 'aria-label': t('Wake date', '起床日期'), readonly: '', tabindex: '-1' } })
+  wakeDate.value = day
+  const end = times.createEl('input', { type: 'time', attr: { id: 'op-sleep-end', 'aria-label': t('Wake time', '起床时间') } })
   footer(modal, t('Save sleep', '保存睡眠'), async () => {
     for (const field of [date, start, end]) {
       field.required = true
@@ -208,22 +223,21 @@ export function addSleep(app: App, day: string, settings: Settings, save: (start
 /** One form for every record: when and how long, what kind of time, what was done, words about it. */
 export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
   state: Plan; record?: TimeRecord; draft: { start: number; end: number; kind: RecordKind }
-  mergeActions?: (parent: HTMLElement, range: { start: number; end: number }) => void
+  isGap: boolean
   save: (input: RecordInput) => Promise<void>; remove?: () => Promise<void>; close: () => void
 }) {
-  const { state, record, draft, mergeActions } = options
+  const { state, record, draft, isGap } = options
   const settings: Settings = state.settings
-  contentEl.createEl('h3', { text: record ? t('Edit record', '编辑记录') : mergeActions ? t('Custom entry', '自定义补录') : t('Add record', '补录记录') })
-  contentEl.addClass('op-form')
+  const header = contentEl.createDiv({ cls: 'op-record-form-header' })
+  header.createEl('h3', { text: record ? t('Edit record', '编辑记录') : isGap ? t('Custom entry', '自定义补录') : t('Add record', '补录记录') })
+  contentEl.addClass('op-form', 'op-record-form')
   const initial = record ?? draft
   let start = initial.start, end = initial.end
-  if (mergeActions) contentEl.createSpan({ cls: 'op-gap-range', text: wallClock(start, settings) + '–' +
-    wallClock(end, settings) + ' · ' + minutesText(end - start) })
   const times: Record<TimeField, string> = {
-    length: String(Math.round((end - start) / MINUTE)), start: localDateTime(start, settings), end: localDateTime(end, settings),
+    length: intervalText(start, end, true), start: localDateTime(start, settings), end: localDateTime(end, settings),
   }
   // Keep the last two edited fields and derive the third using elapsed minutes.
-  const hasRange = !!record || !!mergeActions
+  const hasRange = !!record || isGap
   let held: TimeField[] = hasRange ? ['end', 'start'] : ['start', 'length']
   const fields = {} as Record<TimeField, HTMLInputElement>
   const resolveTimes = () => {
@@ -236,7 +250,7 @@ export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
       else start = end - minutes * MINUTE
     }
     if (end <= start) throw new Error('The end time must be after the start time.')
-    if (mergeActions && (start < draft.start || end > draft.end)) throw new Error(t('Keep the entry within the selected gap.', '请将起止时间设在所选空档内。'))
+    if (isGap && (start < draft.start || end > draft.end)) throw new Error(t('Keep the entry within the selected gap', '请将起止时间设在所选空档内') + ' (' + wallClock(draft.start, settings) + '–' + wallClock(draft.end, settings) + ')')
   }
   const feedback = {} as Record<TimeField, HTMLElement>
   const showError = (field: TimeField, message: string) => {
@@ -251,18 +265,18 @@ export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
     for (const name of ['length', 'start', 'end'] as const) showError(name, '')
     try {
       resolveTimes()
-      times[free] = free === 'length' ? String((end - start) / MINUTE) : localDateTime(free === 'start' ? start : end, settings)
+      times[free] = free === 'length' ? intervalText(start, end, true) : localDateTime(free === 'start' ? start : end, settings)
     } catch (error) {
       showError(field, error instanceof Error ? error.message : String(error))
-      if (merges) merges.hidden = true
       return
     }
-    refreshMerges()
     fields[free].value = times[free]
-    derived.setText(t('Calculated field: ', '自动计算：') + fieldNames[free] + ' · ' + recordRange(start, end, settings))
   }
 
-  const time = new Setting(contentEl).setName(t('Duration', '时长')).setClass('op-form-time')
+  const timeRow = contentEl.createDiv({ cls: 'op-form-line' })
+  timeRow.createSpan({ cls: 'op-line-label', text: t('Time', '时间') })
+  const timeGrid = timeRow.createDiv({ cls: 'op-record-times' })
+  const time = new Setting(timeGrid).setName(t('Duration', '时长')).setClass('op-form-time')
   time.addText(text => {
     fields.length = text.inputEl
     text.inputEl.inputMode = 'numeric'
@@ -272,37 +286,20 @@ export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
   time.controlEl.createSpan({ text: t('min', '分钟'), cls: 'op-form-unit' })
   for (const field of ['start', 'end'] as const) {
     const label = field === 'start' ? t('Start time', '开始时间') : t('End time', '结束时间')
-    new Setting(contentEl).setName(label).addText(text => {
+    if (field === 'end') timeGrid.createSpan({ cls: 'op-time-arrow', text: '→', attr: { 'aria-hidden': 'true' } })
+    new Setting(timeGrid).setName(label).addText(text => {
       fields[field] = text.inputEl
       text.inputEl.type = 'datetime-local'
+      text.inputEl.title = t('Time zone · ', '时区 · ') + (settings.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone)
       text.inputEl.setAttribute('aria-label', label)
       text.setValue(times[field]).onChange(value => setTime(field, value))
     })
   }
-  time.setDesc(t('Dates and times are in ', '日期与时间按此时区显示：') + (settings.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone) + '.')
-
-  const fieldNames = { start: t('Start time', '开始时间'), end: t('End time', '结束时间'), length: t('Duration', '时长') }
-  const derived = contentEl.createEl('p', { cls: 'op-hint', text: t('Calculated field: ', '自动计算：') + fieldNames[hasRange ? 'length' : 'end'] + ' · ' + recordRange(start, end, settings) })
   for (const key of ['start', 'end', 'length'] as const) {
     const container = fields[key].closest('.setting-item')!
     feedback[key] = container.createDiv({ cls: 'op-field-message', attr: { role: 'alert', id: crypto.randomUUID() } })
   }
-  const merges = mergeActions ? contentEl.createDiv({ cls: 'op-gap-merges' }) : undefined
-  let subjectEdited = false
-  const refreshMerges = () => {
-    if (!merges || !mergeActions || subjectEdited) return
-    merges.empty()
-    mergeActions(merges, { start, end })
-    merges.hidden = !merges.childElementCount
-  }
-  refreshMerges()
-  const subjectParent = mergeActions ? contentEl.createDiv() : contentEl
-  if (merges) {
-    // Merging changes an adjacent record and cannot carry separate activity details.
-    const keepDetails = () => { subjectEdited = true; merges.hidden = true }
-    subjectParent.addEventListener('input', keepDetails)
-    subjectParent.addEventListener('change', keepDetails)
-  }
+  const subjectParent = contentEl.createDiv({ cls: 'op-record-details' })
   const subject = recordFields(app, subjectParent, state, record?.kind ?? options.draft.kind, record)
 
   describeSettings(contentEl)
@@ -310,7 +307,7 @@ export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
     const input = fields[key]
     input.setAttribute('aria-describedby', [input.getAttribute('aria-describedby'), feedback[key].id].filter(Boolean).join(' '))
   }
-  footer({ contentEl, close: options.close }, record ? t('Save', '保存') : t('Add record', '补录记录'), async () => {
+  footer({ contentEl, close: options.close }, t('Save', '保存'), async () => {
     try {
       resolveTimes()
     } catch (error) {
@@ -335,14 +332,11 @@ export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
   }, options.remove && { label: t('Delete', '删除'), run: async () => {
     if (!record || !await confirm(app, {
       title: t('Delete this entire record?', '删除整条记录？'),
-      message: recordRange(record.start, record.end, settings) + ' · ' + t('Time will be removed from these totals.', '上述计划日的统计将同步扣除这段时间。'),
+      message: recordRange(record.start, record.end, settings) + ' · ' + t('Plan day ', '所属计划日 ') + recordDay(options.state, record),
       action: t('Delete record', '删除记录'), keep: t('Keep record', '保留记录'),
     })) return
     await options.remove?.()
     options.close()
   } })
-  fields.length.win.requestAnimationFrame(() => {
-    if (!contentEl.isConnected) return
-    fields.length.select()
-  })
+  return fields.length
 }

@@ -57,7 +57,8 @@ export function recordIcons(record: Pick<TimeRecord, 'kind' | 'type'>): string[]
 }
 
 /** What a record is called: its own words, else its type, else its kind. */
-export function recordTitle(record: Pick<TimeRecord, 'kind' | 'type' | 'title'>): string {
+export function recordTitle(record: Pick<TimeRecord, 'kind' | 'type' | 'title' | 'activityName'>): string {
+  if (record.activityName) return record.activityName
   if (record.title) return record.title
   return typeName(record.type) || CATEGORIES[record.kind].name
 }

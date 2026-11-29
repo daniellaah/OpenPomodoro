@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { DeviceTimerStorage } from '../src/device-timer.ts'
+import { emptyPlan, type Plan, type BreakTimer } from '../src/model.ts'
+
+const timer: BreakTimer = { id: 'device-break', kind: 'break', startedAt: 60000, planned: 5 }
+
+function device(initial = emptyPlan()) {
+  let disk = initial
+  let local: Parameters<ConstructorParameters<typeof DeviceTimerStorage>[1]>[0] | null = null
+  let interrupt = false
+  let writes = 0
+  const adapter = new DeviceTimerStorage(() => local, value => {
+    if (interrupt && !value.pending) throw Error('interrupted')
+    local = structuredClone(value)
+  }, async state => { disk = structuredClone(state); writes++ })
+  return {adapter, get disk() { return disk }, get writes() { return writes }, interrupt() { interrupt = true }, resume() { interrupt = false }}
+}
+
+test('timer-only transitions stay on the originating device across restarts and remote plan updates', async () => {
+  const a = device()
+  const blank = await a.adapter.load(a.disk, true)
+  await a.adapter.save({ ...blank, timer }, blank)
+  assert.equal(a.writes, 0)
+  assert.deepEqual((await a.adapter.load(a.disk, true)).timer, timer)
+  const external = { ...a.disk, goalHoursByDay: { '2026-11-28': 4 } }
+  assert.deepEqual((await a.adapter.load(external)).timer, timer)
+  const b = device(external)
+  assert.equal((await b.adapter.load(b.disk, true)).timer, null)
+})
+
+test('migrates a legacy running timer before sharing, then records it once on settlement', async () => {
+  const a = device({ ...emptyPlan(), timer })
+  const before = await a.adapter.load(a.disk, true)
+  assert.deepEqual(before.timer, timer)
+  assert.equal(a.disk.timer, null)
+  const record = { id:timer.id, kind:'break' as const, taskId:null, title:'', type:null, start:60000, end:360000, planned:5 }
+  await a.adapter.save({ ...before, timer:null, records:[record] }, before)
+  assert.equal((await a.adapter.load(a.disk,true)).timer, null)
+  assert.deepEqual(a.disk.records,[record])
+})
+
+test('recover a handoff if interrupted after saving a completed interval to the shared file', async () => {
+  const a = device()
+  const restored = await a.adapter.load(a.disk,true)
+  const before = { ...restored,timer }
+  await a.adapter.save(before,restored)
+  a.interrupt()
+  const next = { ...before, timer:{ ...timer,id:'next' }, records:[{ id:timer.id,kind:'break' as const, taskId:null,title:'',type:null,start:60000,end:360000,planned:5 }] }
+  await assert.rejects(a.adapter.save(next,before),/interrupted/)
+  assert.equal(a.disk.timer,null)
+  assert.equal(a.disk.records.length,1)
+  a.resume()
+  assert.deepEqual((await a.adapter.load(a.disk,true)).timer,next.timer)
+})

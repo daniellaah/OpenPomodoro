@@ -1,10 +1,15 @@
 import { t } from './locale.ts'
 import { getIcon, setTooltip } from 'obsidian'
-import { MINUTE, categoryName, specificTask, type Task } from './model.ts'
+import { MINUTE, localDateTime, shiftDay, wallClock, type Settings, floorMinute, categoryName, specificTask, type Task } from './model.ts'
 
 export function displayCategory(task: Pick<Task, 'folder'>) {
   if (!task.folder) return t('Other', '其他')
   return task.folder === '/' ? t('Vault root', '仓库根目录') : categoryName(task)
+}
+
+export function displayFileTitle(name: string) {
+  const problem = /^LeetCode_0*(\d+)_(.+)$/i.exec(name)
+  return problem ? problem[1] + ' · ' + problem[2].replaceAll('_', ' ') : name
 }
 
 export function displayTask(task: Task) {
@@ -23,10 +28,24 @@ export function overText(ms: number) {
   return '+' + [Math.floor(seconds / 60), seconds % 60].map(value => String(value).padStart(2, '0')).join(':')
 }
 
+export function dayClock(time: number, day: string, settings: Settings) {
+  const date = localDateTime(time, settings).slice(0, 10)
+  const label = date === day ? '' : date === shiftDay(day, 1) ? t('Next day ', '次日 ')
+    : date === shiftDay(day, -1) ? t('Previous day ', '前一日 ') : date + ' '
+  return label + wallClock(time, settings)
+}
+
 export function minutesText(ms: number) {
   const minutes = Math.floor(ms / MINUTE)
   if (minutes < 60) return minutes + t('m', '分')
   return Math.floor(minutes / 60) + t('h', '小时') + (minutes % 60 ? ' ' + minutes % 60 + t('m', '分') : '')
+}
+
+/** Row labels use the two displayed minute boundaries. Reports format their summed elapsed time once. */
+export function intervalText(start: number, end: number, numeric = false) {
+  if (end > start && end - start < MINUTE) return numeric ? '<1' : t('Under 1 min', '不足 1 分钟')
+  const range = floorMinute(end) - floorMinute(start)
+  return numeric ? String(range / MINUTE) : minutesText(range)
 }
 
 /** Draw the first of `names` this Obsidian has. */
@@ -58,6 +77,11 @@ export function iconButton(parent: HTMLElement, icons: string | string[], label:
 /** Keep a control from being pressed twice while its action is saved. */
 export function inFlight(control: HTMLButtonElement, action: () => Promise<unknown>) {
   if (control.disabled) return
+  const doc = control.ownerDocument
+  const wasFocused = doc.activeElement === control
   control.disabled = true
-  void action().finally(() => { control.disabled = false })
+  void action().finally(() => {
+    control.disabled = false
+    if (wasFocused && control.isConnected && doc.activeElement === doc.body) control.focus({ preventScroll: true })
+  })
 }

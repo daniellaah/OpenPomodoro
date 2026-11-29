@@ -61,7 +61,8 @@ export async function openPlanner(page, vault, language, now) {
     if (window.app.vault.adapter.getBasePath() !== vault) throw new Error('Unexpected test vault')
     if (plugins.plugins['open-pomodoro']) await plugins.disablePlugin('open-pomodoro')
     localStorage.setItem('language', language)
-    Date.now = () => now
+    window.plannerTestTime = now
+    Date.now = () => window.plannerTestTime
     await plugins.loadManifests()
     await plugins.enablePlugin('open-pomodoro')
     await plugins.plugins['open-pomodoro'].open()

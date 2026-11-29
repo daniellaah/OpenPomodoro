@@ -1,11 +1,10 @@
 import { describeSettings } from './modals.ts'
 import { errorText, t } from './locale.ts'
-import { type App, Notice, PluginSettingTab, Setting } from 'obsidian'
+import { type App, type DropdownComponent, Notice, PluginSettingTab, Setting } from 'obsidian'
 import type OpenPomodoro from './main.ts'
 import { minutesText } from './ui.ts'
-import { BREAK_OPTIONS, FOCUS_OPTIONS, MINUTE, dailyPlan, dayDeadline, deadlineFromClock, estimatedFinish, isZone, localDateTime, wallClock, workDay, type Settings } from './model.ts'
+import { BREAK_OPTIONS, FOCUS_OPTIONS, MINUTE, dailyPlan, dayDeadline, deadlineFromClock, estimatedFinish, isZone, localDateTime, wallClock, activePlanDay, dayLocked, type Settings } from './model.ts'
 
-const hour = (value: number) => String(value % 24).padStart(2, '0') + ':00'
 const numbered = (values: number[], unit: string) => Object.fromEntries(values.map(value => [String(value), value + ' ' + unit]))
 
 export class SettingsTab extends PluginSettingTab {
@@ -44,64 +43,63 @@ export class SettingsTab extends PluginSettingTab {
     }
     // A refused change puts the form back on what is saved.
     const locked = !!this.plugin.store?.state.timer
-    const set = async (change: Partial<Settings>) => {
-      const saved = await this.plugin.act({ type: 'settings', value: change })
-      if (!saved) this.display()
-      return saved
+    const set = (change: Partial<Settings>) => this.plugin.act({ type: 'settings', value: change })
+    const numberSetting = (dropdown: DropdownComponent, key: 'focusMinutes' | 'shortBreak' | 'longBreak' | 'longBreakEvery' | 'goalHours') => {
+      dropdown.setValue(String(settings[key])).onChange(async value => {
+        if (!await set({ [key]: Number(value) }) && dropdown.getValue() === value) {
+          dropdown.setValue(String(this.plugin.store!.state.settings[key]))
+        }
+      })
     }
     const minutes = (name: string, description: string, key: 'focusMinutes' | 'shortBreak' | 'longBreak', values: number[]) =>
-      new Setting(containerEl).setName(name).setDesc(description).addDropdown(dropdown => dropdown
-        .addOptions(numbered(values, t('minutes', '分钟'))).setValue(String(settings[key])).onChange(value => set({ [key]: Number(value) })))
+      new Setting(containerEl).setName(name).setDesc(description).addDropdown(dropdown =>
+        numberSetting(dropdown.addOptions(numbered(values, t('minutes', '分钟'))), key))
 
     new Setting(containerEl).setName(t('Timer', '计时器')).setHeading()
     minutes(t('Focus', '专注'), t('The length the dial offers first. Change it for one pomodoro with − and + on the dial.', '默认专注时长。可用表盘的 − 和 ＋ 调整单次时长。'), 'focusMinutes', FOCUS_OPTIONS)
     minutes(t('Short break', '短休息'), t('At the bell, choose how to record overtime before the break starts.', '铃响后先选择如何记录超时，再开始休息。'), 'shortBreak', BREAK_OPTIONS)
     minutes(t('Long break', '长休息'), t('Replaces the short break after several pomodoros in a row.', '连续完成指定数量的番茄后使用长休息。'), 'longBreak', BREAK_OPTIONS)
-    new Setting(containerEl).setName(t('Long break after', '长休息间隔')).setDesc(t('Ten minutes away from focus begin the count again.', '离开专注十分钟后，连续番茄数重新计算。')).addDropdown(dropdown => dropdown
-      .addOptions(numbered([2, 3, 4, 5, 6], t('pomodoros', '个番茄'))).setValue(String(settings.longBreakEvery)).onChange(value => set({ longBreakEvery: Number(value) })))
+    new Setting(containerEl).setName(t('Long break after', '长休息间隔')).setDesc(t('Ten minutes away from focus begin the count again.', '离开专注十分钟后，连续番茄数重新计算。')).addDropdown(dropdown =>
+      numberSetting(dropdown.addOptions(numbered([2, 3, 4, 5, 6], t('pomodoros', '个番茄'))), 'longBreakEvery'))
 
     new Setting(containerEl).setName(t('Day', '计划日')).setHeading()
-    const before = hour((settings.dayStartHour + 23) % 24).replace(':00', ':59')
-    const daySetting = new Setting(containerEl).setName(t('Day starts at', '一天开始于')).setDesc(before + t(' belongs to yesterday; ', ' 属于前一天，') + hour(settings.dayStartHour) + t(' starts today. Time across this boundary is split.', ' 开始新的一天。跨界记录按实际用时拆分。')).addDropdown(dropdown => dropdown
-      .addOptions(Object.fromEntries(Array.from({ length: 13 }, (_, value) => [String(value), hour(value)])))
-      .setDisabled(locked).setValue(String(settings.dayStartHour)).onChange(async value => {
-        const start = Number(value)
-        if (await set({ dayStartHour: start })) this.display()
-      }))
     this.addDeadlineSetting()
-    new Setting(containerEl).setName(t('Daily focus goal', '每日专注目标')).setDesc(t('Drawn on the timeline.', '目标显示在时间线上。')).addDropdown(dropdown => dropdown
-      .addOption('0', t('None', '无')).addOptions(numbered(Array.from({ length: 12 }, (_, index) => index + 1), t('hours', '小时')))
-      .setValue(String(settings.goalHours)).onChange(value => set({ goalHours: Number(value) })))
+    new Setting(containerEl).setName(t('Daily focus goal', '每日专注目标')).setDesc(t('Drawn on the timeline.', '目标显示在时间线上。')).addDropdown(dropdown =>
+      numberSetting(dropdown.addOption('0', t('None', '无')).addOptions(numbered(Array.from({ length: 12 }, (_, index) => index + 1), t('hours', '小时'))), 'goalHours'))
     const zoneSetting = new Setting(containerEl).setName(t('Time zone', '时区')).setDesc(t('Leave empty to use system time, or enter an IANA zone such as America/Los_Angeles.', '留空跟随系统，也可输入时区名称，例如 Asia/Shanghai。'))
     const error = zoneSetting.settingEl.createDiv({ cls: 'op-field-message', attr: { id: crypto.randomUUID(), role: 'alert' } })
     zoneSetting
       .addText(text => {
         text.setDisabled(locked).setPlaceholder(Intl.DateTimeFormat().resolvedOptions().timeZone).setValue(settings.timeZone)
-        text.inputEl.addEventListener('change', () => {
+        text.inputEl.addEventListener('change', async () => {
           const zone = text.getValue().trim()
           const valid = isZone(zone)
           error.setText(valid ? '' : t('Unknown time zone. Try America/Los_Angeles or Asia/Shanghai.', '无法识别时区。可填写 Asia/Shanghai 或 America/Los_Angeles。'))
           text.inputEl.setAttribute('aria-invalid', String(!valid))
           text.inputEl.setAttribute('aria-describedby', zoneSetting.descEl.id + ' ' + error.id)
-          if (valid) void set({ timeZone: zone })
+          if (valid && !await set({ timeZone: zone }) && text.getValue().trim() === zone) text.setValue(this.plugin.store!.state.settings.timeZone)
         })
       })
 
     new Setting(containerEl).setName(t('Notifications', '通知')).setHeading()
     const allowed = 'Notification' in window ? Notification.permission : 'denied'
-    new Setting(containerEl).setName(t('System notifications', '系统通知'))
+    const notificationSetting = new Setting(containerEl).setName(t('System notifications', '系统通知'))
       .setDesc(allowed === 'denied' ? t('Notifications for Obsidian are turned off in the system settings.', '系统设置已关闭 Obsidian 通知。')
         : t('When a pomodoro or a break is over and Obsidian is in the background.', 'Obsidian 在后台时，专注或休息结束会发出通知。'))
       .addToggle(toggle => toggle.setValue(settings.notifications && allowed === 'granted').setDisabled(allowed === 'denied').onChange(async value => {
-        if (value && allowed !== 'granted' && await Notification.requestPermission() !== 'granted') {
+        if (value && Notification.permission !== 'granted' && await Notification.requestPermission() !== 'granted') {
           new Notice(t('System notification permission was not granted.', '尚未获得系统通知权限。'))
-          this.display()
+          toggle.setValue(false)
+          if (Notification.permission === 'denied') {
+            toggle.setDisabled(true)
+            notificationSetting.setDesc(t('Notifications for Obsidian are turned off in the system settings.', '系统设置已关闭 Obsidian 通知。'))
+          }
           return
         }
-        await set({ notifications: value })
+        if (!await set({ notifications: value })) toggle.setValue(this.plugin.store!.state.settings.notifications && Notification.permission === 'granted')
       }))
     const lockHint = t(' End the running timer to change this.', ' 请先结束当前计时再修改。')
-    const controls = [daySetting, zoneSetting].map(setting => ({
+    const controls = [zoneSetting].map(setting => ({
       field: setting.controlEl.querySelector<HTMLInputElement | HTMLSelectElement>('select, input')!,
       text: setting.descEl.createSpan({ text: lockHint }),
     }))
@@ -119,28 +117,36 @@ export class SettingsTab extends PluginSettingTab {
     const setting = new Setting(this.containerEl).setName(t('Today’s deadline', '今日截止时间'))
     setting.controlEl.addClass('op-deadline-controls')
     const clock = setting.controlEl.createEl('input', { type: 'time' })
+    const date = setting.controlEl.createEl('select', { attr: { 'aria-label': t('Deadline day', '截止日期') } })
+    date.createEl('option', { value: 'today', text: t('Same day', '当日') })
+    date.createEl('option', { value: 'next', text: t('Next day', '次日') })
     const save = setting.controlEl.createEl('button', { type: 'button', text: t('Save', '保存') })
     const clear = setting.controlEl.createEl('button', { type: 'button', text: t('Clear', '清除') })
     const preview = setting.descEl.createDiv({ attr: { role: 'status' } })
-    let shownDay = '', savedTime = ''
+    let shownDay = '', savedStamp: number | null = null
     const refresh = () => {
       const state = this.plugin.store!.state
       const now = Date.now()
-      const day = workDay(now, state.settings)
+      const day = activePlanDay(state, now)
       const cutoff = dayDeadline(state, day)
       const stored = cutoff === null ? '' : wallClock(cutoff, state.settings)
-      if (day !== shownDay || stored !== savedTime) clock.value = stored
+      const savedNext = cutoff !== null && localDateTime(cutoff, state.settings).slice(0, 10) > day
+      if (day !== shownDay || cutoff !== savedStamp) {
+        clock.value = stored
+        date.value = savedNext ? 'next' : 'today'
+      }
       shownDay = day
-      savedTime = stored
-      clear.disabled = cutoff === null
-      save.disabled = !clock.value || clock.value === stored
+      savedStamp = cutoff
+      clock.disabled = date.disabled = dayLocked(state, day, now)
+      clear.disabled = clock.disabled || cutoff === null
+      save.disabled = clock.disabled || !clock.value || (clock.value === stored && (date.value === 'next') === savedNext)
       preview.setText(t('Applies to this planner day only.', '仅对当前计划日生效。'))
       if (!clock.value) return
       try {
-        const stamp = deadlineFromClock(day, clock.value, state.settings)
+        const stamp = deadlineFromClock(day, clock.value, state.settings, date.value === 'next')
         const end = estimatedFinish(state, day, dailyPlan(state, day), now)
-        const date = localDateTime(end, state.settings).slice(0, 10)
-        const finish = (date === day ? '' : date + ' ') + wallClock(end, state.settings)
+        const finishDate = localDateTime(end, state.settings).slice(0, 10)
+        const finish = (finishDate === day ? '' : finishDate + ' ') + wallClock(end, state.settings)
         const delta = Math.round((stamp - end) / MINUTE)
         const timing = delta === 0 ? t('On time', '预计准时完成')
           : (delta > 0 ? t('Time to spare · ', '预计提前 ') : t('Over deadline · ', '预计超时 ')) + minutesText(Math.abs(delta) * MINUTE)
@@ -154,10 +160,14 @@ export class SettingsTab extends PluginSettingTab {
       }
     }
     const commit = async (value: string | null) => {
-      await this.plugin.act({ type: 'set-stop', day: shownDay, clock: value })
+      await this.plugin.act({ type: 'set-stop', day: shownDay, clock: value, nextDay: date.value === 'next' })
       refresh()
     }
-    clock.addEventListener('input', refresh)
+    clock.addEventListener('input', () => {
+      date.value = Number(clock.value.slice(0, 2)) < 6 ? 'next' : 'today'
+      refresh()
+    })
+    date.addEventListener('change', refresh)
     clock.addEventListener('keydown', event => {
       if (event.key === 'Enter' && !save.disabled) { event.preventDefault(); save.click() }
     })
