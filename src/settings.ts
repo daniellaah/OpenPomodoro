@@ -1,9 +1,10 @@
 import { folderSearch } from './settings-folder-search.ts'
+import { defaultPlanSetting } from './default-plan-settings.ts'
 import { describeSettings } from './modals.ts'
 import { errorText, t } from './locale.ts'
 import { type App, type DropdownComponent, Notice, PluginSettingTab, Setting } from 'obsidian'
 import type OpenPomodoro from './main.ts'
-import { minutesText } from './ui.ts'
+import { displayCategory, minutesText } from './ui.ts'
 import { BREAK_OPTIONS, FOCUS_OPTIONS, MINUTE, dayDeadline, deadlineFromClock, estimatedFinish, isZone, localDateTime, wallClock, activePlanDay, dayLocked, type Settings } from './model.ts'
 
 const numbered = (values: number[], unit: string) => Object.fromEntries(values.map(value => [String(value), value + ' ' + unit]))
@@ -14,11 +15,13 @@ export class SettingsTab extends PluginSettingTab {
   private lockControls?: (locked: boolean) => void
 
   private refreshDeadline?: () => void
+  private refreshDefaultPlan?: () => void
 
   refreshPlanControls() {
     if (!this.containerEl.isConnected) return
     this.lockControls?.(!!this.plugin.store?.state.timer)
     this.refreshDeadline?.()
+    this.refreshDefaultPlan?.()
   }
 
   constructor(app: App, plugin: OpenPomodoro) {
@@ -29,6 +32,7 @@ export class SettingsTab extends PluginSettingTab {
   display() {
     const { containerEl } = this
     this.refreshDeadline = undefined
+    this.refreshDefaultPlan = undefined
     this.lockControls = undefined
     containerEl.empty()
     containerEl.addClass('op-settings')
@@ -75,7 +79,8 @@ export class SettingsTab extends PluginSettingTab {
       }
     })
     for (const path of settings.moduleFolders) {
-      const row = new Setting(containerEl).setName(path)
+      const row = new Setting(containerEl).setName(displayCategory({ folder: path }))
+      row.nameEl.title = path
       row.settingEl.addClass('op-module-entry')
       if (!this.app.vault.getFolderByPath(path)) row.setDesc(t('Folder missing from this vault', '仓库中找不到此目录'))
       row.addExtraButton(button => button.setIcon('x').setTooltip(t('Remove module · ', '移除模块 · ') + path).onClick(async () => {
@@ -84,6 +89,7 @@ export class SettingsTab extends PluginSettingTab {
       }))
     }
 
+    this.refreshDefaultPlan = defaultPlanSetting(containerEl, this.plugin)
     new Setting(containerEl).setName(t('Timer', '计时器')).setHeading()
     minutes(t('Focus', '专注'), t('The length the dial offers first. Change it for one pomodoro with − and + on the dial.', '默认专注时长。可用表盘的 − 和 ＋ 调整单次时长。'), 'focusMinutes', FOCUS_OPTIONS)
     minutes(t('Short break', '短休息'), t('At the bell, choose how to record overtime before the break starts.', '铃响后先选择如何记录超时，再开始休息。'), 'shortBreak', BREAK_OPTIONS)

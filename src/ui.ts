@@ -12,6 +12,10 @@ export function displayFileTitle(name: string) {
   return problem ? problem[1] + ' · ' + problem[2].replaceAll('_', ' ') : name
 }
 
+export function planTaskLabel(task: Task) {
+  return task.folder ? displayCategory(task) : displayTask(task)
+}
+
 export function displayTask(task: Task) {
   return specificTask(task) || displayCategory(task)
 }

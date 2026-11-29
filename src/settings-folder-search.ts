@@ -3,7 +3,8 @@ import { t } from './locale.ts'
 const byPath = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
 /** Keep the search and its results in the settings window, including detached windows. */
-export function folderSearch(parent: HTMLElement, paths: () => string[], add: (path: string) => Promise<void>) {
+export function folderSearch(parent: HTMLElement, paths: () => string[], add: (path: string) => Promise<void>,
+  label: (path: string) => string = path => path) {
   const box = parent.createDiv({ cls: 'op-folder-search' })
   const prompt = t('Search folders by name or path', '搜索目录名称或路径')
   const listId = crypto.randomUUID()
@@ -56,7 +57,7 @@ export function folderSearch(parent: HTMLElement, paths: () => string[], add: (p
     list.empty()
     active = -1
     matches.forEach((path, i) => {
-      const option = list.createDiv({ text: path, attr: { role: 'option', id: listId + '-' + i, 'aria-selected': 'false' } })
+      const option = list.createDiv({ text: label(path), attr: { role: 'option', id: listId + '-' + i, 'aria-selected': 'false', title: path } })
       option.onmousedown = event => event.preventDefault()
       option.onclick = () => void select(path)
     })
@@ -85,4 +86,5 @@ export function folderSearch(parent: HTMLElement, paths: () => string[], add: (p
       if (matches[active]) void select(matches[active])
     }
   }
+  return input
 }
