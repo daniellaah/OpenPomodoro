@@ -16,6 +16,7 @@ function displayName(file: TAbstractFile) {
 type Options = {
   excluded?: string[]
   folderAction?: string
+  initialQuery?: string
   actions?: (query: string) => { label: string; run: () => void }[]
 }
 
@@ -35,6 +36,7 @@ export class TaskPathPicker extends SuggestModal<TAbstractFile> {
     this.resultContainerEl.before(this.navigation)
     this.setPlaceholder(t('Search by name, problem number or path', '搜任务名、题号或路径'))
     this.emptyStateText = t('No matching folders or files.', '没有匹配的目录或文件。')
+    this.inputEl.value = options.initialQuery ?? ''
     this.renderNavigation()
     const actions = options.actions
     if (actions) {
@@ -50,6 +52,11 @@ export class TaskPathPicker extends SuggestModal<TAbstractFile> {
       this.inputEl.addEventListener('input', update)
       update()
     }
+  }
+
+  onOpen() {
+    super.onOpen()
+    if (this.options.initialQuery) this.inputEl.select()
   }
 
   private navigate(path: string) {

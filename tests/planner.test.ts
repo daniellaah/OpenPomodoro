@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  activePlanDay, dailyPlan, planBasis, planProgress, estimatedFinish, moduleStats, suggestedModule, shiftDay, DEFAULT_SETTINGS, advance, availableFocusMinutes, bestDay, breakAfter, dayStart, emptyPlan, focusByTask, deadlineFromClock, dayDeadline, dayGaps, gaps, phase, readPlan, readSettings, recordsOn,
+  activePlanDay, dailyPlan, planItems, planBasis, planProgress, estimatedFinish, moduleStats, suggestedModule, shiftDay, DEFAULT_SETTINGS, advance, availableFocusMinutes, bestDay, breakAfter, dayStart, emptyPlan, focusByTask, deadlineFromClock, dayDeadline, dayGaps, gaps, phase, readPlan, readSettings, recordsOn,
   focusTypePrefix, isManualRecord, localDateTime, namedFocusKey, parseLocalDateTime, reduce, sleepOn, taskGroup, timeOnDay, totals, wallClock, workDay,
   type Action, type Plan, type RecordInput, type Settings,
 } from '../src/model.ts'
@@ -142,7 +142,7 @@ test('a pomodoro left to run out waits in overtime until its extra time is added
   assert.equal(waiting, renamed)
   assert.equal(phase(waiting, late).name, 'overtime')
   assert.equal(waiting.records.length, 0)
-  assert.throws(() => reduce(waiting, { type: 'add-overtime', id: 'f1', breakId: 'b1' }, start + 25 * minute), /no extra/)
+  assert.deepEqual(spans(reduce(waiting, { type: 'add-overtime', id: 'f1', breakId: 'b1' }, start + 25 * minute)), [['focus', '09:00', '09:25']])
   assert.throws(() => reduce(waiting, { type: 'start-break', id: 'b1' }, start + 20 * minute), /current focus/)
 
   const added = reduce(waiting, { type: 'add-overtime', id: 'f1', breakId: 'b1' }, late)
@@ -154,8 +154,8 @@ test('a pomodoro left to run out waits in overtime until its extra time is added
   const rested = reduce(waiting, { type: 'start-break', id: 'b1', minutes: 10 }, late)
   assert.deepEqual(spans(rested), [['focus', '09:00', '09:25']])
   assert.deepEqual(rested.timer, { planDay: day, kind: 'break', id: 'b1', startedAt: late, planned: 10 })
-  // So does Stop once the time is up.
-  assert.deepEqual(spans(reduce(waiting, { type: 'stop-focus', id: 'f1', breakId: 'b1' }, late)), [['focus', '09:00', '09:25']])
+  // Stop and the card's primary action both retain overtime.
+  assert.deepEqual(spans(reduce(waiting, { type: 'stop-focus', id: 'f1', breakId: 'b1' }, late)), [['focus', '09:00', '09:32']])
 })
 
 test('a break runs past its deadline for a 15 minute grace, then stands as ended there', () => {
@@ -876,4 +876,33 @@ test('a named off-plan timer preserves its optional task and never advances a sa
     assert.equal(totals(records).focus, 50 * minute)
     assert.equal(totals(records).pomodoros, 2)
   }
+})
+
+test('concrete tasks survive append, rename, a move to tomorrow and a store reload', () => {
+  const base = { type: 'append-plan-item', day, folder: 'Work', moduleId: 'work' } as const
+  const first = { title: '', note: 'Work/Quote.md' }
+  const second = { title: '', note: 'Work/Contract.md' }
+  let state = reduce({ ...emptyPlan(), settings }, { ...base, item: first }, start)
+  state = reduce(state, { ...base, item: second }, start)
+  state = reduce(state, { ...base, item: second }, start)
+  assert.deepEqual(planItems(dailyPlan(state, day)[0]), [first, second])
+  const tomorrow = shiftDay(day, 1)
+  state = reduce(state, { ...base, moduleId: 'tomorrow', day: tomorrow, item: second,
+    source: { day, rowId: 'work', index: 1 } }, start)
+  state = reduce(state, { type: 'rename-note', from: 'Work', to: 'Client' }, start)
+  const saved = readPlan(JSON.parse(JSON.stringify(state)))
+  assert.deepEqual(planItems(dailyPlan(saved, day)[0])[1], { ...second, note: 'Client/Contract.md', movedTo: tomorrow })
+  assert.deepEqual(planItems(dailyPlan(saved, tomorrow)[0]), [{ title: '', note: 'Client/Contract.md' }])
+  const short = reduce(focus(), { type: 'keep-short-focus', id: 'f1', breakId: 'rest' }, start + 8 * minute)
+  assert.equal(totals(short.records).focus, 8 * minute)
+  assert.equal(totals(short.records).pomodoros, 0)
+})
+
+test('planning a Later note keeps the new task open when an earlier task with the same name is done', () => {
+  const item = { title: 'Call back', note: null }
+  const row = { id: 'work', folder: 'Work', day, estimate: 25, title: '', note: null, completedAt: null, items: [{ ...item, done: true }] }
+  let state = reduce({ ...emptyPlan(), settings, days: { [day]: [row] } }, { type: 'park', id: 'call', text: item.title }, start)
+  state = reduce(state, { type: 'append-plan-item', day, folder: 'Work', moduleId: 'work', laterId: 'call', item }, start)
+  assert.deepEqual(planItems(dailyPlan(state, day)[0]), [{ ...item, done: true }, item])
+  assert.equal(state.later[0].state, 'planned')
 })

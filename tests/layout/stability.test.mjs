@@ -842,6 +842,7 @@ test('Other starts a named focus outside the folder plan', async t => {
   await page.waitForFunction(() => document.querySelectorAll('.op-record[data-kind="focus"]').length === 2)
   assert.equal(await planText(), '计划进度 0分 / 3小时')
   assert.equal(await page.$eval('.op-legend-focus strong', el => el.textContent), '1小时 20分')
+  assert.match(await page.$eval('.op-legend', el => el.textContent), /计划外 · Coding 1小时 20分/)
 })
 
 test('overnight deadline keeps a single plan visible, then locks its records and opens the next sleep slot', async t => {
@@ -867,4 +868,150 @@ test('overnight deadline keeps a single plan visible, then locks its records and
   await page.evaluate(day => window.app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(day), day)
   assert.deepEqual(await ranges(), ['前一日 23:11–08:40', '23:55–次日 00:20'])
   assert.equal(await page.$('.op-add-record, .op-gap-row-actions, .op-scrub, [data-op-focus="record-overnight"]'), null)
+})
+
+test('task planning keeps the selected deliverable, elapsed focus and cutoff drafts', async t => {
+  const { page, vault } = await openTestVault(t)
+  await openPlanner(page, vault, 'en', now)
+  const fresh = emptyPlan()
+  fresh.settings = { ...fresh.settings, timeZone: 'UTC', notifications: false }
+  await page.evaluate(measure, fresh)
+  await page.evaluate(async () => {
+    await app.vault.createFolder('Client')
+    await app.vault.create('Client/Quote.md', '')
+    await app.vault.create('Client/Contract.md', '')
+    await app.vault.create('Client/Invoice.md', '')
+    app.vault.setConfig('nativeMenus', false)
+  })
+  const wait = async selector => page.waitForSelector(selector, { visible: true })
+  const click = async selector => { await wait(selector); await page.click(selector) }
+  const clock = minutes => page.evaluate(stamp => {
+    window.plannerTestTime = stamp
+    app.plugins.plugins['open-pomodoro'].tick()
+  }, now + minutes * MINUTE)
+  const read = () => page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state)
+  const choose = async label => {
+    await page.waitForFunction(label => [...document.querySelectorAll('.suggestion-item')].some(el => el.textContent === label), {}, label)
+    await page.$$eval('.suggestion-item', (els, label) => els.find(el => el.textContent === label).click(), label)
+  }
+  // First-run action -> folder -> two specific tasks -> save and start the second.
+  await click('.op-empty button')
+  await choose('Client')
+  await click('[aria-label="Choose specific task for Client"]')
+  await click('.op-path-result[data-path="Client/Quote.md"]')
+  await click('[aria-label="Add task · Client"]')
+  await click('.op-path-result[data-path="Client/Contract.md"]')
+  await page.waitForFunction(() => document.querySelector('.op-now-detail')?.textContent.includes('Contract'))
+  await click('.op-now-actions .op-solid')
+  await page.waitForFunction(() => document.querySelector('.op-phase')?.textContent === 'Focus')
+  assert.equal((await read()).timer.note, 'Client/Contract.md')
+  assert.equal(await page.$('.op-editing'), null)
+  assert.equal(await page.$$eval('.op-deliverable input', els => els.length), 2)
+  await clock(33)
+  await page.evaluate(() => app.commands.executeCommandById('open-pomodoro:stop-focus'))
+  await page.waitForFunction(() => document.querySelector('.op-phase')?.textContent === 'Break')
+  assert.equal((await read()).records[0].end, now + 33 * MINUTE)
+  await clock(35)
+  await click('.op-now-actions button')
+  // Add an open note after reaching this folder's time target.
+  await page.evaluate(async () => {
+    const leaf = app.workspace.getLeaf('tab')
+    await leaf.openFile(app.vault.getAbstractFileByPath('Client/Invoice.md'))
+    app.workspace.setActiveLeaf(leaf)
+    app.commands.executeCommandById('open-pomodoro:add-note-task')
+  })
+  await page.waitForFunction(day => app.plugins.plugins['open-pomodoro'].store.state.days[day][0].items.length === 3, {}, day)
+  await page.evaluate(() => app.plugins.plugins['open-pomodoro'].open())
+  await wait('[aria-label="Task complete · Invoice"]')
+  // Host notices cover the toolbar in a narrow pane and expire on real time.
+  await page.waitForSelector('.notice', { hidden: true })
+  assert.equal((await read()).days[day][0].items.length, 3)
+  assert.equal((await read()).records[0].note, 'Client/Contract.md')
+  await click('[aria-label="Task complete · Contract"]')
+  await page.waitForFunction(() => document.querySelector('.op-now-detail')?.textContent.includes('Quote'))
+  // Move the remaining item. The original stays visible on its day.
+  await page.waitForFunction(day => app.plugins.plugins['open-pomodoro'].store.state.days[day][0].items.some(e => e.note === 'Client/Contract.md' && e.done), {}, day)
+  await page.$eval('[aria-label="Task actions · Quote"]', button => button.click())
+  await page.waitForSelector('.menu-item')
+  await page.$$eval('.menu-item', items => items.find(el => el.textContent.includes('Move to tomorrow')).click())
+  await page.waitForFunction(() => document.querySelector('.op-deliverable small')?.textContent.includes('2026-11-29'))
+  assert.equal((await read()).days['2026-11-29'][0].note, 'Client/Quote.md')
+  // Promote a Later note in one operation.
+  await click('.op-later-toggle')
+  await page.type('.op-later input', 'Call back')
+  await page.keyboard.press('Enter')
+  await wait('.op-later-list button')
+  await page.$$eval('.op-later-list button', buttons => buttons.find(el => el.textContent === 'Add to today').click())
+  await choose('Client')
+  await page.waitForFunction(() => !document.querySelector('.op-later-list li'))
+  assert.equal((await read()).later[0].state, 'planned')
+  await click('[aria-label="Close Later"]')
+  await page.setViewport({ width: 390, height: 880 })
+  await page.waitForFunction(() => document.querySelector('.op-columns')?.firstElementChild.matches('.op-now'))
+  await page.focus('.op-later-toggle')
+  await page.keyboard.press('Tab')
+  assert.equal(await page.evaluate(() => !!document.activeElement.closest('.op-now')), true)
+
+  // While the form and plan are being edited, reach the chosen deadline.
+  await page.evaluate(() => app.plugins.plugins['open-pomodoro'].run({ type: 'set-stop', day: '2026-11-28', clock: '15:40' }))
+  await click('[data-op-focus="edit-plan"]')
+  await page.$eval('.op-target-minutes', el => { el.value = '45'; el.dispatchEvent(new Event('input', { bubbles: true })) })
+  await click('.op-add-record')
+  await click('.op-record-kinds label:has(input[value="break"])')
+  await page.type('.op-record-form textarea', 'Waiting for reply')
+  await clock(40)
+  await wait('.op-recovery summary')
+  await click('.op-recovery summary')
+  const recovery = await page.$eval('.op-recovery textarea', el => el.value)
+  assert.match(recovery, /45 min/)
+  assert.match(recovery, /Waiting for reply/)
+  assert.equal((await read()).days[day][0].estimate, 25)
+  await clock(24 * 60)
+  await page.waitForFunction(() => document.querySelector('.op-task-body')?.textContent.includes('Quote'))
+  assert.equal((await read()).days['2026-11-29'][0].items.length, 1)
+  await click('[data-op-focus="previous-day"]')
+  await wait('.op-history-items')
+  await page.$$eval('.op-history-items .op-deliverable', rows => {
+    const entry = rows.find(el => el.textContent.includes('Call back'))
+    Array.from(entry.querySelectorAll('button')).find(el => el.textContent === 'Bring to today').click()
+  })
+  await page.waitForFunction(() => [...document.querySelectorAll('.op-history-items .op-deliverable')].some(row =>
+    row.textContent.includes('Call back') && row.textContent.includes('In today’s plan')))
+  await click('[data-op-focus="today"]')
+  assert.equal(await page.$eval('.op-date-picker', el => el.value), '2026-11-29')
+  await click('.op-now-actions .op-solid')
+  await page.waitForFunction(() => document.querySelector('.op-phase')?.textContent === 'Focus')
+  await clock(24 * 60 + 8)
+  await click('.op-now-actions button')
+  await click('.modal .mod-cta')
+  await page.waitForFunction(() => document.querySelector('.op-phase')?.textContent === 'Break')
+  const last = (await read()).records.at(-1)
+  assert.equal(last.end - last.start, 8 * MINUTE)
+  assert.equal(last.partial, true)
+})
+
+test('suggested entry and historical totals agree with the visible gaps', async t => {
+  const { page, vault } = await openTestVault(t)
+  await openPlanner(page, vault, 'en', now)
+  const state = fixture('ready')
+  const record = { kind: 'break', type: null, planned: 5, title: '', taskId: null }
+  state.records = [
+    { ...record, id: 'first', start: now - 7 * MINUTE, end: now - 5 * MINUTE },
+    { ...record, id: 'second', start: now - 2 * MINUTE, end: now },
+  ]
+  await page.evaluate(measure, state)
+  await page.click('.op-add-record')
+  await page.waitForSelector('.op-record-form')
+  assert.deepEqual(await page.$$eval('.op-record-form input[type=datetime-local]', inputs => inputs.map(el => el.value)),
+    [day + 'T14:55', day + 'T14:58'])
+  await page.keyboard.press('Escape')
+  await page.evaluate(tomorrow => { window.plannerTestTime = tomorrow; app.plugins.plugins['open-pomodoro'].tick() }, now + 24 * 60 * MINUTE)
+  await page.click('[data-op-focus="previous-day"]')
+  await page.waitForSelector('.op-history-summary')
+  const fact = name => page.$$eval('.op-history-summary dl > div', (rows, name) =>
+    rows.find(row => row.querySelector('dt').textContent === name).querySelector('dd').innerText, name)
+  assert.equal(await fact('Break time'), '7m')
+  await page.click('[data-op-focus="short-gaps"]')
+  assert.equal(await fact('Break time'), '4m')
+  assert.equal(await fact('Unrecorded'), '3m')
 })
