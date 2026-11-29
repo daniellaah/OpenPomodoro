@@ -13,9 +13,7 @@ export class CategoryPicker extends FuzzySuggestModal<string> {
   getItemText(path: string) { return path === '/' ? t('Vault root (/)', '仓库根目录（/）') : path }
   renderSuggestion(match: { item: string }, el: HTMLElement) {
     const path = match.item
-    const parts = path.split('/')
-    el.createSpan({ text: path && path !== '/' ? parts.pop() : this.getItemText(path) })
-    if (parts.length && parts.join('/')) el.createDiv({ cls: 'op-hint', text: parts.join('/') })
+    el.setText(path.split('/').at(-1) || this.getItemText(path))
   }
   onChooseItem(path: string) { this.choose(path) }
   onClose() { super.onClose(); this.dismissed() }

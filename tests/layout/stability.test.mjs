@@ -760,19 +760,20 @@ test('off-plan focus uses a configured folder', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'zh', now)
   const state = fixture('ready')
-  state.settings.moduleFolders.push('System Design')
+  const path = 'Job-Search/Interview-Prep/System Design'
+  state.settings.moduleFolders.push(path)
   await page.evaluate(measure, state)
   await page.evaluate(() => app.vault.setConfig('nativeMenus', false))
   await page.click('.op-now-choose')
   await page.waitForSelector('.menu-item')
   await page.$$eval('.menu-item', els => els.find(el => el.textContent.includes('选择已配置的模块')).click())
-  await page.type('.prompt-input', 'System Design')
+  await page.type('.prompt-input', path)
   await page.waitForFunction(() => document.querySelector('.suggestion-item')?.textContent === 'System Design')
   await page.click('.suggestion-item')
   await page.waitForFunction(() => document.querySelector('.op-now-choose')?.textContent === 'System Design')
   await page.click('.op-now-actions .op-solid')
   await page.waitForFunction(() => document.querySelector('.op-phase')?.textContent === '专注')
-  assert.equal(await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.timer.folder), 'System Design')
+  assert.equal(await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.timer.folder), path)
 })
 
 test('overnight deadline keeps a single plan visible, then locks its records and opens the next sleep slot', async t => {
