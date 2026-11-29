@@ -1,4 +1,4 @@
-import { readPlan, type Plan, type Timer } from './model.ts'
+import { readPlan, readStoredPlan, type Plan, type Timer } from './model.ts'
 
 type DeviceState = {
   timer: Timer | null
@@ -6,7 +6,7 @@ type DeviceState = {
 }
 
 async function digest(plan: Plan): Promise<string> {
-  const data = new TextEncoder().encode(JSON.stringify(readPlan({ ...plan, timer: null })))
+  const data = new TextEncoder().encode(JSON.stringify(readStoredPlan({ ...plan, timer: null })))
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', data))
   return Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('')
 }
@@ -24,7 +24,7 @@ export class DeviceTimerStorage {
   }
 
   async load(raw: unknown, migrateLegacy = false): Promise<Plan> {
-    const shared = readPlan(raw)
+    const shared = readStoredPlan(raw)
     const local = this.readLocal()
     let timer = local ? local.timer : migrateLegacy ? shared.timer : null
     if (local?.pending) {
@@ -33,7 +33,7 @@ export class DeviceTimerStorage {
     }
     if (timer && shared.records.some(record => record.id === timer!.id)) timer = null
     const plan = readPlan({ ...shared, timer })
-    if (!local || local.pending || local.timer !== timer) this.writeLocal({ timer: plan.timer })
+    if (!local || local.pending || local.timer !== plan.timer) this.writeLocal({ timer: plan.timer })
     if (migrateLegacy && shared.timer) await this.writeShared({ ...shared, timer: null })
     return plan
   }

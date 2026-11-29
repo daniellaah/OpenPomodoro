@@ -6,10 +6,12 @@ export const t = (english: string, chineseText: string) => chinese ? chineseText
 
 /** Model errors are stable English so stored data and tests are independent of the UI language. */
 const errors: Record<string, string> = {
+  'Choose a task from the plan for this date.': '请选择当天计划中的任务。',
+  'Enter a specific task for each Other item.': '请为每个「其他」填写具体任务。',
   'This plan day is locked.': '当天计划已截止，记录已锁定。',
   'This record changed. Reopen the editor.': '这条记录已更改，请重新打开编辑器。',
   'The plan changed. Reload the draft.': '计划已变化，请重新载入草稿。',
-  'Choose unique modules and valid minute targets.': '每个模块只能添加一次，请检查目标分钟。',
+  'Choose unique modules and valid minute targets.': '请检查重复的模块目录和目标分钟。',
   'Enter a thought of 1–300 characters.': '请填写 1 至 300 字的想法。',
   'This note has changed.': '这条速记已更改。',
   'Enter a time as HH:MM.': '请按 HH:MM 填写时间。',
@@ -29,6 +31,7 @@ const errors: Record<string, string> = {
   'The end time must be after the start time.': '结束时间须晚于开始时间。',
   'Enter a valid date and time.': '请输入有效的日期和时间。',
   'That local time does not exist on this day. Choose another time.': '当天没有这个本地时间，请另选时间。',
+  'A record must last at least one minute.': '记录至少需要 1 分钟。',
   'A record cannot end in the future.': '结束时间不能晚于现在。',
   'A record can be at most 24 hours long.': '单条记录最长 24 小时。',
   'That time overlaps the running timer.': '此时段与正在进行的计时重叠。',

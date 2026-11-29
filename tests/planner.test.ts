@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  activePlanDay, dailyPlan, planBasis, planProgress, estimatedFinish, moduleStats, suggestedModule, shiftDay, DEFAULT_SETTINGS, advance, availableFocusMinutes, bestDay, breakAfter, dayStart, emptyPlan, focusByTask, deadlineFromClock, dayDeadline, dayGaps, gaps, phase, readPlan, readSettings, recordsOn,
+  activePlanDay, dailyPlan, defaultPlanOn, planBasis, planModuleKey, planProgress, estimatedFinish, moduleStats, suggestedModule, shiftDay, DEFAULT_SETTINGS, advance, availableFocusMinutes, bestDay, breakAfter, dayStart, emptyPlan, focusByTask, deadlineFromClock, dayDeadline, dayGaps, gaps, phase, readPlan, readSettings, recordsOn,
   focusTypePrefix, isManualRecord, localDateTime, namedFocusKey, parseLocalDateTime, reduce, sleepOn, taskGroup, timeOnDay, totals, wallClock, workDay,
   type Action, type Plan, type RecordInput, type Settings,
 } from '../src/model.ts'
@@ -13,7 +13,10 @@ const at = (clock: string) => Date.parse('2026-11-27T' + clock + ':00-08:00')
 const start = at('09:00')
 const day = '2026-11-27'
 const task = { title: 'Write outline', day, estimate: 50, note: null }
-const plan = (): Plan => reduce({ ...emptyPlan(), settings }, { type: 'add-task', id: 'a', ...task }, start)
+const plan = (): Plan => {
+  const row = { ...task, id: 'a', folder: null, completedAt: null }
+  return { ...emptyPlan(), settings, tasks: [row], days: { [day]: [row] }, defaults: { [shiftDay(day, -1)]: [row] } }
+}
 const focus = (state = plan(), now = start, id = 'f1', minutes = 25) =>
   reduce(state, { type: 'start-focus', taskId: 'a', id, minutes }, now)
 /** Each action at its own moment, time passing in between as the plugin lets it. */
@@ -168,15 +171,17 @@ test('a break runs past its deadline for a 15 minute grace, then stands as ended
   assert.deepEqual(spans(left), [['break', '09:00', '09:20']])
 
   assert.deepEqual(spans(reduce(state, { type: 'end-break', id: 'b1' }, start + 7 * minute)), [['break', '09:00', '09:07']])
-  // Brief breaks stay available in the detailed timeline. An instantaneous stop leaves no interval.
-  assert.equal(reduce(state, { type: 'end-break', id: 'b1' }, start + 20_000).records[0].end, start + 20_000)
+  const cancelled = reduce(state, { type: 'end-break', id: 'b1' }, start + minute - 1)
+  assert.equal(cancelled.timer, null)
+  assert.deepEqual(cancelled.records, [])
+  assert.deepEqual(spans(reduce(state, { type: 'end-break', id: 'b1' }, start + minute)), [['break', '09:00', '09:01']])
   assert.equal(reduce(state, { type: 'end-break', id: 'b1' }, start).records.length, 0)
   const longer = reduce(state, { type: 'set-break', minutes: 20 }, start + 6 * minute)
   assert.equal(phase(longer, start + 19 * minute).name, 'break')
   assert.throws(() => reduce(state, { type: 'set-break', minutes: 7 }, start), /five-minute/)
 
   // Starting a focus ends the open break where the focus begins.
-  const next = reduce(reduce(state, { type: 'add-task', id: 'a', ...task }, start), { type: 'start-focus', id: 'f1', taskId: 'a', minutes: 30 }, start + 8 * minute)
+  const next = reduce({ ...plan(), timer: state.timer }, { type: 'start-focus', id: 'f1', taskId: 'a', minutes: 30 }, start + 8 * minute)
   assert.deepEqual(spans(next), [['break', '09:00', '09:08']])
   assert.equal(next.timer?.kind, 'focus')
 })
@@ -237,20 +242,12 @@ test('a short rest after the third pomodoro keeps the long break due', () => {
   assert.deepEqual(lengths, [5, 5, 15, 15, 5, 5, 15, 15])
 })
 
-test('a focus needs a task or a few words, and a task from Later joins today', () => {
+test('only a saved plan item can start a focus, even if another task is still in the catalog', () => {
   const state = reduce(plan(), { type: 'add-task', id: 'later', ...task, title: 'Someday', day: null }, start)
-  assert.throws(() => reduce(state, { type: 'start-focus', id: 'f1', taskId: null, minutes: 25 }, start), /what this focus is for/)
-  assert.throws(() => reduce(state, { type: 'start-focus', id: 'f1', taskId: 'gone', minutes: 25 }, start), /still open/)
-  assert.throws(() => reduce(state, { type: 'start-focus', id: 'f1', taskId: 'a', minutes: 20 }, start), /25 to 60/)
-  const free = reduce(state, { type: 'start-focus', id: 'f1', taskId: null, title: '  Inbox zero ', minutes: 25 }, start)
-  assert.deepEqual(free.timer, { planDay: day, kind: 'focus', id: 'f1', taskId: null, title: 'Inbox zero', startedAt: start, planned: 25 })
-  const planned = reduce(state, { type: 'start-focus', id: 'f1', taskId: 'later', minutes: 25 }, start)
-  assert.equal(planned.tasks[1].day, day)
-  // Deleting the task of a running focus keeps the focus and its title.
-  const orphan = reduce(planned, { type: 'delete-task', id: 'later' }, start + minute)
-  assert.deepEqual([orphan.timer?.kind === 'focus' && orphan.timer.taskId, orphan.timer?.kind === 'focus' && orphan.timer.title], [null, 'Someday'])
-  const done = reduce(state, { type: 'toggle-task', id: 'a' }, start)
-  assert.throws(() => focus(done), /still open/)
+  for (const taskId of [null, 'gone', 'later']) {
+    assert.throws(() => reduce(state, { type: 'start-focus', id: 'f1', taskId, title: 'Inbox zero', minutes: 25 }, start), /plan for this date/)
+  }
+  assert.throws(() => focus(state, start, 'f1', 20), /25 to 60/)
 })
 
 test('metadata edits preserve imported timestamps and historical overlaps; changed ranges are checked', () => {
@@ -267,6 +264,22 @@ test('metadata edits preserve imported timestamps and historical overlaps; chang
     { time: work.end - work.start, pomodoros: 1 })
 })
 
+test('a legacy accidental timer remains stored but leaves the entire gap available', () => {
+  const entry = { kind: 'break' as const, type: null, title: '', taskId: null, planned: 5 }
+  const before = { ...entry, id: 'before', start: at('08:30'), end: at('08:50') }
+  const accidental = { ...entry, id: 'tap', start: at('09:48') + 56_000, end: at('09:48') + 57_000 }
+  const after = { ...entry, id: 'after', start: at('09:50'), end: at('09:55') }
+  const state = readPlan({ ...plan(), records: [before, accidental, after] })
+  assert.deepEqual(recordsOn(state, day, false).map(record => record.id), ['before', 'after'])
+  assert.deepEqual(dayGaps(state, day), [{ start: before.end, end: after.start, short: false }])
+  assert.equal(totals(state.records).rest, 25 * minute)
+  const saved = reduce(state, { type: 'add-record', id: 'fill', record: {
+    ...entry, start: before.end, end: after.start,
+  } }, at('10:00'))
+  assert.equal(saved.records.find(record => record.id === accidental.id)?.end, accidental.end)
+  assert.deepEqual(dayGaps(saved, day), [])
+})
+
 test('manual handoffs trim seconds at either edge, preserving one-minute and contained conflicts', () => {
   const prior = { id: 'rest', kind: 'break' as const, type: null, title: '', planned: 5, taskId: null,
     start: at('08:00'), end: at('08:05') + 51_000 }
@@ -276,6 +289,7 @@ test('manual handoffs trim seconds at either edge, preserving one-minute and con
     record: { kind: 'other', type: 'meal', title: '', taskId: null, start: from, end: to } }, start)
   const added = add(at('08:05'), at('08:30')).records.at(-1)!
   assert.deepEqual([added.start, added.end], [prior.end, next.start])
+  assert.throws(() => add(at('08:05'), at('08:06')), /at least one minute/)
   assert.throws(() => add(at('08:04'), at('08:30')), /overlaps/)
   assert.throws(() => add(at('08:01'), at('08:03')), /overlaps/)
   assert.throws(() => add(at('07:59'), at('08:06')), /overlaps/)
@@ -308,7 +322,7 @@ test('short gaps extend existing non-focus rows in the daily view without changi
     [at('09:00'), at('09:25')], [at('09:25'), at('09:33')], [at('09:33'), at('10:00')],
     [at('10:00'), at('10:25')], [at('10:28'), at('10:53')], [at('10:58'), at('11:05')],
   ])
-  assert.deepEqual(totals(records), { focus: 75 * minute, rest: 15 * minute, other: 27 * minute, pomodoros: 0 })
+  assert.deepEqual(totals(records), { focus: 75 * minute, rest: 15 * minute, other: 27 * minute, pomodoros: 3 })
   assert.deepEqual(recordsOn(state, day, false).map(r => [r.start, r.end]), state.records.map(r => [r.start, r.end]))
   assert.deepEqual([records[1].source.start, records[1].source.end], [at('09:27'), at('09:30')])
 })
@@ -406,12 +420,12 @@ test('records are written, corrected and deleted without overlapping', () => {
   refuse({ start: at('11:40'), end: at('12:01') }, /future/)
   refuse({ type: null }, /Say what this time was/)
   refuse({}, /already added/, 'r1')
-  refuse({ kind: 'focus', taskId: 'gone' }, /no longer available/)
+  refuse({ kind: 'focus', taskId: 'gone' }, /plan for this date/)
 
-  // Written focus counts toward its task and the day, but is not a pomodoro.
+  // A recorded focus session adds one pomodoro to both the task and the day.
   state = reduce(state, { type: 'add-record', id: 'r2', record: { kind: 'focus', type: null, title: 'Catch-up', taskId: 'a', start: at('10:00'), end: at('10:40') } }, now)
-  assert.deepEqual(focusByTask(state.records).get('a'), { time: 65 * minute, pomodoros: 1 })
-  assert.deepEqual(totals(recordsOn(state, day)), { focus: 65 * minute, pomodoros: 1, rest: 5 * minute, other: 30 * minute })
+  assert.deepEqual(focusByTask(state.records).get('a'), { time: 65 * minute, pomodoros: 2 })
+  assert.deepEqual(totals(recordsOn(state, day)), { focus: 65 * minute, pomodoros: 2, rest: 5 * minute, other: 30 * minute })
 
   // A timer's record keeps that it came from the timer when its times are corrected; a record may keep its own place.
   state = reduce(state, { type: 'edit-record', id: 'f1', record: { kind: 'focus', type: null, title: 'Write outline', taskId: 'a', start: at('08:55'), end: at('09:25') } }, now)
@@ -539,25 +553,29 @@ test('settings fall back to their defaults one by one, and a day cannot move und
   assert.equal(reduce(focus(), { type: 'settings', value: { ...settings, goalHours: 8 } }, start).settings.goalHours, 8)
 })
 
-test('a folder or Other can be planned and focused before choosing a concrete task', () => {
-  for (const [folder, label] of [['Projects/Coding', 'Coding'], [null, 'Other'], ['/', 'Vault root']] as const) {
-    const state = reduce(plan(), { type: 'add-task', id: 'row', title: '', folder, note: null, day, estimate: null }, start)
-    const running = reduce(readPlan(state), { type: 'start-focus', id: 'session', taskId: 'row', minutes: 25 }, start)
-    const linked = reduce(running, { type: 'set-task-detail', id: 'row', title: '', note: 'Projects/Coding/44. Wildcard Matching.md' }, start)
-    const finished = reduce(linked, { type: 'stop-focus', id: 'session', breakId: 'rest' }, start + 25 * minute)
-    assert.equal(finished.records[0].title, label)
-    assert.equal(finished.records[0].taskId, 'row')
-    const next = reduce(finished, { type: 'start-focus', taskId: 'row', id: 'second', minutes: 25 }, start + 30 * minute)
-    assert.equal(next.timer?.kind === 'focus' && next.timer.title, '44. Wildcard Matching')
-    const renamed = reduce(next, { type: 'rename-note', from: 'Projects', to: 'Work' }, start + 31 * minute)
-    const changed = renamed.tasks.find(task => task.id === 'row')!
-    assert.equal(changed.folder, folder === 'Projects/Coding' ? 'Work/Coding' : folder)
-    assert.equal(changed.note, 'Work/Coding/44. Wildcard Matching.md')
-    const custom = reduce(renamed, { type: 'set-task-detail', id: 'row', title: 'Draft solution', note: null }, start)
-    assert.equal(custom.tasks[1].title, 'Draft solution')
-    const unbound = reduce(custom, { type: 'set-task-folder', id: 'row', folder: null }, start)
-    assert.deepEqual(unbound.tasks[1], { ...custom.tasks[1], folder: null })
-  }
+test('Other items have independent identities, targets, defaults and historical records', () => {
+  const empty = { ...emptyPlan(), settings }
+  const rows = ['Outline', 'Practice'].map((title, index) => ({ ...task, title, id: String(index), folder: null, completedAt: null }))
+  let state = reduce(empty, { type: 'save-plan', day, basis: planBasis(empty, day), rows, asDefault: true }, start)
+  assert.deepEqual(dailyPlan(readPlan(state), shiftDay(day, 1)).map(row => row.title), ['Outline', 'Practice'])
+  state = reduce(state, { type: 'start-focus', id: 'timer', taskId: '0', minutes: 25 }, start)
+  state = reduce(state, { type: 'stop-focus', id: 'timer', breakId: 'rest' }, start + 25 * minute)
+  const entry: RecordInput = { kind: 'focus', type: null, taskId: '1', title: '', start: at('08:00'), end: at('08:10') }
+  state = reduce(state, { type: 'add-record', id: 'manual', record: entry }, start + 26 * minute)
+  const stats = moduleStats(state, recordsOn(state, day))
+  assert.equal(planProgress([rows[0]], stats).focus, 25 * minute)
+  assert.equal(planProgress([rows[1]], stats).focus, 10 * minute)
+  const renamed = { ...rows[1], title: 'Practice questions' }
+  state = reduce(state, { type: 'save-plan', day, basis: planBasis(state, day), rows: [rows[0], renamed] }, start + 26 * minute)
+  assert.equal(state.records.find(row => row.id === 'manual')?.title, renamed.title)
+  assert.equal(state.records.find(row => row.id === 'timer')?.title, rows[0].title)
+  const stale = { ...state, records: state.records.map(row => row.id === 'manual' ? { ...row, title: 'Practice' } : row) }
+  assert.deepEqual(readPlan(stale).records, state.records)
+  state = reduce(state, { type: 'save-plan', day, basis: planBasis(state, day), rows: [rows[0]] }, start + 26 * minute)
+  state = reduce(state, { type: 'edit-record', id: 'manual', record: { ...entry, end: at('08:12') } }, start + 26 * minute)
+  assert.equal(state.records.find(row => row.id === 'manual')?.title, renamed.title)
+  assert.throws(() => reduce(state, { type: 'add-record', id: 'later', record: { ...entry, start: at('08:15'), end: at('08:20') } }, start + 26 * minute), /plan for this date/)
+  assert.throws(() => reduce(state, { type: 'edit-record', id: 'manual', record: { ...entry, start: entry.start - 86400000, end: entry.end - 86400000 } }, start + 26 * minute), /plan for this date/)
 })
 
 test('version two keeps task identities, links and focus history when folder categories are introduced', () => {
@@ -664,6 +682,21 @@ test('only an explicit default carries edits or an empty plan into future days',
   assert.deepEqual(dailyPlan(readPlan(state), tomorrow), [])
 })
 
+test('settings edit the same dated default without overwriting a saved day or its linked task', () => {
+  const initial = { ...emptyPlan(), settings }
+  const row = { ...task, id: 'code', folder: 'Coding', note: 'Coding/Outline.md', completedAt: null }
+  const saved = reduce(initial, { type: 'save-plan', day, basis: planBasis(initial, day), rows: [row], asDefault: true }, start)
+  const defaults = defaultPlanOn(saved, day)
+  const updated = { ...defaults[0], estimate: 90 }
+  const edit = { type: 'save-default-plan' as const, day, basis: JSON.stringify(defaults), rows: [updated] }
+  const next = readPlan(reduce(saved, edit, start))
+  assert.deepEqual(defaultPlanOn(next, day), [updated])
+  assert.deepEqual(dailyPlan(next, day), [row])
+  assert.deepEqual(next.tasks, saved.tasks)
+  assert.deepEqual(dailyPlan(next, shiftDay(day, 1)), [{ ...updated, day: shiftDay(day, 1) }])
+  assert.throws(() => reduce(next, edit, start), /changed/)
+})
+
 test('legacy automatic routines leave saved days, focus records and active timers intact on upgrade', () => {
   const tracked = focus()
   const row = tracked.tasks[0]
@@ -672,7 +705,7 @@ test('legacy automatic routines leave saved days, focus records and active timer
   const migrated = readPlan({ ...tracked, version: 6, records: [record], days: { [day]: [row] },
     routines: { [day]: [row] } })
   assert.deepEqual(migrated.days[day], [row])
-  assert.deepEqual(dailyPlan(migrated, day), [])
+  assert.deepEqual(dailyPlan(migrated, day), [row])
   assert.deepEqual(dailyPlan(migrated, shiftDay(day, 1)), [])
   assert.deepEqual(migrated.timer, tracked.timer)
   assert.deepEqual(migrated.records, [{ ...record, planDay: day }])
@@ -689,7 +722,7 @@ test('Later notes are independent of modules; Undo cannot overwrite another chan
 })
 
 test('manual focus beyond the deadline remains visible in totals and best-day comparisons', () => {
-  const record: RecordInput = { kind: 'focus', type: 'pomodoro', title: '', taskId: null, start: at('19:55'), end: at('20:05') }
+  const record: RecordInput = { kind: 'focus', type: 'pomodoro', title: '', taskId: 'a', start: at('19:55'), end: at('20:05') }
   const limited = reduce(plan(), { type: 'set-stop', day, clock: '20:00' }, start)
   assert.throws(() => reduce(limited, { type: 'add-record', id: 'late', record }, at('21:00')), /locked/)
   const logged = readPlan({ ...limited, records: [{ ...record, id: 'late', planned: null }] })
@@ -722,6 +755,8 @@ test('the next module uses weekly allocation, rotates a 90-minute run and honors
   const rows = [a, b]
   let state = reduce({ ...emptyPlan(), settings }, { type: 'save-plan', day, basis: planBasis(emptyPlan(), day), rows, asDefault: true }, start)
   const record: RecordInput = { taskId: 'a', kind: 'focus', type: null, title: 'reading', start: start - 24 * 60 * minute, end: start - (24 * 60 - 30) * minute }
+  const yesterday = shiftDay(day, -1)
+  state = reduce(state, { type: 'save-plan', day: yesterday, historical: true, basis: planBasis(state, yesterday), rows }, start)
   state = reduce(state, { type: 'add-record', id: 'yesterday', record }, start)
   assert.equal(suggestedModule(state, day)?.id, 'b')
   const session = { ...record, start, end: start + 85 * minute }
@@ -740,11 +775,11 @@ test('a break can span the day boundary and a record keeps the note selected at 
   assert.deepEqual(spans(advance(resting, at('04:45'))), [['break', '03:55', '04:25']])
   const row = { ...plan().tasks[0], folder: 'Coding', note: 'Coding/A.md' }
   let state = reduce(initial, { type: 'save-plan', day, basis: planBasis(initial, day), rows: [row], asDefault: true }, start)
-  state = focus(state)
+  state = reduce(state, { type: 'start-focus', id: 'f1', taskId: row.id, note: 'Coding/Session.md', minutes: 25 }, start)
   state = reduce(state, { type: 'save-plan', day, basis: planBasis(state, day), rows: [{ ...row, note: 'Coding/B.md' }] }, start + minute)
   state = reduce(state, { type: 'stop-focus', id: 'f1', breakId: 'rest' }, start + 25 * minute)
-  assert.equal(state.records[0].note, 'Coding/A.md')
-  state = reduce(state, { type: 'rename-note', from: 'Coding/A.md', to: 'Coding/Archived.md' }, start + 25 * minute)
+  assert.deepEqual([state.records[0].note, state.records[0].title], ['Coding/Session.md', 'Session'])
+  state = reduce(state, { type: 'rename-note', from: 'Coding/Session.md', to: 'Coding/Archived.md' }, start + 25 * minute)
   assert.equal(state.records[0].note, 'Coding/Archived.md')
   assert.equal(readPlan(state).days[day][0].note, 'Coding/B.md')
 })
@@ -764,8 +799,11 @@ test('minute deadlines survive reload, ignore legacy closures, and reopen at the
   assert.equal(advance(exact, at('20:17')).timer, null)
   assert.throws(() => focus(state, at('19:52') + 1), /finish by 20:17/)
   assert.throws(() => focus(state, at('20:17')), /ended at 20:17/)
-  assert.equal(focus(state, at('00:00') + 24 * 60 * minute).timer?.kind, 'focus')
-  assert.equal(focus(state, at('04:00') + 24 * 60 * minute).timer?.kind, 'focus')
+  const tomorrow = shiftDay(day, 1)
+  const nextPlan = reduce(state, { type: 'save-plan', day: tomorrow, basis: planBasis(state, tomorrow),
+    rows: state.days[day].map(row => ({ ...row, day: tomorrow })) }, at('00:00') + 24 * 60 * minute)
+  assert.equal(focus(nextPlan, at('00:00') + 24 * 60 * minute).timer?.kind, 'focus')
+  assert.equal(focus(nextPlan, at('04:00') + 24 * 60 * minute).timer?.kind, 'focus')
   assert.equal(deadlineFromClock(day, '01:30', settings), at('01:30') + 24 * 60 * minute)
   const shorter = reduce(exact, { type: 'set-stop', day, clock: '19:58' }, at('19:53'))
   assert.equal(advance(shorter, at('19:57')), shorter)
@@ -774,7 +812,7 @@ test('minute deadlines survive reload, ignore legacy closures, and reopen at the
   const immediate = reduce(exact, { type: 'set-stop', day, clock: '19:00' }, at('19:55'))
   assert.equal(immediate.timer, null)
   assert.deepEqual(spans(immediate), [['focus', '19:52', '19:55']])
-  assert.equal(totals(readPlan(immediate).records).pomodoros, 0)
+  assert.equal(totals(readPlan(immediate).records).pomodoros, 1)
 })
 
 test('reject a skipped local deadline and use the first occurrence of a repeated one', () => {
@@ -785,7 +823,7 @@ test('reject a skipped local deadline and use the first occurrence of a repeated
   assert.equal(deadlineFromClock(day, '04:00', settings), at('04:00') + 24 * 60 * minute)
 })
 
-test('unplanned focus remains in daily totals and legacy Other rows are excluded from plans and defaults', () => {
+test('unplanned historical focus contributes to totals separately from a named Other plan item', () => {
   const state = plan()
   const record = { kind: 'focus', title: 'Work', type: null, taskId: 'a', planned: 25 } as const
   state.records = [
@@ -796,15 +834,14 @@ test('unplanned focus remains in daily totals and legacy Other rows are excluded
   ]
   const end = start + 150 * minute
   const rows = [{ ...state.tasks[0], estimate: 140 }]
-  assert.throws(() => reduce(state, { type: 'save-plan', day, basis: planBasis(state, day), rows }, end), /unique modules/)
-  const saved = readPlan({ ...state, days: { [day]: rows }, defaults: { [day]: rows } })
-  assert.deepEqual(dailyPlan(saved, day), [])
-  assert.deepEqual(dailyPlan(saved, shiftDay(day, 1)), [])
-  assert.deepEqual([...moduleStats(saved, recordsOn(saved, day))], [[null, { time: 140 * minute, pomodoros: 2 }]])
-  assert.equal(suggestedModule(saved, day), undefined)
-  assert.equal(estimatedFinish(saved, day, dailyPlan(saved, day), end), end)
-  const loose = { ...saved, tasks: [], days: {}, defaults: {} }
-  assert.deepEqual([...moduleStats(loose, recordsOn(loose, day))], [[null, { time: 140 * minute, pomodoros: 2 }]])
+  const saved = readPlan(reduce(state, { type: 'save-plan', day, basis: planBasis(state, day), rows, asDefault: true }, end))
+  assert.deepEqual(dailyPlan(saved, day), rows)
+  assert.equal(dailyPlan(saved, shiftDay(day, 1))[0].title, rows[0].title)
+  const stats = moduleStats(saved, recordsOn(saved, day))
+  assert.deepEqual(stats.get(null), { time: 88 * minute, pomodoros: 1 })
+  assert.deepEqual(stats.get(planModuleKey(rows[0])), { time: 52 * minute, pomodoros: 2 })
+  assert.equal(suggestedModule(saved, day)?.id, rows[0].id)
+  assert.equal(totals(recordsOn(saved, day)).focus, 140 * minute)
 })
 
 test('a planned-time menu choice applies only to the focus that opened the menu', () => {
@@ -836,14 +873,14 @@ test('manual folder focus keeps its attribution and words across reload, moves a
     links: [{ path: 'Coding/References.md' }, { url: 'https://example.org/' }],
     additionalTasks: [{ title: 'Second task', note: 'Coding/B.md', comment: 'Try DP' }],
     taskId: null, comment: 'Found a fix', start: at('08:00'), end: at('08:20') }
-  let state = reduce(plan(), { type: 'add-record', id: 'manual', record }, start)
+  let state = readPlan({ ...plan(), records: [{ ...record, id: 'manual', planned: null }] })
   state = reduce(state, { type: 'rename-note', from: 'Coding', to: 'Archive/Coding' }, start)
   state = reduce(state, { type: 'edit-record', id: 'manual', record: { ...state.records[0], end: at('08:23') } }, start)
   const restored = readPlan(JSON.parse(JSON.stringify(state)))
   assert.deepEqual(restored.records[0], { ...record, planDay: day, id: 'manual', planned: null, end: at('08:23'),
     links: [{ path: 'Archive/Coding/References.md' }, { url: 'https://example.org/' }],
     folder: 'Archive/Coding', note: 'Archive/Coding/A.md', additionalTasks: [{ title: 'Second task', note: 'Archive/Coding/B.md', comment: 'Try DP' }] })
-  assert.deepEqual(moduleStats(restored, recordsOn(restored, day)).get('Archive/Coding'), { time: 23 * minute, pomodoros: 0 })
+  assert.deepEqual(moduleStats(restored, recordsOn(restored, day)).get('Archive/Coding'), { time: 23 * minute, pomodoros: 1 })
   const edited = reduce(restored, { type: 'edit-record', id: 'manual', record: { ...restored.records[0], kind: 'break', title: 'Outside' } }, start)
   assert.equal(edited.records[0].folder, undefined)
   assert.equal(edited.records[0].note, null)
@@ -864,11 +901,9 @@ test('a historical activity outside the picker keeps its ID, duration and notes 
 
 test('reused focus categories accumulate separately from Other and same-named vault folders', () => {
   const base = { kind: 'focus' as const, type: null, title: '', folder: null, taskId: null }
-  let state = plan()
-  for (const [index, details] of [{ activityName: 'Coding' }, { activityName: 'Coding' }, { folder: 'Coding', title: 'A' }, { title: 'Other task' }].entries()) {
-    state = reduce(state, { type: 'add-record', id: 'focus-' + index, record: { ...base, ...details,
-      start: at('08:00') + index * 10 * minute, end: at('08:10') + index * 10 * minute } }, start)
-  }
+  const details = [{ activityName: 'Coding' }, { activityName: 'Coding' }, { folder: 'Coding', title: 'A' }, { title: 'Other task' }]
+  const state = readPlan({ ...plan(), records: details.map((item, index) => ({ ...base, ...item, planned: null, id: 'focus-' + index,
+    start: at('08:00') + index * 10 * minute, end: at('08:10') + index * 10 * minute })) })
   const stats = moduleStats(state, recordsOn(state, day))
   assert.equal(stats.get(namedFocusKey('Coding'))?.time, 20 * minute)
   assert.equal(stats.get('Coding')?.time, 10 * minute)
@@ -879,7 +914,7 @@ test('a named off-plan timer preserves its optional task and never advances a sa
   const folder = { ...task, folder: 'Coding', id: 'coding', completedAt: null }
   const initial = { ...emptyPlan(), settings, days: { [day]: [folder] }, tasks: [folder] }
   for (const title of ['', 'Review plugin']) {
-    let state = reduce(initial, { type: 'start-focus', id: 'free', taskId: null, activityName: 'Coding', title, minutes: 25 }, start)
+    let state = readPlan({ ...initial, timer: { kind: 'focus', id: 'free', taskId: null, activityName: 'Coding', folder: null, title, planned: 25, startedAt: start } })
     state = reduce(readPlan(state), { type: 'stop-focus', id: 'free', breakId: 'rest' }, start + 25 * minute)
     assert.deepEqual([state.records[0].activityName, state.records[0].title, state.records[0].folder], ['Coding', title, null])
     state = reduce(state, { type: 'start-focus', id: 'planned', taskId: 'coding', minutes: 25 }, start + 30 * minute)
