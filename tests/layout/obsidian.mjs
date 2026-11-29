@@ -66,7 +66,7 @@ export async function openPlanner(page, vault, language, now) {
     window.plannerTestTime = now
     Date.now = () => window.plannerTestTime
     await plugins.loadManifests()
-    if (!await plugins.enablePlugin('open-pomodoro')) throw new Error('Could not enable OpenPomodoro in the test vault')
+    if (!await plugins.enablePluginAndSave('open-pomodoro')) throw new Error('Could not enable OpenPomodoro in the test vault')
     await plugins.plugins['open-pomodoro'].open()
     workspace.leftSplit.collapse()
     workspace.rightSplit.collapse()

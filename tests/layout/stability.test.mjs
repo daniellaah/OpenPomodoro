@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { emptyPlan, MINUTE } from '../../src/model.ts'
 import { openPlanner, openTestVault } from './obsidian.mjs'
@@ -797,6 +799,17 @@ async function moduleSettingsWindow(page) {
   }
   throw new Error('Module settings window did not open')
 }
+
+test('the open planner refreshes when data.json is restored externally', async t => {
+  const { page, vault } = await openTestVault(t)
+  await openPlanner(page, vault, 'en', now)
+  await page.click('.op-later-toggle')
+  const restored = emptyPlan()
+  restored.later = [{ id: 'restored', text: 'Restored from backup', state: 'open' }]
+  await writeFile(join(vault, '.obsidian', 'plugins', 'open-pomodoro', 'data.json'), JSON.stringify(restored))
+  const row = await page.waitForSelector('.op-later-list li', { visible: true, timeout: 10000 })
+  assert.match(await row.evaluate(el => el.textContent), /Restored from backup/)
+})
 
 test('module settings control plan choices and survive reload, rename and removal', async t => {
   const { page, vault } = await openTestVault(t)
