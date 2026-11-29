@@ -16,6 +16,7 @@ export const TITLE_LIMIT = 160
 export const NOTES_LIMIT = 500
 
 export type Settings = {
+  moduleFolders: string[]
   /** Minutes the dial offers first. */
   focusMinutes: number
   shortBreak: number
@@ -32,6 +33,7 @@ export type Settings = {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
+  moduleFolders: [],
   focusMinutes: 25, shortBreak: 5, longBreak: 15, longBreakEvery: 3, dayStartHour: 4, goalHours: 6,
   timeZone: '', notifications: true,
 }
@@ -315,7 +317,7 @@ export const floorMinute = (time: number) => Math.floor(time / MINUTE) * MINUTE
 // --- Reading saved data ---------------------------------------------------------------------------------------------
 
 export function emptyPlan(): Plan {
-  return { version: 7, days: {}, goalHoursByDay: {}, stops: {}, defaults: {}, later: [], tasks: [], records: [], timer: null, settings: { ...DEFAULT_SETTINGS } }
+  return { version: 7, days: {}, goalHoursByDay: {}, stops: {}, defaults: {}, later: [], tasks: [], records: [], timer: null, settings: { ...DEFAULT_SETTINGS, moduleFolders: [] } }
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -380,6 +382,7 @@ export function readSettings(value: unknown): Settings {
   const whole = (name: keyof Settings, low: number, high: number) => isWhole(saved[name], low, high) ? saved[name] as number : DEFAULT_SETTINGS[name] as number
   const dayStartHour = whole('dayStartHour', 0, 12)
   return {
+    moduleFolders: Array.isArray(saved.moduleFolders) ? [...new Set(saved.moduleFolders.filter(isText))] : [],
     focusMinutes: FOCUS_OPTIONS.includes(saved.focusMinutes as number) ? saved.focusMinutes as number : DEFAULT_SETTINGS.focusMinutes,
     shortBreak: BREAK_OPTIONS.includes(saved.shortBreak as number) ? saved.shortBreak as number : DEFAULT_SETTINGS.shortBreak,
     longBreak: BREAK_OPTIONS.includes(saved.longBreak as number) ? saved.longBreak as number : DEFAULT_SETTINGS.longBreak,
@@ -418,6 +421,10 @@ function defaultRows(rows: Task[]): Task[] {
 /** Saved data as a plan. Anything it cannot vouch for is refused, so a damaged file is never written over. */
 export function readPlan(value: unknown): Plan {
   const state = readSnapshot(value)
+  if (isObject(value) && !(isObject(value.settings) && 'moduleFolders' in value.settings)) {
+    const rows = [...Object.values(state.days).flat(), ...Object.values(state.defaults).flat()]
+    state.settings.moduleFolders = [...new Set(rows.flatMap(row => row.folder ? [row.folder] : []))]
+  }
   if (state.records.some(r => !r.planDay)) {
     state.records = state.records.map(r => r.planDay ? r : { ...r, planDay: recordDay(state, r) })
   }
@@ -743,6 +750,9 @@ function renameNote(state: Plan, from: string, to: string): Plan {
     const folder = renamed(task.folder), note = renamed(task.note)
     return folder === task.folder && note === task.note ? task : { ...task, folder, note }
   }
+  const moduleFolders = state.settings.moduleFolders.map(path => renamed(path)!)
+  const settings = moduleFolders.some((path, i) => path !== state.settings.moduleFolders[i])
+    ? { ...state.settings, moduleFolders: [...new Set(moduleFolders)] } : state.settings
   const tasks = state.tasks.map(rename)
   const snapshots = (plans: DayPlans) => Object.fromEntries(Object.entries(plans).map(([day, rows]) => [day, rows.map(rename)]))
   const renameLink = <T extends { folder?: string | null; note?: string | null }>(item: T): T => {
@@ -759,8 +769,8 @@ function renameNote(state: Plan, from: string, to: string): Plan {
     if (!tasks?.some(task => renamed(task.note) !== task.note)) return next
     return { ...next, additionalTasks: tasks.map(task => ({ ...task, note: renamed(task.note) })) }
   })
-  if (timer === state.timer && records.every((record, index) => record === state.records[index]) && tasks.every((task, index) => task === state.tasks[index]) && ![...Object.values(state.days), ...Object.values(state.defaults)].some(rows => rows.some(row => rename(row) !== row))) return state
-  return { ...state, tasks, records, timer, days: snapshots(state.days), defaults: snapshots(state.defaults) }
+  if (settings === state.settings && timer === state.timer && records.every((record, index) => record === state.records[index]) && tasks.every((task, index) => task === state.tasks[index]) && ![...Object.values(state.days), ...Object.values(state.defaults)].some(rows => rows.some(row => rename(row) !== row))) return state
+  return { ...state, settings, tasks, records, timer, days: snapshots(state.days), defaults: snapshots(state.defaults) }
 }
 
 function recordRange(state: Plan, value: RecordInput, known: TimeRecord | undefined, now: number) {
@@ -1109,11 +1119,11 @@ export function targetMet(task: Task, time: number) {
   return !!task.estimate && time >= task.estimate * MINUTE
 }
 
-export function suggestedModule(state: Plan, day: string, manual?: string | null) {
+export function suggestedModule(state: Plan, day: string, manual?: string | null, available: (row: Task) => boolean = () => true) {
   if (manual === null) return undefined
-  const rows = dailyPlan(state, day)
+  const rows = dailyPlan(state, day).filter(available)
   const override = rows.find(row => row.id === manual) ?? state.tasks.find(row => row.id === manual)
-  if (override) return override
+  if (override && available(override)) return override
   const records = recordsOn(state, day)
   const sums = moduleStats(state, records)
   const open = rows.filter(row => row.estimate && !targetMet(row, sums.get(row.folder)?.time ?? 0))

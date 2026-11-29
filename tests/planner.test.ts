@@ -518,6 +518,19 @@ test('saved data from the first layout is upgraded; broken or newer data is neve
   assert.equal(readPlan(reduce(stopped, { type: 'delete-task', id: 'a' }, start + 26 * minute)).records[0].taskId, 'a')
 })
 
+test('module settings import dated and default folders once and respect removal on later loads', () => {
+  const state = plan()
+  const [base] = state.tasks
+  const coding = { ...base, folder: 'Coding' }
+  const design = { ...base, folder: 'System Design', id: 'design' }
+  const legacy = { ...state, settings: {}, days: { [day]: [coding] }, defaults: { [day]: [coding, design] } }
+  const imported = readPlan(legacy)
+  assert.deepEqual(imported.settings.moduleFolders, ['Coding', 'System Design'])
+  const removed = reduce(imported, { type: 'settings', value: { moduleFolders: [] } }, start)
+  assert.deepEqual(readPlan(removed).settings.moduleFolders, [])
+  assert.deepEqual(removed.days, imported.days)
+})
+
 test('settings fall back to their defaults one by one, and a day cannot move under a running timer', () => {
   assert.deepEqual(readSettings({ focusMinutes: 50, shortBreak: 7, timeZone: 'Mars/Olympus', dayStartHour: 6, focusEndHour: 5, goalHours: 0 }), {
     ...DEFAULT_SETTINGS, focusMinutes: 50, dayStartHour: 6, goalHours: 0,

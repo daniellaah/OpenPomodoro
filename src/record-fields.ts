@@ -1,29 +1,10 @@
-import { type App, FuzzySuggestModal, Setting } from 'obsidian'
+import { CategoryPicker } from './module-picker.ts'
+import { type App, Setting } from 'obsidian'
 import { TaskPathPicker } from './task-path-picker.ts'
 import { t } from './locale.ts'
-import { NOTES_LIMIT, namedFocusKey, namedFocusLabel, webAddress, recordContext, type Plan, type RecordInput, type RecordLink, type RecordKind, type RecordTask, type TimeRecord } from './model.ts'
+import { NOTES_LIMIT, webAddress, recordContext, type Plan, type RecordInput, type RecordLink, type RecordKind, type RecordTask, type TimeRecord } from './model.ts'
 import { CATEGORIES, RECORD_TYPES, UI_ICONS, recordIcons, typeName } from './catalog.ts'
 import { displayCategory, drawIcon, textButton } from './ui.ts'
-
-/** Search the vault only when the picker opens. A selected path also remains readable offline. */
-class RecordFolderPicker extends FuzzySuggestModal<string> {
-  constructor(app: App, private state: Plan, private choose: (key: string | null) => void) {
-    super(app)
-    this.setPlaceholder(t('Search folders or focus categories', '搜索目录或专注分类'))
-  }
-  getItems() {
-    const named = new Set(this.state.records.flatMap(r => r.kind === 'focus' && !r.folder && r.activityName ? [namedFocusKey(r.activityName)] : []))
-    const options = [...named, ...this.app.vault.getAllFolders(true).map(file => file.path)]
-    return ['', ...options.sort((a, b) => this.getItemText(a).localeCompare(this.getItemText(b)))]
-  }
-  getItemText(key: string) { return namedFocusLabel(key) ?? (key === '/' ? displayCategory({ folder: '/' }) : key || CATEGORIES.other.name) }
-  renderSuggestion(match: { item: string }, el: HTMLElement) {
-    const key = match.item
-    if (key) drawIcon(el.createSpan({ cls: 'op-category-option-icon', attr: { 'aria-hidden': 'true' } }), namedFocusLabel(key) ? 'tag' : UI_ICONS.folder)
-    el.createSpan({ text: this.getItemText(key) })
-  }
-  onChooseItem(path: string) { this.choose(path || null) }
-}
 
 type Subject = Omit<RecordInput, 'start' | 'end'>
 
@@ -67,23 +48,17 @@ export function recordFields(app: App, parent: HTMLElement, state: Plan, initial
   if (otherType && !Array.from(types.options).some(option => option.value === otherType)) types.createEl('option', { value: otherType, text: typeName(otherType) })
   types.value = otherType ?? 'other'
   types.onchange = () => { otherType = types.value; refresh() }
-  const nameLabel = t('Focus category name', '专注分类名称')
-  const customName = header.createEl('input', { type: 'text', cls: 'op-custom-activity', placeholder: nameLabel,
-    attr: { 'aria-label': nameLabel, maxlength: NOTES_LIMIT } })
-  customName.oninput = () => {
-    task.controlEl.querySelector<HTMLInputElement>('.op-task-identity input')?.setCustomValidity('')
-  }
   const task = new Setting(parent).setName(t('Task', '任务'))
   task.settingEl.addClass('op-record-task-field')
   const chooseTask = t('Choose a subfolder or file', '选择子目录或文件')
   const announce = () => parent.dispatchEvent(new Event('change', { bubbles: true }))
+  const moduleError = header.createDiv({ cls: 'op-field-message', attr: { role: 'alert' } })
   const pickFolder = textButton(activity, '', () => {
-    new RecordFolderPicker(app, state, key => {
-      const name = namedFocusLabel(key)
-      const path = name ? null : key
+    new CategoryPicker(app, () => state.settings.moduleFolders.filter(path => app.vault.getFolderByPath(path)), path => {
+      moduleError.empty()
+      pickFolder.removeAttribute('aria-invalid')
       focusType = null
-      if (!key && selectedName) customName.value = selectedName
-      selectedName = name
+      selectedName = undefined
       if (folder !== path || (!changedFocus && record?.kind === 'focus' && record.type && record.type !== 'pomodoro')) {
         if (folder !== path) folderDrafts.set(folder, { tasks, changedFocus })
         const draft = folderDrafts.get(path)
@@ -92,7 +67,6 @@ export function recordFields(app: App, parent: HTMLElement, state: Plan, initial
         changedFocus = draft?.changedFocus ?? true
       }
       refresh(); announce()
-      if (!key && !customName.hidden) { customName.focus({ preventScroll: true }); customName.select() }
     }).open()
   })
   const taskError = task.settingEl.createDiv({ cls: 'op-field-message', attr: { role: 'alert', id: crypto.randomUUID() } })
@@ -117,7 +91,7 @@ export function recordFields(app: App, parent: HTMLElement, state: Plan, initial
   const renderTasks = () => {
     task.controlEl.empty()
     taskError.empty()
-    if (kind !== 'focus') return
+    if (kind !== 'focus' || (!folder && record?.kind !== 'focus')) return
     tasks.forEach((item, index) => {
       const entry = task.controlEl.createDiv({ cls: 'op-task-entry' })
       const row = entry.createDiv({ cls: 'op-task-identity' })
@@ -130,14 +104,7 @@ export function recordFields(app: App, parent: HTMLElement, state: Plan, initial
         button.setAttribute('aria-describedby', taskError.id)
         drawIcon(button.createSpan({ cls: 'op-picker-chevron' }), UI_ICONS.expand)
       } else {
-        const field = row.createEl('input', { type: 'text', placeholder: t('Enter a task', '输入任务名称'),
-          attr: { 'aria-label': t('Task name', '任务名称'), maxlength: NOTES_LIMIT } })
-        field.value = item.title
-        field.oninput = () => {
-          item.title = field.value; item.note = null; field.setCustomValidity('')
-          comment.setAttribute('aria-label', t('Task note', '任务备注') + ' · ' + (item.title || index + 1))
-          if (index === 0) changedFocus = true
-        }
+        row.createSpan({ text: item.title })
       }
       if (tasks.length > 1) {
         const remove = textButton(row, '', () => {
@@ -154,11 +121,9 @@ export function recordFields(app: App, parent: HTMLElement, state: Plan, initial
       comment.value = item.comment ?? ''
       comment.oninput = () => { item.comment = comment.value }
     })
-    if (folder && !tasks[0].note && !tasks[0].title) return
-    textButton(task.controlEl, t('+ Add task', '＋ 添加任务'), () => {
-      if (folder) { pickPath(); return }
-      tasks.push({ title: '', note: null }); renderTasks(); focusTask(tasks.length - 1)
-    }, 'op-add-linked-task')
+    if (folder && (tasks[0].note || tasks[0].title)) {
+      textButton(task.controlEl, t('+ Add task', '＋ 添加任务'), () => pickPath(), 'op-add-linked-task')
+    }
   }
   const notes = new Setting(parent).setName(t('Notes', '备注'))
   const memo = notes.controlEl.createEl('textarea', { cls: 'op-form-wide', attr: { rows: 2, placeholder: t('What did you do?', '这段时间做了什么？') } })
@@ -209,16 +174,16 @@ export function recordFields(app: App, parent: HTMLElement, state: Plan, initial
   renderLinks()
 
   function refresh() {
+    moduleError.hidden = kind !== 'focus'
     notes.settingEl.hidden = kind === 'focus'
     activity.hidden = kind === 'break'
-    task.settingEl.hidden = kind !== 'focus'
+    task.settingEl.hidden = kind !== 'focus' || (!folder && record?.kind !== 'focus')
     types.hidden = kind !== 'other'
     pickFolder.hidden = kind !== 'focus'
     renderTasks()
     const legacyType = focusType && focusType !== 'pomodoro' ? typeName(focusType) : ''
-    customName.hidden = kind !== 'focus' || !!folder || !!selectedName || (!!legacyType && record?.type !== 'other')
-    pickFolder.setText(selectedName || legacyType || displayCategory({ folder }))
-    pickFolder.title = folder || selectedName || t('Choose a folder or focus category', '选择目录或专注分类')
+    pickFolder.setText(selectedName || legacyType || (folder ? displayCategory({ folder }) : t('Choose module', '选择模块')))
+    pickFolder.title = folder || selectedName || t('Choose a configured module', '选择已配置的模块')
     pickFolder.setAttribute('aria-label', t('Activity type', '活动类型') + ' · ' + pickFolder.textContent)
     pickFolder.setAttribute('aria-haspopup', 'dialog')
     drawIcon(pickFolder.createSpan({ cls: 'op-picker-chevron' }), UI_ICONS.expand)
@@ -230,7 +195,13 @@ export function recordFields(app: App, parent: HTMLElement, state: Plan, initial
     value(): Subject | undefined {
       const comment = memo.value.trim()
       if (kind !== 'focus') return { kind, links, type: kind === 'break' ? null : otherType ?? (comment ? null : 'other'), title: comment, taskId: null }
-      const activityName = selectedName ?? (customName.hidden ? '' : customName.value.trim())
+      const activityName = selectedName
+      if (!folder && record?.kind !== 'focus') {
+        pickFolder.setAttribute('aria-invalid', 'true')
+        pickFolder.focus()
+        moduleError.setText(t('Choose a configured module. Add folders in Settings → OpenPomodoro.', '请选择模块。可在设置 → OpenPomodoro 添加模块目录。'))
+        return
+      }
       const legacy = record?.kind === 'focus' && !changedFocus
       for (const [index, item] of tasks.entries()) {
         if (index === 0 && legacy && !(record.activityName && !activityName && !item.title.trim() && !item.note)) continue
@@ -239,12 +210,6 @@ export function recordFields(app: App, parent: HTMLElement, state: Plan, initial
           taskError.setText(item.note ? t('This item no longer exists. Choose another.', '所选项目已不存在，请重新选择。') : chooseTask)
           task.controlEl.querySelectorAll('.op-task-identity > button:first-child')[index]?.setAttribute('aria-invalid', 'true')
           focusTask(index, false)
-          return
-        }
-        if (!folder && !item.title.trim() && !item.note) {
-          if (activityName && (index === 0 || !item.comment?.trim())) continue
-          const field = task.controlEl.querySelectorAll<HTMLInputElement>('.op-task-identity input')[index]
-          field.setCustomValidity(t('Enter a task name.', '请填写任务名称。')); field.reportValidity(); field.focus()
           return
         }
       }

@@ -19,7 +19,7 @@ const cases = [
 
 function fixture(name) {
   const state = emptyPlan()
-  state.settings = { ...state.settings, timeZone: 'UTC', goalHours: 0, notifications: false }
+  state.settings = { ...state.settings, moduleFolders: ['Coding', 'Reading', 'Writing'], timeZone: 'UTC', goalHours: 0, notifications: false }
   state.tasks = ['Coding', 'Reading', 'Writing'].map(folder => ({
     id: folder, folder, day, note: null, completedAt: null, estimate: 60,
     title: 'A long task title with enough words to wrap in a narrow split pane',
@@ -43,6 +43,9 @@ function fixture(name) {
 
 // Runs in the actual Obsidian renderer, after the store has notified the view.
 async function measure(state) {
+  for (const path of state.settings.moduleFolders) {
+    if (!window.app.vault.getFolderByPath(path)) await window.app.vault.createFolder(path)
+  }
   await window.app.plugins.plugins['open-pomodoro'].store.replace(state)
   const view = document.querySelector('.op-view')
   view.scrollTop = 0
@@ -376,6 +379,7 @@ test('timeline selects real vault targets, saves remarks and renders historical 
     await vault.create('Projects/Second.md', '')
   })
   const state = fixture('ready')
+  state.settings.moduleFolders.push('Projects', 'Projects-Archive')
   state.records = [{ ...state.records[0], kind: 'other', type: 'retired-activity', title: '旧备注', planned: null, taskId: null }]
   await page.evaluate(measure, state)
   const rowText = () => page.$$eval('.op-record-title', els => els.map(el => el.textContent))
@@ -387,7 +391,7 @@ test('timeline selects real vault targets, saves remarks and renders historical 
   await chooseKind('focus')
   const save = form + ' .mod-cta'
   await page.$eval(save, button => button.click())
-  assert.equal(await page.$eval(form + ' input[aria-label="任务名称"]', el => el.validity.customError), true, await page.$eval(form, el => el.innerText))
+  assert.equal(await page.$eval(form + ' button[aria-label^="活动类型 ·"]', el => el.getAttribute('aria-invalid')), 'true')
   const choose = async (name, path, add = false) => {
     if (add) await page.click('.op-add-linked-task')
     else if (name === '活动类型') await page.click(form + ' button[aria-label^="活动类型 ·"]')
@@ -490,23 +494,6 @@ test('timeline selects real vault targets, saves remarks and renders historical 
   assert.deepEqual(await taskNames(), ['Second'])
   assert.deepEqual(await shownNotes(), ['另一道题'])
   await edit()
-  await choose('活动类型', '其他')
-  await page.type(form + ' input[aria-label="任务名称"]', '准备讨论')
-  await page.type(taskNotes, '带提纲')
-  await choose('活动类型', 'Projects')
-  assert.deepEqual(await page.$$eval(taskNotes, els => els.map(el => el.value)), ['另一道题'])
-  await choose('活动类型', '其他')
-  assert.deepEqual(await page.$$eval(taskNotes, els => els.map(el => el.value)), ['带提纲'])
-  await page.click('.op-add-linked-task')
-  await page.$eval(save, button => button.click())
-  assert.equal(await page.evaluate(() => document.activeElement.placeholder), '输入任务名称')
-  await page.keyboard.type('另一个任务')
-  await page.$eval(save, button => button.click())
-  await page.waitForFunction(() => !document.querySelector('.op-form'))
-  assert.equal(await page.$eval(summary, el => el.textContent), '专注 · 其他')
-  assert.deepEqual(await taskNames(), ['准备讨论', '另一个任务'])
-  assert.deepEqual(await shownNotes(), ['带提纲', ''])
-  await edit()
   await chooseKind('break')
   assert.deepEqual(await page.$$eval(form + ' .setting-item[hidden] .setting-item-name', els => els.map(el => el.textContent)), ['任务'])
   await page.$eval(save, button => button.click())
@@ -516,54 +503,18 @@ test('timeline selects real vault targets, saves remarks and renders historical 
   assert.equal(await page.$$eval('.op-record-icon', els => els.every(el => el.querySelector('svg'))), true)
 })
 
-test('a named focus category sits alongside folders and can be reused with optional tasks', async t => {
+test('historical named focus stays readable and new manual entries list only configured modules', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'zh', now)
   const state = fixture('ready')
-  state.records.push({ ...state.records[0], id: 'rest', kind: 'break', start: now - 10 * MINUTE, end: now })
+  state.records = [{ ...state.records[0], activityName: '旧分类', folder: null, note: null, taskId: null, title: '旧任务' }]
   await page.evaluate(measure, state)
-  await page.$eval('.op-record-gap .op-gap-add', el => el.click())
-  await page.click('.op-gap-custom')
-  const form = '.op-record-form'
-  const name = form + ' input[aria-label="专注分类名称"]'
-  const picker = form + ' button[aria-label^="活动类型 ·"]'
-  const kind = value => page.click(form + ' label:has(input[value="' + value + '"])')
-  const save = async () => {
-    await page.click(form + ' .mod-cta')
-    await page.waitForSelector(form, { hidden: true })
-  }
-  await kind('focus')
-  await page.type(name, 'Obsidian 插件优化')
-  await save()
-  const row = '.op-record:has(button[aria-label$="Obsidian 插件优化"])'
-  assert.equal(await page.$eval(row + ' .op-record-caption', el => el.textContent), '专注 · Obsidian 插件优化')
-  assert.equal(await page.$(row + ' details'), null)
-  await page.evaluate(async () => {
-    const plugin = window.app.plugins.plugins['open-pomodoro']
-    await plugin.store.replace(await plugin.loadData())
-  })
-  await page.click(row + ' button.clickable-icon')
-  assert.equal(await page.$eval(picker, el => el.textContent), 'Obsidian 插件优化')
-  await page.type(form + ' input[aria-label="任务名称"]', '调整时间线布局')
-  await page.type(form + ' .op-task-comment-input', '检查窄分栏')
-  await save()
-  await page.click(row + ' summary')
-  assert.equal(await page.$eval(row + ' .op-record-expanded', el => el.innerText.trim()), '调整时间线布局\n检查窄分栏')
-  await page.click(row + ' button.clickable-icon')
-  await kind('other')
-  await page.select(form + ' select', 'other')
-  assert.equal(await page.$eval(name, el => el.hidden), true)
-  await kind('break')
-  assert.equal(await page.$eval(name, el => el.hidden), true)
-  await page.keyboard.press('Escape')
+  assert.match(await page.$eval('.op-record-title', el => el.textContent), /旧分类/)
   await page.click('.op-add-record')
-  await kind('focus')
-  await page.click(picker)
-  await page.type('.prompt-input', 'Obsidian')
-  await page.waitForFunction(() => document.querySelector('.suggestion-item')?.textContent === 'Obsidian 插件优化')
-  await page.click('.suggestion-item')
-  assert.equal(await page.$eval(picker, el => el.textContent), 'Obsidian 插件优化')
-  assert.equal(await page.$eval(name, el => el.hidden), true)
+  await page.click('.op-record-form label:has(input[value="focus"])')
+  await page.click('.op-record-form button[aria-label^="活动类型 ·"]')
+  await page.waitForSelector('.suggestion-item')
+  assert.deepEqual((await page.$$eval('.suggestion-item', els => els.map(el => el.textContent))).sort(), state.settings.moduleFolders.sort())
 })
 
 test('curve and timeline rows preview each other and navigate only on activation', async t => {
@@ -776,6 +727,7 @@ test('Coding task picker browses direct folders and finds nested problems by num
     for (let i = 0; i < 110; i++) await vault.create(root + '/Patterns/Pattern ' + i + '.md', '')
   }, { root, problems, leetcode, file })
   const state = fixture('ready')
+  state.settings.moduleFolders[0] = root
   state.tasks[0].folder = root
   state.tasks[0].title = ''
   await page.evaluate(measure, state)
@@ -804,44 +756,23 @@ test('Coding task picker browses direct folders and finds nested problems by num
   assert.match(await page.$eval('.op-task-detail[aria-label$="Coding"]', el => el.textContent), /0112_Path_Sum/)
 })
 
-test('Other starts a named focus outside the folder plan', async t => {
+test('off-plan focus uses a configured folder', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'zh', now)
   const state = fixture('ready')
-  const coding = { ...state.tasks[0], estimate: 180 }
-  state.tasks = [coding, { ...coding, id: 'legacy', folder: null, title: 'Coding' }]
-  state.days[day] = state.tasks
-  state.records = [{ ...state.records[0], title: '', activityName: 'Coding', folder: null, taskId: null }]
+  state.settings.moduleFolders.push('System Design')
   await page.evaluate(measure, state)
-  const planText = () => page.$eval('.op-plan-total', el => el.textContent)
-  assert.deepEqual(await page.$$eval('.op-task-title', rows => rows.map(el => el.textContent)), ['Coding'])
-  assert.equal(await planText(), '计划进度 0分 / 3小时')
-  await page.click('[data-op-focus="edit-plan"]')
-  await page.click('.op-add-category')
-  await page.waitForSelector('.prompt-input')
-  assert.ok((await page.$$eval('.suggestion-item', els => els.map(el => el.textContent))).every(name => name !== '其他'))
-  await page.keyboard.press('Escape')
-  await page.click('.op-plan-actions button')
-  // Native macOS menu items live outside the renderer controlled by this test.
-  await page.evaluate(() => window.app.vault.setConfig('nativeMenus', false))
+  await page.evaluate(() => app.vault.setConfig('nativeMenus', false))
   await page.click('.op-now-choose')
   await page.waitForSelector('.menu-item')
-  await page.$$eval('.menu-item', els => els.find(el => el.textContent.includes('其他…')).click())
-  await page.waitForSelector('input[aria-label="专注类别"]')
-  await page.type('input[aria-label="专注类别"]', 'Coding')
-  await page.type('input[aria-label="具体任务（选填）"]', '调整时间线')
-  await page.click('.modal .mod-cta')
-  await page.waitForFunction(() => document.querySelector('.op-phase').textContent === '专注')
-  assert.equal(await page.$eval('.op-now-title', el => el.textContent), 'Coding')
-  assert.equal(await page.$eval('.op-now-detail', el => el.textContent), '调整时间线')
-  await page.evaluate(stamp => {
-    window.plannerTestTime = stamp
-    window.app.plugins.plugins['open-pomodoro'].tick()
-  }, now + 20 * MINUTE)
-  await page.click('.op-now-actions button')
-  await page.waitForFunction(() => document.querySelectorAll('.op-record[data-kind="focus"]').length === 2)
-  assert.equal(await planText(), '计划进度 0分 / 3小时')
-  assert.equal(await page.$eval('.op-legend-focus strong', el => el.textContent), '1小时 20分')
+  await page.$$eval('.menu-item', els => els.find(el => el.textContent.includes('选择已配置的模块')).click())
+  await page.type('.prompt-input', 'System Design')
+  await page.waitForFunction(() => document.querySelector('.suggestion-item')?.textContent === 'System Design')
+  await page.click('.suggestion-item')
+  await page.waitForFunction(() => document.querySelector('.op-now-choose')?.textContent === 'System Design')
+  await page.click('.op-now-actions .op-solid')
+  await page.waitForFunction(() => document.querySelector('.op-phase')?.textContent === '专注')
+  assert.equal(await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.timer.folder), 'System Design')
 })
 
 test('overnight deadline keeps a single plan visible, then locks its records and opens the next sleep slot', async t => {
@@ -867,4 +798,54 @@ test('overnight deadline keeps a single plan visible, then locks its records and
   await page.evaluate(day => window.app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(day), day)
   assert.deepEqual(await ranges(), ['前一日 23:11–08:40', '23:55–次日 00:20'])
   assert.equal(await page.$('.op-add-record, .op-gap-row-actions, .op-scrub, [data-op-focus="record-overnight"]'), null)
+})
+
+test('module settings control plan choices and survive reload, rename and removal', async t => {
+  const { page, vault } = await openTestVault(t)
+  await openPlanner(page, vault, 'en', now)
+  await page.evaluate(async () => {
+    await app.vault.createFolder('System Design')
+    await app.vault.create('System Design/Cache.md', '')
+    await app.vault.createFolder('System Design Archive')
+    await app.vault.create('System Design Archive/Other.md', '')
+    app.plugins.plugins['open-pomodoro'].openModuleSettings()
+  })
+  await page.waitForFunction(() => app.setting.activeTab?.containerEl.textContent.includes('Module folders'))
+  await page.evaluate(() => {
+    const tab = app.setting.activeTab.containerEl
+    const folders = tab.querySelector('select[aria-label="Module folder"]')
+    folders.value = 'System Design'
+    folders.dispatchEvent(new Event('change'))
+    ;[...tab.querySelectorAll('button')].find(b => b.textContent === 'Add folder').click()
+  })
+  const choose = async label => {
+    await page.waitForFunction(label => [...document.querySelectorAll('.suggestion-item')].some(el => el.textContent === label), {}, label)
+    await page.$$eval('.suggestion-item', (els, label) => els.find(el => el.textContent === label).click(), label)
+  }
+  await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.settings.moduleFolders.includes('System Design'))
+  await page.evaluate(async () => {
+    app.setting.close()
+    const plugin = app.plugins.plugins['open-pomodoro']
+    await plugin.store.replace(await plugin.loadData())
+  })
+  await page.click('[data-op-focus="edit-plan"]')
+  await page.click('.op-add-category')
+  await page.waitForSelector('.suggestion-item')
+  assert.deepEqual(await page.$$eval('.suggestion-item', els => els.map(el => el.textContent)), ['System Design'])
+  await choose('System Design')
+  await page.click('.op-task-detail[aria-label$="System Design"]')
+  await page.waitForSelector('.op-path-result')
+  assert.deepEqual(await page.$$eval('.op-path-result', els => els.map(el => el.dataset.path)), ['System Design/Cache.md'])
+  await page.type('.prompt-input', 'Other')
+  assert.equal(await page.$('.op-path-actions button'), null)
+  await page.keyboard.press('Escape')
+  await page.evaluate(async () => {
+    await app.fileManager.renameFile(app.vault.getFolderByPath('System Design'), 'Design')
+  })
+  await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.settings.moduleFolders.includes('Design'))
+  await page.evaluate(() => app.plugins.plugins['open-pomodoro'].openModuleSettings())
+  await page.waitForFunction(() => app.setting.activeTab?.containerEl.querySelector('[aria-label="Remove module · Design"]'))
+  await page.evaluate(() => app.setting.activeTab.containerEl.querySelector('[aria-label="Remove module · Design"]').click())
+  await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.settings.moduleFolders.length === 0)
+  assert.equal(await page.evaluate(() => !!app.vault.getFileByPath('Design/Cache.md')), true)
 })

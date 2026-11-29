@@ -1,10 +1,12 @@
+import { CategoryPicker } from './module-picker.ts'
+import { TaskPathPicker } from './task-path-picker.ts'
 import { bindRowSort } from './row-sort.ts'
 import { locale, t } from './locale.ts'
 import { type HoverParent, type HoverPopover, ItemView, Keymap, Menu, Notice, Scope, TFile, TFolder, type WorkspaceLeaf } from 'obsidian'
 import type OpenPomodoro from './main.ts'
 import tomatoArtwork from './tomato.svg'
 import { renderFocusCurve } from './focus-curve.ts'
-import { addSleep, askOffPlanFocus, CategoryPicker, confirm, createDetailPicker, openPlanPicker, renderRecordForm } from './modals.ts'
+import { addSleep, confirm, openPlanPicker, renderRecordForm } from './modals.ts'
 import {
   accountedSpans, availableFocusMinutes, BREAK_OPTIONS, EARLY_FINISH_MS, FOCUS_OPTIONS, MINUTE, SHORT_GAP_MS, bestDay, midnight, dayLocked, floorMinute, dayDeadline, dayGaps, phase,
   categoryName, focusTypePrefix, isManualRecord, namedFocusLabel, recordContext, recordsOn, shiftDay, sleepOn, specificTask, dailyPlan, planBasis, planProgress, suggestedModule, moduleStats, targetMet, totals, wallClock, activePlanDay,
@@ -113,7 +115,7 @@ export class PlannerView extends ItemView implements HoverParent {
   // --- Entry points the plugin's commands share ---------------------------------------------------------------------
 
   private openDraft(state: Plan, day: string) {
-    this.draft = { day, basis: planBasis(state, day), rows: dailyPlan(state, day).map(row => ({ ...row })) }
+    this.draft = { day, basis: planBasis(state, day), rows: this.plugin.configuredPlan(state, day).map(row => ({ ...row })) }
     this.message = ''
     this.render()
   }
@@ -134,7 +136,10 @@ export class PlannerView extends ItemView implements HoverParent {
 
   private pickCategory(choose: (folder: string) => void, anchor?: HTMLElement, excluded: (string | null)[] = []) {
     if (this.categoryPicker) { this.categoryPicker.inputEl.focus(); return }
-    this.categoryPicker = new CategoryPicker(this.app, choose, () => { this.categoryPicker = undefined }, excluded)
+    const options = () => this.plugin.moduleFolders().filter(path => !excluded.includes(path))
+    if (!this.plugin.moduleFolders().length) { this.plugin.openModuleSettings(); return }
+    if (!options().length) { new Notice(t('All configured modules are already in the plan.', '已配置的模块都在计划中。')); return }
+    this.categoryPicker = new CategoryPicker(this.app, options, path => { if (options().includes(path)) choose(path) }, () => { this.categoryPicker = undefined })
     openPlanPicker(this.categoryPicker, anchor?.isConnected ? anchor : undefined)
   }
 
@@ -145,11 +150,15 @@ export class PlannerView extends ItemView implements HoverParent {
 
   private detailButton(parent: HTMLElement, task: Task, key: string) {
     const button = textButton(parent, '', () => {
-      const picker = createDetailPicker(this.app, task, this.plugin.notes, ({ title, note }) => {
+      if (!task.folder || !this.plugin.moduleFolders().includes(task.folder)) return
+      const select = (note: string | null) => {
         if (!this.draft?.rows.includes(task)) return
-        if (title !== undefined) task.title = title
-        if (note !== undefined) task.note = note
+        task.title = ''
+        task.note = note
         this.render()
+      }
+      const picker = new TaskPathPicker(this.app, task.folder, select, {
+        actions: () => task.note || task.title ? [{ label: t('Clear specific task', '清除具体任务'), run: () => select(null) }] : [],
       })
       openPlanPicker(picker, button)
     }, 'op-task-detail')
@@ -273,10 +282,12 @@ export class PlannerView extends ItemView implements HoverParent {
       return
     }
     const task = taskId === undefined ? this.chosen(state, activePlanDay(state, Date.now())) : state.tasks.find(item => item.id === taskId)
-    const subject = task ? {} : await askOffPlanFocus(this.app)
-    if (!subject) return
+    if (!task) {
+      this.pickCategory(folder => void this.chooseFocusModule(folder, true))
+      return
+    }
     const saved = await this.plugin.act({
-      type: 'start-focus', id: crypto.randomUUID(), taskId: task?.id ?? null, ...subject,
+      type: 'start-focus', id: crypto.randomUUID(), taskId: task.id,
       minutes,
     })
     if (saved) {
@@ -299,7 +310,8 @@ export class PlannerView extends ItemView implements HoverParent {
   }
 
   private chosen(state: Plan, today: string): Task | undefined {
-    return suggestedModule(state, today, this.choice)
+    const folders = new Set(this.plugin.moduleFolders())
+    return suggestedModule(state, today, this.choice, row => row.folder !== null && folders.has(row.folder))
   }
 
   private show(day: string | null) {
@@ -461,9 +473,10 @@ export class PlannerView extends ItemView implements HoverParent {
 
   private renderTasks(columns: HTMLElement, state: Plan, day: string, today: string, now: number) {
     const past = day < today || dayLocked(state, day, now)
-    const saved = dailyPlan(state, day)
+    const saved = past ? dailyPlan(state, day) : this.plugin.configuredPlan(state, day)
     const draft = !past ? this.draft : undefined
-    const stale = draft && (draft.day !== day || draft.basis !== planBasis(state, day))
+    const available = new Set(this.plugin.moduleFolders())
+    const stale = draft && (draft.day !== day || draft.basis !== planBasis(state, day) || draft.rows.some(row => !row.folder || !available.has(row.folder)))
     const rows = draft?.rows ?? saved
     const records = recordsOn(state, day)
     const stats = moduleStats(state, records)
@@ -534,7 +547,7 @@ export class PlannerView extends ItemView implements HoverParent {
       }
       const cell = line.createEl('td', { cls: 'op-task-body' })
       const select = () => { this.choice = row.id; this.render() }
-      if (canSelect) {
+      if (canSelect && this.plugin.moduleFolders().includes(row.folder!)) {
         const title = textButton(cell, this.categoryLabel(row), select, 'op-task-title')
         title.dataset.opFocus = 'select-' + row.id
         title.setAttribute('aria-pressed', String(activeFolder === row.folder))
@@ -584,7 +597,7 @@ export class PlannerView extends ItemView implements HoverParent {
     }
     this.cancelRowSort = bindRowSort(body, scroll, move)
     ordered.forEach(display)
-    if (!rows.length) body.createEl('tr').createEl('td', { cls: 'op-empty', attr: { colspan: draft ? 5 : 4 }, text: t('No modules planned.', '尚未安排模块。') })
+    if (!rows.length) body.createEl('tr').createEl('td', { cls: 'op-empty', attr: { colspan: draft ? 5 : 4 }, text: this.plugin.moduleFolders().length ? t('No modules planned.', '尚未安排模块。') : t('Add module folders in Settings → OpenPomodoro.', '请先到设置 → OpenPomodoro 添加模块目录。') })
     const footer = panel.createDiv({ cls: 'op-table-footer' })
     const total = footer.createSpan({ cls: 'op-plan-total' })
     const refreshTotal = () => {
@@ -668,7 +681,7 @@ export class PlannerView extends ItemView implements HoverParent {
     const current = phase(state, now)
     const cutoff = dayDeadline(state, today)
     const available = availableFocusMinutes(cutoff, now)
-    const rows = dailyPlan(state, today)
+    const rows = this.plugin.configuredPlan(state, today)
     const done = current.name === 'idle' && rows.some(row => (row.estimate ?? 0) > 0) && this.choice === undefined && !this.chosen(state, today)
     const closed = current.name === 'idle' && cutoff !== null && now >= cutoff
     if (cutoff !== null && current.name === 'idle') {
@@ -698,7 +711,7 @@ export class PlannerView extends ItemView implements HoverParent {
       pill.dataset.tone = 'ready'
     } else {
       const choose = title.createEl('button', { cls: 'op-now-choose', attr: { type: 'button', 'aria-haspopup': 'menu', 'aria-label': t('Switch focus target · ', '切换专注对象 · ') + (task ? this.categoryLabel(task) : t('Other', '其他')) } })
-      choose.createSpan({ text: task ? this.categoryLabel(task) : done ? t('Focused today', '今日专注') : t('Other', '其他'), cls: task ? undefined : 'op-now-open' })
+      choose.createSpan({ text: task ? this.categoryLabel(task) : done ? t('Focused today', '今日专注') : t('Choose module', '选择模块'), cls: task ? undefined : 'op-now-open' })
       drawIcon(choose.createSpan({ cls: 'op-button-icon' }), UI_ICONS.expand)
       choose.dataset.opFocus = 'now-choose'
       choose.addEventListener('click', event => this.nowMenu(state, today).showAtMouseEvent(event))
@@ -714,7 +727,7 @@ export class PlannerView extends ItemView implements HoverParent {
       if (note) this.noteLink(subtitle, note, 'now-note', true)
     }
     else if (current.name === 'focus' || current.name === 'overtime') heading.createDiv({ cls: 'op-now-detail', text: current.timer.title })
-    else if (current.name === 'idle' && !closed && !done) heading.createEl('p', { cls: 'op-hint', text: t('Start an off-plan focus.', '开始一次计划外专注。') })
+    else if (current.name === 'idle' && !closed && !done) heading.createEl('p', { cls: 'op-hint', text: t('Choose a configured module to start focusing.', '选择已配置的模块开始专注。') })
 
     if (current.name === 'idle' && !closed && !available.length) {
       heading.createEl('p', { cls: 'op-hint', text: t('Less than 25 minutes before the deadline at ', '距截止时间不足 25 分钟 · ') + dayClock(cutoff!, today, settings) })
@@ -839,26 +852,31 @@ export class PlannerView extends ItemView implements HoverParent {
     this.paintTimer(now)
   }
 
+  private async chooseFocusModule(folder: string, start = false) {
+    const state = this.plugin.store!.state
+    const day = activePlanDay(state, Date.now())
+    let task = dailyPlan(state, day).find(r => r.folder === folder)
+      ?? state.tasks.find(r => r.folder === folder && !r.note && !r.title && r.completedAt === null)
+    if (!task) {
+      task = { id: crypto.randomUUID(), title: '', day, estimate: null, note: null, folder, completedAt: null }
+      if (!await this.plugin.act({ ...task, type: 'add-task' })) return
+    }
+    this.choice = task.id
+    if (start) await this.startFocus()
+    else this.render()
+  }
+
   private nowMenu(state: Plan, today: string): Menu {
     const menu = new Menu()
     const chosen = this.chosen(state, today)
-    for (const task of dailyPlan(state, today)) {
+    for (const task of this.plugin.configuredPlan(state, today)) {
       menu.addItem(item => item.setTitle(specificTask(task) ? this.categoryLabel(task) + ' · ' + specificTask(task) : this.categoryLabel(task)).setChecked(task.id === chosen?.id).onClick(() => {
         this.choice = task.id
         this.render()
       }))
     }
-    menu.addItem(item => item.setTitle(t('Off-plan module…', '计划外模块…')).setIcon(UI_ICONS.folder).onClick(() => this.pickCategory(async folder => {
-      let task = state.tasks.find(row => row.folder === folder && row.completedAt === null)
-      if (!task) {
-        task = { id: crypto.randomUUID(), title: '', day: today, estimate: null, note: null, folder, completedAt: null }
-        if (!await this.plugin.act({ ...task, type: 'add-task' })) return
-      }
-      this.choice = task.id
-      this.render()
-    }, undefined, dailyPlan(state, today).map(row => row.folder))))
-    menu.addSeparator()
-    menu.addItem(item => item.setTitle(t('Other…', '其他…')).setIcon(UI_ICONS.edit).onClick(() => { void this.startFocus(null) }))
+    menu.addItem(item => item.setTitle(t('Choose configured module…', '选择已配置的模块…')).setIcon(UI_ICONS.folder)
+      .onClick(() => this.pickCategory(folder => void this.chooseFocusModule(folder))))
     return menu
   }
 

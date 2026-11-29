@@ -3,7 +3,7 @@ import { errorText, t } from './locale.ts'
 import { type App, type DropdownComponent, Notice, PluginSettingTab, Setting } from 'obsidian'
 import type OpenPomodoro from './main.ts'
 import { minutesText } from './ui.ts'
-import { BREAK_OPTIONS, FOCUS_OPTIONS, MINUTE, dailyPlan, dayDeadline, deadlineFromClock, estimatedFinish, isZone, localDateTime, wallClock, activePlanDay, dayLocked, type Settings } from './model.ts'
+import { BREAK_OPTIONS, FOCUS_OPTIONS, MINUTE, dayDeadline, deadlineFromClock, estimatedFinish, isZone, localDateTime, wallClock, activePlanDay, dayLocked, type Settings } from './model.ts'
 
 const numbered = (values: number[], unit: string) => Object.fromEntries(values.map(value => [String(value), value + ' ' + unit]))
 
@@ -54,6 +54,37 @@ export class SettingsTab extends PluginSettingTab {
     const minutes = (name: string, description: string, key: 'focusMinutes' | 'shortBreak' | 'longBreak', values: number[]) =>
       new Setting(containerEl).setName(name).setDesc(description).addDropdown(dropdown =>
         numberSetting(dropdown.addOptions(numbered(values, t('minutes', '分钟'))), key))
+
+    new Setting(containerEl).setName(t('Task modules', '任务模块')).setHeading()
+    const folderSetting = new Setting(containerEl).setName(t('Module folders', '模块目录'))
+      .setDesc(t('Choose the folders available in the daily plan. Specific tasks are files or subfolders inside each module.',
+        '先添加 Coding、System Design 等模块的目录。每日计划从这里选模块，再从模块内选文件或子目录。'))
+    folderSetting.controlEl.addClass('op-module-controls')
+    const folders = folderSetting.controlEl.createEl('select', { attr: { 'aria-label': t('Module folder', '模块目录') } })
+    folders.createEl('option', { value: '', text: t('Choose a folder', '选择目录') })
+    for (const path of this.app.vault.getAllFolders(true).map(folder => folder.path).sort()) {
+      if (!settings.moduleFolders.includes(path)) folders.createEl('option', { value: path, text: path })
+    }
+    folderSetting.addButton(button => {
+      button.setButtonText(t('Add folder', '添加目录')).setDisabled(true)
+      folders.onchange = () => button.setDisabled(!folders.value)
+      button.onClick(async () => {
+        const path = folders.value
+        const current = this.plugin.store!.state.settings.moduleFolders
+        if (!path || !this.app.vault.getFolderByPath(path) || current.includes(path)) return
+        button.setDisabled(true)
+        await set({ moduleFolders: [...current, path] })
+        this.display()
+      })
+    })
+    for (const path of settings.moduleFolders) {
+      const row = new Setting(containerEl).setName(path)
+      if (!this.app.vault.getFolderByPath(path)) row.setDesc(t('Folder missing from this vault', '仓库中找不到此目录'))
+      row.addExtraButton(button => button.setIcon('x').setTooltip(t('Remove module · ', '移除模块 · ') + path).onClick(async () => {
+        await set({ moduleFolders: this.plugin.store!.state.settings.moduleFolders.filter(folder => folder !== path) })
+        this.display()
+      }))
+    }
 
     new Setting(containerEl).setName(t('Timer', '计时器')).setHeading()
     minutes(t('Focus', '专注'), t('The length the dial offers first. Change it for one pomodoro with − and + on the dial.', '默认专注时长。可用表盘的 − 和 ＋ 调整单次时长。'), 'focusMinutes', FOCUS_OPTIONS)
@@ -144,7 +175,7 @@ export class SettingsTab extends PluginSettingTab {
       if (!clock.value) return
       try {
         const stamp = deadlineFromClock(day, clock.value, state.settings, date.value === 'next')
-        const end = estimatedFinish(state, day, dailyPlan(state, day), now)
+        const end = estimatedFinish(state, day, this.plugin.configuredPlan(state, day), now)
         const finishDate = localDateTime(end, state.settings).slice(0, 10)
         const finish = (finishDate === day ? '' : finishDate + ' ') + wallClock(end, state.settings)
         const delta = Math.round((stamp - end) / MINUTE)

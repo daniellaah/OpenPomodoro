@@ -1,13 +1,11 @@
-import { TaskPathPicker } from './task-path-picker.ts'
-import type { NoteIndex } from './note-index.ts'
 import { errorText, t } from './locale.ts'
-import { type App, FuzzySuggestModal, Modal, Setting, SuggestModal } from 'obsidian'
+import { type App, Modal, Setting } from 'obsidian'
 import {
-  MINUTE, NOTES_LIMIT, TITLE_LIMIT, localDateTime, recordDay, parseLocalDateTime, shiftDay, wallClock,
-  type Plan, type RecordInput, type RecordKind, type Settings, type Task, type TimeRecord,
+  MINUTE, localDateTime, recordDay, parseLocalDateTime, shiftDay, wallClock,
+  type Plan, type RecordInput, type RecordKind, type Settings, type TimeRecord,
 } from './model.ts'
 import { recordFields } from './record-fields.ts'
-import { displayCategory, inFlight, intervalText } from './ui.ts'
+import { inFlight, intervalText } from './ui.ts'
 
 /** Keep the vault's native searchable list and keyboard controls beside the row that opened it. */
 export function openPlanPicker(picker: Modal, anchor?: HTMLElement) {
@@ -28,73 +26,6 @@ export function openPlanPicker(picker: Modal, anchor?: HTMLElement) {
     }
   }
   picker.open()
-}
-
-export class CategoryPicker extends FuzzySuggestModal<string> {
-  constructor(app: App, private choose: (folder: string) => void, private dismissed: () => void, private excluded: (string | null)[] = []) {
-    super(app)
-    this.setPlaceholder(t('Choose a category · search vault folders', '选择大类 · 搜索仓库目录'))
-  }
-
-  getItems() {
-    return this.app.vault.getAllFolders(true).map(folder => folder.path).filter(path => !this.excluded.includes(path)).sort((a, b) => a.localeCompare(b))
-  }
-
-  getItemText(path: string) { return path === '/' ? t('Vault root (/)', '仓库根目录（/）') : path }
-  renderSuggestion(match: { item: string }, el: HTMLElement) {
-    const path = match.item
-    const parts = path.split('/')
-    el.createSpan({ text: path && path !== '/' ? parts.pop() : this.getItemText(path) })
-    if (parts.length && parts.join('/')) el.createDiv({ cls: 'op-hint', text: parts.join('/') })
-  }
-  onChooseItem(path: string) { this.choose(path) }
-  onClose() { super.onClose(); this.dismissed() }
-}
-
-type DetailChoice = { label: string; title?: string; note?: string | null }
-
-function detailActions(task: Task, title: string) {
-  const options: DetailChoice[] = [{ label: title ? t('Use task “', '使用任务文字「') + title + t('”', '」') : task.title ? t('Clear task title', '清除任务标题') : t('Leave task empty', '暂不填写具体任务'), title }]
-  if (task.note) options.push({ label: t('Unlink note · ', '取消关联笔记 · ') + task.note, note: null })
-  return options
-}
-
-export function createDetailPicker(app: App, task: Task, notes: NoteIndex, choose: (detail: DetailChoice) => void) {
-  if (!task.folder) return new DetailPicker(app, task, notes, choose)
-  const picker = new TaskPathPicker(app, task.folder, note => choose({ label: note, note }), {
-    actions: query => detailActions(task, query).map(detail => ({ label: detail.label, run: () => choose(detail) })),
-  })
-  picker.inputEl.maxLength = TITLE_LIMIT
-  return picker
-}
-
-class DetailPicker extends SuggestModal<DetailChoice> {
-  private readonly task: Task
-
-  constructor(app: App, task: Task, private readonly notes: NoteIndex, private choose: (detail: DetailChoice) => void) {
-    super(app)
-    this.task = task
-    this.setPlaceholder(t('Write a task or find a note · ', '输入具体任务，或选择笔记 · ') + displayCategory(task))
-    this.inputEl.maxLength = TITLE_LIMIT
-    this.inputEl.value = task.title
-  }
-
-  onOpen() {
-    super.onOpen()
-    this.inputEl.select()
-  }
-
-  getSuggestions(query: string): DetailChoice[] {
-    const title = query.trim()
-    const options = detailActions(this.task, title)
-    for (const path of this.notes.find(this.task.folder, title, this.limit - options.length)) {
-      options.push({ label: path, note: path })
-    }
-    return options
-  }
-
-  renderSuggestion(option: DetailChoice, el: HTMLElement) { el.setText(option.label) }
-  onChooseSuggestion(option: DetailChoice) { this.choose(option) }
 }
 
 function recordRange(start: number, end: number, settings: Settings) {
@@ -142,30 +73,6 @@ function footer(modal: Pick<Modal, 'contentEl' | 'close'>, main: string, save: (
     if (event.key !== 'Enter' || event.isComposing || !(event.target instanceof HTMLInputElement) || event.target.type === 'radio') return
     event.preventDefault()
     guard(submit, save)
-  })
-}
-
-export function askOffPlanFocus(app: App): Promise<{ activityName: string; title: string } | null> {
-  return new Promise(resolve => {
-    const modal = new Modal(app)
-    let answer: { activityName: string; title: string } | null = null
-    modal.setTitle(t('Off-plan focus', '计划外专注'))
-    modal.contentEl.addClass('op-form')
-    const field = (label: string, limit: number) => new Setting(modal.contentEl).setName(label).controlEl
-      .createEl('input', { cls: 'op-form-wide', attr: { type: 'text', 'aria-label': label, maxlength: String(limit) } })
-    const category = field(t('Focus category', '专注类别'), NOTES_LIMIT)
-    const task = field(t('Task (optional)', '具体任务（选填）'), TITLE_LIMIT)
-    footer(modal, t('Start', '开始'), async () => {
-      if (!category.value.trim()) {
-        category.focus()
-        throw new Error(t('Enter a focus category.', '请填写专注类别。'))
-      }
-      answer = { activityName: category.value.trim(), title: task.value.trim() }
-      modal.close()
-    })
-    modal.onClose = () => resolve(answer)
-    modal.open()
-    category.win.requestAnimationFrame(() => category.focus())
   })
 }
 

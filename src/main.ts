@@ -1,10 +1,9 @@
 import { CATEGORIES } from './catalog.ts'
-import { NoteIndex } from './note-index.ts'
 import { errorText, t } from './locale.ts'
-import { Notice, Plugin, type TAbstractFile, TFile, TFolder } from 'obsidian'
+import { Notice, Plugin, type TAbstractFile, TFolder } from 'obsidian'
 import { DeviceTimerStorage } from './device-timer.ts'
 import { PlanStore } from './store.ts'
-import { dailyPlan, dayDeadline, availableFocusMinutes, planBasis, advance, phase, activePlanDay, dayLocked, type Action } from './model.ts'
+import { dailyPlan, dayDeadline, availableFocusMinutes, planBasis, advance, phase, activePlanDay, dayLocked, recordContext, type Plan, type Action } from './model.ts'
 import { SettingsTab } from './settings.ts'
 import { clockText, drawIcon, overText } from './ui.ts'
 import { PlannerView, VIEW_TYPE } from './view.ts'
@@ -23,7 +22,20 @@ export default class OpenPomodoro extends Plugin {
   private lastWriteError = ''
   private opening?: Promise<void>
 
-  readonly notes = new NoteIndex(() => this.app.vault.getMarkdownFiles())
+  moduleFolders() {
+    return (this.store?.state.settings.moduleFolders ?? []).filter(path => this.app.vault.getFolderByPath(path))
+  }
+
+  configuredPlan(state: Plan, day: string) {
+    const folders = new Set(this.moduleFolders())
+    return dailyPlan(state, day).filter(row => row.folder !== null && folders.has(row.folder))
+  }
+
+  openModuleSettings() {
+    const settings = (this.app as typeof this.app & { setting: { open(): void; openTabById(id: string): void } }).setting
+    settings.open()
+    settings.openTabById(this.manifest.id)
+  }
 
   private readonly persistence = new DeviceTimerStorage(
     () => this.app.loadLocalStorage('open-pomodoro:device-timer'),
@@ -76,15 +88,16 @@ export default class OpenPomodoro extends Plugin {
     this.statusText = this.status.createSpan({ cls: 'op-status-time' })
     this.registerDomEvent(this.status, 'click', () => void this.open())
     this.registerDomEvent(window, 'focus', () => this.tick())
-    const invalidate = () => this.notes.invalidate()
-    this.registerEvent(this.app.vault.on('create', invalidate))
-    this.registerEvent(this.app.vault.on('delete', invalidate))
+    const refreshModule = (file: TAbstractFile) => {
+      if (file instanceof TFolder && this.store?.state.settings.moduleFolders.includes(file.path)) this.renderViews()
+    }
+    this.registerEvent(this.app.vault.on('delete', refreshModule))
+    this.registerEvent(this.app.vault.on('create', refreshModule))
     this.registerEvent(this.app.vault.on('rename', (file, from) => {
-      invalidate()
       if (this.store) void this.act({ type: 'rename-note', from, to: file.path })
     }))
     this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
-      if (!this.store || !this.linkable(file)) return
+      if (!this.store || !this.moduleFor(file)) return
       menu.addItem(item => item.setTitle(t('Add to Daily Plan', '添加到每日计划')).setIcon(CATEGORIES.focus.icons[0]).setSection('action').onClick(() => void this.planNote(file)))
     }))
     this.registerInterval(window.setInterval(() => this.tick(), 1000))
@@ -129,7 +142,7 @@ export default class OpenPomodoro extends Plugin {
     this.addCommand({ id: 'add-task', name: t('Add a task', '添加任务'), callback: () => inView(view => view.addTask()) })
     this.addCommand({
       id: 'add-note-task', name: t('Add the current note to today’s plan', '将当前笔记添加到今天的计划'),
-      checkCallback: when(() => !!this.store && !!this.app.workspace.getActiveFile(), () => {
+      checkCallback: when(() => !!this.moduleFor(this.app.workspace.getActiveFile()), () => {
         const file = this.app.workspace.getActiveFile()
         if (file) void this.planNote(file)
       }),
@@ -171,23 +184,57 @@ export default class OpenPomodoro extends Plugin {
   /** Make the change; throws the sentence to show when it is refused or not saved. */
   async run(action: Action): Promise<void> {
     if (!this.store) throw new Error(this.loadError || t('OpenPomodoro is not ready.', '每日计划尚未就绪。'))
-    await this.store.dispatch(action)
+    await this.store.dispatch(action, state => this.validateSelection(action, state))
     this.lastWriteError = ''
     this.tick()
   }
 
-  private linkable(file: TAbstractFile) {
-    return file instanceof TFolder ? !file.isRoot() : file instanceof TFile && file.extension === 'md'
+  private validateSelection(action: Action, state: Plan) {
+    const verify = (folder: string | null, note: string | null) => {
+      if (!folder || !this.moduleFolders().includes(folder)) throw new Error(t('Choose a module from Settings.', '请先在设置中配置模块目录。'))
+      if (note && (note === folder || (folder !== '/' && !note.startsWith(folder + '/')) || !this.app.vault.getAbstractFileByPath(note)))
+        throw new Error(t('Choose an existing file or subfolder inside the module.', '请重新选择模块内存在的文件或子目录。'))
+    }
+    if (action.type === 'save-plan') {
+      const previous = dailyPlan(state, action.day)
+      for (const row of action.rows) {
+        const prior = previous.find(task => task.folder === row.folder && task.id === row.id)
+        verify(row.folder, prior?.note === row.note ? null : row.note)
+      }
+    }
+    if (action.type === 'start-focus') {
+      const row = dailyPlan(state, activePlanDay(state, Date.now())).find(r => r.id === action.taskId) ?? state.tasks.find(r => r.id === action.taskId)
+      verify(row?.folder ?? null, row?.note ?? null)
+    }
+    if ((action.type === 'add-record' || action.type === 'edit-record') && action.record.kind === 'focus') {
+      const previous = state.records.find(r => r.id === action.id && r.kind === 'focus')
+      const context = previous && recordContext(state, previous)
+      const record = action.record
+      const folder = record.folder === undefined ? context?.folder : record.folder
+      const paths = [record.note, ...(record.additionalTasks ?? []).map(task => task.note)]
+      const oldPaths = [context?.note, ...(previous?.additionalTasks ?? []).map(task => task.note)]
+      if (!previous || folder !== context?.folder) verify(folder ?? null, null)
+      for (const path of paths) {
+        if (path && (!previous || folder !== context?.folder || !oldPaths.includes(path))) verify(folder ?? null, path)
+      }
+    }
+  }
+
+  private moduleFor(file: TAbstractFile | null) {
+    if (!file) return undefined
+    return this.moduleFolders().filter(folder => folder === file.path || folder === '/' || file.path.startsWith(folder + '/'))
+      .sort((a, b) => b.split('/').filter(Boolean).length - a.split('/').filter(Boolean).length)[0]
   }
 
   private async planNote(file: TAbstractFile) {
     const state = this.store?.state
-    if (!state || !this.linkable(file)) return
+    const folder = this.moduleFor(file)
+    if (!state || !folder) return
     const day = activePlanDay(state, Date.now())
-    const folder = file instanceof TFolder ? file.path : file.parent?.path ?? null
-    const note = file instanceof TFile ? file.path : null
-    const rows = dailyPlan(state, day)
+    const note = file.path === folder ? null : file.path
+    const rows = this.configuredPlan(state, day)
     const known = rows.find(row => row.folder === folder)
+    if (known && !note) return
     const row = { id: known?.id ?? crypto.randomUUID(), folder, note, title: '', day, estimate: known?.estimate ?? 25, completedAt: null }
     if (await this.act({ type: 'save-plan', day, basis: planBasis(state, day),
       rows: known ? rows.map(item => item === known ? row : item) : [...rows, row] })) new Notice(t('Added to today’s plan.', '已加入今天的计划。'))

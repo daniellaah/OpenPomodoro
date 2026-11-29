@@ -24,12 +24,13 @@ export class PlanStore {
   }
 
   /** Without an action, only lets time pass. */
-  dispatch(action?: Action): Promise<void> {
+  dispatch(action?: Action, validate?: (state: Plan) => void): Promise<void> {
     return this.queue(async () => {
       const now = this.clock()
       const settled = advance(this.current, now)
       if (settled !== this.current) await this.publish(settled, true)
       if (action) {
+        validate?.(settled)
         const next = reduce(settled, action, now)
         if (next !== settled) await this.publish(next, true)
       }
