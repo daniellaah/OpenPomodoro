@@ -59,10 +59,10 @@ function detailActions(task: Task, title: string) {
   return options
 }
 
-export function createDetailPicker(app: App, task: Task, notes: NoteIndex, choose: (detail: DetailChoice) => void) {
+export function createDetailPicker(app: App, task: Task, notes: NoteIndex, choose: (detail: DetailChoice) => void, excluded: string[] = []) {
   if (!task.folder) return new DetailPicker(app, task, notes, choose)
   const picker = new TaskPathPicker(app, task.folder, note => choose({ label: note, note }), {
-    initialQuery: task.title,
+    excluded, initialQuery: task.title,
     actions: query => detailActions(task, query).map(detail => ({ label: detail.label, run: () => choose(detail) })),
   })
   picker.inputEl.maxLength = TITLE_LIMIT

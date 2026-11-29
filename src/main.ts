@@ -4,7 +4,7 @@ import { errorText, t } from './locale.ts'
 import { Notice, Plugin, type TAbstractFile, TFile, TFolder } from 'obsidian'
 import { DeviceTimerStorage } from './device-timer.ts'
 import { PlanStore } from './store.ts'
-import { dailyPlan, dayDeadline, availableFocusMinutes, planBasis, advance, phase, activePlanDay, dayLocked, type Action } from './model.ts'
+import { dailyPlan, dayDeadline, availableFocusMinutes, planBasis, planItems, advance, phase, activePlanDay, dayLocked, type Action } from './model.ts'
 import { SettingsTab } from './settings.ts'
 import { clockText, drawIcon, overText } from './ui.ts'
 import { PlannerView, VIEW_TYPE } from './view.ts'
@@ -191,6 +191,10 @@ export default class OpenPomodoro extends Plugin {
     const note = file instanceof TFile ? file.path : null
     if (!folder) return
     if (note) {
+      if (dailyPlan(state, day).some(row => planItems(row).some(item => item.note === note))) {
+        new Notice(t('Already in today’s plan.', '这项任务已在今天的计划中。'))
+        return
+      }
       if (await this.act({ type: 'append-plan-item', day, folder, moduleId: crypto.randomUUID(), item: { title: '', note } })) {
         new Notice(t('Added to today’s plan.', '已加入今天的计划。'))
       }

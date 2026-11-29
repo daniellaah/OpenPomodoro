@@ -36,7 +36,7 @@ export const DEFAULT_SETTINGS: Settings = {
   timeZone: '', notifications: true,
 }
 
-export type PlanItem = { title: string; note: string | null; done?: boolean; movedTo?: string }
+export type PlanItem = { title: string; note: string | null; done?: boolean; pinned?: boolean; movedTo?: string }
 
 export type Task = {
   /** Concrete deliverables. title and note mirror the first open item for existing timer callers. */
@@ -67,7 +67,37 @@ export function planItems(row: Task): PlanItem[] {
   return row.items ?? (specificTask(row) ? [{ title: row.title, note: row.note }] : [])
 }
 
+/** Linked tasks are identified by vault path. Written tasks are scoped to their module. */
+export function planItemKey(folder: string | null, item: PlanItem): string {
+  return JSON.stringify(item.note ? ['path', item.note] : ['text', folder, item.title.trim().normalize('NFC').toLowerCase()])
+}
+
+function cleanPlanRows(rows: Task[]): Task[] {
+  const preferred = new Map<string, PlanItem>()
+  for (const row of rows) {
+    for (const item of planItems(row)) {
+      const key = planItemKey(row.folder, item)
+      const previous = preferred.get(key)
+      // Older versions could save a finished copy alongside an outstanding copy.
+      if (!previous || ((previous.done || previous.movedTo) && !item.done && !item.movedTo)) preferred.set(key, item)
+    }
+  }
+  return rows.map(row => {
+    const entries = planItems(row)
+    const kept: PlanItem[] = []
+    for (const item of entries) {
+      const key = planItemKey(row.folder, item)
+      const match = preferred.get(key)
+      if (match) kept.push(match)
+      preferred.delete(key)
+    }
+    return kept.length === entries.length && (!row.items || kept.every((item, i) => item === entries[i])) ? row : withPlanItems(row, kept)
+  })
+}
+
 export function withPlanItems(row: Task, items: PlanItem[]): Task {
+  const pin = items.findIndex(item => item.pinned && !item.done && !item.movedTo)
+  if (pin > 0) items = [items[pin], ...items.slice(0, pin), ...items.slice(pin + 1)]
   const current = items.find(item => !item.done && !item.movedTo)
   return { ...row, items, title: current?.title ?? '', note: current?.note ?? null }
 }
@@ -357,6 +387,7 @@ export function isDay(value: unknown): value is string {
 function isPlanItem(value: unknown): value is PlanItem {
   return isObject(value) && typeof value.title === 'string' && (value.note === null || isText(value.note))
     && !!(value.title.trim() || value.note) && (value.done === undefined || typeof value.done === 'boolean')
+    && (value.pinned === undefined || typeof value.pinned === 'boolean')
     && (value.movedTo === undefined || isDay(value.movedTo))
 }
 
@@ -444,6 +475,8 @@ function defaultRows(rows: Task[]): Task[] {
 /** Saved data as a plan. Anything it cannot vouch for is refused, so a damaged file is never written over. */
 export function readPlan(value: unknown): Plan {
   const state = readSnapshot(value)
+  state.days = Object.fromEntries(Object.entries(state.days).map(([day, rows]) => [day, cleanPlanRows(rows)]))
+  state.tasks = state.tasks.map(row => cleanPlanRows([row])[0])
   if (state.records.some(r => !r.planDay)) {
     state.records = state.records.map(r => r.planDay ? r : { ...r, planDay: recordDay(state, r) })
   }
@@ -899,7 +932,7 @@ function applyAction(state: Plan, action: Action, now: number): Plan {
       if (!action.rows.every(row => isTask(row) && row.folder !== null && row.estimate !== null)
         || new Set(action.rows.map(row => row.folder)).size !== action.rows.length
         || new Set(action.rows.map(row => row.id)).size !== action.rows.length) throw new Error('Choose unique modules and valid minute targets.')
-      const rows = action.rows.map(row => ({ ...row, day: today, completedAt: null }))
+      const rows = cleanPlanRows(action.rows).map(row => ({ ...row, day: today, completedAt: null }))
       const catalog = new Map(state.tasks.map(task => [task.id, task]))
       for (const row of rows) {
         if (state.records.some(record => record.id === row.id) || state.timer?.id === row.id || (catalog.has(row.id) && catalog.get(row.id)!.folder !== row.folder)) throw new Error('The plan changed. Reload the draft.')
@@ -910,23 +943,14 @@ function applyAction(state: Plan, action: Action, now: number): Plan {
     }
     case 'append-plan-item': {
       const { day, folder, moduleId, item, source, laterId } = action
-      const tomorrow = shiftDay(today, 1)
-      if (!isText(folder) || !isText(moduleId) || !isPlanItem(item) || (day !== today && !(source?.day === today && day === tomorrow))) {
-        throw new Error('Choose a valid plan date.')
-      }
+      if (!isText(folder) || !isText(moduleId) || !isPlanItem(item) || day !== today) throw new Error('Choose a valid plan date.')
       requireOpenDay(state, day, now)
       const days = { ...state.days }
       if (source) {
-        const rows = dailyPlan(state, source.day)
-        const row = rows.find(r => r.id === source.rowId && r.folder === folder)
+        const row = dailyPlan(state, source.day).find(r => r.id === source.rowId && r.folder === folder)
         const original = row && planItems(row)[source.index]
         if (!original || original.title !== item.title || original.note !== item.note || original.done || original.movedTo || source.day >= day) {
           throw new Error('The plan changed. Reload the draft.')
-        }
-        if (source.day === today) {
-          requireOpenDay(state, today, now)
-          days[today] = rows.map(r => r !== row ? r : withPlanItems(r, planItems(r).map((entry, i) =>
-            i === source.index ? { ...entry, movedTo: day } : entry)))
         }
       }
       if (laterId && !state.later.some(n => n.id === laterId && n.state === 'open' && n.text === item.title)) throw new Error('This note has changed.')
@@ -935,11 +959,13 @@ function applyAction(state: Plan, action: Action, now: number): Plan {
       const base = known ?? { id: moduleId, day, folder, estimate: action.estimate ?? 25, title: '', note: null, completedAt: null }
       if (!known && (state.tasks.some(r => r.id === moduleId) || state.records.some(r => r.id === moduleId) || state.timer?.id === moduleId)) throw new Error('This task was already added.')
       const entries = planItems(base)
-      const exists = entries.some(e => (!laterId || (!e.done && !e.movedTo)) &&
-        e.note === item.note && (e.title === item.title || (!!item.note && !item.title)))
-      const next = exists ? base : withPlanItems(base, [...entries, { title: item.title, note: item.note }])
+      const key = planItemKey(folder, item)
+      const match = entries.find(e => planItemKey(folder, e) === key)
+      if (!match && rows.some(r => planItems(r).some(e => planItemKey(r.folder, e) === key))) return state
+      const next = !match ? withPlanItems(base, [...entries, { title: item.title, note: item.note }])
+        : laterId && (match.done || match.movedTo) ? withPlanItems(base, entries.map(e => e === match ? { title: item.title, note: item.note } : e))
+        : base
       days[day] = known ? rows.map(r => r === known ? next : r) : [...rows, next]
-      // Future snapshots must not replace today's active timer or module catalog.
       const live = days[today] ?? []
       const catalog = new Map(state.tasks.map(r => [r.id, r]))
       for (const r of live) catalog.set(r.id, r)
@@ -1184,6 +1210,8 @@ export function suggestedModule(state: Plan, day: string, manual?: string | null
   const rows = dailyPlan(state, day)
   const override = rows.find(row => row.id === manual) ?? state.tasks.find(row => row.id === manual)
   if (override && (!override.items?.length || specificTask(override))) return override
+  const pinned = rows.find(row => row.items?.some(item => item.pinned && !item.done && !item.movedTo))
+  if (pinned) return pinned
   const records = recordsOn(state, day)
   const sums = moduleStats(state, records)
   const open = rows.filter(row => (!row.items?.length || specificTask(row)) && row.estimate && !targetMet(row, sums.get(row.folder)?.time ?? 0))

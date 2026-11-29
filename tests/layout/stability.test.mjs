@@ -900,6 +900,8 @@ test('task planning keeps the selected deliverable, elapsed focus and cutoff dra
   await click('[aria-label="Choose specific task for Client"]')
   await click('.op-path-result[data-path="Client/Quote.md"]')
   await click('[aria-label="Add task · Client"]')
+  await wait('.op-path-result[data-path="Client/Contract.md"]')
+  assert.equal(await page.$('.op-path-result[data-path="Client/Quote.md"]'), null)
   await click('.op-path-result[data-path="Client/Contract.md"]')
   await page.waitForFunction(() => document.querySelector('.op-now-detail')?.textContent.includes('Contract'))
   await click('.op-now-actions .op-solid')
@@ -929,13 +931,16 @@ test('task planning keeps the selected deliverable, elapsed focus and cutoff dra
   assert.equal((await read()).records[0].note, 'Client/Contract.md')
   await click('[aria-label="Task complete · Contract"]')
   await page.waitForFunction(() => document.querySelector('.op-now-detail')?.textContent.includes('Quote'))
-  // Move the remaining item. The original stays visible on its day.
-  await page.waitForFunction(day => app.plugins.plugins['open-pomodoro'].store.state.days[day][0].items.some(e => e.note === 'Client/Contract.md' && e.done), {}, day)
-  await page.$eval('[aria-label="Task actions · Quote"]', button => button.click())
-  await page.waitForSelector('.menu-item')
-  await page.$$eval('.menu-item', items => items.find(el => el.textContent.includes('Move to tomorrow')).click())
-  await page.waitForFunction(() => document.querySelector('.op-deliverable small')?.textContent.includes('2026-11-29'))
-  assert.equal((await read()).days['2026-11-29'][0].note, 'Client/Quote.md')
+  // Pin the last item and reopen the view; the dial and the first task must agree.
+  await click('[aria-label="Pin to top · Invoice"]')
+  await wait('[aria-label="Unpin · Invoice"]')
+  assert.equal((await read()).days[day][0].items[0].note, 'Client/Invoice.md')
+  await page.evaluate(() => {
+    const leaf = app.workspace.getLeavesOfType('open-pomodoro-plan')[0]
+    leaf.detach()
+    return app.plugins.plugins['open-pomodoro'].open()
+  })
+  await page.waitForFunction(() => document.querySelector('.op-now-detail')?.textContent.includes('Invoice'))
   // Promote a Later note in one operation.
   await click('.op-later-toggle')
   await page.type('.op-later input', 'Call back')
@@ -967,8 +972,8 @@ test('task planning keeps the selected deliverable, elapsed focus and cutoff dra
   assert.match(recovery, /Waiting for reply/)
   assert.equal((await read()).days[day][0].estimate, 25)
   await clock(24 * 60)
-  await page.waitForFunction(() => document.querySelector('.op-task-body')?.textContent.includes('Quote'))
-  assert.equal((await read()).days['2026-11-29'][0].items.length, 1)
+  await wait('.op-empty button')
+  assert.equal((await read()).days['2026-11-29'], undefined)
   await click('[data-op-focus="previous-day"]')
   await wait('.op-history-items')
   await page.$$eval('.op-history-items .op-deliverable', rows => {

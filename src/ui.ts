@@ -8,6 +8,7 @@ export function displayCategory(task: Pick<Task, 'folder'>) {
 }
 
 export function displayFileTitle(name: string) {
+  name = name.replace(/\.excalidraw$/i, '')
   const problem = /^LeetCode_0*(\d+)_(.+)$/i.exec(name)
   return problem ? problem[1] + ' · ' + problem[2].replaceAll('_', ' ') : name
 }

@@ -878,7 +878,7 @@ test('a named off-plan timer preserves its optional task and never advances a sa
   }
 })
 
-test('concrete tasks survive append, rename, a move to tomorrow and a store reload', () => {
+test('concrete tasks survive append, rename, deduplication and a store reload', () => {
   const base = { type: 'append-plan-item', day, folder: 'Work', moduleId: 'work' } as const
   const first = { title: '', note: 'Work/Quote.md' }
   const second = { title: '', note: 'Work/Contract.md' }
@@ -887,12 +887,13 @@ test('concrete tasks survive append, rename, a move to tomorrow and a store relo
   state = reduce(state, { ...base, item: second }, start)
   assert.deepEqual(planItems(dailyPlan(state, day)[0]), [first, second])
   const tomorrow = shiftDay(day, 1)
-  state = reduce(state, { ...base, moduleId: 'tomorrow', day: tomorrow, item: second,
-    source: { day, rowId: 'work', index: 1 } }, start)
+  assert.throws(() => reduce(state, { ...base, moduleId: 'tomorrow', day: tomorrow, item: second,
+    source: { day, rowId: 'work', index: 1 } }, start), /date/)
+  state.days[day][0].items!.push({ ...first, title: 'Duplicate label' })
   state = reduce(state, { type: 'rename-note', from: 'Work', to: 'Client' }, start)
   const saved = readPlan(JSON.parse(JSON.stringify(state)))
-  assert.deepEqual(planItems(dailyPlan(saved, day)[0])[1], { ...second, note: 'Client/Contract.md', movedTo: tomorrow })
-  assert.deepEqual(planItems(dailyPlan(saved, tomorrow)[0]), [{ title: '', note: 'Client/Contract.md' }])
+  assert.deepEqual(planItems(dailyPlan(saved, day)[0]), [{ ...first, note: 'Client/Quote.md' }, { ...second, note: 'Client/Contract.md' }])
+  assert.deepEqual(dailyPlan(saved, tomorrow), [])
   const short = reduce(focus(), { type: 'keep-short-focus', id: 'f1', breakId: 'rest' }, start + 8 * minute)
   assert.equal(totals(short.records).focus, 8 * minute)
   assert.equal(totals(short.records).pomodoros, 0)
@@ -903,6 +904,18 @@ test('planning a Later note keeps the new task open when an earlier task with th
   const row = { id: 'work', folder: 'Work', day, estimate: 25, title: '', note: null, completedAt: null, items: [{ ...item, done: true }] }
   let state = reduce({ ...emptyPlan(), settings, days: { [day]: [row] } }, { type: 'park', id: 'call', text: item.title }, start)
   state = reduce(state, { type: 'append-plan-item', day, folder: 'Work', moduleId: 'work', laterId: 'call', item }, start)
-  assert.deepEqual(planItems(dailyPlan(state, day)[0]), [{ ...item, done: true }, item])
+  assert.deepEqual(planItems(dailyPlan(state, day)[0]), [item])
   assert.equal(state.later[0].state, 'planned')
+})
+
+test('the persisted pin wins across modules, even after the pinned module reaches its target', () => {
+  const createRow = (id: string, pinned: boolean) => ({
+    id, title: id, folder: id, note: null, items: [{ title: id, note: null, pinned }], day, estimate: 25, completedAt: null,
+  })
+  const initial = { ...emptyPlan(), settings }
+  const rows = [createRow('Reading', false), createRow('Coding', true)]
+  let state = reduce(initial, { type: 'save-plan', day, basis: planBasis(initial, day), rows }, start)
+  state = reduce(state, { type: 'start-focus', id: 'pinned', taskId: 'Coding', minutes: 25 }, start)
+  state = reduce(state, { type: 'stop-focus', id: 'pinned', breakId: 'break' }, start + 25 * minute)
+  assert.equal(suggestedModule(readPlan(JSON.parse(JSON.stringify(state))), day)?.id, 'Coding')
 })
