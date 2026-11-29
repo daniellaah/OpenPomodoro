@@ -7,7 +7,7 @@ import { renderFocusCurve } from './focus-curve.ts'
 import { addSleep, askOffPlanFocus, CategoryPicker, finishShortFocus, createDetailPicker, openPlanPicker, renderRecordForm } from './modals.ts'
 import {
   accountedSpans, availableFocusMinutes, BREAK_OPTIONS, EARLY_FINISH_MS, FOCUS_OPTIONS, MINUTE, SHORT_GAP_MS, bestDay, midnight, dayLocked, floorMinute, dayDeadline, dayGaps, phase,
-  categoryName, focusTypePrefix, isManualRecord, namedFocusLabel, recordContext, recordsOn, shiftDay, sleepOn, specificTask, planItemKey, planItems, withPlanItems, dailyPlan, planBasis, planProgress, suggestedModule, moduleStats, targetMet, totals, wallClock, activePlanDay,
+  categoryName, focusTypePrefix, isManualRecord, namedFocusLabel, recordContext, recordsOn, shiftDay, sleepOn, specificTask, planItems, withPlanItems, dailyPlan, planBasis, planProgress, suggestedModule, moduleStats, targetMet, totals, wallClock, activePlanDay,
   type StartFocus, type PlanItem, type LaterNote, type TimeRecord, type DailyRecord, type Plan, type RecordKind, type RecordLink, type Task,
 } from './model.ts'
 import { CATEGORIES, GAP_ICONS, UI_ICONS, QUICK_TYPES, recordIcons, recordTitle, typeName } from './catalog.ts'
@@ -164,21 +164,16 @@ export class PlannerView extends ItemView implements HoverParent {
     const label = add ? t('＋ Add task', '＋ 添加任务') : item ? specificTask(item) : t('+ Add specific task', '＋ 补充具体任务')
     const button = textButton(parent, label, () => {
       const task = { ...row, title: item?.title ?? '', note: item?.note ?? null }
-      const others = this.draft!.rows.flatMap(r => planItems(r).filter((_, i) => r !== row || i !== index).map(entry => ({ folder: r.folder, entry })))
       const picker = createDetailPicker(this.app, task, this.plugin.notes, detail => {
         if (!this.draft?.rows.includes(row)) return
         const next = { ...item, title: detail.title ?? task.title, note: detail.note === undefined ? task.note : detail.note }
-        if (specificTask(next) && others.some(({ folder, entry }) => planItemKey(folder, entry) === planItemKey(row.folder, next))) {
-          new Notice(t('Already in today’s plan.', '这项任务已在今天的计划中。'))
-          return
-        }
         const entries = items.slice()
         if (specificTask(next)) entries.splice(index, item ? 1 : 0, next)
         else entries.splice(index, 1)
         Object.assign(row, withPlanItems(row, entries))
         this.draft.focus = specificTask(next) && !next.done && !next.movedTo ? { rowId: row.id, index } : undefined
         this.render()
-      }, others.flatMap(({ entry }) => entry.note ? [entry.note] : []))
+      })
       openPlanPicker(picker, button)
     }, 'op-task-detail')
     button.dataset.opFocus = 'detail-' + row.id + '-' + index
@@ -192,8 +187,7 @@ export class PlannerView extends ItemView implements HoverParent {
       rows: dailyPlan(state, day).map(r => r.id === row.id ? withPlanItems(r, entries) : r) })
     for (const [index, item] of items.entries()) {
       const line = parent.createDiv({ cls: 'op-deliverable' })
-      const title = item.title || displayFileTitle(specificTask(item))
-      line.toggleClass('op-pinned', !!item.pinned && !item.done)
+      const title = specificTask(item)
       if (!item.movedTo) {
         const check = line.createEl('input', { type: 'checkbox', attr: { 'aria-label': t('Task complete · ', '任务完成 · ') + title } })
         check.checked = !!item.done
@@ -201,7 +195,7 @@ export class PlannerView extends ItemView implements HoverParent {
         check.dataset.opFocus = 'done-' + row.id + '-' + index
         check.onchange = async () => {
           check.disabled = true
-          if (!await saveItems(items.map((entry, i) => i === index ? { ...entry, done: check.checked, pinned: undefined } : entry))) this.render()
+          if (!await saveItems(items.map((entry, i) => i === index ? { ...entry, done: check.checked } : entry))) this.render()
         }
       }
       if (item.note) this.noteLink(line, item.note, 'note-' + row.id + '-' + index, false, title)
@@ -209,28 +203,25 @@ export class PlannerView extends ItemView implements HoverParent {
       line.toggleClass('op-deliverable-done', !!item.done || !!item.movedTo)
       if (item.movedTo) line.createEl('small', { text: '→ ' + item.movedTo })
       if (item.done || item.movedTo) continue
+      const dest = day < today ? today : shiftDay(day, 1)
+      const transfer = () => this.plugin.act({ type: 'append-plan-item', day: dest, folder: row.folder!, moduleId: crypto.randomUUID(),
+        item, estimate: row.estimate ?? 25, source: { day, rowId: row.id, index } })
       if (day < today) {
-        const transfer = () => this.plugin.act({ type: 'append-plan-item', day: today, folder: row.folder!, moduleId: crypto.randomUUID(),
-          item, estimate: row.estimate ?? 25, source: { day, rowId: row.id, index } })
-        const key = planItemKey(row.folder, item)
-        const already = dailyPlan(state, today).some(r => planItems(r).some(e => planItemKey(r.folder, e) === key))
+        const already = dailyPlan(state, today).some(r => r.folder === row.folder && planItems(r).some(e => e.note === item.note && e.title === item.title))
         const carry = textButton(line, already ? t('In today’s plan', '已加入今天') : t('Bring to today', '带到今天'), () => inFlight(carry, transfer))
         carry.disabled = already || dayLocked(state, today, Date.now())
       } else {
-        const pin = iconButton(line, 'pin', (item.pinned ? t('Unpin', '取消置顶') : t('Pin to top', '置顶')) + ' · ' + title, async () => {
-          pin.disabled = true
-          const rows = dailyPlan(state, day)
-          const others = rows.filter(r => r.id !== row.id).map(r => r.items?.some(e => e.pinned)
-            ? withPlanItems(r, r.items.map(e => ({ ...e, pinned: undefined }))) : r)
-          const rest = items.filter((_, i) => i !== index).map(e => ({ ...e, pinned: undefined }))
-          const changed = withPlanItems(row, [{ ...item, pinned: item.pinned ? undefined : true }, ...rest])
-          this.choice = undefined
-          if (!await this.plugin.act({ type: 'save-plan', day, basis: planBasis(state, day), rows: [changed, ...others] })) this.render()
-        }, 'op-pin')
-        pin.disabled = historical
-        pin.setAttribute('aria-pressed', String(!!item.pinned))
-        pin.dataset.opFocus = 'pin-' + row.id + '-' + planItemKey(row.folder, item)
-
+        const more = iconButton(line, 'ellipsis', t('Task actions · ', '任务操作 · ') + title, () => {
+          const menu = new Menu()
+          menu.addItem(m => m.setTitle(t('Select for focus', '设为当前任务')).onClick(async () => {
+            if (await saveItems([item, ...items.filter((_, i) => i !== index)])) { this.choice = row.id; this.render() }
+          }))
+          menu.addItem(m => m.setTitle(t('Move to tomorrow', '移到明天')).onClick(async () => { await transfer() }))
+          const rect = more.getBoundingClientRect()
+          menu.showAtPosition({ x: rect.left, y: rect.bottom }, more.ownerDocument)
+        })
+        more.disabled = historical
+        more.dataset.opFocus = 'item-menu-' + row.id + '-' + index
       }
     }
   }
@@ -395,8 +386,6 @@ export class PlannerView extends ItemView implements HoverParent {
 
   private chosen(state: Plan, today: string): Task | undefined {
     if (this.draft && this.draft.day === today) {
-      const pinned = this.draft.rows.find(r => r.items?.some(e => e.pinned && !e.done && !e.movedTo))
-      if (pinned && !this.choice) return pinned
       const selection = this.draft.focus
       const row = selection && this.draft.rows.find(r => r.id === selection.rowId)
       if (row && selection) {
@@ -625,14 +614,8 @@ export class PlannerView extends ItemView implements HoverParent {
     const met = (row: Task) => saved.some(original => original.folder === row.folder && targetMet(original, time(row)))
     const pending = rows.filter(row => !met(row))
     const ordered = [...pending, ...rows.filter(met)]
-    const pinIndex = ordered.findIndex(r => r.items?.some(e => e.pinned && !e.done && !e.movedTo))
-    if (!draft && pinIndex > 0) ordered.unshift(...ordered.splice(pinIndex, 1))
     const panel = columns.createEl('section', { cls: 'op-panel op-tasks' })
     columns.toggleClass('op-other-day', past)
-    const heading = panel.createDiv({ cls: 'op-plan-heading' })
-    heading.createEl('h2', { text: t('Today’s tasks', '今日任务') })
-    const allItems = rows.flatMap(planItems)
-    if (allItems.length) heading.createSpan({ text: allItems.filter(e => e.done).length + ' / ' + allItems.length + t(' complete', ' 已完成') })
     const scroll = panel.createDiv({ cls: 'op-table-scroll' })
     const table = scroll.createEl('table', { cls: 'op-table', attr: { 'aria-label': t('Daily plan', '每日计划') } })
     table.toggleClass('op-editing', !!draft)
@@ -712,7 +695,7 @@ export class PlannerView extends ItemView implements HoverParent {
           })
         })
         this.detailButton(cell, row, entries.length)
-      } else if (planItems(row).length) this.displayItems(cell.createDiv({ cls: 'op-task-list' }), state, day, row, past)
+      } else if (planItems(row).length) this.displayItems(cell, state, day, row, past)
       else cell.createDiv({ cls: 'op-task-detail', text: t('No linked task', '未关联任务') })
       const count = stats.get(row.folder)?.pomodoros ?? 0
       const poms = line.createEl('td', { cls: 'op-pomodoros' })
@@ -720,12 +703,7 @@ export class PlannerView extends ItemView implements HoverParent {
         const amount = poms.createSpan({ cls: 'op-tomato-count' })
         amount.createEl('img', { cls: 'op-tomato', attr: { src: tomatoArtwork, alt: t('Pomodoros', '番茄数') } })
         amount.appendText(' × ' + count)
-      } else {
-        const amount = poms.createSpan({ cls: 'op-tomato-count op-zero' })
-        drawIcon(amount.createSpan({ attr: { 'aria-hidden': 'true' } }), 'timer')
-        amount.appendText('0')
-      }
-      poms.setAttribute('aria-label', t('Pomodoros', '番茄数') + ' · ' + count)
+      } else poms.setText('—')
       const spent = line.createEl('td', { cls: 'op-spent' })
       if (draft) {
         const targetLabel = spent.createEl('label', { cls: 'op-plan-target' })
@@ -782,10 +760,8 @@ export class PlannerView extends ItemView implements HoverParent {
       saveButtons.push(textButton(actions, t('Save as default plan', '保存为默认计划'), () => save(true)))
       updateSaveButtons()
       panel.createSpan({ cls: 'op-sr-only', text: this.message, attr: { role: 'status' } })
-    } else {
-      const edit = textButton(heading, t('Edit plan', '编辑计划'), () => this.openDraft(state, day))
-      edit.disabled = past
-      if (past) edit.title = t('This plan day is locked.', '当天计划已截止。')
+    } else if (!past) {
+      const edit = textButton(actions, t('Edit plan', '编辑计划'), () => this.openDraft(state, day))
       edit.dataset.opFocus = 'edit-plan'
     }
   }
@@ -804,7 +780,6 @@ export class PlannerView extends ItemView implements HoverParent {
       if (!text) drawIcon(link.createSpan({ cls: 'op-button-icon' }), folder ? UI_ICONS.folder : UI_ICONS.file)
       if (!iconOnly) link.createSpan({ text: text || name })
     }
-    link.title = path
     link.dataset.opFocus = key
     const open = (event: MouseEvent) => {
       event.preventDefault()
@@ -893,13 +868,9 @@ export class PlannerView extends ItemView implements HoverParent {
     if (task) {
       const detail = current.name === 'focus' || current.name === 'overtime' ? current.timer.title : specificTask(task)
       const subtitle = heading.createDiv({ cls: 'op-now-detail' })
-      const running = current.name === 'focus' || current.name === 'overtime'
-      const note = running && current.timer.note !== undefined ? current.timer.note : task.note
-      const name = note && (!task.title || detail === specificTask({ title: '', note })) ? displayFileTitle(detail) : detail
-      if (note) this.noteLink(subtitle, note, 'now-note', false, name || undefined)
-      else if (detail && detail !== this.categoryLabel(task)) subtitle.createSpan({ text: detail })
-      subtitle.title = name
-
+      if (detail && detail !== this.categoryLabel(task) && (specificTask(task) || detail !== categoryName(task))) subtitle.createSpan({ text: detail })
+      const note = (current.name === 'focus' || current.name === 'overtime') && current.timer.note !== undefined ? current.timer.note : task.note
+      if (note) this.noteLink(subtitle, note, 'now-note', true)
     }
     else if (current.name === 'focus' || current.name === 'overtime') heading.createDiv({ cls: 'op-now-detail', text: current.timer.title })
     else if (current.name === 'idle' && !closed && !done) heading.createEl('p', { cls: 'op-hint', text: t('Start an off-plan focus.', '开始一次计划外专注。') })
