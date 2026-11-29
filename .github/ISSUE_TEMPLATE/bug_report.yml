@@ -1,0 +1,43 @@
+name: Bug report
+description: Report a problem with the timer, daily plan, or another part of OpenPomodoro.
+labels: [bug]
+body:
+  - type: input
+    id: plugin
+    attributes:
+      label: OpenPomodoro version
+      description: Find the installed version in Settings → Community plugins.
+    validations:
+      required: true
+  - type: input
+    id: obsidian
+    attributes:
+      label: Obsidian version
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system and version
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include a restart, a change of day, or a sync between devices if it affected the result.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead?
+      description: If a screenshot helps, use sample tasks or redact private vault content.
+    validations:
+      required: true
