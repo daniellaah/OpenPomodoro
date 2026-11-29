@@ -800,6 +800,14 @@ test('overnight deadline keeps a single plan visible, then locks its records and
   assert.equal(await page.$('.op-add-record, .op-gap-row-actions, .op-scrub, [data-op-focus="record-overnight"]'), null)
 })
 
+async function moduleSettingsWindow(page) {
+  await page.waitForFunction(() => app.setting.activeTab?.containerEl.querySelector('.op-folder-search input'))
+  for (const candidate of await page.browser().pages()) {
+    if (await candidate.$('.op-folder-search input')) return candidate
+  }
+  throw new Error('Module settings window did not open')
+}
+
 test('module settings control plan choices and survive reload, rename and removal', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'en', now)
@@ -810,14 +818,10 @@ test('module settings control plan choices and survive reload, rename and remova
     await app.vault.create('System Design Archive/Other.md', '')
     app.plugins.plugins['open-pomodoro'].openModuleSettings()
   })
-  await page.waitForFunction(() => app.setting.activeTab?.containerEl.textContent.includes('Module folders'))
-  await page.evaluate(() => {
-    const tab = app.setting.activeTab.containerEl
-    const folders = tab.querySelector('select[aria-label="Module folder"]')
-    folders.value = 'System Design'
-    folders.dispatchEvent(new Event('change'))
-    ;[...tab.querySelectorAll('button')].find(b => b.textContent === 'Add folder').click()
-  })
+  const settings = await moduleSettingsWindow(page)
+  await settings.type('.op-folder-search input', 'system design')
+  await settings.waitForSelector('.op-folder-results [aria-selected="true"]')
+  await settings.click('.op-folder-results [aria-selected="true"]')
   const choose = async label => {
     await page.waitForFunction(label => [...document.querySelectorAll('.suggestion-item')].some(el => el.textContent === label), {}, label)
     await page.$$eval('.suggestion-item', (els, label) => els.find(el => el.textContent === label).click(), label)
@@ -842,7 +846,7 @@ test('module settings control plan choices and survive reload, rename and remova
   await page.evaluate(async () => {
     await app.fileManager.renameFile(app.vault.getFolderByPath('System Design'), 'Design')
   })
-  await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.settings.moduleFolders.includes('Design'))
+  await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.settings.moduleFolders.includes('Design'), { polling: 50 })
   await page.evaluate(() => app.plugins.plugins['open-pomodoro'].openModuleSettings())
   await page.waitForFunction(() => app.setting.activeTab?.containerEl.querySelector('[aria-label="Remove module · Design"]'))
   await page.evaluate(() => app.setting.activeTab.containerEl.querySelector('[aria-label="Remove module · Design"]').click())
@@ -850,7 +854,7 @@ test('module settings control plan choices and survive reload, rename and remova
   assert.equal(await page.evaluate(() => !!app.vault.getFileByPath('Design/Cache.md')), true)
 })
 
-test('long folder paths keep the empty module settings and Add button visible in the settings window', async t => {
+test('folder search in detached settings supports long paths, empty results and keyboard selection', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'zh', now)
   const path = 'Job-Search/Interview-Prep/System-Design/' + 'Distributed-Systems-'.repeat(7) + 'Notes'
@@ -858,13 +862,7 @@ test('long folder paths keep the empty module settings and Add button visible in
     await app.vault.createFolder(path)
     app.plugins.plugins['open-pomodoro'].openModuleSettings()
   }, path)
-  await page.waitForFunction(() => app.setting.activeTab?.containerEl.querySelector('.op-module-controls button'))
-  const pages = await page.browser().pages()
-  let settings
-  for (const candidate of pages) {
-    if (await candidate.$('.op-module-controls')) { settings = candidate; break }
-  }
-  assert.ok(settings, 'settings window opened')
+  const settings = await moduleSettingsWindow(page)
   for (const width of [900, 700]) {
     await settings.setViewport({ width, height: 700 })
     const layout = await settings.$eval('.op-module-controls', controls => {
@@ -876,16 +874,28 @@ test('long folder paths keep the empty module settings and Add button visible in
           el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
       }
       return {
-        info: visible(info), select: visible(controls.querySelector('select')),
-        add: visible(controls.querySelector('button')), description: info.textContent,
+        info: visible(info), search: visible(controls.querySelector('input')), description: info.textContent,
       }
     })
-    assert.ok(layout.info && layout.select && layout.add, width + 'px ' + JSON.stringify(layout))
+    assert.ok(layout.info && layout.search, width + 'px ' + JSON.stringify(layout))
     assert.match(layout.description, /尚未配置任务模块/)
   }
-  await settings.select('.op-module-controls select', path)
-  await settings.click('.op-module-controls button')
+  const search = '.op-folder-search input'
+  await settings.type(search, 'missing-folder')
+  assert.equal(await settings.$$eval('.op-folder-results [role="option"]', options => options.length), 0)
+  assert.match(await settings.$eval('.op-folder-search [role="status"]', el => el.textContent), /没有匹配/)
+  await settings.keyboard.press('Enter')
+  await settings.keyboard.press('Escape')
+  assert.equal(await settings.$eval(search, el => el.getAttribute('aria-expanded')), 'false')
+  await settings.$eval(search, el => { el.value = '' })
+  await settings.type(search, 'interview-prep/SYSTEM')
+  assert.deepEqual(await settings.$$eval('.op-folder-results [role="option"]', options => options.map(el => el.textContent)),
+    ['Job-Search/Interview-Prep/System-Design', path])
+  await settings.keyboard.press('ArrowDown')
+  await settings.keyboard.press('Enter')
   await page.waitForFunction(path => app.plugins.plugins['open-pomodoro'].store.state.settings.moduleFolders.includes(path), {}, path)
+  assert.equal(await settings.$$eval('.op-folder-results [role="option"]', (options, path) => options.some(el => el.textContent === path), path), false)
+  await settings.keyboard.press('Escape')
   assert.equal(await settings.$eval('.op-module-entry', row => {
     const name = row.querySelector('.setting-item-name')
     const remove = row.querySelector('.extra-setting-button').getBoundingClientRect()

@@ -1004,5 +1004,16 @@
   flex-wrap: wrap;
   justify-content: flex-start;
 }
-.op-settings .op-module-controls select { min-width: 0; width: 18rem; max-width: 100%; }
+.op-folder-search { width: 100%; min-width: 0; }
+.op-folder-search input[type="search"] { width: 100%; }
+.op-folder-results:not([hidden]):not(:empty) {
+  max-height: 14rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  margin-top: 4px;
+}
+.op-folder-results [role="option"] { padding: 6px 10px; overflow-wrap: anywhere; cursor: pointer; }
+.op-folder-results [aria-selected="true"], .op-folder-results [role="option"]:hover { background: var(--background-modifier-hover); }
 .op-settings .op-module-entry .setting-item-info { min-width: 0; overflow-wrap: anywhere; }

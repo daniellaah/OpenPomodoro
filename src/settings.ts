@@ -1,3 +1,4 @@
+import { folderSearch } from './settings-folder-search.ts'
 import { describeSettings } from './modals.ts'
 import { errorText, t } from './locale.ts'
 import { type App, type DropdownComponent, Notice, PluginSettingTab, Setting } from 'obsidian'
@@ -56,28 +57,22 @@ export class SettingsTab extends PluginSettingTab {
         numberSetting(dropdown.addOptions(numbered(values, t('minutes', '分钟'))), key))
 
     new Setting(containerEl).setName(t('Task modules', '任务模块')).setHeading()
-    const folderHint = t('Select a vault folder and add it as a module. In the daily plan, choose a file or subfolder within that module.',
-      '选择仓库中的目录并将其添加为模块。每日计划里的具体任务只能从该模块下的文件或子目录中选择。')
+    const folderHint = t('Search by folder name or path. Select a result to add it as a module.',
+      '可按目录名或路径搜索，选中结果即可添加模块。')
     const folderSetting = new Setting(containerEl).setName(t('Module folders', '模块目录'))
       .setDesc(settings.moduleFolders.length ? folderHint : t('No modules configured yet. ', '尚未配置任务模块。') + folderHint)
     folderSetting.settingEl.addClass('op-module-setting')
     folderSetting.controlEl.addClass('op-module-controls')
-    const folders = folderSetting.controlEl.createEl('select', { attr: { 'aria-label': t('Module folder', '模块目录') } })
-    folders.createEl('option', { value: '', text: t('Choose a folder', '选择目录') })
-    for (const path of this.app.vault.getAllFolders(true).map(folder => folder.path).sort()) {
-      if (!settings.moduleFolders.includes(path)) folders.createEl('option', { value: path, text: path })
-    }
-    folderSetting.addButton(button => {
-      button.setButtonText(t('Add folder', '添加目录')).setDisabled(true)
-      folders.onchange = () => button.setDisabled(!folders.value)
-      button.onClick(async () => {
-        const path = folders.value
-        const current = this.plugin.store!.state.settings.moduleFolders
-        if (!path || !this.app.vault.getFolderByPath(path) || current.includes(path)) return
-        button.setDisabled(true)
-        await set({ moduleFolders: [...current, path] })
+    folderSearch(folderSetting.controlEl, () => {
+      const configured = new Set(this.plugin.store!.state.settings.moduleFolders)
+      return this.app.vault.getAllFolders(true).map(folder => folder.path).filter(path => !configured.has(path))
+    }, async path => {
+      const current = this.plugin.store!.state.settings.moduleFolders
+      if (!this.app.vault.getFolderByPath(path) || current.includes(path)) return
+      if (await set({ moduleFolders: [...current, path] })) {
         this.display()
-      })
+        containerEl.querySelector<HTMLInputElement>('.op-folder-search input')?.focus({ preventScroll: true })
+      }
     })
     for (const path of settings.moduleFolders) {
       const row = new Setting(containerEl).setName(path)
