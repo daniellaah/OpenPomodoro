@@ -1,6 +1,24 @@
 # OpenPomodoro
 
-A desktop Obsidian plugin for planning a day by vault folder and tracking focused time. Open **Daily Plan** from the timer ribbon or the command palette.
+Plan your day by vault folder, pick a task, and start a Pomodoro in Obsidian Desktop 1.9.10 or later. Each finished session adds to the task's progress and appears on your daily timeline.
+
+![Daily Plan showing a running focus timer, task targets and the day's timeline](docs/daily-plan.png)
+
+## Start your first Pomodoro
+
+1. In **Settings → OpenPomodoro → Task modules**, pick a folder you already use, such as **Writing**. For a task without a folder, skip this step and choose **Other** in the plan.
+2. Run **OpenPomodoro: Open daily plan** from the command palette. Choose **Edit plan**, then **+** to add your folder or name an **Other** task. Set a target in minutes and choose **Save plan**.
+3. Select the task and choose **Start** on the timer. You can switch notes and follow the countdown in the status bar. When the timer rings, choose **Record & rest** to record the session and rest.
+
+The running timer resumes on the same device after a restart. Completed sessions and saved plans live in the vault. Use one device at a time for planning.
+
+## Manual installation
+
+1. Download `main.js`, `manifest.json` and `styles.css` from the same [GitHub release](https://github.com/daniellaah/OpenPomodoro/releases). To try the plugin before its first release, follow [Install a development build](#install-a-development-build).
+2. In your vault's configuration directory (usually `.obsidian`), create `plugins/open-pomodoro/` and place the three files directly inside it.
+3. Restart Obsidian Desktop. In **Settings → Community plugins**, turn on community plugins if prompted, then enable **OpenPomodoro**.
+
+## Daily planning and records
 
 - In **Settings → OpenPomodoro → Task modules**, add existing vault folders such as Coding and System Design. In **Daily Plan → Edit plan**, select a configured module and set its target minutes. For **Other**, enter the task name to display in the plan. Existing plan folders populate the module list on upgrade. Reorder modules by dragging their handles or using the arrow keys. **Cancel** discards the draft. **Save plan** saves today’s changes. **Save as default plan** also updates the template in **Settings → OpenPomodoro → Default plan**, where you can edit the modules, their order and target minutes directly. Default folder modules start each day with empty task details. Default **Other** items keep their task names. Days begin empty until you save a default. Save an empty default to clear it.
 - Each row shows its pomodoro count and time spent against its target. Each focus record counts as one pomodoro, including manual entries, regardless of duration. It gains a read-only check when recorded focus meets its target. A zero-minute target is available for manual selection. Choose a row to override the suggested next module. After 90 minutes on one module, another unfinished module takes priority when available.
@@ -19,13 +37,15 @@ Use Node.js 22.18 or newer and Obsidian Desktop.
 
 ```sh
 npm ci
-npm test
+npm run build
 npm run deploy -- "/path/to/test-vault"
 ```
 
 Enable **OpenPomodoro** in **Settings → Community plugins** and open it from the timer ribbon icon or **OpenPomodoro: Open daily plan** in the command palette. For a vault with a renamed configuration directory, pass its directory name as the second argument to the deploy command.
 
-Dated plans, default plans, Later notes, settings and completed time records live in `.obsidian/plugins/open-pomodoro/data.json`. The running timer stays in vault-scoped device storage and resumes on the same device after a restart. Only a settled interval enters the shared history. Back up this file and use one device at a time for planning. Existing OpenPomodoro data migrates on load. Migration preserves recorded sessions and active timers, keeps dated tasks with their day, and copies unscheduled open tasks or extra open tasks in the same dated module into Later.
+## Data and backups
+
+Dated plans, default plans, Later notes, settings and completed time records live in `plugins/open-pomodoro/data.json` inside your vault's configuration directory. Back up this file before updating or uninstalling. The running timer is stored separately on the current device. Existing OpenPomodoro data migrates on load. Migration preserves recorded sessions and active timers, keeps dated tasks with their day, and copies unscheduled open tasks or extra open tasks in the same dated module into Later.
 
 Timeline categories and activities use stable storage IDs. Keep existing IDs when changing labels or icons in `src/catalog.ts`. Set an activity’s `offered` flag to false to retire it from the picker. Keep its registry entry for historical display. Unrecognized activity IDs remain readable and editable. Renaming a planned task updates the titles of its focus records and running timer for that plan day. Records retain their last title when the task is removed and keep the file they were recorded against. Vault renames update linked paths. A deleted file leaves its recorded task title visible.
 
@@ -38,3 +58,7 @@ Run `npm test` for the unit tests, build and desktop layout checks. Use `npm run
 The layout suite opens the installed Obsidian Desktop executable with a temporary profile and vault. Set `OBSIDIAN_BINARY` to the executable path for a nonstandard installation. The runner needs a graphical desktop session.
 
 The suite checks English and Chinese at window widths of 360, 480, 640, 768, 1024 and 1512 CSS pixels. At each width it compares focus, overtime, breaks, deadlines and completed targets with the ready layout. Timer and plan dimensions, toolbar and chart positions, the top of the records list and the status bar must stay within one CSS pixel. The records list can grow as entries are added.
+
+## License
+
+The plugin and its original [tomato artwork](src/tomato.svg) are available under the [MIT License](LICENSE).
