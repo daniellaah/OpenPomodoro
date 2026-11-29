@@ -124,7 +124,6 @@ export class SettingsTab extends PluginSettingTab {
     const clear = setting.controlEl.createEl('button', { type: 'button', text: t('Clear', '清除') })
     const preview = setting.descEl.createDiv({ attr: { role: 'status' } })
     let shownDay = '', savedStamp: number | null = null
-    let locksImmediately = false
     const refresh = () => {
       const state = this.plugin.store!.state
       const now = Date.now()
@@ -142,9 +141,6 @@ export class SettingsTab extends PluginSettingTab {
       clear.disabled = clock.disabled || cutoff === null
       save.disabled = clock.disabled || !clock.value || (clock.value === stored && (date.value === 'next') === savedNext)
       preview.setText(t('Applies to this planner day only.', '仅对当前计划日生效。'))
-      locksImmediately = false
-      save.setText(t('Save', '保存'))
-      if (clock.disabled) { preview.setText(t('Deadline reached. This plan and its records are read-only.', '已到截止时间。当天计划和时间记录已锁定。')); return }
       if (!clock.value) return
       try {
         const stamp = deadlineFromClock(day, clock.value, state.settings, date.value === 'next')
@@ -156,11 +152,6 @@ export class SettingsTab extends PluginSettingTab {
           : (delta > 0 ? t('Time to spare · ', '预计提前 ') : t('Over deadline · ', '预计超时 ')) + minutesText(Math.abs(delta) * MINUTE)
         const parts = [t('Estimated finish with breaks ', '预计完成（含休息）') + finish, timing]
         if (localDateTime(stamp, state.settings).slice(0, 10) !== day) parts.push(t('Deadline is after midnight', '截止时间在次日凌晨'))
-        if (stamp <= now) {
-          locksImmediately = true
-          parts.push(t('Saving immediately locks the plan, records and deadline.', '保存后立即锁定计划、记录和截止时间。'))
-          save.setText(t('Lock this day now', '立即锁定当天'))
-        }
         if (!save.disabled && state.timer && stamp <= now) parts.push(t('Saving ends the current timer.', '保存后将结算当前计时。'))
         preview.setText(parts.join(' · '))
       } catch (error) {
@@ -169,10 +160,6 @@ export class SettingsTab extends PluginSettingTab {
       }
     }
     const commit = async (value: string | null) => {
-      const previousDay = shownDay
-      const warned = locksImmediately
-      refresh()
-      if (shownDay !== previousDay || (value !== null && (save.disabled || (locksImmediately && !warned)))) return
       await this.plugin.act({ type: 'set-stop', day: shownDay, clock: value, nextDay: date.value === 'next' })
       refresh()
     }
@@ -182,10 +169,7 @@ export class SettingsTab extends PluginSettingTab {
     })
     date.addEventListener('change', refresh)
     clock.addEventListener('keydown', event => {
-      if (event.key !== 'Enter' || save.disabled) return
-      event.preventDefault()
-      if (locksImmediately) save.focus()
-      else save.click()
+      if (event.key === 'Enter' && !save.disabled) { event.preventDefault(); save.click() }
     })
     save.onclick = () => void commit(clock.value)
     clear.onclick = () => void commit(null)

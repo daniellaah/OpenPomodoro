@@ -7,7 +7,7 @@ import {
   type Plan, type RecordInput, type RecordKind, type Settings, type Task, type TimeRecord,
 } from './model.ts'
 import { recordFields } from './record-fields.ts'
-import { displayCategory, inFlight, intervalText, textButton } from './ui.ts'
+import { displayCategory, inFlight, intervalText } from './ui.ts'
 
 /** Keep the vault's native searchable list and keyboard controls beside the row that opened it. */
 export function openPlanPicker(picker: Modal, anchor?: HTMLElement) {
@@ -62,7 +62,6 @@ function detailActions(task: Task, title: string) {
 export function createDetailPicker(app: App, task: Task, notes: NoteIndex, choose: (detail: DetailChoice) => void) {
   if (!task.folder) return new DetailPicker(app, task, notes, choose)
   const picker = new TaskPathPicker(app, task.folder, note => choose({ label: note, note }), {
-    initialQuery: task.title,
     actions: query => detailActions(task, query).map(detail => ({ label: detail.label, run: () => choose(detail) })),
   })
   picker.inputEl.maxLength = TITLE_LIMIT
@@ -188,22 +187,6 @@ export function confirm(app: App, options: { title: string; message: string; act
     modal.onClose = () => resolve(confirmed)
     modal.open()
     keep.focus()
-  })
-}
-
-export function finishShortFocus(app: App, elapsed: string): Promise<'keep' | 'discard' | null> {
-  return new Promise(resolve => {
-    const modal = new Modal(app)
-    let answer: 'keep' | 'discard' | null = null
-    modal.setTitle(t('End this focus?', '结束这次专注？'))
-    modal.contentEl.createEl('p', { text: t('Time worked: ', '本次已用 ') + elapsed + t('. A focus under 15 minutes counts toward time only.', '。不足 15 分钟的专注可保留用时，番茄数为零。') })
-    const actions = modal.contentEl.createDiv({ cls: 'modal-button-container' })
-    const keepGoing = textButton(actions, t('Keep focusing', '继续专注'), () => modal.close())
-    textButton(actions, t('Discard session', '放弃本次'), () => { answer = 'discard'; modal.close() }, 'mod-warning')
-    textButton(actions, t('Keep time & rest', '保留用时并休息'), () => { answer = 'keep'; modal.close() }, 'mod-cta')
-    modal.onClose = () => resolve(answer)
-    modal.open()
-    keepGoing.focus()
   })
 }
 

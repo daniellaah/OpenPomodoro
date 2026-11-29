@@ -144,10 +144,7 @@ export default class OpenPomodoro extends Plugin {
     })
     this.addCommand({
       id: 'start-break', name: t('Start a break', '开始休息'),
-      checkCallback: when(() => canStart(false) && ['idle', 'overtime'].includes(current() ?? ''), () => {
-        if (current() === 'overtime') inView(view => void view.stopFocus())
-        else void this.act({ type: 'start-break', id: crypto.randomUUID() })
-      }),
+      checkCallback: when(() => canStart(false) && ['idle', 'overtime'].includes(current() ?? ''), () => void this.act({ type: 'start-break', id: crypto.randomUUID() })),
     })
     this.addCommand({
       id: 'end-break', name: t('End the break', '结束休息'),
@@ -189,17 +186,11 @@ export default class OpenPomodoro extends Plugin {
     const day = activePlanDay(state, Date.now())
     const folder = file instanceof TFolder ? file.path : file.parent?.path ?? null
     const note = file instanceof TFile ? file.path : null
-    if (!folder) return
-    if (note) {
-      if (await this.act({ type: 'append-plan-item', day, folder, moduleId: crypto.randomUUID(), item: { title: '', note } })) {
-        new Notice(t('Added to today’s plan.', '已加入今天的计划。'))
-      }
-      return
-    }
     const rows = dailyPlan(state, day)
-    if (rows.some(row => row.folder === folder)) { new Notice(t('Already in today’s plan.', '此模块已在今天的计划中。')); return }
-    const row = { id: crypto.randomUUID(), folder, note, title: '', day, estimate: 25, completedAt: null }
-    if (await this.act({ type: 'save-plan', day, basis: planBasis(state, day), rows: [...rows, row] })) new Notice(t('Added to today’s plan.', '已加入今天的计划。'))
+    const known = rows.find(row => row.folder === folder)
+    const row = { id: known?.id ?? crypto.randomUUID(), folder, note, title: '', day, estimate: known?.estimate ?? 25, completedAt: null }
+    if (await this.act({ type: 'save-plan', day, basis: planBasis(state, day),
+      rows: known ? rows.map(item => item === known ? row : item) : [...rows, row] })) new Notice(t('Added to today’s plan.', '已加入今天的计划。'))
 
   }
 

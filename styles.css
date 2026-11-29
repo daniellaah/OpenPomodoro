@@ -994,24 +994,3 @@
 }
 
 .op-settings .op-deadline-controls { flex-wrap: wrap; }
-
-.op-deliverable { display: flex; gap: 5px; align-items: center; min-width: 0; padding-block: 2px; }
-.op-deliverable > :is(span, .op-note-link, .op-file-link) { overflow-wrap: anywhere; min-width: 0; }
-.op-deliverable .op-note-link { margin: 0; }
-.op-deliverable input[type=checkbox], .op-deliverable > button.clickable-icon { flex: none; }
-.op-deliverable > button.clickable-icon { margin-inline-start: auto; }
-.op-deliverable-done > :is(span, .op-note-link, .op-file-link) { color: var(--text-muted); text-decoration: line-through; }
-.op-recovery, .op-history-items { padding: 12px 16px; }
-.op-recovery textarea { display: block; width: 100%; min-height: 9em; margin-block: 8px; }
-.op-history-items h3 { font-size: 1em; margin-block: 12px 4px; }
-.op-task-body > button.op-task-detail { display: block; }
-
-@container (max-width: 440px) {
-  .op-later-list li { flex-wrap: wrap; }
-  .op-later-list li > span:first-child { flex-basis: 100%; }
-}
-
-@container (max-width: 600px) {
-  /* Changing a dash to a tomato count must not rewrap the task in the row above it. */
-  .op-table:not(.op-editing) .op-task { grid-template-columns: minmax(52px, max-content) minmax(0, 1fr) auto; }
-}
