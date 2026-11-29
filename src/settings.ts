@@ -56,9 +56,11 @@ export class SettingsTab extends PluginSettingTab {
         numberSetting(dropdown.addOptions(numbered(values, t('minutes', '分钟'))), key))
 
     new Setting(containerEl).setName(t('Task modules', '任务模块')).setHeading()
+    const folderHint = t('Select a vault folder and add it as a module. In the daily plan, choose a file or subfolder within that module.',
+      '选择仓库中的目录并将其添加为模块。每日计划里的具体任务只能从该模块下的文件或子目录中选择。')
     const folderSetting = new Setting(containerEl).setName(t('Module folders', '模块目录'))
-      .setDesc(t('Choose the folders available in the daily plan. Specific tasks are files or subfolders inside each module.',
-        '先添加 Coding、System Design 等模块的目录。每日计划从这里选模块，再从模块内选文件或子目录。'))
+      .setDesc(settings.moduleFolders.length ? folderHint : t('No modules configured yet. ', '尚未配置任务模块。') + folderHint)
+    folderSetting.settingEl.addClass('op-module-setting')
     folderSetting.controlEl.addClass('op-module-controls')
     const folders = folderSetting.controlEl.createEl('select', { attr: { 'aria-label': t('Module folder', '模块目录') } })
     folders.createEl('option', { value: '', text: t('Choose a folder', '选择目录') })
@@ -79,6 +81,7 @@ export class SettingsTab extends PluginSettingTab {
     })
     for (const path of settings.moduleFolders) {
       const row = new Setting(containerEl).setName(path)
+      row.settingEl.addClass('op-module-entry')
       if (!this.app.vault.getFolderByPath(path)) row.setDesc(t('Folder missing from this vault', '仓库中找不到此目录'))
       row.addExtraButton(button => button.setIcon('x').setTooltip(t('Remove module · ', '移除模块 · ') + path).onClick(async () => {
         await set({ moduleFolders: this.plugin.store!.state.settings.moduleFolders.filter(folder => folder !== path) })

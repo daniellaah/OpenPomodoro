@@ -993,6 +993,16 @@
   .op-order-slot:has(.op-grip) .op-order-number { visibility: hidden; }
 }
 
-.op-settings .op-deadline-controls,
-.op-settings .op-module-controls { flex-wrap: wrap; }
-.op-settings .op-module-controls select { max-width: min(18rem, 100%); }
+.op-settings .op-deadline-controls { flex-wrap: wrap; }
+.op-settings .op-module-setting {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.op-settings .op-module-controls {
+  min-width: 0;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+.op-settings .op-module-controls select { min-width: 0; width: 18rem; max-width: 100%; }
+.op-settings .op-module-entry .setting-item-info { min-width: 0; overflow-wrap: anywhere; }

@@ -849,3 +849,46 @@ test('module settings control plan choices and survive reload, rename and remova
   await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.settings.moduleFolders.length === 0)
   assert.equal(await page.evaluate(() => !!app.vault.getFileByPath('Design/Cache.md')), true)
 })
+
+test('long folder paths keep the empty module settings and Add button visible in the settings window', async t => {
+  const { page, vault } = await openTestVault(t)
+  await openPlanner(page, vault, 'zh', now)
+  const path = 'Job-Search/Interview-Prep/System-Design/' + 'Distributed-Systems-'.repeat(7) + 'Notes'
+  await page.evaluate(async path => {
+    await app.vault.createFolder(path)
+    app.plugins.plugins['open-pomodoro'].openModuleSettings()
+  }, path)
+  await page.waitForFunction(() => app.setting.activeTab?.containerEl.querySelector('.op-module-controls button'))
+  const pages = await page.browser().pages()
+  let settings
+  for (const candidate of pages) {
+    if (await candidate.$('.op-module-controls')) { settings = candidate; break }
+  }
+  assert.ok(settings, 'settings window opened')
+  for (const width of [900, 700]) {
+    await settings.setViewport({ width, height: 700 })
+    const layout = await settings.$eval('.op-module-controls', controls => {
+      const row = controls.closest('.setting-item')
+      const info = row.querySelector('.setting-item-info')
+      const visible = el => {
+        const box = el.getBoundingClientRect()
+        return box.width > 0 && box.height > 0 && box.left >= 0 && box.right <= innerWidth &&
+          el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+      }
+      return {
+        info: visible(info), select: visible(controls.querySelector('select')),
+        add: visible(controls.querySelector('button')), description: info.textContent,
+      }
+    })
+    assert.ok(layout.info && layout.select && layout.add, width + 'px ' + JSON.stringify(layout))
+    assert.match(layout.description, /尚未配置任务模块/)
+  }
+  await settings.select('.op-module-controls select', path)
+  await settings.click('.op-module-controls button')
+  await page.waitForFunction(path => app.plugins.plugins['open-pomodoro'].store.state.settings.moduleFolders.includes(path), {}, path)
+  assert.equal(await settings.$eval('.op-module-entry', row => {
+    const name = row.querySelector('.setting-item-name')
+    const remove = row.querySelector('.extra-setting-button').getBoundingClientRect()
+    return name.scrollWidth <= name.clientWidth + 1 && remove.right <= innerWidth
+  }), true)
+})
