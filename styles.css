@@ -1004,7 +1004,7 @@
   flex-wrap: wrap;
   justify-content: flex-start;
 }
-.op-folder-search { width: 100%; min-width: 0; }
+.op-folder-search { width: 100%; min-width: 0; text-align: left; }
 .op-folder-search input[type="search"] { width: 100%; }
 .op-folder-results:not([hidden]):not(:empty) {
   max-height: 14rem;

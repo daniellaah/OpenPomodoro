@@ -891,6 +891,14 @@ test('folder search in detached settings supports long paths, empty results and 
   await settings.type(search, 'interview-prep/SYSTEM')
   assert.deepEqual(await settings.$$eval('.op-folder-results [role="option"]', options => options.map(el => el.textContent)),
     ['Job-Search/Interview-Prep/System-Design', path])
+  const lines = await settings.$$eval('.op-folder-results [role="option"]', options => options.map(option => {
+    const range = document.createRange()
+    range.selectNodeContents(option)
+    const left = option.getBoundingClientRect().left + parseFloat(getComputedStyle(option).paddingLeft)
+    return Array.from(range.getClientRects(), rect => rect.left - left)
+  }))
+  assert.ok(lines[1].length > 1, 'the long path wraps')
+  assert.ok(lines.flat().every(offset => Math.abs(offset) < 1), 'each line starts at the left padding')
   await settings.keyboard.press('ArrowDown')
   await settings.keyboard.press('Enter')
   await page.waitForFunction(path => app.plugins.plugins['open-pomodoro'].store.state.settings.moduleFolders.includes(path), {}, path)
