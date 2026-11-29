@@ -27,7 +27,9 @@ export async function openTestVault(t) {
 
   await mkdir(profile)
   await mkdir(pluginDir, { recursive: true })
-  await writeFile(join(vault, '.obsidian', 'community-plugins.json'), JSON.stringify(['open-pomodoro']))
+  // openPlanner sets the language and clock before it loads the plugin.
+  // Auto-enabling it here can leave a still-loading instance registered as the view owner.
+  await writeFile(join(vault, '.obsidian', 'community-plugins.json'), '[]')
   const id = randomBytes(8).toString('hex')
   await writeFile(join(profile, 'obsidian.json'), JSON.stringify({
     vaults: { [id]: { path: vault, open: true, ts: Date.now() } },
@@ -47,7 +49,7 @@ export async function openTestVault(t) {
   await page.waitForFunction(() => window.app?.workspace?.layoutReady)
   await page.waitForFunction(vault => {
     if (window.app.vault.adapter.getBasePath() !== vault) throw new Error('Unexpected test vault')
-    if (window.app.plugins.plugins['open-pomodoro']) return true
+    if (window.app.plugins.isEnabled()) return true
     const trust = [...document.querySelectorAll('.modal button')].find(button => /trust author|信任/i.test(button.textContent))
     trust?.click()
     return false
@@ -64,7 +66,7 @@ export async function openPlanner(page, vault, language, now) {
     window.plannerTestTime = now
     Date.now = () => window.plannerTestTime
     await plugins.loadManifests()
-    await plugins.enablePlugin('open-pomodoro')
+    if (!await plugins.enablePlugin('open-pomodoro')) throw new Error('Could not enable OpenPomodoro in the test vault')
     await plugins.plugins['open-pomodoro'].open()
     workspace.leftSplit.collapse()
     workspace.rightSplit.collapse()
