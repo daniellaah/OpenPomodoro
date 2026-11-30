@@ -220,6 +220,83 @@ test('timeline edits and Later deletions keep the scrolled pane in place', async
   assert.equal(await active(), 'later-dropped-40')
 })
 
+test('delayed Later writes preserve the selected text and window, or hand off keyboard focus', async t => {
+  const { page, vault } = await openTestVault(t)
+  await openPlanner(page, vault, 'en', now)
+  const state = fixture('ready')
+  state.later = ['A', 'B'].map(id => ({ id, text: id, state: 'open' }))
+  await page.evaluate(measure, state)
+  const key = id => '[data-op-focus="' + id + '"]'
+  const input = key('later-add')
+  const active = target => target.evaluate(() => document.activeElement.dataset.opFocus)
+  async function startWrite(target, id) {
+    await page.evaluate(() => {
+      const plugin = app.plugins.plugins['open-pomodoro']
+      const save = plugin.saveData.bind(plugin)
+      plugin.saveData = async data => {
+        plugin.saveData = save
+        await new Promise(resolve => { window.resumeLaterSave = resolve })
+        await save(data)
+      }
+    })
+    await target.focus(key(id))
+    await target.keyboard.press('Enter')
+    await page.waitForFunction(() => typeof window.resumeLaterSave === 'function')
+  }
+  async function finishWrite(id, expected) {
+    await page.evaluate(() => { window.resumeLaterSave(); delete window.resumeLaterSave })
+    await page.waitForFunction((id, expected) =>
+      app.plugins.plugins['open-pomodoro'].store.state.later.find(note => note.id === id)?.state === expected, {}, id, expected)
+  }
+
+  await page.click(key('later'))
+  await startWrite(page, 'later-done-A')
+  await page.click(input)
+  await page.keyboard.type('save some text')
+  await page.$eval(input, el => el.setSelectionRange(5, 9, 'backward'))
+  await finishWrite('A', 'done')
+  assert.equal(await active(page), 'later-add')
+  assert.deepEqual(await page.$eval(input, el => [el.value, el.selectionStart, el.selectionEnd, el.selectionDirection]),
+    ['save some text', 5, 9, 'backward'])
+  await page.keyboard.type('this')
+  assert.equal(await page.$eval(input, el => el.value), 'save this text')
+
+  await startWrite(page, 'later-undo')
+  await finishWrite('A', 'open')
+  assert.equal(await active(page), 'later-done-A')
+  await startWrite(page, 'later-done-A')
+  await finishWrite('A', 'done')
+  assert.equal(await active(page), 'later-done-B')
+  await startWrite(page, 'later-done-B')
+  await finishWrite('B', 'done')
+  assert.equal(await active(page), 'later-undo')
+
+  const existing = new Set(page.browser().targets())
+  const newWindow = page.browser().waitForTarget(target => target.type() === 'page' && !existing.has(target))
+  await page.evaluate(() => app.workspace.getLeaf('window').setViewState({ type: 'open-pomodoro-plan', active: true }))
+  const popout = await (await newWindow).page()
+  await popout.waitForSelector(key('later'))
+  await popout.click(key('later'))
+  // Both planners redraw for each write. Only the user's chosen window should receive the next key.
+  for (const [source, destination, action, expected] of [
+    [page, popout, 'later-undo', 'open'],
+    [popout, page, 'later-done-B', 'done'],
+  ]) {
+    await source.bringToFront()
+    await startWrite(source, action)
+    await destination.bringToFront()
+    await destination.click(input)
+    await destination.keyboard.type('12')
+    await destination.keyboard.press('ArrowLeft')
+    const before = await destination.$eval(input, el => [el.value, el.selectionStart])
+    await finishWrite('B', expected)
+    assert.equal(await destination.evaluate(() => document.hasFocus()), true)
+    assert.equal(await active(destination), 'later-add')
+    await destination.keyboard.type('x')
+    assert.equal(await destination.$eval(input, el => el.value), before[0].slice(0, before[1]) + 'x' + before[0].slice(before[1]))
+  }
+})
+
 test('pending plan, Later and time zone changes survive redraw, failure and retry', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'en', now)
@@ -489,6 +566,8 @@ test('scoped menu and record styles preserve host, keyboard and accessibility be
     assert.equal(styles.menuRadius, '10px')
     assert.equal(styles.externalAccent, '')
     assert.notEqual(styles.menuWidth, styles.externalWidth)
+    // Desktop displays the menu before its next timer installs the keyboard scope.
+    await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 0)))
     await page.keyboard.press('ArrowDown')
     await page.waitForSelector('.menu-item.selected .op-focus-menu-option')
     await page.keyboard.press('Escape')

@@ -76,6 +76,7 @@ function expandDetails(summary: HTMLElement, body: HTMLElement) {
 const scrollPanes = ['.op-later', '.op-history-modules']
 type Kept = {
   active: HTMLElement | SVGElement | null
+  selection?: [start: number, end: number, direction: 'forward' | 'backward' | 'none']
   page: number
   row?: { key: string; offset: number }
   panes: { selector: string; top: number; left: number }[]
@@ -417,7 +418,9 @@ export class PlannerView extends ItemView implements HoverParent {
   /** What a redraw must not lose: where the keyboard is, what is half typed, how far the page is scrolled. */
   private remember(): Kept {
     const root = this.contentEl
-    const active = root.ownerDocument.activeElement as HTMLElement | SVGElement | null
+    const focused = root.ownerDocument.activeElement as HTMLElement | SVGElement | null
+    const active = root.ownerDocument.hasFocus() && root.contains(focused) ? focused : null
+    const field = active?.instanceOf(HTMLInputElement) || active?.instanceOf(HTMLTextAreaElement) ? active : null
     const bounds = root.getBoundingClientRect()
     const row = root.ownerDocument.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + 1)?.closest<HTMLElement>('.op-record')
     const panes = scrollPanes.flatMap(selector => {
@@ -425,7 +428,9 @@ export class PlannerView extends ItemView implements HoverParent {
       return pane && (pane.scrollTop || pane.scrollLeft) ? [{ selector, top: pane.scrollTop, left: pane.scrollLeft }] : []
     })
     return {
-      active: root.contains(active) ? active : null, page: root.scrollTop, panes,
+      active, page: root.scrollTop, panes,
+      selection: field && field.selectionStart !== null && field.selectionEnd !== null
+        ? [field.selectionStart, field.selectionEnd, field.selectionDirection ?? 'none'] : undefined,
       row: row?.dataset.opFocus && root.contains(row) ? { key: row.dataset.opFocus, offset: row.getBoundingClientRect().top - bounds.top } : undefined,
       openHistoryDay: root.querySelector<HTMLElement>('details[data-history-day][open]')?.dataset.historyDay,
     }
@@ -448,7 +453,12 @@ export class PlannerView extends ItemView implements HoverParent {
     }
     const key = kept.active?.dataset.opFocus
     const target = root.contains(kept.active) ? kept.active : key && this.focusControl(key)
-    if (target) target.focus({ preventScroll: true })
+    if (target) {
+      target.focus({ preventScroll: true })
+      if (kept.selection && (target.instanceOf(HTMLInputElement) || target.instanceOf(HTMLTextAreaElement)) && target.selectionStart !== null) {
+        target.setSelectionRange(...kept.selection)
+      }
+    }
   }
 
   private focusControl(key: string) {
