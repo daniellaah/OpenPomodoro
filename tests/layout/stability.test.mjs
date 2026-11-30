@@ -481,6 +481,40 @@ test('timeline selects real vault targets, saves remarks and renders historical 
   assert.equal(await page.$$eval('.op-record-icon', els => els.every(el => el.querySelector('svg'))), true)
 })
 
+test('the end time stays fully readable after selecting NOW in narrow and wide panes', async t => {
+  const { page, vault } = await openTestVault(t)
+  await openPlanner(page, vault, 'en', now)
+  await page.evaluate(measure, fixture('ready'))
+  await page.click('.op-add-record')
+  await waitForEditor(page)
+  await page.click('.op-end-with-now button')
+  for (const width of [820, 360, 1512]) {
+    await page.setViewport({ width, height: 900 })
+    const layout = await page.$eval('.op-end-with-now', async controls => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      const input = controls.querySelector('input')
+      // Ask Chromium for the width of the same native date/time editor without column constraints.
+      const probe = input.cloneNode()
+      probe.style.cssText = 'position: fixed; visibility: hidden; width: max-content; max-width: none;'
+      controls.append(probe)
+      const fullWidth = probe.getBoundingClientRect().width
+      probe.remove()
+      const end = input.getBoundingClientRect()
+      const button = controls.querySelector('button').getBoundingClientRect()
+      const form = controls.closest('.op-record-form').getBoundingClientRect()
+      return {
+        fullWidth, width: end.width, value: input.value,
+        fits: Math.min(end.left, button.left) >= form.left && Math.max(end.right, button.right) <= form.right,
+        adjacent: Math.abs(button.top - end.top) <= 1 && button.left >= end.right && button.left - end.right <= 12,
+      }
+    })
+    assert.equal(layout.value, day + 'T15:00')
+    assert.ok(layout.width >= layout.fullWidth - 1, `end time at ${width}px needs ${layout.fullWidth}px, has ${layout.width}px`)
+    assert.ok(layout.fits, 'time controls overflow the form at ' + width)
+    if (width === 1512) assert.ok(layout.adjacent)
+  }
+})
+
 test('historical named focus stays readable and manual entries use the timer module menu', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'zh', now)
