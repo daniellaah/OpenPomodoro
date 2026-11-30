@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 
 from selection import REPO, GH
+from transcript import STORE
 
 SOURCE = Path(__file__).resolve().parent
 INSTALL = Path.home() / "Library/Application Support/OpenPomodoro-Orca"
@@ -14,7 +15,7 @@ AGENTS = Path.home() / "Library/LaunchAgents"
 DOMAIN = f"gui/{os.getuid()}"
 PREFIX = "dev.openpomodoro.orca."
 ROLES = ["discovery", "triage", "build", "review"]
-FILES = ["driver.py", "selection.py", "workflow.py", "README.md"]
+FILES = ["driver.py", "transcript.py", "selection.py", "workflow.py", "README.md"]
 
 
 def sh(*cmd, check=True, quiet=False):
@@ -43,6 +44,12 @@ def main():
             if existing.returncode:
                 sh(GH, "label", "create", label, "-R", REPO, "--description", detail)
         INSTALL.mkdir(mode=0o700, parents=True, exist_ok=True)
+        STORE.mkdir(mode=0o700, parents=True, exist_ok=True)
+        archive = sh("orca", "repo", "show", "--repo", "path:" + str(STORE), "--environment", "local",
+                     "--json", check=False, quiet=True)
+        if archive.returncode:
+            sh("orca", "repo", "add", "--kind", "folder", "--path", str(STORE), "--environment", "local",
+               "--json", quiet=True)
         AGENTS.mkdir(parents=True, exist_ok=True)
         for name in FILES:
             dest = INSTALL / name
