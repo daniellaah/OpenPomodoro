@@ -7,6 +7,7 @@ export const t = (english: string, chineseText: string) => chinese ? chineseText
 /** Model errors are stable English so stored data and tests are independent of the UI language. */
 const errors: Record<string, string> = {
   'Choose a task from the plan for this date.': '请选择当天计划中的任务。',
+  'Choose a module from the plan for this date.': '请选择当天计划中的模块。',
   'Enter a specific task for each Other item.': '请为每个「其他」填写具体任务。',
   'This plan day is locked.': '当天计划已截止，记录已锁定。',
   'This record changed. Reopen the editor.': '这条记录已更改，请重新打开编辑器。',
@@ -21,8 +22,7 @@ const errors: Record<string, string> = {
   'Choose what kind of time this was.': '请选择时间类别。',
   'Choose a break of 5 to 60 minutes in five-minute steps.': '休息时长可选 5 至 60 分钟，每档 5 分钟。',
   'Choose a focus of 25 to 60 minutes.': '请选择 25 至 60 分钟的专注时长。',
-  'Focus for at least 15 minutes before stopping. Give up is available earlier.': '满 15 分钟即可记录，提前结束可选择放弃本次。',
-  'This focus is long enough to count. Use Stop to record it.': '本次专注已满 15 分钟，可以结束并记录。',
+  'Focus for at least 15 minutes before recording. To end earlier, choose Discard.': '满 15 分钟即可记录，提前结束可选择「放弃本次」。',
   'This break was already started.': '这次休息已经开始。',
   'This focus was already started.': '这次专注已经开始。',
   'This task was already added.': '此任务已添加。',
@@ -59,6 +59,8 @@ const errors: Record<string, string> = {
 export function errorText(message: string) {
   if (!chinese) return message
   if (errors[message]) return errors[message]
+  const focus = /^This focus is long enough to count\. Choose “Record (\d+) min & rest”\.$/.exec(message)
+  if (focus) return `本次专注已满 15 分钟，请选择「记录 ${focus[1]} 分钟并休息」。`
   const overlap = /^That time overlaps the record from (.+) to (.+)\.$/.exec(message)
   if (overlap) return '此时段与已有记录 ' + overlap[1] + '–' + overlap[2] + ' 重叠。'
   const limit = message.match(/([0-9]+) characters\.$/)
