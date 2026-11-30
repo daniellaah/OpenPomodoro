@@ -1,7 +1,7 @@
 import { type App, Setting } from 'obsidian'
 import { TaskPathPicker } from './task-path-picker.ts'
 import { t } from './locale.ts'
-import { NOTES_LIMIT, webAddress, recordContext, specificTask, dailyPlan, recordDay, type Plan, type RecordInput, type RecordLink, type RecordKind, type RecordTask, type Task, type TimeRecord } from './model.ts'
+import { NOTES_LIMIT, webAddress, specificTask, dailyPlan, recordDay, type Plan, type RecordInput, type RecordLink, type RecordKind, type RecordTask, type Task, type TimeRecord } from './model.ts'
 import { CATEGORIES, RECORD_TYPES, UI_ICONS, recordIcons, typeName } from './catalog.ts'
 import { displayCategory, planTaskLabel, drawIcon, textButton } from './ui.ts'
 
@@ -9,17 +9,16 @@ type Subject = Omit<RecordInput, 'start' | 'end'>
 
 export type OpenModuleMenu = (anchor: HTMLElement, day: string, selected: string | null | undefined, choose: (task: Task) => void) => void
 
-export function recordFields(app: App, parent: HTMLElement, state: Plan, initialKind: RecordKind, record: TimeRecord | undefined,
+export function recordFields(app: App, parent: HTMLElement, initialKind: RecordKind, record: TimeRecord | undefined,
   openModuleMenu: OpenModuleMenu, planDay: () => string, currentState: () => Plan) {
   let kind = initialKind
   const previous = record?.kind === 'focus' ? record : undefined
-  const context = previous && recordContext(state, previous)
   let taskId = previous?.taskId
   let selectionDay = planDay()
   const originalModule = previous?.activityName || (previous?.type && previous.type !== 'pomodoro'
-    ? typeName(previous.type) : displayCategory({ folder: context?.folder ?? null }))
+    ? typeName(previous.type) : displayCategory({ folder: previous?.folder ?? null }))
   const originalLabel = previous ? [...new Set([originalModule, previous.title].filter(Boolean))].join(' · ') : ''
-  const originalTasks: RecordTask[] = previous ? [{ title: previous.title, note: context?.note ?? null, comment: previous.comment },
+  const originalTasks: RecordTask[] = previous ? [{ title: previous.title, note: previous.note ?? null, comment: previous.comment },
     ...(previous.additionalTasks ?? []).map(item => ({ ...item }))] : []
   let selectedLabel = originalLabel
   let tasks = originalTasks

@@ -11,7 +11,7 @@ import { renderFocusCurve } from './focus-curve.ts'
 import { addSleep, confirm, openPlanPicker, renderRecordForm } from './modals.ts'
 import {
   accountedSpans, availableFocusMinutes, BREAK_OPTIONS, EARLY_FINISH_MS, FOCUS_OPTIONS, MINUTE, SHORT_GAP_MS, bestDay, midnight, dayLocked, floorMinute, dayDeadline, dayGaps, phase,
-  categoryName, planModuleKey, otherTaskPrefix, TITLE_LIMIT, focusTypePrefix, isManualRecord, namedFocusLabel, recordContext, recordsOn, shiftDay, sleepOn, specificTask, dailyPlan, planBasis, planProgress, suggestedModule, moduleStats, targetMet, totals, wallClock, activePlanDay,
+  categoryName, planModuleKey, otherTaskPrefix, TITLE_LIMIT, focusTypePrefix, isManualRecord, namedFocusLabel, recordsOn, shiftDay, sleepOn, specificTask, dailyPlan, planBasis, planProgress, suggestedModule, moduleStats, targetMet, totals, wallClock, activePlanDay,
   type LaterNote, type TimeRecord, type DailyRecord, type Plan, type RecordKind, type RecordLink, type Task,
 } from './model.ts'
 import { CATEGORIES, GAP_ICONS, UI_ICONS, recordIcons, recordTitle, typeName } from './catalog.ts'
@@ -508,7 +508,7 @@ export class PlannerView extends ItemView implements HoverParent {
     const stale = draft && (draft.day !== day || draft.basis !== planBasis(state, day) || draft.rows.some(row => row.folder !== null && !available.has(row.folder)))
     const rows = draft?.rows ?? saved
     const records = recordsOn(state, day)
-    const stats = moduleStats(state, records)
+    const stats = moduleStats(records)
     const time = (row: Task) => stats.get(planModuleKey(row))?.time ?? 0
     const met = (row: Task) => saved.some(original => original.id === row.id && targetMet(original, time(row)))
     const pending = rows.filter(row => !met(row))
@@ -864,7 +864,7 @@ export class PlannerView extends ItemView implements HoverParent {
       const timer = current.timer
       this.stop = press(t('End break', '结束休息'), () => this.plugin.act({ type: 'end-break', id: timer.id }))
     } else {
-      if (appearance === 'done') this.paintClock(minutesText([...moduleStats(state, recordsOn(state, today)).values()].reduce((sum, v) => sum + v.time, 0)), 1, 'done')
+      if (appearance === 'done') this.paintClock(minutesText([...moduleStats(recordsOn(state, today)).values()].reduce((sum, v) => sum + v.time, 0)), 1, 'done')
       const start = press(done ? t('Choose task', '选择任务') : t('Start', '开始'), () => this.startFocus(), true)
       start.disabled = !available.length
       drawIcon(start.createSpan({ cls: 'op-leading-icon' }), UI_ICONS.start)
@@ -958,7 +958,7 @@ export class PlannerView extends ItemView implements HoverParent {
 
   private renderHistory(page: HTMLElement, state: Plan, day: string, today: string, now: number) {
     const records = recordsOn(state, day)
-    const stats = moduleStats(state, records)
+    const stats = moduleStats(records)
     const sum = totals(records)
     const saved = state.days[day] ? dailyPlan(state, day) : undefined
     const summary = page.createEl('section', { cls: 'op-panel op-history-summary', attr: { 'aria-label': t('Daily totals', '当日汇总') } })
@@ -1127,7 +1127,7 @@ export class PlannerView extends ItemView implements HoverParent {
       })
     }
     if (!records.some(record => record.kind === 'focus') && !state.timer && (totals(prior).focus || totals(prior).pomodoros)) {
-      const progress = planProgress(dailyPlan(state, yesterday), moduleStats(state, prior))
+      const progress = planProgress(dailyPlan(state, yesterday), moduleStats(prior))
       const sum = totals(prior)
       const facts = [t('Yesterday', '昨天'), t('Plan progress ', '计划进度 ') + minutesText(progress.focus) + ' / ' + minutesText(progress.target),
         sum.pomodoros + t(' pomodoros', ' 个番茄'),
@@ -1305,8 +1305,8 @@ export class PlannerView extends ItemView implements HoverParent {
     })
   }
 
-  private recordSubject(parent: HTMLElement, state: Plan,
-    record: Pick<TimeRecord, 'id' | 'kind' | 'type' | 'activityName' | 'title' | 'comment' | 'folder' | 'taskId' | 'note' | 'start' | 'additionalTasks' | 'links'>) {
+  private recordSubject(parent: HTMLElement,
+    record: Pick<TimeRecord, 'id' | 'kind' | 'type' | 'activityName' | 'title' | 'comment' | 'folder' | 'note' | 'additionalTasks' | 'links'>) {
     if (record.kind !== 'focus') {
       const activity = record.activityName || (record.kind === 'other' && record.type !== 'other' ? typeName(record.type) : '')
       if (record.links?.length) {
@@ -1316,7 +1316,7 @@ export class PlannerView extends ItemView implements HoverParent {
       } else recordCaption(parent, record.kind, activity, record.title)
       return
     }
-    const { folder, note } = recordContext(state, record)
+    const { folder, note } = record
     const legacyType = record.type && record.type !== 'pomodoro' ? typeName(record.type) : ''
     const category = folder ? displayCategory({ folder }) : record.activityName || legacyType || CATEGORIES.other.name
     const tasks = [{ title: record.title || note?.split('/').at(-1)?.replace(/\.md$/i, '') || '', note, comment: record.comment },
@@ -1385,7 +1385,7 @@ export class PlannerView extends ItemView implements HoverParent {
     }
     const icon = row.createSpan({ cls: 'op-record-icon', attr: { 'aria-hidden': 'true' } })
     drawIcon(icon, ...recordIcons(record))
-    this.recordSubject(row.createDiv({ cls: 'op-record-title' }), state, record.source)
+    this.recordSubject(row.createDiv({ cls: 'op-record-title' }), record.source)
     if (!locked) {
       const button = iconButton(row, UI_ICONS.edit, t('Edit record · ', '编辑记录 · ') + wallClock(record.start, settings) + ' · ' + recordTitle(record), edit)
       button.dataset.opFocus = 'record-' + record.id
