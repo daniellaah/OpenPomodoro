@@ -944,6 +944,7 @@
 .op-record-times > .setting-item { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; align-content: start; }
 .op-record-times input { font-variant-numeric: tabular-nums; }
 .op-record-times input[type="datetime-local"] { width: 100%; }
+.op-record-form .op-end-with-now { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
 .op-form .op-record-times .op-form-time input { width: 7ch; flex: none; }
 .op-time-arrow { display: none; color: var(--op-muted); }
 .op-activity-picker { position: relative; max-width: 100%; }
@@ -986,6 +987,7 @@
     max-width: var(--op-form-controls);
   }
   .op-record-times { grid-template-columns: max-content minmax(0, 12rem) auto minmax(0, 12rem); justify-content: start; align-items: start; gap: 8px; }
+  .op-record-times:has(.op-end-with-now) { grid-template-columns: max-content minmax(0, 12rem) auto minmax(0, 16rem); }
   .op-time-arrow { display: block; line-height: 32px; }
   .op-record-times .setting-item-info { display: none; }
   .op-task-entry { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }

@@ -67,6 +67,8 @@ Set **Today's deadline** under **Settings → OpenPomodoro → Day**. Choose **S
 <details>
 <summary><strong>Editing the timeline and reading daily totals</strong></summary>
 
+To log an activity that just ended, open **Add record** at the bottom of the timeline and select **NOW** beside the end time. The duration updates immediately. Select **Save** to add the record.
+
 Use the date control to browse earlier days. Drag a record endpoint or edit its time fields. For **Focus**, choose a task from the plan for the record's start date. Expand a focus row to see tasks and remarks. You can attach links and record several tasks in one session. The session counts once. **Break** accepts a remark. **Other** covers activities such as sleep and wash-up.
 
 Timers store exact timestamps. The timeline displays ranges and durations at minute boundaries. Reports sum elapsed time before formatting and assign overlapping time to the earlier interval. When a manual edit crosses a neighboring endpoint by less than a minute, it snaps to that endpoint. Larger or contained conflicts need a manual correction. Ending a timer before a full minute clears it. Older sessions under a minute remain in storage and are excluded from the timeline, totals, and overlap checks.

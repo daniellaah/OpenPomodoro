@@ -491,6 +491,12 @@ test('historical named focus stays readable and manual entries use the timer mod
   assert.match(await page.$eval('.op-record-title', el => el.textContent), /旧分类/)
   await page.click('.op-add-record')
   await waitForEditor(page)
+  const clickedAt = now + 7 * MINUTE
+  await page.evaluate(value => { window.plannerTestTime = value }, clickedAt)
+  await page.click('.op-end-with-now button')
+  assert.equal(await page.$eval('.op-end-with-now input', el => el.value), day + 'T15:07')
+  assert.equal(await page.$eval('.op-form-time input', el => el.value), '137')
+  assert.equal(await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.records.length), 1)
   await page.click('.op-record-form label:has(input[value="focus"])')
   await page.click('.op-record-form button[aria-label^="活动类型 ·"]')
   await page.waitForSelector('.op-focus-menu-option')
@@ -501,8 +507,8 @@ test('historical named focus stays readable and manual entries use the timer mod
   await waitForEditor(page)
   await page.click('.op-record-form .mod-cta')
   await page.waitForSelector('.op-record-form', { hidden: true })
-  assert.ok(await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.records.some(record =>
-    record.kind === 'focus' && record.folder === null && record.title === '整理提纲')))
+  assert.equal(await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.records.find(record =>
+    record.kind === 'focus' && record.folder === null && record.title === '整理提纲')?.end), clickedAt)
 })
 
 test('curve and timeline rows preview each other and navigate only on activation', async t => {
