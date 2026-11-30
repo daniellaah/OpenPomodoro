@@ -830,6 +830,65 @@ test('curve tooltip compares the selected minute and stays inside a narrow chart
   assert.equal(await value('.op-tip-focus strong'), '0分')
 })
 
+test('planner controls and focus follow the view into a popout window', async t => {
+  const { page, vault } = await openTestVault(t)
+  await openPlanner(page, vault, 'en', now)
+  const state = fixture('ready')
+  await page.evaluate(measure, state)
+
+  const edit = '[data-op-focus="record-record-0"]'
+  async function checkControls(target) {
+    await target.bringToFront()
+    const clock = '.op-clock-reading'
+    const before = await target.$eval(clock, el => el.textContent)
+    await target.click('.op-longer')
+    await target.waitForFunction(before => document.querySelector('.op-clock-reading')?.textContent !== before, {}, before)
+    assert.equal(await target.$$eval(clock, rows => rows.length === 1 && rows[0].ownerDocument === document), true)
+
+    await target.click('.op-now-choose')
+    await target.waitForSelector('.op-focus-menu-option')
+    assert.deepEqual(await target.$$eval('.op-focus-menu-option', rows => rows.map(row => row.textContent)),
+      ['Coding', 'Reading', 'Writing'])
+    await target.$$eval('.menu-item', rows => rows.find(row => row.textContent === 'Reading').click())
+
+    await target.click(edit)
+    await waitForEditor(target)
+    assert.equal(await target.$eval('.op-record-form', form =>
+      form.closest('li').previousElementSibling.contains(form.ownerDocument.querySelector('[data-op-focus="record-record-0"]'))), true)
+
+    await target.click('.op-add-record-link')
+    await target.waitForSelector('.op-path-nav')
+    assert.equal(await target.$eval('.op-path-nav', nav =>
+      nav.nextElementSibling?.classList.contains('prompt-results')
+      && nav.nextElementSibling.nextElementSibling?.classList.contains('op-path-actions')), true)
+    await target.keyboard.press('Escape')
+    await target.waitForSelector('.op-path-nav', { hidden: true })
+    await target.$eval('.op-record-form input', input => input.focus())
+    await target.keyboard.press('Escape')
+    await target.waitForFunction(edit => document.activeElement === document.querySelector(edit), {}, edit)
+  }
+
+  await checkControls(page)
+  const existing = new Set(page.browser().targets())
+  const otherWindow = page.browser().waitForTarget(target => target.type() === 'page' && !existing.has(target))
+  await page.evaluate(() => { app.workspace.moveLeafToPopout(app.workspace.getLeavesOfType('open-pomodoro-plan')[0]) })
+  const popout = await (await otherWindow).page()
+  await popout.waitForSelector('.op-view .op-now')
+  await checkControls(popout)
+
+  // A sync replaces the record while its form is still open.
+  await popout.click(edit)
+  await waitForEditor(popout)
+  state.records[0].id = 'replacement'
+  await page.evaluate(state => app.plugins.plugins['open-pomodoro'].store.replace(state), state)
+  const replacement = '[data-op-focus="record-replacement"]'
+  assert.equal(await popout.$eval('.op-record-form', (form, selector) =>
+    !!form.closest('li').previousElementSibling?.querySelector(selector), replacement), true)
+  await popout.$eval('.op-record-form input', input => input.focus())
+  await popout.keyboard.press('Escape')
+  await popout.waitForFunction(selector => document.activeElement === document.querySelector(selector), {}, replacement)
+})
+
 test('Coding task picker browses direct folders and finds nested problems by number or name', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'zh', now)
