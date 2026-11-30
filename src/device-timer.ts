@@ -1,8 +1,15 @@
-import { readPlan, readStoredPlan, type Plan, type Timer } from './model.ts'
+import { isObject, isTimer, readPlan, readStoredPlan, type Plan, type Timer } from './model.ts'
 
 type DeviceState = {
   timer: Timer | null
   pending?: { timer: Timer | null; sharedDigest: string }
+}
+
+function isDeviceState(value: unknown): value is DeviceState {
+  if (!isObject(value) || (value.timer !== null && !isTimer(value.timer))) return false
+  const pending = value.pending
+  return pending === undefined || (isObject(pending) && (pending.timer === null || isTimer(pending.timer))
+    && typeof pending.sharedDigest === 'string' && /^[0-9a-f]{64}$/.test(pending.sharedDigest))
 }
 
 async function digest(plan: Plan): Promise<string> {
@@ -13,11 +20,11 @@ async function digest(plan: Plan): Promise<string> {
 
 /** Keep countdowns in vault-scoped device storage. Only the completed history travels with the plan. */
 export class DeviceTimerStorage {
-  private readonly readLocal: () => DeviceState | null
+  private readonly readLocal: () => unknown
   private readonly writeLocal: (state: DeviceState) => void
   private readonly writeShared: (state: Plan) => Promise<void>
 
-  constructor(readLocal: () => DeviceState | null, writeLocal: (state: DeviceState) => void, writeShared: (state: Plan) => Promise<void>) {
+  constructor(readLocal: () => unknown, writeLocal: (state: DeviceState) => void, writeShared: (state: Plan) => Promise<void>) {
     this.readLocal = readLocal
     this.writeLocal = writeLocal
     this.writeShared = writeShared
@@ -26,6 +33,7 @@ export class DeviceTimerStorage {
   async load(raw: unknown, migrateLegacy = false): Promise<Plan> {
     const shared = readStoredPlan(raw)
     const local = this.readLocal()
+    if (local != null && !isDeviceState(local)) throw new Error('OpenPomodoro could not read the timer saved on this device.')
     let timer = local ? local.timer : migrateLegacy ? shared.timer : null
     if (local?.pending) {
       const completed = timer && shared.records.some(record => record.id === timer!.id)

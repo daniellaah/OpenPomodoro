@@ -996,3 +996,19 @@ test('a named off-plan timer preserves its optional task and never advances a sa
     assert.equal(totals(records).pomodoros, 2)
   }
 })
+
+test('Later restores only distinct notes with literal states and keeps a valid plan on failed reload', async () => {
+  const later = ['open', 'done', 'dropped'].map(state => ({ id: state, text: 'Follow up', state }))
+  const saved = { ...emptyPlan(), later }
+  const store = PlanStore.restore(saved, async () => assert.fail('wrote during reload'), () => assert.fail('published invalid data'))
+  const current = store.state
+  assert.deepEqual(current.later, later)
+  for (const invalid of [[{ ...later[0], state: ['open'] }], [{ ...later[0], state: 'unexpected' }], [later[0], later[0]]]) {
+    const input = { ...saved, later: invalid }
+    const original = structuredClone(input)
+    assert.throws(() => readPlan(input), /could not be read/)
+    await assert.rejects(store.reload(async () => readPlan(input)), /could not be read/)
+    assert.deepEqual(input, original)
+    assert.equal(store.state, current)
+  }
+})

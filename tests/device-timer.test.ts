@@ -59,3 +59,14 @@ test('recover a handoff if interrupted after saving a completed interval to the 
   a.resume()
   assert.deepEqual((await a.adapter.load(a.disk,true)).timer,next.timer)
 })
+
+test('reject invalid device storage before recovering or migrating either copy', async () => {
+  const shared = { ...emptyPlan(), timer }
+  for (const local of [{}, { timer: [] }, { timer, pending: null },
+    { timer, pending: { timer, sharedDigest: 'damaged' } },
+    { timer, pending: { timer: {}, sharedDigest: '0'.repeat(64) } }]) {
+    const adapter = new DeviceTimerStorage(() => local, () => assert.fail('overwrote local data'),
+      async () => assert.fail('overwrote shared data'))
+    await assert.rejects(adapter.load(shared, true), /timer saved on this device/)
+  }
+})
