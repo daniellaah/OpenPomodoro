@@ -1334,6 +1334,7 @@ export class PlannerView extends ItemView implements HoverParent {
       }
       edge.addClass('op-scrub')
       edge.title = t('Drag up or down to adjust time', '上下拖动以调整时间')
+      const minimumLength = Math.min(MINUTE, record.source.end - record.source.start)
       let drag: { y: number; value: number } | undefined
       let scrubbed = false
       edge.onclick = event => { if (scrubbed) event.stopPropagation() }
@@ -1347,9 +1348,14 @@ export class PlannerView extends ItemView implements HoverParent {
         const offset = Math.round((event.clientY - drag.y) / 6) * MINUTE
         if (offset) scrubbed = true
         const value = record[side] + offset
-        drag.value = side === 'start' ? Math.min(value, record.end - MINUTE) : Math.max(record.start + MINUTE, Math.min(value, floorMinute(Date.now())))
-        edge.setText(dayClock(drag.value, day, settings))
-        duration.setText(intervalText(side === 'start' ? drag.value : record.start, side === 'end' ? drag.value : record.end))
+        const next = side === 'start' ? Math.min(value, record.source.end - minimumLength)
+          : Math.max(record.source.start + minimumLength, Math.min(value, Math.max(record.source.end, floorMinute(Date.now()))))
+        if (next === drag.value) return
+        drag.value = next
+        const start = side === 'start' ? next : record.start
+        const end = side === 'end' ? next : record.end
+        edge.setText(dayClock(next, day, settings, end - start < MINUTE))
+        duration.setText(intervalText(start, end))
       }
       edge.onpointercancel = () => { drag = undefined; this.render() }
       edge.onpointerup = async () => {

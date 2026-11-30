@@ -691,6 +691,61 @@ test('the timeline and locked history show unassigned gaps and preserve recorded
   assert.deepEqual(await page.$$eval('[data-history-day] button', els => els.map(el => el.textContent)), expected)
 })
 
+test('scrubbing a sub-minute partial focus fill preserves its bounds until an endpoint moves', async t => {
+  const { page, vault } = await openTestVault(t)
+  await openPlanner(page, vault, 'en', now)
+  const state = fixture('ready')
+  const stamp = time => Date.parse(day + 'T' + time + 'Z')
+  const start = stamp('10:03'), end = stamp('10:03:15.111')
+  state.records = [
+    { ...state.records[0], id: 'before', start: stamp('09:35'), end: stamp('10:00') },
+    { ...state.records[0], id: 'after', start: end, end: stamp('10:28') },
+  ]
+  await page.evaluate(measure, state)
+  await page.click('.op-gap-add')
+  await waitForEditor(page)
+  await page.$eval('input[aria-label="Start time"]', (field, value) => {
+    field.value = value
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  }, day + 'T10:03')
+  await page.click('.op-record-kinds label:has(input[value="focus"])')
+  await page.click('.op-record-form button[aria-label^="Activity type ·"]')
+  await page.waitForSelector('.op-focus-menu-option')
+  await page.$$eval('.menu-item', items => items.find(el => el.textContent === 'Coding').click())
+  await page.click('.op-record-form .mod-cta')
+  await page.waitForSelector('.op-record-form', { hidden: true })
+
+  const id = await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.records.at(-1).id)
+  const row = '[data-op-focus="timeline-record-' + id + '"]'
+  const scrub = async (side, offsets) => {
+    const edge = row + ' .op-scrub:' + (side === 'start' ? 'first-child' : 'last-child')
+    const { x, y } = await page.$eval(edge, el => {
+      el.scrollIntoView({ block: 'center' })
+      const rect = el.getClientRects()[0]
+      return { x: rect.left + 2, y: rect.top + rect.height / 2 }
+    })
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    for (const offset of offsets) await page.mouse.move(x + 1, y + offset)
+    await page.mouse.up()
+    return page.evaluate(async id => {
+      const { store } = app.plugins.plugins['open-pomodoro']
+      await store.dispatch()
+      const record = store.state.records.find(record => record.id === id)
+      return [record.start, record.end]
+    }, id)
+  }
+  for (const side of ['start', 'end']) {
+    assert.deepEqual(await scrub(side, [0]), [start, end])
+    const expand = side === 'start' ? -6 : 6
+    assert.deepEqual(await scrub(side, [expand, 0]), [start, end])
+    assert.deepEqual(await scrub(side, [-expand]), [start, end])
+    assert.equal(await page.$eval(row + ' .op-record-time', el => el.textContent), '10:03:00–10:03:15.111')
+  }
+  assert.deepEqual(await scrub('start', [-6]), [stamp('10:02'), end])
+  assert.equal(await page.$eval('.op-record-gap .op-record-time', el => el.textContent), '10:00–10:02')
+})
+
 test('curve tooltip compares the selected minute and stays inside a narrow chart', async t => {
   const { page, vault } = await openTestVault(t)
   const stamp = Date.parse(day + 'T15:37:00Z')
