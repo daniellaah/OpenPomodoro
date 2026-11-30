@@ -10,13 +10,14 @@ const now = Date.parse(day + 'T15:00:00Z')
 const widths = [1512, 1024, 768, 640, 480, 360]
 const cases = [
   { name: 'ready', badge: ['Ready', '准备专注'] },
-  { name: 'focus', badge: ['Focusing', '专注中'] },
-  { name: 'focus overtime', badge: ['Focus overtime', '专注超时'] },
-  { name: 'break', badge: ['On break', '休息中'] },
-  { name: 'break overtime', badge: ['Break overtime', '休息超时'] },
+  { name: 'focus', action: ['Record 20 min & rest', '记录 20 分钟并休息'], badge: ['Focusing', '专注中'] },
+  { name: 'focus overtime', action: ['Record 62 min & rest', '记录 62 分钟并休息'], badge: ['Focus overtime', '专注超时'] },
+  { name: 'break', action: ['End break', '结束休息'], badge: ['On break', '休息中'] },
+  { name: 'break overtime', action: ['End break · 7 min elapsed', '结束休息 · 已休 7 分钟'], badge: ['Break overtime', '休息超时'] },
   { name: 'past deadline', badge: ['Closed', '今日已截止'] },
-  { name: 'near deadline', badge: ['Under 25 min', '不足一轮'] },
-  { name: 'targets met', badge: ['Targets met', '计划已达标'] },
+  { name: 'limited', badge: ['Near cutoff', '临近截止'] },
+  { name: 'near deadline', badge: ['Under 25 min', '不足一个番茄'] },
+  { name: 'targets met', action: ['Choose module', '选择模块'], badge: ['Targets met', '计划已达标'] },
 ]
 
 function fixture(name) {
@@ -37,6 +38,8 @@ function fixture(name) {
       startedAt: now - (name === 'focus' ? 20 : 62) * MINUTE }
   } else if (name === 'break' || name === 'break overtime') {
     state.timer = { id: 'break', kind: 'break', planned: 5, startedAt: now - (name === 'break' ? 2 : 7) * MINUTE }
+  } else if (name === 'limited') {
+    state.stops[day] = now + 40 * MINUTE
   } else if (name === 'past deadline' || name === 'near deadline') {
     state.stops[day] = now + (name === 'near deadline' ? 20 : -1) * MINUTE
   }
@@ -72,9 +75,10 @@ async function measure(state) {
     sleeping: !!view.querySelector('[data-face="closed"] .op-expression'),
     hasTimer: !!view.querySelector('.op-dial [role="timer"]'),
     cardText: view.querySelector('.op-now').textContent,
+    cardLabel: view.querySelector('.op-now').getAttribute('aria-label'),
     closedHeading: view.querySelector('.op-now-title').textContent,
-    firstDisabled: buttons[0]?.disabled, overtimeOptions: !!actions.querySelector('[aria-haspopup="menu"]'),
-    overflowing: buttons.filter(button => button.scrollWidth > button.clientWidth + 1).map(button => button.innerText),
+    firstAction: buttons[0]?.textContent, firstDisabled: buttons[0]?.disabled, overtimeOptions: !!actions.querySelector('[aria-haspopup="menu"]'),
+    overflowing: buttons.filter(button => button.scrollWidth > button.clientWidth + 1 || button.scrollHeight > button.clientHeight + 1).map(button => button.innerText),
   }
 }
 
@@ -87,9 +91,9 @@ async function waitForEditor(page) {
   })
 }
 
-test('Daily Plan keeps its layout across timer states', async t => {
-  const { page, vault } = await openTestVault(t)
-  for (const [index, language] of ['en', 'zh'].entries()) {
+for (const [index, language] of ['en', 'zh'].entries()) {
+  test('Daily Plan keeps its layout across timer states · ' + language, async t => {
+    const { page, vault } = await openTestVault(t)
     await openPlanner(page, vault, language, now)
     for (const width of widths) {
       await t.test(language + ' at ' + width + 'px', async () => {
@@ -103,9 +107,11 @@ test('Daily Plan keeps its layout across timer states', async t => {
           return performance.now() - window.layoutSample.since >= 150
         }, { polling: 'raf' })
         let baseline
-        for (const { name, badge } of cases) {
+        for (const { name, badge, action } of cases) {
           const result = await page.evaluate(measure, fixture(name))
+          if (action) assert.equal(result.firstAction, action[index], name + ' action')
           assert.equal(result.viewport, width)
+          assert.equal(result.cardLabel, ['Pomodoro timer', '番茄钟'][index])
           assert.equal(result.badge, badge[index], name + ' phase')
           assert.equal(result.sleeping, name === 'past deadline', name + ' sleeping tomato')
           assert.equal(result.hasTimer, name !== 'past deadline', name + ' timer')
@@ -125,6 +131,67 @@ test('Daily Plan keeps its layout across timer states', async t => {
         }
       })
     }
+  })
+}
+
+test('the focus button shows whole elapsed minutes in the saved record before and after the bell', async t => {
+  const { page, vault } = await openTestVault(t)
+  const at = clock => Date.parse(day + 'T' + clock + 'Z')
+  await openPlanner(page, vault, 'en', at('09:15:29.999'))
+  const state = fixture('focus')
+  state.records = []
+  state.timer.startedAt = at('09:00:30')
+  state.timer.planned = 25
+  const initial = await page.evaluate(measure, state)
+  assert.equal(initial.firstAction, 'Discard')
+  const labelAt = clock => page.evaluate(time => {
+    window.plannerTestTime = time
+    app.plugins.plugins['open-pomodoro'].tick()
+    return document.querySelector('.op-now-actions button').textContent
+  }, at(clock))
+  async function finishAndCheckRecord(finish) {
+    const label = await labelAt(finish)
+    await page.click('.op-now-actions button')
+    const duration = await page.waitForSelector('[data-op-focus="timeline-record-focus"] .op-record-length')
+    const record = await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.records.find(r => r.id === 'focus'))
+    assert.deepEqual([record.start, record.end], [state.timer.startedAt, at(finish)])
+    const minutes = Math.floor((record.end - record.start) / MINUTE)
+    assert.equal(label, `Record ${minutes} min & rest`)
+    // Both finishes cross one more wall-clock minute than the number of whole minutes elapsed.
+    assert.equal(await duration.evaluate(el => el.textContent), (minutes + 1) + 'm')
+  }
+  assert.equal(await labelAt('09:15:30'), 'Record 15 min & rest')
+  await finishAndCheckRecord('09:16:10')
+
+  await page.evaluate(measure, state)
+  assert.equal(await labelAt('09:25:30'), 'Record 25 min & rest')
+  assert.equal(await labelAt('09:26:29.999'), 'Record 25 min & rest')
+  assert.equal(await labelAt('09:26:30'), 'Record 26 min & rest')
+  await finishAndCheckRecord('09:27:10')
+})
+
+test('overtime commands keep the full focus and the menu can record just the planned time', async t => {
+  const { page, vault } = await openTestVault(t)
+  await openPlanner(page, vault, 'en', now)
+  // The desktop-native menu lives outside the renderer that Puppeteer can inspect.
+  await page.evaluate(() => app.vault.setConfig('nativeMenus', false))
+  const state = fixture('focus overtime')
+  for (const choice of ['stop-focus', 'start-break', 'planned']) {
+    await page.evaluate(measure, state)
+    if (choice === 'planned') {
+      await page.click('.op-record-options')
+      const item = await page.waitForSelector('.menu .menu-item:not(.is-label)')
+      assert.equal((await item.evaluate(el => el.textContent)).trim(), 'Record only 60 min & rest')
+      await item.click()
+    } else {
+      await page.evaluate(id => app.commands.executeCommandById('open-pomodoro:' + id), choice)
+    }
+    await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.timer?.kind === 'break')
+    const result = await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state)
+    const record = result.records.find(row => row.id === state.timer.id)
+    assert.equal(record.end - record.start, (choice === 'planned' ? 60 : 62) * MINUTE, choice)
+    assert.equal(result.timer.startedAt, now)
+    assert.equal(result.timer.planned, state.settings.shortBreak)
   }
 })
 
@@ -723,11 +790,14 @@ test('timeline durations stay on one line at a stable size and wash-up fills the
     await page.type('.op-form textarea.op-form-wide', 'AM')
     if (language === 'zh') {
       await page.evaluate(async () => { await window.app.vault.create('Notes.md', '') })
-      await page.click('.op-add-record-link')
-      await page.click('.op-path-result[data-path="Notes.md"]')
-      await page.click('.op-add-record-link')
-      await page.type('.prompt-input', 'https://example.org/notes')
-      await page.click('.op-path-actions button')
+      const addLink = page.locator('.op-add-record-link')
+      await addLink.click()
+      await page.locator('.op-path-result[data-path="Notes.md"]').click()
+      await page.waitForSelector('.op-path-picker', { hidden: true })
+      await page.waitForSelector('.op-record-link-chip [title="Notes.md"]')
+      await addLink.click()
+      await page.locator('.op-path-picker .prompt-input').fill('https://example.org/notes')
+      await page.locator('.op-path-actions button').click()
       assert.equal(await page.$$eval('.op-record-link-chip', els => els.length), 2)
     }
     await waitForEditor(page)

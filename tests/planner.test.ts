@@ -123,7 +123,7 @@ test('a focus is given up before 15 minutes and stopped after, and its break sta
   const state = focus()
   assert.equal(phase(state, start + minute).name, 'focus')
   assert.throws(() => reduce(state, { type: 'stop-focus', id: 'f1', breakId: 'b1' }, start + 14 * minute), /15 minutes/)
-  assert.throws(() => reduce(state, { type: 'discard-focus', id: 'f1' }, start + 15 * minute), /Stop/)
+  assert.throws(() => reduce(state, { type: 'discard-focus', id: 'f1' }, start + 15 * minute), /Record 15 min & rest/)
   assert.equal(reduce(state, { type: 'discard-focus', id: 'older' }, start + minute), state)
   const dropped = reduce(state, { type: 'discard-focus', id: 'f1' }, start + minute)
   assert.equal(dropped.timer, null)
@@ -138,6 +138,23 @@ test('a focus is given up before 15 minutes and stopped after, and its break sta
   assert.throws(() => focus(state, start + minute, 'f2'), /current focus/)
 })
 
+test('early and overtime finishes keep exact timestamps and count elapsed focus', () => {
+  const from = start + 30_000
+  const state = focus(plan(), from)
+  for (const [type, minutes] of [['stop-focus', 15], ['add-overtime', 25]] as const) {
+    const elapsed = minutes * minute + 40_000
+    const end = from + elapsed
+    const saved = reduce(state, { type, id: 'f1', breakId: 'b1' }, end)
+    const [record] = saved.records
+    assert.deepEqual([record.start, record.end], [from, end])
+    assert.equal(totals(saved.records).focus, elapsed)
+    assert.equal(saved.timer?.startedAt, end)
+    assert.throws(() => reduce(state, { type: 'discard-focus', id: 'f1' }, end), {
+      message: `This focus is long enough to count. Choose “Record ${minutes} min & rest”.`,
+    })
+  }
+})
+
 test('a pomodoro left to run out waits in overtime until its extra time is added or its break taken', () => {
   const renamed = reduce(focus(), { type: 'edit-task', id: 'a', ...task, title: 'Updated outline' }, start + minute)
   const late = start + 32 * minute + 5_000
@@ -145,7 +162,10 @@ test('a pomodoro left to run out waits in overtime until its extra time is added
   assert.equal(waiting, renamed)
   assert.equal(phase(waiting, late).name, 'overtime')
   assert.equal(waiting.records.length, 0)
-  assert.throws(() => reduce(waiting, { type: 'add-overtime', id: 'f1', breakId: 'b1' }, start + 25 * minute), /no extra/)
+  assert.throws(() => reduce(waiting, { type: 'add-overtime', id: 'f1', breakId: 'b1' }, start + 25 * minute - 1), /no extra/)
+  const atBell = reduce(waiting, { type: 'add-overtime', id: 'f1', breakId: 'b1' }, start + 25 * minute)
+  assert.deepEqual(spans(atBell), [['focus', '09:00', '09:25']])
+  assert.equal(atBell.timer?.kind, 'break')
   assert.throws(() => reduce(waiting, { type: 'start-break', id: 'b1' }, start + 20 * minute), /current focus/)
 
   const added = reduce(waiting, { type: 'add-overtime', id: 'f1', breakId: 'b1' }, late)
@@ -157,8 +177,8 @@ test('a pomodoro left to run out waits in overtime until its extra time is added
   const rested = reduce(waiting, { type: 'start-break', id: 'b1', minutes: 10 }, late)
   assert.deepEqual(spans(rested), [['focus', '09:00', '09:25']])
   assert.deepEqual(rested.timer, { planDay: day, kind: 'break', id: 'b1', startedAt: late, planned: 10 })
-  // So does Stop once the time is up.
-  assert.deepEqual(spans(reduce(waiting, { type: 'stop-focus', id: 'f1', breakId: 'b1' }, late)), [['focus', '09:00', '09:25']])
+  // Stopping the focus records the same overtime as the primary button.
+  assert.deepEqual(reduce(waiting, { type: 'stop-focus', id: 'f1', breakId: 'b1' }, late), added)
 })
 
 test('a break runs past its deadline for a 15 minute grace, then stands as ended there', () => {

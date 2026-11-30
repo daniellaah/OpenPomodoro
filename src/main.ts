@@ -169,7 +169,11 @@ export default class OpenPomodoro extends Plugin {
     })
     this.addCommand({
       id: 'start-break', name: t('Start a break', '开始休息'),
-      checkCallback: when(() => canStart(false) && ['idle', 'overtime'].includes(current() ?? ''), () => void this.act({ type: 'start-break', id: crypto.randomUUID() })),
+      checkCallback: when(() => canStart(false) && ['idle', 'overtime'].includes(current() ?? ''), () => {
+        const timer = this.store?.state.timer
+        if (timer?.kind === 'focus') void this.act({ type: 'add-overtime', id: timer.id, breakId: crypto.randomUUID() })
+        else void this.act({ type: 'start-break', id: crypto.randomUUID() })
+      }),
     })
     this.addCommand({
       id: 'end-break', name: t('End the break', '结束休息'),
@@ -285,7 +289,7 @@ export default class OpenPomodoro extends Plugin {
       // Announce a deadline only when it was seen to pass, not one found already over on opening the vault.
       if (timer && this.shownPhase === timer.kind + ':' + timer.id) {
         if (current.name === 'overtime') this.notify(t('Time’s up', '专注时间到'), current.timer.activityName || current.timer.title)
-        if (current.name === 'break-overtime') this.notify(t('Break is over', '休息已结束'), t('Ready for the next pomodoro?', '可以开始下一个番茄了。'))
+        if (current.name === 'break-overtime') this.notify(t('Break time’s up', '休息时间到'), t('Ready for the next pomodoro?', '可以开始下一个番茄了。'))
       }
       this.shownDay = day
       this.shownPhase = key
@@ -309,7 +313,7 @@ export default class OpenPomodoro extends Plugin {
     const state = this.store?.state
     if (!this.status || !this.statusText || !state) return
     const current = phase(state, now)
-    let text = t('Ready', '就绪'), label = t('Daily Plan', '每日计划')
+    let text = t('Ready', '准备专注'), label = t('Daily Plan', '每日计划')
     if (current.name !== 'idle') {
       const over = current.name === 'overtime' || current.name === 'break-overtime'
       text = over ? overText(now - current.endsAt) : clockText(current.endsAt - now)
@@ -319,7 +323,7 @@ export default class OpenPomodoro extends Plugin {
     if (this.status.getAttribute('aria-label') !== label) this.status.setAttribute('aria-label', label)
     if (this.status.dataset.phase !== current.name && this.statusIcon) {
       drawIcon(this.statusIcon, ...CATEGORIES[current.name.startsWith('break') ? 'break' : 'focus'].icons)
-      this.phaseAnnouncement?.setText(current.name === 'idle' ? t('Ready', '就绪') : label)
+      this.phaseAnnouncement?.setText(current.name === 'idle' ? t('Ready', '准备专注') : label)
       this.status.dataset.phase = current.name
     }
   }

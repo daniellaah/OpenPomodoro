@@ -1035,7 +1035,7 @@ function applyAction(state: Plan, action: Action, now: number): Plan {
           : 'Choose a focus that can finish by ' + wallClock(cutoff, settings) + '.')
       }
       const task = dailyPlan(state, today).find(row => row.id === action.taskId)
-      if (!task) throw new Error('Choose a task from the plan for this date.')
+      if (!task) throw new Error('Choose a module from the plan for this date.')
       const note = task.folder ? action.note ?? null : task.note
       const title = task.folder ? taskName({ ...task, note, title: '' }) : taskName(task)
       if (state.tasks.some(item => item.id === action.id) || state.records.some(record => record.id === action.id)) {
@@ -1053,18 +1053,22 @@ function applyAction(state: Plan, action: Action, now: number): Plan {
     case 'stop-focus': {
       if (timer?.kind !== 'focus' || timer.id !== action.id) return state
       const end = deadline(timer)
-      if (now < end && now - timer.startedAt < EARLY_FINISH_MS) throw new Error('Focus for at least 15 minutes before stopping. Give up is available earlier.')
-      return restAfter(settle(state, timer, Math.min(now, end)), action.breakId, now)
+      if (now < end && now - timer.startedAt < EARLY_FINISH_MS) throw new Error('Focus for at least 15 minutes before recording. To end earlier, choose Discard.')
+      return restAfter(settle(state, timer, now), action.breakId, now)
     }
     case 'add-overtime': {
       if (timer?.kind !== 'focus' || timer.id !== action.id) throw new Error('That overtime is no longer available.')
-      if (now <= deadline(timer)) throw new Error('There is no extra focus time to add yet.')
+      if (now < deadline(timer)) throw new Error('There is no extra focus time to add yet.')
       return restAfter(settle(state, timer, now), action.breakId, now)
     }
-    case 'discard-focus':
+    case 'discard-focus': {
       if (timer?.kind !== 'focus' || timer.id !== action.id) return state
-      if (now - timer.startedAt >= EARLY_FINISH_MS) throw new Error('This focus is long enough to count. Use Stop to record it.')
+      const elapsed = now - timer.startedAt
+      if (elapsed >= EARLY_FINISH_MS) {
+        throw new Error(`This focus is long enough to count. Choose “Record ${Math.floor(elapsed / MINUTE)} min & rest”.`)
+      }
       return { ...state, timer: null }
+    }
     case 'start-break': {
       if (action.focusId !== undefined && (timer?.kind !== 'focus' || timer.id !== action.focusId)) return state
       const cutoff = dayDeadline(state, today)

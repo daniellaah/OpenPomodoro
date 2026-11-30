@@ -96,7 +96,7 @@ export class SettingsTab extends PluginSettingTab {
       ]),
       group(t('Timer', '计时器'), [
         numeric('focusMinutes', t('Focus', '专注'), t('The length the dial offers first. Change it for one pomodoro with − and + on the dial.', '默认专注时长。可用表盘的 − 和 ＋ 调整单次时长。'), numbered(FOCUS_OPTIONS, minutes)),
-        numeric('shortBreak', t('Short break', '短休息'), t('At the bell, choose how to record overtime before the break starts.', '铃响后先选择如何记录超时，再开始休息。'), numbered(BREAK_OPTIONS, minutes)),
+        numeric('shortBreak', t('Short break', '短休息'), t('The default break after a pomodoro. Adjust the current break with − and + on the dial.', '每个番茄结束后默认的休息时长，休息中可用表盘上的 − 和 + 调整。'), numbered(BREAK_OPTIONS, minutes)),
         numeric('longBreak', t('Long break', '长休息'), t('Replaces the short break after several pomodoros in a row.', '连续完成指定数量的番茄后使用长休息。'), numbered(BREAK_OPTIONS, minutes)),
         numeric('longBreakEvery', t('Long break after', '长休息间隔'), t('Ten minutes away from focus begin the count again.', '离开专注十分钟后，连续番茄数重新计算。'), numbered([2, 3, 4, 5, 6], t('pomodoros', '个番茄'))),
       ]),
@@ -108,7 +108,7 @@ export class SettingsTab extends PluginSettingTab {
           setting => this.addTimeZoneSetting(setting)),
       ]),
       group(t('Notifications', '通知'), [
-        row(t('System notifications', '系统通知'), t('When a pomodoro or a break is over and Obsidian is in the background.', 'Obsidian 在后台时，专注或休息结束会发出通知。'),
+        row(t('System notifications', '系统通知'), t('Notify when focus or break time is up while Obsidian is in the background.', 'Obsidian 在后台时，专注或休息时间到会发出通知。'),
           setting => this.addNotificationSetting(setting)),
       ]),
     ]

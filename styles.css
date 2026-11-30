@@ -431,7 +431,7 @@
 .op-now-actions {
   display: flex;
   justify-content: center;
-  align-items: center;
+  align-items: stretch;
   gap: 8px;
 }
 .op-view button.op-now-button {
@@ -441,14 +441,14 @@
   height: auto;
   white-space: normal;
   padding: 6px 8px;
+  font-variant-numeric: tabular-nums;
 }
 
 .op-now-actions { min-block-size: max(38px, 2.7em); }
 .op-now-actions > button.op-now-button:only-child { flex: 1; }
 .op-now-actions.op-overtime-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; }
-.op-overtime-actions .op-choice-time { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.op-view .op-now-actions button.op-record-options { width: 38px; height: 38px; border-color: var(--op-border); }
-.op-status-time { min-inline-size: 7ch; text-align: end; }
+.op-view .op-now-actions button.op-record-options { width: 38px; min-height: 38px; height: auto; border-color: var(--op-border); }
+.op-status-time { min-inline-size: max(7ch, 4em); text-align: end; }
 .op-status-icon { display: inline-flex; }
 
 
@@ -873,7 +873,12 @@
 
   .op-now .op-clock { grid-area: auto; }
   .op-dial { width: min(152px, calc(100% - 72px)); }
-  .op-now-actions { flex-direction: row; }
+  .op-now-actions .op-leading-icon { display: none; }
+}
+@container op-planner (max-width: 300px) {
+  /* Keep the dial and the panels below it steady when an action needs two lines. */
+  .op-now-actions { min-block-size: max(38px, calc(2.5em + 14px)); }
+  .op-view button.op-now-button { font-size: inherit; line-height: 1.25; }
 }
 @media (pointer: coarse) {
   .op-view :is(button.op-duration, button.op-task-detail, button.op-grip) { min-height: 40px; min-width: 40px; }
