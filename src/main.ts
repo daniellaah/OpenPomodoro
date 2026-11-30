@@ -91,10 +91,16 @@ export default class OpenPomodoro extends Plugin {
     const refreshModule = (file: TAbstractFile) => {
       if (file instanceof TFolder && this.store?.state.settings.moduleFolders.includes(file.path)) this.renderViews()
     }
-    this.registerEvent(this.app.vault.on('delete', refreshModule))
+    // A linked task shown on the card may be renamed or deleted without any stored path changing.
+    this.registerEvent(this.app.vault.on('delete', file => { if (this.store && this.moduleFor(file)) this.renderViews() }))
     this.registerEvent(this.app.vault.on('create', refreshModule))
     this.registerEvent(this.app.vault.on('rename', (file, from) => {
-      if (this.store) void this.act({ type: 'rename-note', from, to: file.path })
+      const store = this.store
+      if (!store) return
+      const before = store.state
+      void this.act({ type: 'rename-note', from, to: file.path }).then(() => {
+        if (store.state === before && (this.moduleFor(file) || this.moduleFor({ path: from }))) this.renderViews()
+      })
     }))
     this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
       if (!this.store || !this.moduleFor(file)) return
@@ -210,7 +216,7 @@ export default class OpenPomodoro extends Plugin {
     }
   }
 
-  private moduleFor(file: TAbstractFile | null) {
+  private moduleFor(file: Pick<TAbstractFile, 'path'> | null) {
     if (!file) return undefined
     return this.moduleFolders().filter(folder => folder === file.path || folder === '/' || file.path.startsWith(folder + '/'))
       .sort((a, b) => b.split('/').filter(Boolean).length - a.split('/').filter(Boolean).length)[0]

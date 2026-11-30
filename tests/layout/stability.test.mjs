@@ -1380,6 +1380,14 @@ test('a folder module carries over today’s latest task and lists recent tasks 
   await page.waitForFunction(() => !app.plugins.plugins['open-pomodoro'].store.state.timer)
   await page.click('[data-op-focus="select-Coding"]')
   assert.deepEqual(await label(), ['沿用', '沿用B'])
+  const rename = (from, to) => page.evaluate(async (from, to) => {
+    await app.fileManager.renameFile(app.vault.getAbstractFileByPath(from), to)
+  }, from, to)
+  const renamed = root + '/Problems/Arrays/B2.md'
+  await rename(b, renamed)
+  await page.waitForFunction(selector => document.querySelector(selector)?.textContent === '沿用B2', { polling: 50 }, button)
+  await rename(renamed, b)
+  await page.waitForFunction(selector => document.querySelector(selector)?.textContent === '沿用B', { polling: 50 }, button)
 
   state.records.push(focus('b1', b, now - 30 * MINUTE))
   await page.evaluate(measure, state)
@@ -1393,9 +1401,7 @@ test('a folder module carries over today’s latest task and lists recent tasks 
 
   // A deleted folder or task falls back to the module root and is no longer offered.
   await page.evaluate(async folder => { await app.vault.delete(app.vault.getFolderByPath(folder), true) }, root + '/Problems/Arrays')
-  await page.evaluate(measure, state)
-  await page.click('[data-op-focus="select-Coding"]')
-  assert.deepEqual(await label(), ['', '关联任务'])
+  await page.waitForFunction(selector => document.querySelector(selector)?.textContent === '关联任务', { polling: 50 }, button)
   await page.click(button)
   await page.waitForSelector('.op-path-group')
   assert.equal(await page.$eval('.op-path-trail', el => el.textContent), 'Coding')

@@ -1,7 +1,7 @@
 import type { OpenModuleMenu } from './record-fields.ts'
 import { CategoryPicker } from './module-picker.ts'
 import { TaskPathPicker } from './task-path-picker.ts'
-import { carriedLink, recentLinks, type RecentLink, type UnrecordedFocus } from './recent-links.ts'
+import { carriedLink, recentLinks, type RecentLink } from './recent-links.ts'
 import { bindRowSort } from './row-sort.ts'
 import { locale, t } from './locale.ts'
 import { type HoverParent, type HoverPopover, ItemView, Keymap, Menu, Notice, Scope, type TAbstractFile, TFile, TFolder, type WorkspaceLeaf } from 'obsidian'
@@ -23,8 +23,9 @@ export const VIEW_TYPE = 'open-pomodoro-plan'
 
 /** The folder each module's task picker was last left in, for this Obsidian session only. */
 const browsedFolders = new Map<string, string>()
-/** Each module's latest given-up focus, which leaves no record but is still the task the user last chose. */
-const abandonedFocus = new Map<string, UnrecordedFocus & { day: string }>()
+/** Each module's latest given-up focus, which leaves no record but is still the task the user last chose. The file,
+ *  not its path, is kept: Obsidian renames it in place, as `rename-note` does for the paths in records. */
+const abandonedFocus = new Map<string, { day: string; start: number; file: TAbstractFile | null }>()
 
 function focusSpent(link: RecentLink) {
   const count = link.pomodoros
@@ -214,7 +215,8 @@ export class PlannerView extends ItemView implements HoverParent {
     if (!task.folder) return { file: null, carried: false }
     const vault = this.app.vault
     const abandoned = abandonedFocus.get(task.folder)
-    const path = carriedLink(state, day, task.folder, path => !!vault.getAbstractFileByPath(path), abandoned?.day === day ? abandoned : undefined)
+    const unrecorded = abandoned?.day === day ? { start: abandoned.start, note: abandoned.file?.path ?? null } : undefined
+    const path = carriedLink(state, day, task.folder, path => !!vault.getAbstractFileByPath(path), unrecorded)
     const file = path ? vault.getAbstractFileByPath(path) : null
     return { file, carried: !!file }
   }
@@ -383,7 +385,10 @@ export class PlannerView extends ItemView implements HoverParent {
     const state = this.plugin.store?.state
     const folder = timer.folder
     const previous = folder ? abandonedFocus.get(folder) : undefined
-    if (folder && state) abandonedFocus.set(folder, { day: timer.planDay ?? activePlanDay(state, timer.startedAt), start: timer.startedAt, note: timer.note ?? null })
+    if (folder && state) {
+      const file = timer.note ? this.app.vault.getAbstractFileByPath(timer.note) : null
+      abandonedFocus.set(folder, { day: timer.planDay ?? activePlanDay(state, timer.startedAt), start: timer.startedAt, file })
+    }
     if (!await this.plugin.act({ type: 'discard-focus', id: timer.id }) && folder) {
       if (previous) abandonedFocus.set(folder, previous)
       else abandonedFocus.delete(folder)
