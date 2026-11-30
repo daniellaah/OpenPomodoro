@@ -1,7 +1,7 @@
 import { errorText, t } from './locale.ts'
 import { type App, Modal, Setting } from 'obsidian'
 import {
-  MINUTE, floorMinute, focusRecordDay, isTimelineRecord, localDateTime, recordDay, parseLocalDateTime, shiftDay, wallClock,
+  MINUTE, focusRecordDay, isTimelineRecord, localDateTime, recordDay, parseLocalDateTime, shiftDay, wallClock,
   type Plan, type RecordInput, type RecordKind, type Settings, type TimeRecord,
 } from './model.ts'
 import { recordFields, type OpenModuleMenu } from './record-fields.ts'
@@ -144,6 +144,9 @@ export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
   contentEl.addClass('op-form', 'op-record-form')
   const initial = record ?? draft
   let start = initial.start, end = initial.end
+  const tooShort = () => !record && !isGap && end >= start && end - start < MINUTE
+  const shortMessage = t('A new record needs at least one free minute. Adjust the times or choose another gap.',
+    '补录至少需要 1 分钟空闲时间。请调整起止时间，或选择其他空档。')
   const times: Record<TimeField, string> = {
     length: intervalText(start, end, true), start: localDateTime(start, settings), end: localDateTime(end, settings),
   }
@@ -161,6 +164,7 @@ export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
     } else {
       end = parse('end', end)
     }
+    if (tooShort()) throw new Error(shortMessage)
     if (end <= start) throw new Error('The end time must be after the start time.')
   }
   const validateGap = () => {
@@ -237,7 +241,7 @@ export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
     if (field === 'end' && !record && !isGap) {
       setting.controlEl.addClass('op-end-with-now')
       const now = textButton(setting.controlEl, 'NOW', () => {
-        end = floorMinute(Date.now())
+        end = Date.now()
         fields.end.value = localDateTime(end, settings)
         setTime('end', fields.end.value)
       })
@@ -257,6 +261,7 @@ export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
     const input = fields[key]
     input.setAttribute('aria-describedby', [input.getAttribute('aria-describedby'), feedback[key].id].filter(Boolean).join(' '))
   }
+  if (tooShort()) showError('end', shortMessage)
   footer({ contentEl, close: options.close }, t('Save', '保存'), async () => {
     try {
       resolveTimes()

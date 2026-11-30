@@ -267,6 +267,50 @@ test('minute range labels and manual handoffs ignore accidental timers', async t
   assert.deepEqual([saved.start, saved.end], [state.records[0].end, state.records[2].start])
 })
 
+test('Add record continues from the exact last end once a full minute is free', async t => {
+  const { page, vault } = await openTestVault(t)
+  const at = clock => Date.parse(day + 'T' + clock + 'Z')
+  const opened = at('19:37:45')
+  await openPlanner(page, vault, 'en', opened)
+  const state = fixture('ready')
+  const setClock = stamp => page.evaluate(time => { window.plannerTestTime = time }, stamp)
+  const form = '.op-record-form'
+  const message = () => page.$eval(form + ' input[aria-label="End time"]', el =>
+    el.closest('.setting-item').querySelector('[role="alert"]').textContent)
+  for (const ended of [at('19:37:00'), at('19:37:45')]) {
+    await setClock(opened)
+    state.records = [{ ...state.records[0], start: at('18:31:00'), end: ended }]
+    await page.evaluate(measure, state)
+    await page.click('.op-add-record')
+    await waitForEditor(page)
+    assert.deepEqual(await page.$$eval(form + ' input[type="datetime-local"]', fields => fields.map(el => el.value)),
+      [day + 'T19:37', day + 'T19:37'])
+    assert.match(await message(), /at least one free minute/)
+    await page.click(form + ' label:has(input[value="break"])')
+    await setClock(ended + MINUTE - 1)
+    await page.click('.op-end-with-now button')
+    await page.click(form + ' .mod-cta')
+    assert.match(await message(), /at least one free minute/)
+    await setClock(ended + MINUTE)
+    if (ended === opened) {
+      await page.keyboard.press('Escape')
+      await page.waitForSelector(form, { hidden: true })
+      await page.click('.op-add-record')
+      await waitForEditor(page)
+      await page.click(form + ' label:has(input[value="break"])')
+    } else {
+      await page.click('.op-end-with-now button')
+    }
+    assert.equal(await message(), '')
+    assert.equal(await page.$eval('.op-form-time input', el => el.value), '1')
+    await page.click(form + ' .mod-cta')
+    await page.waitForSelector(form, { hidden: true })
+    const records = await page.evaluate(() => window.app.plugins.plugins['open-pomodoro'].store.state.records)
+    assert.equal(records.length, 2)
+    assert.deepEqual([records[1].start, records[1].end], [ended, ended + MINUTE])
+  }
+})
+
 test('timeline ends at the last confirmed boundary while idle, focusing and resting', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'en', now)
