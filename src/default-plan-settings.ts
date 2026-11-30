@@ -5,9 +5,8 @@ import { t } from './locale.ts'
 import { folderSearch } from './settings-folder-search.ts'
 import { displayCategory, planTaskLabel, iconButton, inFlight, textButton } from './ui.ts'
 
-export function defaultPlanSetting(parent: HTMLElement, plugin: OpenPomodoro) {
-  const setting = new Setting(parent).setName(t('Default plan', '默认计划'))
-    .addButton(button => button.setButtonText(t('Edit default plan', '编辑默认计划')).onClick(() => editDefaultPlan(plugin)))
+export function defaultPlanSetting(setting: Setting, plugin: OpenPomodoro) {
+  setting.addButton(button => button.setButtonText(t('Edit default plan', '编辑默认计划')).onClick(() => editDefaultPlan(plugin)))
   const refresh = () => {
     const state = plugin.store!.state
     const rows = defaultPlanOn(state, activePlanDay(state, Date.now()))

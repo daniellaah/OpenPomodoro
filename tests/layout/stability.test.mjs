@@ -938,6 +938,45 @@ async function moduleSettingsWindow(page) {
   throw new Error('Module settings window did not open')
 }
 
+test('settings search opens localized controls and the legacy settings tab saves the same values', async t => {
+  const { page, vault } = await openTestVault(t)
+  for (const [lang, labels] of [
+    ['en', ['Short break', 'Time zone', 'System notifications', 'Module folders']],
+    ['zh', ['短休息', '时区', '系统通知', '模块目录']],
+  ]) {
+    await openPlanner(page, vault, lang, now)
+    await page.evaluate(() => app.plugins.plugins['open-pomodoro'].openModuleSettings())
+    const settings = await moduleSettingsWindow(page)
+    const search = '.setting-search-container input'
+    if (await page.evaluate(() => typeof app.setting.activeTab.update === 'function')) {
+      for (const label of labels) {
+        await settings.$eval(search, (input, value) => {
+          input.value = value
+          input.dispatchEvent(new Event('input', { bubbles: true }))
+        }, label)
+        const result = await settings.waitForFunction(label => {
+          const group = [...document.querySelectorAll('.setting-search-result-group')]
+            .find(group => group.querySelector('.setting-search-result-tab-label')?.textContent === 'OpenPomodoro')
+          return group && [...group.querySelectorAll('.setting-search-result-item')].find(item => item.textContent === label)
+        }, {}, label)
+        await result.asElement().click()
+        await settings.waitForFunction(label => [...document.querySelectorAll('.op-settings .setting-item')]
+          .some(row => row.querySelector('.setting-item-name')?.textContent === label && row.contains(document.activeElement)), {}, label)
+      }
+    }
+    const value = lang === 'en' ? '10' : '15'
+    await settings.evaluate((label, value) => {
+      const row = [...document.querySelectorAll('.op-settings .setting-item')].find(el => el.querySelector('.setting-item-name')?.textContent === label)
+      const select = row.querySelector('select')
+      select.value = value
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    }, labels[0], value)
+    await page.waitForFunction(value => app.plugins.plugins['open-pomodoro'].store.state.settings.shortBreak === Number(value), {}, value)
+    assert.equal(await page.evaluate(async () => (await app.plugins.plugins['open-pomodoro'].loadData()).settings.shortBreak), Number(value))
+    await page.evaluate(() => app.setting.close())
+  }
+})
+
 test('module settings control plan choices and survive reload, rename and removal', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'en', now)
@@ -1042,4 +1081,41 @@ test('folder search in detached settings supports long paths, empty results and 
     const remove = row.querySelector('.extra-setting-button').getBoundingClientRect()
     return name.scrollWidth <= name.clientWidth + 1 && remove.right <= innerWidth
   }), true)
+})
+
+test('settings recover after a failed load and keep timer locks and default plan summaries live', async t => {
+  const { page, vault } = await openTestVault(t)
+  await openPlanner(page, vault, 'en', now)
+  const saved = await page.evaluate(async () => {
+    const manager = app.plugins
+    const id = 'open-pomodoro'
+    const plugin = manager.plugins[id]
+    const state = plugin.store.state
+    await plugin.saveData({ version: -1 })
+    await manager.disablePlugin(id)
+    await manager.enablePlugin(id)
+    manager.plugins[id].openModuleSettings()
+    return state
+  })
+  await page.waitForFunction(() => app.setting.activeTab?.containerEl.textContent.includes('Retry loading plan'))
+  await page.evaluate(async state => {
+    await app.plugins.plugins['open-pomodoro'].saveData(state)
+    const retry = [...app.setting.activeTab.containerEl.querySelectorAll('button')].find(button => button.textContent === 'Retry loading plan')
+    retry.click()
+  }, saved)
+  const settings = await moduleSettingsWindow(page)
+  const zone = '.setting-item input[type="text"][placeholder]'
+  await page.evaluate(() => app.plugins.plugins['open-pomodoro'].act({ type: 'start-break', id: 'settings-test' }))
+  assert.equal(await settings.$eval(zone, input => input.disabled), true)
+  await page.evaluate(() => app.plugins.plugins['open-pomodoro'].act({ type: 'end-break', id: 'settings-test' }))
+  assert.equal(await settings.$eval(zone, input => input.disabled), false)
+
+  await settings.$$eval('.setting-item button', buttons => buttons.find(button => button.textContent === 'Edit default plan').click())
+  await page.waitForFunction(() => document.querySelector('.op-default-rows') || app.setting.activeTab.containerEl.ownerDocument.querySelector('.op-default-rows'))
+  const modal = await page.$('.op-default-rows') ? page : settings
+  const clickButton = label => modal.$$eval('.modal-content button', (buttons, label) => buttons.find(button => button.textContent === label).click(), label)
+  await clickButton('+ Add Other')
+  await modal.type('.op-default-rows input[type="text"]', 'Settings test')
+  await clickButton('Save default plan')
+  await settings.waitForFunction(() => document.querySelector('.op-default-summary')?.textContent.includes('Settings test'))
 })
