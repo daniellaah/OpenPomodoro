@@ -13,21 +13,44 @@ function displayName(file: TAbstractFile) {
   return file instanceof TFolder ? file.name : displayFileTitle(file.name.replace(/\.md$/i, ''))
 }
 
+export type RecentEntry = { path: string; detail?: string }
+
 type Options = {
   excluded?: string[]
   folderAction?: string
   actions?: (query: string) => { label: string; run: () => void }[]
+  /** Listed above the folder's contents while the query is empty, in the root and in the folder it opened in. */
+  recent?: { today: RecentEntry[]; earlier: RecentEntry[] }
+  /** A folder under the root to open in. A missing one falls back to the root. */
+  start?: string
+  /** Each folder the user moves to. */
+  onNavigate?: (path: string) => void
 }
 
-export class TaskPathPicker extends SuggestModal<TAbstractFile> {
+type Group = 'today' | 'earlier' | 'browse'
+type Entry = { file: TAbstractFile; group?: Group; first?: boolean; detail?: string }
+
+const GROUP_NAMES: Record<Group, () => string> = {
+  today: () => t('Today', '今天'),
+  earlier: () => t('Last 7 days', '最近 7 天'),
+  browse: () => t('All', '全部'),
+}
+
+let pickers = 0
+
+export class TaskPathPicker extends SuggestModal<Entry> {
   private current: string
+  private readonly opened: string
   private readonly excluded: Set<string>
   private readonly navigation: HTMLElement
   private readonly collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
+  private readonly groupId = 'op-path-group-' + ++pickers
 
   constructor(app: App, private root: string, private choose: (path: string) => void, private options: Options = {}) {
     super(app)
-    this.current = root
+    const start = options.start
+    const inside = start && (root === '/' ? start !== '/' : start.startsWith(root + '/'))
+    this.current = this.opened = inside && app.vault.getFolderByPath(start) ? start : root
     this.excluded = new Set(options.excluded)
     this.containerEl.addClass('op-path-picker')
     this.navigation = this.modalEl.createDiv({ cls: 'op-path-nav' })
@@ -52,6 +75,7 @@ export class TaskPathPicker extends SuggestModal<TAbstractFile> {
 
   private navigate(path: string) {
     this.current = path
+    this.options.onNavigate?.(path)
     this.renderNavigation()
     this.inputEl.value = ''
     this.inputEl.dispatchEvent(new Event('input', { bubbles: true }))
@@ -82,7 +106,25 @@ export class TaskPathPicker extends SuggestModal<TAbstractFile> {
     }
   }
 
-  getSuggestions(query: string): TAbstractFile[] {
+  private recentEntries(): Entry[] {
+    const recent = this.options.recent
+    if (!recent || (this.current !== this.root && this.current !== this.opened)) return []
+    const seen = new Set<string>()
+    const entries: Entry[] = []
+    for (const group of ['today', 'earlier'] as const) {
+      let first = true
+      for (const { path, detail } of recent[group]) {
+        const file = this.app.vault.getAbstractFileByPath(path)
+        if (!file || seen.has(path) || this.excluded.has(path)) continue
+        seen.add(path)
+        entries.push({ file, group, first, detail })
+        first = false
+      }
+    }
+    return entries
+  }
+
+  getSuggestions(query: string): Entry[] {
     const folder = this.current === '/' ? this.app.vault.getRoot() : this.app.vault.getFolderByPath(this.current)
     if (!folder) return []
     const compare = (a: TAbstractFile, b: TAbstractFile) =>
@@ -90,7 +132,12 @@ export class TaskPathPicker extends SuggestModal<TAbstractFile> {
     // A selected folder stays browsable so its children can still be chosen independently.
     const available = (file: TAbstractFile) => file instanceof TFolder || !this.excluded.has(file.path)
     const needle = query.trim()
-    if (!needle) return folder.children.filter(available).sort(compare)
+    if (!needle) {
+      const recent = this.recentEntries()
+      const children = folder.children.filter(available).sort(compare)
+      if (!recent.length) return children.map(file => ({ file }))
+      return [...recent, ...children.map((file, i) => ({ file, group: 'browse' as const, first: i === 0 }))]
+    }
     const fuzzy = prepareFuzzySearch(needle)
     const number = /^\d+$/.test(needle) ? Number(needle) : null
     const hits: { file: TAbstractFile; score: number }[] = []
@@ -104,25 +151,35 @@ export class TaskPathPicker extends SuggestModal<TAbstractFile> {
       else if (match) hits.push({ file, score: (name ? 100 : 0) + match.score })
     })
     hits.sort((a, b) => b.score - a.score || compare(a.file, b.file))
-    return hits.slice(0, 100).map(hit => hit.file)
+    return hits.slice(0, 100).map(hit => ({ file: hit.file }))
   }
 
-  renderSuggestion(file: TAbstractFile, el: HTMLElement) {
+  renderSuggestion({ file, group, first, detail }: Entry, el: HTMLElement) {
     el.dataset.path = file.path
-    const directory = file instanceof TFolder
+    // A recent task is chosen as it is, even a linked folder, so it shows no way into it.
+    const directory = file instanceof TFolder && (!group || group === 'browse')
     el.addClass('op-path-result')
-    drawIcon(el.createSpan({ attr: { 'aria-hidden': 'true' } }), directory ? UI_ICONS.folder : UI_ICONS.file)
+    if (group) {
+      const id = this.groupId + '-' + group
+      el.dataset.group = group
+      el.setAttribute('aria-describedby', id)
+      // The chooser appends each row before drawing it. A heading is not a row, so arrows and clicks skip it.
+      const list = el.parentElement
+      if (first && list) el.before(list.createDiv({ cls: 'op-path-group', text: GROUP_NAMES[group](), attr: { id, role: 'heading', 'aria-level': '2' } }))
+    }
+    drawIcon(el.createSpan({ attr: { 'aria-hidden': 'true' } }), file instanceof TFolder ? UI_ICONS.folder : UI_ICONS.file)
     const text = el.createDiv()
     text.createDiv({ text: displayName(file) })
-    const parent = taskParentPath(this.current, file.path)
-    if (parent) text.createDiv({ cls: 'op-path-context', text: parent })
+    const parent = taskParentPath(group && group !== 'browse' ? this.root : this.current, file.path)
+    const context = [parent, detail].filter(Boolean).join(' · ')
+    if (context) text.createDiv({ cls: 'op-path-context', text: context })
     if (directory) drawIcon(el.createSpan({ attr: { 'aria-hidden': 'true' } }), UI_ICONS.next)
   }
 
-  selectSuggestion(file: TAbstractFile, event: MouseEvent | KeyboardEvent) {
-    if (file instanceof TFolder) this.navigate(file.path)
-    else super.selectSuggestion(file, event)
+  selectSuggestion(entry: Entry, event: MouseEvent | KeyboardEvent) {
+    if (entry.file instanceof TFolder && (!entry.group || entry.group === 'browse')) this.navigate(entry.file.path)
+    else super.selectSuggestion(entry, event)
   }
 
-  onChooseSuggestion(file: TAbstractFile) { this.choose(file.path) }
+  onChooseSuggestion({ file }: Entry) { this.choose(file.path) }
 }

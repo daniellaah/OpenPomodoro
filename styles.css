@@ -721,6 +721,9 @@
 .op-path-actions:empty { display: none; }
 .op-path-actions button { max-width: 100%; font-size: var(--font-ui-small); overflow: hidden; text-overflow: ellipsis; }
 .op-path-context { color: var(--text-muted); font-size: var(--font-ui-smaller); overflow-wrap: anywhere; }
+.op-path-group { padding: 8px 12px 2px; color: var(--text-faint); font-size: var(--font-ui-smaller); font-weight: 600; }
+.op-path-group:not(:first-child) { margin-top: 4px; border-top: 1px solid var(--background-modifier-border); padding-top: 10px; }
+.op-link-carried { display: inline-block; margin-inline-end: 6px; padding: 0 5px; border-radius: var(--radius-s); background: var(--background-modifier-hover); color: var(--text-accent); font-size: var(--font-ui-smaller); font-weight: 600; line-height: 1.6; vertical-align: 1px; }
 
 @container op-planner (width > 1000px) {
   .op-columns { align-items: stretch; }

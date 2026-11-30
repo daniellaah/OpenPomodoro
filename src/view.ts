@@ -1,6 +1,7 @@
 import type { OpenModuleMenu } from './record-fields.ts'
 import { CategoryPicker } from './module-picker.ts'
 import { TaskPathPicker } from './task-path-picker.ts'
+import { carriedLink, recentLinks, type RecentLink } from './recent-links.ts'
 import { bindRowSort } from './row-sort.ts'
 import { locale, t } from './locale.ts'
 import { type HoverParent, type HoverPopover, ItemView, Keymap, Menu, Notice, Scope, type TAbstractFile, TFile, TFolder, type WorkspaceLeaf } from 'obsidian'
@@ -19,6 +20,14 @@ import { clockText, dayClock, intervalRange, displayCategory, planTaskLabel, dis
 import { drawDialReading, type DialReading } from './dial-reading.ts'
 
 export const VIEW_TYPE = 'open-pomodoro-plan'
+
+/** The folder each module's task picker was last left in, for this Obsidian session only. */
+const browsedFolders = new Map<string, string>()
+
+function focusSpent(link: RecentLink) {
+  const count = link.pomodoros
+  return t(count + (count === 1 ? ' pomodoro' : ' pomodoros'), count + ' 个番茄') + ' · ' + minutesText(link.time)
+}
 
 const longDay = new Intl.DateTimeFormat(locale, { year: 'numeric', weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' })
 const shortDay = new Intl.DateTimeFormat(locale, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })
@@ -111,7 +120,8 @@ export class PlannerView extends ItemView implements HoverParent {
   /** The day on show; null follows today. */
   private day: string | null = null
   private choice?: string
-  private focusLink?: { taskId: string; file: TAbstractFile }
+  /** What the user chose for the next focus on this task; null when they cleared it. Absent, the task carries over. */
+  private focusLink?: { taskId: string; file: TAbstractFile | null }
   private nextFocusMinutes?: number
   private nextDeadlineUpdate = Infinity
   private later = false
@@ -196,25 +206,45 @@ export class PlannerView extends ItemView implements HoverParent {
     openPlanPicker(this.categoryPicker, anchor?.isConnected ? anchor : undefined)
   }
 
-  private timerTaskButton(parent: HTMLElement, task: Task, folder: string, day: string) {
-    const file = this.focusLink?.taskId === task.id ? this.focusLink.file : undefined
+  /** The task the next focus links to: the user's choice, or else the one this module's latest focus today linked. */
+  private focusLinkFor(state: Plan, task: Task, day: string): { file: TAbstractFile | null; carried: boolean } {
+    if (this.focusLink?.taskId === task.id) return { file: this.focusLink.file, carried: false }
+    if (!task.folder) return { file: null, carried: false }
+    const vault = this.app.vault
+    const path = carriedLink(state, day, task.folder, path => !!vault.getAbstractFileByPath(path))
+    const file = path ? vault.getAbstractFileByPath(path) : null
+    return { file, carried: !!file }
+  }
+
+  private timerTaskButton(parent: HTMLElement, state: Plan, task: Task, folder: string, day: string) {
+    const { file, carried } = this.focusLinkFor(state, task, day)
     const button = textButton(parent, '', () => {
       const select = (note: string | null) => {
         const state = this.plugin.store?.state
         if (!state || state.timer || activePlanDay(state, Date.now()) !== day || this.chosen(state, day)?.id !== task.id) return
-        const selected = note && this.app.vault.getAbstractFileByPath(note)
-        this.focusLink = selected ? { taskId: task.id, file: selected } : undefined
+        const selected = note ? this.app.vault.getAbstractFileByPath(note) : null
+        this.focusLink = { taskId: task.id, file: selected }
         this.render()
         this.focusControl('now-task')?.focus({ preventScroll: true })
       }
+      const vault = this.app.vault
+      const latest = this.plugin.store?.state ?? state
+      const recent = recentLinks(latest, day, folder, path => !!vault.getAbstractFileByPath(path))
       const picker = new TaskPathPicker(this.app, folder, select, {
         actions: () => file ? [{ label: t('Unlink task', '取消关联'), run: () => select(null) }] : [],
+        recent: { today: recent.today.map(link => ({ path: link.path, detail: focusSpent(link) })), earlier: recent.earlier.map(link => ({ path: link.path })) },
+        start: browsedFolders.get(folder),
+        onNavigate: path => browsedFolders.set(folder, path),
       })
       openPlanPicker(picker, button)
     }, 'op-task-detail')
-    button.createSpan({ text: file ? displayFileTitle(file.name.replace(/\.md$/i, '')) : t('Link task', '关联任务') })
+    const label = button.createSpan()
+    if (carried) label.createSpan({ cls: 'op-link-carried', text: t('Continuing', '沿用') })
+    label.appendText(file ? displayFileTitle(file.name.replace(/\.md$/i, '')) : t('Link task', '关联任务'))
+    if (carried) button.title = t('Carried over from this module’s latest focus today. Choose another task or unlink it.', '沿用本模块今天最近一次关联的任务，可改选或取消关联。')
     button.dataset.opFocus = 'now-task'
-    button.setAttribute('aria-label', [t('Link task', '关联任务'), displayCategory(task), file?.path].filter(Boolean).join(' · '))
+    button.toggleClass('is-carried', carried)
+    button.setAttribute('aria-label', [t('Link task', '关联任务'), displayCategory(task), carried ? t('Continuing', '沿用') : '', file?.path].filter(Boolean).join(' · '))
     button.setAttribute('aria-haspopup', 'dialog')
     drawIcon(button.createSpan(), UI_ICONS.expand)
   }
@@ -322,7 +352,7 @@ export class PlannerView extends ItemView implements HoverParent {
     }
     const saved = await this.plugin.act({
       type: 'start-focus', id: crypto.randomUUID(), taskId: task.id,
-      note: this.selectionDay === today && this.focusLink?.taskId === task.id ? this.focusLink.file.path : null,
+      note: this.selectionDay === today ? this.focusLinkFor(state, task, today).file?.path ?? null : null,
       minutes,
     })
     if (saved) {
@@ -821,7 +851,7 @@ export class PlannerView extends ItemView implements HoverParent {
       choose.addEventListener('click', () => this.showFocusMenu(state, today))
     }
     if (current.name === 'idle' && task?.folder) {
-      this.timerTaskButton(heading.createDiv({ cls: 'op-now-detail' }), task, task.folder, today)
+      this.timerTaskButton(heading.createDiv({ cls: 'op-now-detail' }), state, task, task.folder, today)
     } else if (task && (current.name === 'focus' || current.name === 'overtime')) {
       const detail = current.timer.title
       const subtitle = heading.createDiv({ cls: 'op-now-detail' })
