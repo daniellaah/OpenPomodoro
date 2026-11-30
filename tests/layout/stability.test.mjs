@@ -292,6 +292,108 @@ test('timeline ends at the last confirmed boundary while idle, focusing and rest
   assert.deepEqual(await ranges(), [saved, '12:50–14:58', '14:58–15:00'])
 })
 
+test('scoped menu and record styles preserve host, keyboard and accessibility behavior', async t => {
+  const { page, vault } = await openTestVault(t)
+  await openPlanner(page, vault, 'en', now)
+  await page.setViewport({ width: 1200, height: 900 })
+  const state = fixture('ready')
+  state.records = Array.from({ length: 40 }, (_, i) => ({
+    ...state.records[0], id: 'linked-' + i, start: now - (240 - 4 * i) * MINUTE, end: now - (236 - 4 * i) * MINUTE,
+    links: [{ url: 'https://example.org/notes' }],
+  }))
+  await page.evaluate(measure, state)
+
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate(theme => {
+      document.body.classList.remove('theme-dark', 'theme-light')
+      document.body.classList.add('theme-' + theme)
+    }, theme)
+    await page.click('.op-now-choose')
+    const item = await page.waitForSelector('.menu-item.mod-checked .op-focus-menu-option')
+    const styles = await item.evaluate(option => {
+      const item = option.closest('.menu-item')
+      const menu = item.closest('.menu')
+      const copy = menu.cloneNode(true)
+      copy.querySelectorAll('[data-section]').forEach(el => el.setAttribute('data-section', 'another-plugin'))
+      document.body.append(copy)
+      try {
+        return {
+          accent: getComputedStyle(item).getPropertyValue('--op-accent').trim(),
+          menuRadius: getComputedStyle(menu).borderRadius,
+          externalAccent: getComputedStyle(copy.querySelector('.menu-item')).getPropertyValue('--op-accent').trim(),
+          externalWidth: getComputedStyle(copy).minWidth,
+          menuWidth: getComputedStyle(menu).minWidth,
+        }
+      } finally { copy.remove() }
+    })
+    assert.equal(styles.accent, theme === 'light' ? '#c4343a' : '#fda4af')
+    assert.equal(styles.menuRadius, '10px')
+    assert.equal(styles.externalAccent, '')
+    assert.notEqual(styles.menuWidth, styles.externalWidth)
+    await page.keyboard.press('ArrowDown')
+    await page.waitForSelector('.menu-item.selected .op-focus-menu-option')
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('.op-focus-menu-option', { hidden: true })
+  }
+
+  await page.click('[data-op-focus="edit-plan"]')
+  await page.click('.op-add-category')
+  const backdrop = await page.waitForSelector('.op-anchored .modal-bg')
+  assert.equal(await backdrop.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)')
+  await backdrop.click({ offset: { x: 5, y: 50 } })
+  await page.waitForSelector('.op-plan-picker', { hidden: true })
+  await page.$eval('.op-plan-actions button', button => button.click())
+
+  const summary = '.op-record-disclosure > summary'
+  await page.focus(summary)
+  await page.keyboard.press('Enter')
+  const link = await page.waitForSelector('.op-record-open .op-file-link', { visible: true })
+  assert.deepEqual(await link.evaluate(el => {
+    const style = getComputedStyle(el)
+    return [style.textDecorationLine, style.textDecorationThickness]
+  }), ['underline', '1px'])
+  const meta = '.op-record .op-record-meta'
+  assert.equal(await page.$eval(meta, el => getComputedStyle(el).display), 'contents')
+  await page.setViewport({ width: 360, height: 900 })
+  await page.waitForFunction(selector => getComputedStyle(document.querySelector(selector)).display === 'flex', {}, meta)
+
+  const session = await page.createCDPSession()
+  const { root } = await session.send('DOM.getDocument')
+  const { nodeId } = await session.send('DOM.querySelector', { nodeId: root.nodeId, selector: '.op-view .op-sr-only[role=status]' })
+  const { nodes } = await session.send('Accessibility.getPartialAXTree', { nodeId })
+  assert.ok(nodes.some(node => !node.ignored && node.role?.value === 'status'))
+  await session.detach()
+
+  // Opening the form is setup here; the long list can still be scrolling after the viewport change.
+  await page.$eval('.op-add-record', button => button.click())
+  await waitForEditor(page)
+  await page.focus('.op-record-kinds input:checked')
+  await page.keyboard.press('ArrowRight')
+  assert.equal(await page.$eval('.op-record-kinds input:checked', input =>
+    getComputedStyle(input.nextElementSibling).outlineStyle), 'solid')
+  for (const kind of ['break', 'other', 'focus']) {
+    await page.click('.op-record-kinds input[value="' + kind + '"]')
+    assert.equal(await page.$eval('.op-record-kinds input:checked', input => input.value), kind)
+    const visibleHidden = await page.$$eval('.op-record-form [hidden]', fields =>
+      fields.filter(el => el.getClientRects().length > 0).map(el => el.outerHTML.slice(0, 100)))
+    assert.deepEqual(visibleHidden, [], kind + ' hidden fields')
+  }
+
+  await page.evaluate(() => app.plugins.plugins['open-pomodoro'].openModuleSettings())
+  const settings = await moduleSettingsWindow(page)
+  await settings.setViewport({ width: 700, height: 700 })
+  const zone = await settings.waitForSelector('.op-zone-setting')
+  assert.ok(await zone.evaluate(row => {
+    const message = row.querySelector('.op-field-message')
+    if (message.getClientRects().length) return false
+    const input = row.querySelector('input')
+    input.value = 'Unknown/Zone'
+    input.dispatchEvent(new Event('change'))
+    const errorBox = message.getBoundingClientRect()
+    return message.textContent.length > 0 && errorBox.width > 0 && errorBox.top >= input.getBoundingClientRect().bottom - 1
+  }), 'the zone error occupies a new line when visible')
+})
+
 test('timeline durations stay on one line at a stable size and wash-up fills the selected gap', async t => {
   const { page, vault } = await openTestVault(t)
   for (const language of ['en', 'zh']) {

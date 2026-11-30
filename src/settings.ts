@@ -103,7 +103,7 @@ export class SettingsTab extends PluginSettingTab {
       numberSetting(dropdown.addOption('0', t('None', '无')).addOptions(numbered(Array.from({ length: 12 }, (_, index) => index + 1), t('hours', '小时'))), 'goalHours'))
     const zoneSetting = new Setting(containerEl).setName(t('Time zone', '时区')).setDesc(t('Leave empty to use system time, or enter an IANA zone such as America/Los_Angeles.', '留空跟随系统，也可输入时区名称，例如 Asia/Shanghai。'))
     const error = zoneSetting.settingEl.createDiv({ cls: 'op-field-message', attr: { id: crypto.randomUUID(), role: 'alert' } })
-    zoneSetting
+    zoneSetting.setClass('op-zone-setting')
       .addText(text => {
         text.setDisabled(locked).setPlaceholder(Intl.DateTimeFormat().resolvedOptions().timeZone).setValue(settings.timeZone)
         text.inputEl.addEventListener('change', async () => {
