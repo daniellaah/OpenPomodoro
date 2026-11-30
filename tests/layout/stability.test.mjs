@@ -227,6 +227,8 @@ test('pending plan, Later and time zone changes survive redraw, failure and retr
   state.later = [{ id: 'note', text: 'Remember', state: 'open' }]
   await page.evaluate(measure, state)
   await page.evaluate(() => {
+    // 1.9.10 opens Community plugins settings after granting trust in a new vault.
+    if (app.setting.activeTab?.containerEl.isConnected) app.setting.close()
     window.uiCalls = []
     window.uiRejections = []
     window.addEventListener('unhandledrejection', event => window.uiRejections.push(String(event.reason)))
