@@ -10,7 +10,7 @@ import tomatoArtwork from './tomato.svg'
 import { renderFocusCurve } from './focus-curve.ts'
 import { addSleep, confirm, openPlanPicker, renderRecordForm } from './modals.ts'
 import {
-  accountedSpans, availableFocusMinutes, BREAK_OPTIONS, EARLY_FINISH_MS, FOCUS_OPTIONS, MINUTE, bestDay, suggestRecordRange, dayLocked, floorMinute, dayDeadline, dayGaps, phase,
+  accountedSpans, availableFocusMinutes, BREAK_OPTIONS, EARLY_FINISH_MS, MINUTE, bestDay, suggestRecordRange, dayLocked, floorMinute, dayDeadline, dayGaps, phase,
   categoryName, planModuleKey, otherTaskPrefix, TITLE_LIMIT, focusTypePrefix, isManualRecord, namedFocusLabel, recordsOn, shiftDay, sleepOn, specificTask, dailyPlan, planBasis, planProgress, suggestedModule, moduleStats, targetMet, totals, wallClock, activePlanDay,
   type LaterNote, type TimeRecord, type DailyRecord, type Plan, type RecordKind, type RecordLink, type Task,
 } from './model.ts'
@@ -236,6 +236,7 @@ export class PlannerView extends ItemView implements HoverParent {
     if (this.editor?.key === key) { this.editor.close(); return }
     const isGap = key.startsWith('gap-')
     const trigger = record ? 'record-' + record.id : isGap ? key : 'add-record'
+    // Build the form detached in its view's document. render() moves it into the correct timeline slot.
     const element = this.contentEl.ownerDocument.createElement('div')
     let savedId: string | undefined
     // Editing inserts a form below the record. Adding replaces a button that already occupies space.
@@ -889,6 +890,7 @@ export class PlannerView extends ItemView implements HoverParent {
     const today = activePlanDay(state, Date.now())
     const rows = day === today ? this.plugin.configuredPlan(state, day) : dailyPlan(state, day)
     for (const task of rows) {
+      // Menu titles accept a fragment. Its document follows the anchor even when the view is popped out.
       const title = anchor.ownerDocument.createDocumentFragment()
       const label = planTaskLabel(task)
       title.createSpan({ cls: 'op-focus-menu-option' + (task.id === selected ? ' is-current' : ''), text: label, attr: { title: label } })
@@ -1231,8 +1233,8 @@ export class PlannerView extends ItemView implements HoverParent {
     if (this.editor && !panel.contains(this.editor.element)) {
       // A save or sync may replace the edited row before the form closes.
       const neighbor = this.timelineControlAt(this.editor.start)?.closest('li')
-      const slot = list.ownerDocument.createElement('li')
-      list.insertBefore(slot, neighbor ? neighbor.nextSibling : list.firstChild)
+      const slot = list.createEl('li', { prepend: true })
+      neighbor?.after(slot)
       slot.append(this.editor.element)
     }
     if (day > today && !rows.length) {
