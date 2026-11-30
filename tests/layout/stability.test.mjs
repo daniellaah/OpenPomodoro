@@ -277,23 +277,46 @@ test('delayed Later writes preserve the selected text and window, or hand off ke
   const popout = await (await newWindow).page()
   await popout.waitForSelector(key('later'))
   await popout.click(key('later'))
+  async function focusWindow(target) {
+    await target.bringToFront()
+    await target.evaluate(() => {
+      const remote = require('electron').remote ?? require('@electron/remote')
+      remote.getCurrentWindow().focus()
+    })
+    await target.waitForFunction(() => document.hasFocus())
+  }
   // Both planners redraw for each write. Only the user's chosen window should receive the next key.
   for (const [source, destination, action, expected] of [
     [page, popout, 'later-undo', 'open'],
     [popout, page, 'later-done-B', 'done'],
   ]) {
-    await source.bringToFront()
+    await focusWindow(source)
     await startWrite(source, action)
-    await destination.bringToFront()
+    await source.click(input)
+    await source.keyboard.press('End')
+    await source.keyboard.type('word')
+    const draft = await source.$eval(input, el => {
+      el.setSelectionRange(el.value.length - 4, el.value.length, 'backward')
+      return el.value
+    })
+    await focusWindow(destination)
     await destination.click(input)
     await destination.keyboard.type('12')
     await destination.keyboard.press('ArrowLeft')
     const before = await destination.$eval(input, el => [el.value, el.selectionStart])
+    assert.equal(await source.evaluate(() => document.hasFocus()), false)
+    assert.equal(await active(source), 'later-add')
     await finishWrite('B', expected)
     assert.equal(await destination.evaluate(() => document.hasFocus()), true)
     assert.equal(await active(destination), 'later-add')
     await destination.keyboard.type('x')
     assert.equal(await destination.$eval(input, el => el.value), before[0].slice(0, before[1]) + 'x' + before[0].slice(before[1]))
+
+    // Another redraw can occur while the old input is already gone. Return without clicking it.
+    await page.evaluate(() => app.workspace.getLeavesOfType('open-pomodoro-plan').forEach(leaf => leaf.view.render()))
+    await focusWindow(source)
+    await source.keyboard.type('back')
+    assert.equal(await source.$eval(input, el => el.value), draft.slice(0, -4) + 'back')
   }
 })
 
