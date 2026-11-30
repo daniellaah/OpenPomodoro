@@ -1,7 +1,7 @@
 import type { OpenModuleMenu } from './record-fields.ts'
 import { CategoryPicker } from './module-picker.ts'
 import { TaskPathPicker } from './task-path-picker.ts'
-import { carriedLink, recentLinks, type RecentLink } from './recent-links.ts'
+import { carriedLink, recentLinks, type RecentLink, type UnrecordedFocus } from './recent-links.ts'
 import { bindRowSort } from './row-sort.ts'
 import { locale, t } from './locale.ts'
 import { type HoverParent, type HoverPopover, ItemView, Keymap, Menu, Notice, Scope, type TAbstractFile, TFile, TFolder, type WorkspaceLeaf } from 'obsidian'
@@ -23,6 +23,8 @@ export const VIEW_TYPE = 'open-pomodoro-plan'
 
 /** The folder each module's task picker was last left in, for this Obsidian session only. */
 const browsedFolders = new Map<string, string>()
+/** Each module's latest given-up focus, which leaves no record but is still the task the user last chose. */
+const abandonedFocus = new Map<string, UnrecordedFocus & { day: string }>()
 
 function focusSpent(link: RecentLink) {
   const count = link.pomodoros
@@ -211,7 +213,8 @@ export class PlannerView extends ItemView implements HoverParent {
     if (this.focusLink?.taskId === task.id) return { file: this.focusLink.file, carried: false }
     if (!task.folder) return { file: null, carried: false }
     const vault = this.app.vault
-    const path = carriedLink(state, day, task.folder, path => !!vault.getAbstractFileByPath(path))
+    const abandoned = abandonedFocus.get(task.folder)
+    const path = carriedLink(state, day, task.folder, path => !!vault.getAbstractFileByPath(path), abandoned?.day === day ? abandoned : undefined)
     const file = path ? vault.getAbstractFileByPath(path) : null
     return { file, carried: !!file }
   }
@@ -372,7 +375,19 @@ export class PlannerView extends ItemView implements HoverParent {
       title: t('Give up this focus?', '放弃本次专注？'), message: t('Elapsed: ', '本次已用 ') + clockText(Date.now() - timer.startedAt) + t('. Discarding a focus under 15 minutes leaves no record.', '。放弃不足 15 分钟的专注将不会生成记录。'), action: t('Give up', '放弃本次'), keep: t('Keep focusing', '继续专注'),
     })) return
     // The answer may have taken long enough for the focus to count after all.
-    await this.plugin.act(counts() ? { type: 'stop-focus', id: timer.id, breakId: crypto.randomUUID() } : { type: 'discard-focus', id: timer.id })
+    if (counts()) {
+      await this.plugin.act({ type: 'stop-focus', id: timer.id, breakId: crypto.randomUUID() })
+      return
+    }
+    // Known before the store redraws, so the card carries over this task rather than an earlier one.
+    const state = this.plugin.store?.state
+    const folder = timer.folder
+    const previous = folder ? abandonedFocus.get(folder) : undefined
+    if (folder && state) abandonedFocus.set(folder, { day: timer.planDay ?? activePlanDay(state, timer.startedAt), start: timer.startedAt, note: timer.note ?? null })
+    if (!await this.plugin.act({ type: 'discard-focus', id: timer.id }) && folder) {
+      if (previous) abandonedFocus.set(folder, previous)
+      else abandonedFocus.delete(folder)
+    }
   }
 
   private chosen(state: Plan, today: string): Task | undefined {

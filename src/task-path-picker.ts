@@ -1,5 +1,6 @@
 import { type App, prepareFuzzySearch, SuggestModal, TFolder, type TAbstractFile, Vault } from 'obsidian'
 import { UI_ICONS } from './catalog.ts'
+import { RECENT_DAYS } from './recent-links.ts'
 import { t } from './locale.ts'
 import { displayCategory, displayFileTitle, drawIcon, textButton } from './ui.ts'
 
@@ -32,7 +33,7 @@ type Entry = { file: TAbstractFile; group?: Group; first?: boolean; detail?: str
 
 const GROUP_NAMES: Record<Group, () => string> = {
   today: () => t('Today', '今天'),
-  earlier: () => t('Last 7 days', '最近 7 天'),
+  earlier: () => t('Last ' + RECENT_DAYS + ' days', '最近 ' + RECENT_DAYS + ' 天'),
   browse: () => t('All', '全部'),
 }
 
@@ -163,9 +164,17 @@ export class TaskPathPicker extends SuggestModal<Entry> {
       const id = this.groupId + '-' + group
       el.dataset.group = group
       el.setAttribute('aria-describedby', id)
-      // The chooser appends each row before drawing it. A heading is not a row, so arrows and clicks skip it.
-      const list = el.parentElement
-      if (first && list) el.before(list.createDiv({ cls: 'op-path-group', text: GROUP_NAMES[group](), attr: { id, role: 'heading', 'aria-level': '2' } }))
+      // A heading is not a row, so arrows and clicks skip it. The chooser appends each row before drawing it today;
+      // should a row be drawn first, the heading follows once the list is filled.
+      const place = () => {
+        const list = el.parentElement
+        if (!list || el.previousElementSibling?.id === id) return
+        el.before(list.createDiv({ cls: 'op-path-group', text: GROUP_NAMES[group](), attr: { id, role: 'heading', 'aria-level': '2' } }))
+      }
+      if (first) {
+        if (el.parentElement) place()
+        else queueMicrotask(place)
+      }
     }
     drawIcon(el.createSpan({ attr: { 'aria-hidden': 'true' } }), file instanceof TFolder ? UI_ICONS.folder : UI_ICONS.file)
     const text = el.createDiv()

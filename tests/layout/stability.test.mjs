@@ -1372,6 +1372,15 @@ test('a folder module carries over today’s latest task and lists recent tasks 
   await page.click('.op-now-actions .op-solid')
   await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.timer?.kind === 'focus')
   assert.equal(await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.timer.note), b)
+
+  // Giving that focus up leaves no record, yet the card carries over B rather than the earlier A.
+  await page.click('.op-now-actions [data-op-focus="now-other"]')
+  await page.waitForSelector('.modal .mod-warning')
+  await page.click('.modal .mod-warning')
+  await page.waitForFunction(() => !app.plugins.plugins['open-pomodoro'].store.state.timer)
+  await page.click('[data-op-focus="select-Coding"]')
+  assert.deepEqual(await label(), ['沿用', '沿用B'])
+
   state.records.push(focus('b1', b, now - 30 * MINUTE))
   await page.evaluate(measure, state)
   await page.click('[data-op-focus="select-Coding"]')

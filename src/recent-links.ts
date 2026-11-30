@@ -13,15 +13,19 @@ export function insideModule(folder: string, path: string) {
 
 const moduleFocus = (record: TimeRecord, folder: string) => record.kind === 'focus' && record.folder === folder
 
+/** A focus that left no record, such as one given up, but still says what the user last chose. */
+export type UnrecordedFocus = { start: number; note: string | null }
+
 /** The task the module's latest focus on this plan day was linked to, if that file is still there. A latest focus
- *  with no task means the user chose not to link one, so nothing earlier is carried over either. */
-export function carriedLink(state: Plan, day: string, folder: string, exists: (path: string) => boolean): string | null {
+ *  with no task means the user chose not to link one, so nothing earlier is carried over either. `unrecorded`, from
+ *  the same module and plan day, counts as the latest focus when it started after every record. */
+export function carriedLink(state: Plan, day: string, folder: string, exists: (path: string) => boolean, unrecorded?: UnrecordedFocus): string | null {
   let latest: TimeRecord | undefined
   for (const record of state.records) {
     if (!moduleFocus(record, folder) || !isTimelineRecord(record) || recordDay(state, record) !== day) continue
     if (!latest || record.start > latest.start || (record.start === latest.start && record.end > latest.end)) latest = record
   }
-  const note = latest?.note
+  const note = unrecorded && (!latest || unrecorded.start > latest.start) ? unrecorded.note : latest?.note
   return note && insideModule(folder, note) && exists(note) ? note : null
 }
 

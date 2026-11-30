@@ -35,6 +35,15 @@ test('nothing carries over into the next plan day or into another module', () =>
   assert.equal(carriedLink(state, day, 'Deep', everything), null)
 })
 
+test('a focus given up after the latest record carries over what it was linked to', () => {
+  const state = plan(focus('09:00', A))
+  assert.equal(carriedLink(state, day, 'Coding', everything, { start: at('10:00'), note: B }), B)
+  assert.equal(carriedLink(state, day, 'Coding', everything, { start: at('10:00'), note: null }), null)
+  assert.equal(carriedLink(state, day, 'Coding', everything, { start: at('08:00'), note: B }), A, 'a later record wins')
+  assert.equal(carriedLink(plan(), day, 'Coding', everything, { start: at('10:00'), note: B }), B)
+  assert.equal(carriedLink(state, day, 'Coding', path => path !== B, { start: at('10:00'), note: B }), null)
+})
+
 test('a missing file is not carried over', () => {
   const state = plan(focus('09:00', A))
   assert.equal(carriedLink(state, day, 'Coding', path => path !== A), null)
