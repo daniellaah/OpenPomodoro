@@ -156,7 +156,10 @@ def build(item, clone):
     test_log = REGISTRY / f"issue-{n}-tests.log"
     if test_log.exists():
         context.append({"previous_test_output": test_log.read_text(errors="replace")[-12000:]})
-    subprocess.run(["npm", "ci", "--prefer-offline", "--no-audit", "--no-fund"], cwd=cwd, check=True, timeout=300)
+    install = ["npm", "ci", "--no-audit", "--no-fund"]
+    cached = subprocess.run(install + ["--offline"], cwd=cwd, capture_output=True, timeout=180)
+    if cached.returncode:
+        subprocess.run(install + ["--prefer-offline"], cwd=cwd, check=True, timeout=300)
     summary = codex("完成这一个已授权的 OpenPomodoro issue。只在本工作树编辑代码及测试。先检查上次运行的进展。"
                     "协调器负责完整测试、提交、推送、PR 和评论，你不执行这些动作，也不部署 Vault。"
                     "如果沙盒阻止启动 Obsidian，请交给协调器在真实测试环境运行，明确注明待测。仅在需求或实现本身有阻塞时首行写 BLOCKED。"

@@ -56,7 +56,7 @@ def main():
         if args.action == "install":
             config = {"Label": label, "ProgramArguments": ["/usr/bin/python3", "-B", str(INSTALL / "driver.py"),
                                                            role, str(clone)],
-                      "WorkingDirectory": str(clone), "ProcessType": "Background", "Umask": 0o077,
+                      "WorkingDirectory": str(clone), "ProcessType": "Interactive" if role == "build" else "Background", "Umask": 0o077,
                       "StandardOutPath": str(INSTALL / (role + ".log")),
                       "StandardErrorPath": str(INSTALL / (role + ".error.log")),
                       "EnvironmentVariables": {"PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
