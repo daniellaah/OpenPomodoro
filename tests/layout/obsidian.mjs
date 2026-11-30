@@ -59,6 +59,10 @@ export async function openPlanner(page, vault, language, now) {
   await page.evaluate(async (vault, language, now) => {
     const { workspace, plugins } = window.app
     if (window.app.vault.adapter.getBasePath() !== vault) throw new Error('Unexpected test vault')
+    // Trusting a fresh vault on older desktop builds can leave Community plugins covering the planner.
+    if (window.app.setting.activeTab?.id === 'community-plugins' && document.querySelector('.modal.mod-settings')) {
+      window.app.setting.close()
+    }
     if (plugins.plugins['open-pomodoro']) await plugins.disablePlugin('open-pomodoro')
     localStorage.setItem('language', language)
     window.plannerTestTime = now

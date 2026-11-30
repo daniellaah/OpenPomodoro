@@ -893,8 +893,8 @@ export class PlannerView extends ItemView implements HoverParent {
       // Menu titles accept a fragment. Its document follows the anchor even when the view is popped out.
       const title = anchor.ownerDocument.createDocumentFragment()
       const label = planTaskLabel(task)
-      title.createSpan({ cls: 'op-focus-menu-option' + (task.id === selected ? ' is-current' : ''), text: label, attr: { title: label } })
-      menu.addItem(item => item.setTitle(title).setChecked(task.id === selected).onClick(() => choose(task)))
+      title.createSpan({ cls: 'op-focus-menu-option', text: label, attr: { title: label } })
+      menu.addItem(item => item.setSection('open-pomodoro-tasks').setTitle(title).setChecked(task.id === selected).onClick(() => choose(task)))
     }
     if (!rows.length) {
       menu.addItem(item => item.setTitle(t('No tasks planned for this date.', '当天尚未安排任务。')).setIsLabel(true))
@@ -1244,9 +1244,13 @@ export class PlannerView extends ItemView implements HoverParent {
 
   private recordDisclosure(parent: HTMLElement, id: string, kind: RecordKind, activity: string, note = '') {
     const details = parent.createEl('details', { cls: 'op-record-disclosure' })
+    const row = parent.closest('.op-record')!
+    row.addClass('op-record-expandable')
     details.open = this.expandedRecords.has(id)
+    row.toggleClass('op-record-open', details.open)
     details.ontoggle = () => {
       if (!details.isConnected) return
+      row.toggleClass('op-record-open', details.open)
       if (details.open) this.expandedRecords.add(id)
       else this.expandedRecords.delete(id)
     }

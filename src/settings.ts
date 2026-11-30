@@ -146,6 +146,7 @@ export class SettingsTab extends PluginSettingTab {
   }
 
   private addTimeZoneSetting(zoneSetting: Setting) {
+    zoneSetting.setClass('op-zone-setting')
     const error = zoneSetting.settingEl.querySelector<HTMLElement>(':scope > .op-field-message') ?? zoneSetting.settingEl.createDiv({ cls: 'op-field-message', attr: { id: crypto.randomUUID(), role: 'alert' } })
     error.empty()
     zoneSetting

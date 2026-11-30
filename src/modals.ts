@@ -243,6 +243,7 @@ export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
       text.setValue(times[field]).onChange(value => setTime(field, value))
     })
     if (field === 'end' && !record && !isGap) {
+      timeGrid.addClass('op-times-with-now')
       setting.controlEl.addClass('op-end-with-now')
       const now = textButton(setting.controlEl, 'NOW', () => {
         end = Date.now()

@@ -60,8 +60,9 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
         const field = kind === 'focus' ? task : notes
         revealGrowth(height, field.settingEl.hidden ? typeRow.settingEl : field.settingEl)
       }
-      drawIcon(label.createSpan({ cls: 'op-record-icon', attr: { 'aria-hidden': 'true' } }), ...CATEGORIES[key].icons)
-      label.createSpan({ text: CATEGORIES[key].name })
+      const caption = label.createSpan({ cls: 'op-kind-label' })
+      drawIcon(caption.createSpan({ cls: 'op-record-icon', attr: { 'aria-hidden': 'true' } }), ...CATEGORIES[key].icons)
+      caption.createSpan({ text: CATEGORIES[key].name })
     }
   }
   const activity = header.createDiv({ cls: 'op-activity-picker' })
@@ -100,7 +101,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
       comment.oninput = () => { item.comment = comment.value }
     }
   }
-  const notes = new Setting(parent).setName(t('Notes', '备注'))
+  const notes = new Setting(parent).setClass('op-record-notes').setName(t('Notes', '备注'))
   const memo = notes.controlEl.createEl('textarea', { cls: 'op-form-wide', attr: { rows: 2, placeholder: t('What did you do?', '这段时间做了什么？') } })
   memo.maxLength = NOTES_LIMIT
   memo.value = record && record.kind !== 'focus' ? record.title : ''
@@ -156,6 +157,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
     moduleError.hidden = kind !== 'focus'
     task.setName(tasks.length > 1 ? t('Tasks', '任务') : t('Task note', '任务备注'))
     notes.settingEl.hidden = kind === 'focus'
+    activity.dataset.kind = kind
     activity.hidden = kind === 'break'
     task.settingEl.hidden = kind !== 'focus' || !tasks.length
     types.hidden = kind !== 'other'
