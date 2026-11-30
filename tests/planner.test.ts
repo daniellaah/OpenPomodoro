@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   activePlanDay, dailyPlan, defaultPlanOn, planBasis, planModuleKey, planProgress, estimatedFinish, moduleStats, suggestedModule, shiftDay, DEFAULT_SETTINGS, advance, availableFocusMinutes, bestDay, breakAfter, dayStart, emptyPlan, focusByTask, deadlineFromClock, dayDeadline, dayGaps, gaps, phase, readPlan, readSettings, recordsOn,
-  focusTypePrefix, isManualRecord, localDateTime, namedFocusKey, parseLocalDateTime, reduce, sleepOn, taskGroup, timeOnDay, totals, wallClock, workDay,
+  focusTypePrefix, isManualRecord, localDateTime, namedFocusKey, parseLocalDateTime, reduce, sleepOn, suggestRecordRange, taskGroup, timeOnDay, totals, wallClock, workDay,
   type Action, type Plan, type RecordInput, type Settings,
 } from '../src/model.ts'
 import { PlanStore } from '../src/store.ts'
@@ -278,6 +278,30 @@ test('a legacy accidental timer remains stored but leaves the entire gap availab
   } }, at('10:00'))
   assert.equal(saved.records.find(record => record.id === accidental.id)?.end, accidental.end)
   assert.deepEqual(dayGaps(saved, day), [])
+})
+
+test('Add record finds saveable time on either side of a record that crosses midnight', () => {
+  const tomorrow = shiftDay(day, 1)
+  const nextMidnight = at('23:59') + minute
+  const overnight = { id: 'overnight', kind: 'break' as const, type: null, title: '', taskId: null, planned: null,
+    start: at('23:35'), end: nextMidnight + 10 * minute + 500 }
+  const now = overnight.end + minute
+  const state = { ...plan(), records: [overnight] }
+  const save = (selected: string, records = state.records) => {
+    const current = { ...state, records }
+    const range = suggestRecordRange(current, selected, now)
+    assert.ok(range)
+    const added = reduce(current, { type: 'add-record', id: 'new', record: { ...overnight, ...range } }, now).records.at(-1)!
+    assert.deepEqual([added.start, added.end, added.planDay], [range.start, range.end, selected])
+    return range
+  }
+  assert.deepEqual(save(tomorrow), { start: overnight.end, end: now })
+  const earlier = { ...overnight, id: 'earlier', start: at('22:00'), end: at('23:34') }
+  for (const end of [nextMidnight, overnight.end]) {
+    assert.deepEqual(save(day, [{ ...overnight, end }, earlier]), { start: earlier.end, end: overnight.start })
+  }
+  assert.ok(save(day).end <= overnight.start)
+  assert.equal(suggestRecordRange({ ...state, records: [{ ...overnight, start: at('00:00') }] }, day, now), null)
 })
 
 test('manual handoffs trim seconds at either edge, preserving one-minute and contained conflicts', () => {

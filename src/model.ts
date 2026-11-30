@@ -674,15 +674,34 @@ export function focusByTask(records: TimeRecord[]): Map<string, { time: number; 
 }
 
 /** Stretches of at least `least` between a day's records that nothing accounts for. `until` closes the last one. */
-export function gaps(records: Pick<TimeRecord, 'start' | 'end'>[], until: number | null, least = SHORT_GAP_MS): { start: number; end: number }[] {
+export function gaps(records: Pick<TimeRecord, 'start' | 'end'>[], until: number | null, least = SHORT_GAP_MS, since: number | null = null): { start: number; end: number }[] {
   const found: { start: number; end: number }[] = []
-  let cursor: number | null = null
+  let cursor = since
   for (const record of records) {
     if (cursor !== null && record.start - cursor >= least) found.push({ start: cursor, end: record.start })
     cursor = Math.max(cursor ?? 0, record.end)
   }
   if (cursor !== null && until !== null && until - cursor >= least) found.push({ start: cursor, end: until })
   return found
+}
+
+/** Suggest up to half an hour of free time on the selected plan's timeline. */
+export function suggestRecordRange(state: Plan, day: string, now: number) {
+  const today = day === activePlanDay(state, now)
+  const midnightStart = midnight(day, state.settings)
+  const since = Math.max(midnightStart, dayDeadline(state, shiftDay(day, -1)) ?? midnightStart)
+  const limit = Math.min(state.timer?.startedAt ?? now, today ? now : midnight(shiftDay(day, 1), state.settings))
+  // Records occupy both sides of midnight even though each is listed on only one plan.
+  const occupied = state.records.filter(r => isTimelineRecord(r) && r.end > since && r.start < limit)
+  const duration = 30 * MINUTE
+  const fallback = today ? floorMinute(limit) - duration : midnightStart + 5 * HOUR
+  const start = occupied.length ? occupied.reduce((latest, r) => Math.max(latest, r.end), since) : Math.max(since, fallback)
+  if (!today && limit - start < MINUTE) {
+    const lastGap = gaps(occupied.sort((a, b) => a.start - b.start), limit, MINUTE, since).at(-1)
+    if (!lastGap) return null
+    return { start: lastGap.start, end: Math.min(lastGap.end, lastGap.start + duration) }
+  }
+  return { start, end: Math.max(start, Math.min(limit, start + duration)) }
 }
 
 /** A gap requires two confirmed boundaries in the same plan. */
