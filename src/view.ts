@@ -291,13 +291,13 @@ export class PlannerView extends ItemView implements HoverParent {
   /** Where a new record most likely belongs: right after the day's last one, half an hour long. */
   private suggestRecord(state: Plan, day: string, now: number) {
     const { settings } = state
-    const records = recordsOn(state, day)
+    const records = recordsOn(state, day, false)
     const today = day === activePlanDay(state, now)
-    const limit = today ? floorMinute(state.timer ? state.timer.startedAt : now) : midnight(shiftDay(day, 1), settings)
-    const last = records.length ? records[records.length - 1].end : null
-    let start = last !== null && last < limit ? last : today ? limit - 30 * MINUTE : midnight(day, settings) + 5 * 60 * MINUTE
-    start = Math.max(start, midnight(day, settings))
-    const end = Math.max(start + MINUTE, Math.min(limit, start + 30 * MINUTE))
+    const limit = today ? state.timer?.startedAt ?? now : midnight(shiftDay(day, 1), settings)
+    const dayStart = midnight(day, settings)
+    const fallback = today ? floorMinute(limit) - 30 * MINUTE : dayStart + 5 * 60 * MINUTE
+    const start = records.length ? records.reduce((latest, row) => Math.max(latest, row.end), dayStart) : Math.max(dayStart, fallback)
+    const end = Math.max(start, Math.min(limit, start + 30 * MINUTE))
     return { start, end, kind: 'focus' as const }
   }
 
