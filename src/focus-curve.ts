@@ -1,4 +1,4 @@
-import { dayClock, minutesText } from './ui.ts'
+import { dayClock, intervalRange, minutesText } from './ui.ts'
 import { t } from './locale.ts'
 import { MINUTE, accountedSpans, midnight, shiftDay, floorMinute, recordsOn, wallClock, type Plan, type TimeRecord } from './model.ts'
 
@@ -6,11 +6,11 @@ const HOUR = 60 * MINUTE
 const hours = (time: number) => Math.round(time / HOUR * 10) / 10 + 'h'
 
 type Interval = { start: number; end: number }
-type LinkedRow = Interval & { row: HTMLElement | null; label: string; recordId?: string }
+type LinkedRow = Interval & { row: HTMLElement; label: string }
 
 /** Cumulative focus over the day: this day as a filled line, the best earlier day dashed, the goal dotted.
  *  An open interval ends at the live cursor. All positions use the selected planner day's bounds. */
-export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, records: TimeRecord[], goal: number, best: string | null, initialTime: number | null, revealRow: (start: number, recordId?: string) => HTMLElement | null) {
+export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, records: TimeRecord[], goal: number, best: string | null, initialTime: number | null) {
   const { settings } = state
   const origin = midnight(day, settings)
   const begin = records.reduce((first, r) => Math.min(first, r.start), origin)
@@ -71,8 +71,8 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
   }
   const highlight = (link?: LinkedRow) => {
     if (active !== link) {
-      active?.row?.removeClass('op-record-preview')
-      link?.row?.addClass('op-record-preview')
+      active?.row.removeClass('op-record-preview')
+      link?.row.addClass('op-record-preview')
       active = link
     }
     band.setAttribute('visibility', link ? 'visible' : 'hidden')
@@ -134,7 +134,7 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
   const showRow = (link: LinkedRow) => {
     hidePoint()
     highlight(link)
-    const range = dayClock(link.start, day, settings) + '–' + dayClock(link.end, day, settings)
+    const range = intervalRange(link.start, link.end, day, settings)
     tipStats.hidden = true
     showTip(range, link.label, x((link.start + link.end) / 2))
     const text = range + ' · ' + link.label
@@ -142,7 +142,7 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
   }
   const restoreFocus = (focused: Element | null) => {
     if (focused === svg) { show(cursor); return }
-    const link = links.find(item => focused && item.row?.contains(focused))
+    const link = links.find(item => focused && item.row.contains(focused))
     if (link) { showRow(link); return }
     hidePoint()
     highlight()
@@ -150,9 +150,9 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
   }
   const locate = () => {
     if (!active) return
-    const row = active.row && !active.row.hidden ? active.row : revealRow(active.start, active.recordId)
-    row?.focus({ preventScroll: true })
-    row?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    const row = active.row
+    row.focus({ preventScroll: true })
+    row.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }
   const pointAt = (event: MouseEvent) => {
     const rect = svg.getBoundingClientRect()
@@ -255,11 +255,10 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
     if (pointVisible) show(cursor)
     else if (active) showRow(active)
   }
-  function linkRow(interval: Interval, row: HTMLElement | null, label: string, recordId?: string) {
+  function linkRow(interval: Interval, row: HTMLElement, label: string) {
     if (interval.start >= end || interval.end <= begin) return
-    const link = { start: interval.start, end: interval.end, row, label, recordId }
+    const link = { start: interval.start, end: interval.end, row, label }
     links.push(link)
-    if (!row) return
     row.tabIndex = row.querySelector('button') ? -1 : 0
     // Scrolling a focused row into view can move other rows underneath a stationary pointer.
     row.addEventListener('pointermove', () => { if (pointVisible || active !== link) showRow(link) })

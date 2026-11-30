@@ -10,12 +10,12 @@ import tomatoArtwork from './tomato.svg'
 import { renderFocusCurve } from './focus-curve.ts'
 import { addSleep, confirm, openPlanPicker, renderRecordForm } from './modals.ts'
 import {
-  accountedSpans, availableFocusMinutes, BREAK_OPTIONS, EARLY_FINISH_MS, FOCUS_OPTIONS, MINUTE, SHORT_GAP_MS, bestDay, midnight, dayLocked, floorMinute, dayDeadline, dayGaps, phase,
+  accountedSpans, availableFocusMinutes, BREAK_OPTIONS, EARLY_FINISH_MS, FOCUS_OPTIONS, MINUTE, bestDay, midnight, dayLocked, floorMinute, dayDeadline, dayGaps, phase,
   categoryName, planModuleKey, otherTaskPrefix, TITLE_LIMIT, focusTypePrefix, isManualRecord, namedFocusLabel, recordContext, recordsOn, shiftDay, sleepOn, specificTask, dailyPlan, planBasis, planProgress, suggestedModule, moduleStats, targetMet, totals, wallClock, activePlanDay,
   type LaterNote, type TimeRecord, type DailyRecord, type Plan, type RecordKind, type RecordLink, type Task,
 } from './model.ts'
 import { CATEGORIES, GAP_ICONS, UI_ICONS, recordIcons, recordTitle, typeName } from './catalog.ts'
-import { clockText, dayClock, displayCategory, planTaskLabel, displayFileTitle, drawIcon, iconButton, inFlight, intervalText, minutesText, overText, textButton } from './ui.ts'
+import { clockText, dayClock, intervalRange, displayCategory, planTaskLabel, displayFileTitle, drawIcon, iconButton, inFlight, intervalText, minutesText, overText, textButton } from './ui.ts'
 import { drawDialReading, type DialReading } from './dial-reading.ts'
 
 export const VIEW_TYPE = 'open-pomodoro-plan'
@@ -82,6 +82,12 @@ type Kept = {
   openHistoryDay?: string
 }
 type GapRange = { start: number; end: number }
+
+function unrecordedTime(gaps: GapRange[]) {
+  const total = gaps.reduce((sum, gap) => sum + gap.end - gap.start, 0)
+  return intervalText(0, total)
+}
+
 type MergeSide = 'previous' | 'next'
 type LaterReceipt = { id: string; expected: LaterNote['state'] }
 
@@ -114,7 +120,6 @@ export class PlannerView extends ItemView implements HoverParent {
   private undoNote?: LaterReceipt
   private pendingUndo: LaterReceipt[] = []
   private editor?: { day: string; key: string; start: number; element: HTMLElement; close: () => void }
-  private shortGaps = false
   private message = ''
   private hidden = new Set<string>()
   private expandedRecords = new Set<string>()
@@ -260,17 +265,13 @@ export class PlannerView extends ItemView implements HoverParent {
       state, draft, record, isGap,
       close: () => { if (this.editor?.element === element) close() },
       currentState: () => this.plugin.store!.state,
-      currentGap: () => dayGaps(this.plugin.store!.state, day, !this.shortGaps, MINUTE).find(gap => gap.start === draft.start),
+      currentGap: () => dayGaps(this.plugin.store!.state, day).find(gap => gap.start === draft.start),
       openModuleMenu: this.moduleMenu,
       save: async input => {
         const id = record?.id ?? crypto.randomUUID()
         await this.plugin.run(record ? { type: 'edit-record', id, expected: record, record: input } :
-          { type: 'add-record', id, record: input })
-        if (isGap && this.editor?.element === element) {
-          savedId = id
-          // Show any short gap left on either side of a partial fill.
-          if ([input.start - draft.start, draft.end - input.end].some(ms => ms >= MINUTE && ms < SHORT_GAP_MS)) this.shortGaps = true
-        }
+          { type: 'add-record', id, record: input, gap: isGap ? { day, start: draft.start, end: draft.end } : undefined })
+        if (isGap && this.editor?.element === element) savedId = id
       },
       remove: record ? () => this.plugin.run({ type: 'delete-record', id: record.id, expected: record }) : undefined,
     })
@@ -975,7 +976,7 @@ export class PlannerView extends ItemView implements HoverParent {
     fact(t('Manual records', '手动记录'), minutesText(manual.reduce((total, row) => total + row.end - row.start, 0)))
       .createEl('small', { text: String(manual.length) + t(' records', ' 条') })
     const holes = dayGaps(state, day)
-    const gapTime = minutesText(holes.reduce((total, gap) => total + gap.end - gap.start, 0))
+    const gapTime = unrecordedTime(holes)
     const missing = fact(t('Unrecorded', '未记录'), holes.length ? '' : records.length ? gapTime : '—')
     if (holes.length) {
       const details = missing.createEl('details')
@@ -983,7 +984,7 @@ export class PlannerView extends ItemView implements HoverParent {
       const summary = details.createEl('summary', { text: gapTime })
       const body = details.createDiv()
       expandDetails(summary, body)
-      for (const gap of holes) textButton(body, dayClock(gap.start, day, state.settings) + '–' + dayClock(gap.end, day, state.settings), () => {
+      for (const gap of holes) textButton(body, intervalRange(gap.start, gap.end, day, state.settings), () => {
         const link = page.querySelector<HTMLElement>('[data-op-focus="gap-' + gap.start + '"]')
         link?.focus({ preventScroll: true })
         link?.scrollIntoView({ block: 'center' })
@@ -1131,7 +1132,7 @@ export class PlannerView extends ItemView implements HoverParent {
       const sum = totals(prior)
       const facts = [t('Yesterday', '昨天'), t('Plan progress ', '计划进度 ') + minutesText(progress.focus) + ' / ' + minutesText(progress.target),
         sum.pomodoros + t(' pomodoros', ' 个番茄'),
-        minutesText(dayGaps(state, yesterday).reduce((sum, gap) => sum + gap.end - gap.start, 0)) + t(' unrecorded', ' 未记录'),
+        unrecordedTime(dayGaps(state, yesterday)) + t(' unrecorded', ' 未记录'),
         t('Later ', '稍后 ') + state.later.filter(note => note.state === 'open').length]
       notice('recap-' + yesterday, facts.join(' · '), t('Open day review', '查看昨日回顾'), () => this.show(yesterday))
     }
@@ -1141,9 +1142,8 @@ export class PlannerView extends ItemView implements HoverParent {
 
   private renderTimeline(page: HTMLElement, state: Plan, day: string, today: string, now: number) {
     const { settings } = state
-    const accounted = recordsOn(state, day)
-    const records = this.shortGaps ? recordsOn(state, day, false) : accounted
-    const sum = totals(accounted)
+    const records = recordsOn(state, day)
+    const sum = totals(records)
     const panel = page.createEl('section', { cls: 'op-panel op-timeline', attr: { 'aria-label': t('Timeline', '时间线') } })
     const heading = panel.createDiv({ cls: 'op-timeline-heading' })
     heading.createEl('h2', { text: t('Timeline', '时间线') })
@@ -1175,13 +1175,8 @@ export class PlannerView extends ItemView implements HoverParent {
     if (goal) {
       entry('op-legend-goal', t('Daily focus goal', '每日专注目标'), minutesText(goal), sum.focus >= goal ? t('· reached', '· 已达成') : day === today ? '· ' + minutesText(goal - sum.focus) + t(' left', ' 剩余') : undefined)
     }
-    const revealRow = (start: number, recordId?: string) => {
-      this.shortGaps = true
-      this.render()
-      return this.contentEl.querySelector<HTMLElement>(`[data-op-focus="${recordId ? CSS.escape('record-' + recordId) : 'gap-' + start}"]`)?.closest<HTMLElement>('.op-record') ?? null
-    }
     const curve = day === today || records.length
-      ? renderFocusCurve(panel.createDiv(), state, day, accounted, goal, best?.day ?? null, day === today ? now : null, revealRow)
+      ? renderFocusCurve(panel.createDiv(), state, day, records, goal, best?.day ?? null, day === today ? now : null)
       : undefined
     if (curve) this.resizeCurve = () => curve.refresh(day === today ? Date.now() : null)
     if (!records.length && !sleep && day <= today && !(day === today && state.timer)) panel.createDiv({ cls: 'op-hint', text: t('No records for this day.', '当天无记录。') })
@@ -1195,16 +1190,10 @@ export class PlannerView extends ItemView implements HoverParent {
       if (!details || list.win.getSelection()?.isCollapsed === false) return
       details.querySelector('summary')?.click()
     })
-    const shortManual = (r: TimeRecord) => r.planned === null && r.end - r.start < MINUTE
-    const hasShortManual = records.some(r => shortManual(r.source))
     const appendEditor = (key: string) => {
       if (this.editor?.key === key) list.createEl('li').append(this.editor.element)
     }
     const linkRecord = (record: DailyRecord) => {
-      if (!this.shortGaps && shortManual(record.source)) {
-        curve?.linkRow(record, null, recordTitle(record.source), record.id)
-        return
-      }
       const row = this.renderRecord(list, state, record, day, locked)
       const title = row.querySelector<HTMLElement>('.op-record-title')!
       curve?.linkRow(record, row, title.dataset.curveLabel ?? title.textContent ?? '')
@@ -1222,7 +1211,7 @@ export class PlannerView extends ItemView implements HoverParent {
         button.dataset.opFocus = 'sleep-' + day
       }
     }
-    const allGaps = dayGaps(state, day, !this.shortGaps, MINUTE)
+    const allGaps = dayGaps(state, day)
     const byStart = new Map(records.map(r => [r.source.start, r.source]))
     const byEnd = new Map(records.map(r => [r.source.end, r.source]))
     if (sleep) byEnd.set(sleep.end, sleep)
@@ -1230,25 +1219,11 @@ export class PlannerView extends ItemView implements HoverParent {
     const rows = [...records.map(record => ({ record, start: record.start })), ...allGaps.map(gap => ({ gap, start: gap.start }))].sort((a, b) => a.start - b.start)
     for (const row of rows) {
       if ('gap' in row) {
-        if (!this.shortGaps && row.gap.short) {
-          curve?.linkRow(row.gap, null, t('Unrecorded · short gap', '未记录 · 短空档'))
-          continue
-        }
         const gapRow = this.renderGap(list, state, row.gap, byEnd.get(row.gap.start), byStart.get(row.gap.end), day, locked)
         curve?.linkRow(row.gap, gapRow, unrecorded)
         appendEditor('gap-' + row.start)
       } else if (row.record.id !== sleep?.id && row.record.end > row.record.start) linkRecord(row.record)
     }
-    const hasMerged = accounted.some(r => r.start < r.source.start || r.end > r.source.end)
-    const shortInside = hasMerged || allGaps.some(gap => gap.short)
-    const toggleRow = list.createEl('li')
-    const label = hasShortManual
-      ? (this.shortGaps ? t('Hide short manual entries and gaps', '隐藏短补录和空档') : t('Show short manual entries and gaps', '显示短补录和空档'))
-      : (this.shortGaps ? t('Hide short gaps', '隐藏短空档') : t('Show short gaps', '显示短空档'))
-    const toggle = textButton(toggleRow, label, () => { this.shortGaps = !this.shortGaps; this.render() })
-    toggle.setAttribute('aria-pressed', String(this.shortGaps))
-    toggle.dataset.opFocus = 'short-gaps'
-    toggleRow.hidden = !shortInside && !hasShortManual
     if (day <= today && !locked) {
       const slot = list.createEl('li', { cls: 'op-add-record-slot' })
       if (this.editor?.key === 'new') slot.append(this.editor.element)
@@ -1349,7 +1324,7 @@ export class PlannerView extends ItemView implements HoverParent {
     const duration = meta.createSpan({ cls: 'op-record-length', text: intervalText(record.start, record.end) })
     for (const side of ['start', 'end'] as const) {
       if (side === 'end') range.appendText('–')
-      const edge = range.createSpan({ text: dayClock(record[side], day, settings) })
+      const edge = range.createSpan({ text: dayClock(record[side], day, settings, record.end - record.start < MINUTE) })
       if (locked) continue
       if (record[side] !== record.source[side]) {
         if (side === 'start' ? record.start < record.source.start : record.end > record.source.end) {
@@ -1359,6 +1334,7 @@ export class PlannerView extends ItemView implements HoverParent {
       }
       edge.addClass('op-scrub')
       edge.title = t('Drag up or down to adjust time', '上下拖动以调整时间')
+      const minimumLength = Math.min(MINUTE, record.source.end - record.source.start)
       let drag: { y: number; value: number } | undefined
       let scrubbed = false
       edge.onclick = event => { if (scrubbed) event.stopPropagation() }
@@ -1372,9 +1348,14 @@ export class PlannerView extends ItemView implements HoverParent {
         const offset = Math.round((event.clientY - drag.y) / 6) * MINUTE
         if (offset) scrubbed = true
         const value = record[side] + offset
-        drag.value = side === 'start' ? Math.min(value, record.end - MINUTE) : Math.max(record.start + MINUTE, Math.min(value, floorMinute(Date.now())))
-        edge.setText(dayClock(drag.value, day, settings))
-        duration.setText(intervalText(side === 'start' ? drag.value : record.start, side === 'end' ? drag.value : record.end))
+        const next = side === 'start' ? Math.min(value, record.source.end - minimumLength)
+          : Math.max(record.source.start + minimumLength, Math.min(value, Math.max(record.source.end, floorMinute(Date.now()))))
+        if (next === drag.value) return
+        drag.value = next
+        const start = side === 'start' ? next : record.start
+        const end = side === 'end' ? next : record.end
+        edge.setText(dayClock(next, day, settings, end - start < MINUTE))
+        duration.setText(intervalText(start, end))
       }
       edge.onpointercancel = () => { drag = undefined; this.render() }
       edge.onpointerup = async () => {
@@ -1394,9 +1375,9 @@ export class PlannerView extends ItemView implements HoverParent {
     return row
   }
 
-  private async mergeGap(adjacent: TimeRecord, side: MergeSide, gap: GapRange) {
+  private async mergeGap(adjacent: TimeRecord, side: MergeSide, gap: GapRange, day: string) {
     const range = mergedRange(adjacent, side, gap)
-    return range && this.plugin.act({ type: 'edit-record', id: adjacent.id, expected: adjacent, record: { ...adjacent, ...range } })
+    return range && this.plugin.act({ type: 'edit-record', id: adjacent.id, expected: adjacent, record: { ...adjacent, ...range }, gap: { day, ...gap } })
   }
 
   private renderGap(list: HTMLElement, state: Plan, gap: GapRange, previous: TimeRecord | undefined, next: TimeRecord | undefined, day: string, locked: boolean) {
@@ -1404,7 +1385,7 @@ export class PlannerView extends ItemView implements HoverParent {
     const row = list.createEl('li', { cls: 'op-record op-record-gap' })
     row.dataset.opFocus = 'timeline-gap-' + gap.start
     const meta = row.createSpan({ cls: 'op-record-meta' })
-    const range = dayClock(gap.start, day, settings) + '–' + dayClock(gap.end, day, settings)
+    const range = intervalRange(gap.start, gap.end, day, settings)
     meta.createSpan({ cls: 'op-record-time', text: range })
     meta.createSpan({ cls: 'op-record-length', text: intervalText(gap.start, gap.end) })
     drawIcon(row.createSpan({ cls: 'op-record-icon', attr: { 'aria-hidden': 'true' } }), ...GAP_ICONS)
@@ -1414,7 +1395,7 @@ export class PlannerView extends ItemView implements HoverParent {
     for (const side of ['previous', 'next'] as const) {
       const adjacent = side === 'previous' ? previous : next
       const button = iconButton(actions, side === 'previous' ? 'arrow-up' : 'arrow-down', mergeLabel(side, adjacent), () => inFlight(button, async () => {
-        if (!adjacent || !await this.mergeGap(adjacent, side, gap)) return
+        if (!adjacent || !await this.mergeGap(adjacent, side, gap, day)) return
         const control = this.contentEl.querySelector<HTMLElement>('[data-op-focus="record-' + CSS.escape(adjacent.id) + '"]')
         if (control) this.showMergeResult(control)
       }))
