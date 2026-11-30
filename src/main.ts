@@ -38,7 +38,7 @@ export default class OpenPomodoro extends Plugin {
   }
 
   private readonly persistence = new DeviceTimerStorage(
-    () => this.app.loadLocalStorage('open-pomodoro:device-timer'),
+    (): unknown => this.app.loadLocalStorage('open-pomodoro:device-timer'),
     value => this.app.saveLocalStorage('open-pomodoro:device-timer', value),
     value => this.saveData(value),
   )
@@ -109,7 +109,7 @@ export default class OpenPomodoro extends Plugin {
     if (!this.store) return
     try {
       await this.store.reload(async () => {
-        const raw = await this.loadData()
+        const raw: unknown = await this.loadData()
         if (raw == null) throw new Error('OpenPomodoro could not reload data.json. Your current plan is still open.')
         return this.persistence.load(raw)
       })

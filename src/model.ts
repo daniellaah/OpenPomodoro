@@ -323,7 +323,7 @@ export function emptyPlan(): Plan {
   return { version: 7, days: {}, goalHoursByDay: {}, stops: {}, defaults: {}, later: [], tasks: [], records: [], timer: null, settings: { ...DEFAULT_SETTINGS, moduleFolders: [] } }
 }
 
-function isObject(value: unknown): value is Record<string, unknown> {
+export function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
@@ -338,6 +338,11 @@ export function isDay(value: unknown): value is string {
   if (typeof value !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(value)) return false
   const time = Date.parse(value)
   return Number.isFinite(time) && iso(time) === value
+}
+
+function isLaterNote(value: unknown): value is LaterNote {
+  return isObject(value) && isText(value.id) && isText(value.text)
+    && (value.state === 'open' || value.state === 'done' || value.state === 'dropped')
 }
 
 function isTask(value: unknown): value is Task {
@@ -373,7 +378,7 @@ function isRecord(value: unknown): value is TimeRecord {
     && (value.planned === null || isWhole(value.planned, 1, 1440))
 }
 
-function isTimer(value: unknown): value is Timer {
+export function isTimer(value: unknown): value is Timer {
   if (!isObject(value) || (value.planDay !== undefined && !isDay(value.planDay)) || !isText(value.id) || !isTime(value.startedAt) || !isWhole(value.planned, 1, 1440)) return false
   if (value.kind === 'break') return true
   return value.kind === 'focus' && (value.activityName === undefined || (isText(value.activityName) && value.activityName.length <= NOTES_LIMIT))
@@ -382,7 +387,10 @@ function isTimer(value: unknown): value is Timer {
 
 export function readSettings(value: unknown): Settings {
   const saved = isObject(value) ? value : {}
-  const whole = (name: keyof Settings, low: number, high: number) => isWhole(saved[name], low, high) ? saved[name] as number : DEFAULT_SETTINGS[name] as number
+  const whole = (name: 'dayStartHour' | 'longBreakEvery' | 'goalHours', low: number, high: number) => {
+    const value = saved[name]
+    return isWhole(value, low, high) ? value : DEFAULT_SETTINGS[name]
+  }
   const dayStartHour = whole('dayStartHour', 0, 12)
   return {
     moduleFolders: Array.isArray(saved.moduleFolders) ? [...new Set(saved.moduleFolders.filter(isText))] : [],
@@ -520,8 +528,7 @@ function readSnapshot(value: unknown): Plan {
   // Versions 4–6 automatically copied ordinary saves into routines. Only an explicit save creates a default.
   const defaults = value.version === 7 ? value.defaults : {}
   if (!plans(value.days) || !plans(defaults) || (value.version < 7 && !plans(value.routines)) || (value.version === 4 && (!Array.isArray(value.closed) || !value.closed.every(isDay)))
-    || !Array.isArray(value.later) || !value.later.every(note => isObject(note) && isText(note.id) && isText(note.text)
-      && ['open', 'done', 'dropped'].includes(String(note.state)))) throw new Error(UNREADABLE)
+    || !Array.isArray(value.later) || !value.later.every(isLaterNote)) throw new Error(UNREADABLE)
   const goals = value.goalHoursByDay === undefined ? {} : value.goalHoursByDay
   if (!isObject(goals) || !Object.entries(goals).every(([day, hours]) => isDay(day) && isWhole(hours, 0, 24))) throw new Error(UNREADABLE)
   const stops = value.stops ?? {}
@@ -674,15 +681,34 @@ export function focusByTask(records: TimeRecord[]): Map<string, { time: number; 
 }
 
 /** Stretches of at least `least` between a day's records that nothing accounts for. `until` closes the last one. */
-export function gaps(records: Pick<TimeRecord, 'start' | 'end'>[], until: number | null, least = SHORT_GAP_MS): { start: number; end: number }[] {
+export function gaps(records: Pick<TimeRecord, 'start' | 'end'>[], until: number | null, least = SHORT_GAP_MS, since: number | null = null): { start: number; end: number }[] {
   const found: { start: number; end: number }[] = []
-  let cursor: number | null = null
+  let cursor = since
   for (const record of records) {
     if (cursor !== null && record.start - cursor >= least) found.push({ start: cursor, end: record.start })
     cursor = Math.max(cursor ?? 0, record.end)
   }
   if (cursor !== null && until !== null && until - cursor >= least) found.push({ start: cursor, end: until })
   return found
+}
+
+/** Suggest up to half an hour of free time on the selected plan's timeline. */
+export function suggestRecordRange(state: Plan, day: string, now: number) {
+  const today = day === activePlanDay(state, now)
+  const midnightStart = midnight(day, state.settings)
+  const since = Math.max(midnightStart, dayDeadline(state, shiftDay(day, -1)) ?? midnightStart)
+  const limit = Math.min(state.timer?.startedAt ?? now, today ? now : midnight(shiftDay(day, 1), state.settings))
+  // Records occupy both sides of midnight even though each is listed on only one plan.
+  const occupied = state.records.filter(r => isTimelineRecord(r) && r.end > since && r.start < limit)
+  const duration = 30 * MINUTE
+  const fallback = today ? floorMinute(limit) - duration : midnightStart + 5 * HOUR
+  const start = occupied.length ? occupied.reduce((latest, r) => Math.max(latest, r.end), since) : Math.max(since, fallback)
+  if (!today && limit - start < MINUTE) {
+    const lastGap = gaps(occupied.sort((a, b) => a.start - b.start), limit, MINUTE, since).at(-1)
+    if (!lastGap) return null
+    return { start: lastGap.start, end: Math.min(lastGap.end, lastGap.start + duration) }
+  }
+  return { start, end: Math.max(start, Math.min(limit, start + duration)) }
 }
 
 /** A gap requires two confirmed boundaries in the same plan. */
@@ -831,8 +857,10 @@ function recordRange(state: Plan, value: RecordInput, known: TimeRecord | undefi
   const neighbors = state.records.filter(r => r !== known && isTimelineRecord(r))
   const precise = gap || (known && (known.start % MINUTE !== 0 || known.end % MINUTE !== 0))
   // Gap fills and drags already carry exact neighbor endpoints. Typed times have minute precision.
-  const from = precise || neighbors.some(r => r.end === value.start) ? value.start : floorMinute(value.start)
-  const to = precise || neighbors.some(r => r.start === value.end) || value.end === state.timer?.startedAt ? value.end : floorMinute(value.end)
+  // A record continued from an exact endpoint can reach a full minute between minute ticks.
+  const handoff = neighbors.some(r => r.end === value.start)
+  const from = precise || handoff ? value.start : floorMinute(value.start)
+  const to = precise || handoff || neighbors.some(r => r.start === value.end) || value.end === state.timer?.startedAt ? value.end : floorMinute(value.end)
   if (!isTime(from) || !isTime(to) || to <= from) throw new Error('The end time must be after the start time.')
   let start = from, end = to
   for (const other of neighbors) {

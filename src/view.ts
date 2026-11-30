@@ -10,7 +10,7 @@ import tomatoArtwork from './tomato.svg'
 import { renderFocusCurve } from './focus-curve.ts'
 import { addSleep, confirm, openPlanPicker, renderRecordForm } from './modals.ts'
 import {
-  accountedSpans, availableFocusMinutes, BREAK_OPTIONS, EARLY_FINISH_MS, MINUTE, bestDay, midnight, dayLocked, floorMinute, dayDeadline, dayGaps, phase,
+  accountedSpans, availableFocusMinutes, BREAK_OPTIONS, EARLY_FINISH_MS, MINUTE, bestDay, suggestRecordRange, dayLocked, floorMinute, dayDeadline, dayGaps, phase,
   categoryName, planModuleKey, otherTaskPrefix, TITLE_LIMIT, focusTypePrefix, isManualRecord, namedFocusLabel, recordsOn, shiftDay, sleepOn, specificTask, dailyPlan, planBasis, planProgress, suggestedModule, moduleStats, targetMet, totals, wallClock, activePlanDay,
   type LaterNote, type TimeRecord, type DailyRecord, type Plan, type RecordKind, type RecordLink, type Task,
 } from './model.ts'
@@ -217,7 +217,12 @@ export class PlannerView extends ItemView implements HoverParent {
     const now = Date.now()
     const day = this.day ?? activePlanDay(state, now)
     if (dayLocked(state, day, now)) { new Notice(t('This plan day is locked.', '当天计划已截止，记录已锁定。')); return }
-    this.openRecordEditor(state, draft ?? this.suggestRecord(state, day, now), draft ? 'gap-' + draft.start : 'new', undefined, trigger)
+    const range = draft ?? suggestRecordRange(state, day, now)
+    if (!range) {
+      new Notice(t('This day has no free minute for a new record.', '当天没有可供补录的完整一分钟。'))
+      return
+    }
+    this.openRecordEditor(state, { ...range, kind: draft?.kind ?? 'focus' }, draft ? 'gap-' + draft.start : 'new', undefined, trigger)
   }
 
   private showMergeResult(control: HTMLElement) {
@@ -287,19 +292,6 @@ export class PlannerView extends ItemView implements HoverParent {
   private timelineControlAt(time: number) {
     const controls = this.contentEl.querySelectorAll<HTMLElement>('[data-op-start]')
     return Array.from(controls).reverse().find(control => Number(control.dataset.opStart) <= time) ?? controls[0]
-  }
-
-  /** Where a new record most likely belongs: right after the day's last one, half an hour long. */
-  private suggestRecord(state: Plan, day: string, now: number) {
-    const { settings } = state
-    const records = recordsOn(state, day)
-    const today = day === activePlanDay(state, now)
-    const limit = today ? floorMinute(state.timer ? state.timer.startedAt : now) : midnight(shiftDay(day, 1), settings)
-    const last = records.length ? records[records.length - 1].end : null
-    let start = last !== null && last < limit ? last : today ? limit - 30 * MINUTE : midnight(day, settings) + 5 * 60 * MINUTE
-    start = Math.max(start, midnight(day, settings))
-    const end = Math.max(start + MINUTE, Math.min(limit, start + 30 * MINUTE))
-    return { start, end, kind: 'focus' as const }
   }
 
   /** Start a focus on the chosen task, or ask what it is for when there is none. */
