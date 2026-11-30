@@ -124,8 +124,6 @@ test('a focus is given up before 15 minutes and stopped after, and its break sta
   assert.equal(phase(state, start + minute).name, 'focus')
   assert.throws(() => reduce(state, { type: 'stop-focus', id: 'f1', breakId: 'b1' }, start + 14 * minute), /15 minutes/)
   assert.throws(() => reduce(state, { type: 'discard-focus', id: 'f1' }, start + 15 * minute), /Record 15 min & rest/)
-  const offsetStart = start + 1_000
-  assert.throws(() => reduce(focus(plan(), offsetStart), { type: 'discard-focus', id: 'f1' }, offsetStart + 16 * minute - 1), /Record 15 min & rest/)
   assert.equal(reduce(state, { type: 'discard-focus', id: 'older' }, start + minute), state)
   const dropped = reduce(state, { type: 'discard-focus', id: 'f1' }, start + minute)
   assert.equal(dropped.timer, null)
@@ -138,6 +136,23 @@ test('a focus is given up before 15 minutes and stopped after, and its break sta
   assert.deepEqual(stopped.timer, { planDay: day, kind: 'break', id: 'b1', startedAt: start + 16 * minute + 40_000, planned: 5 })
   assert.equal(stopped.tasks[0].completedAt, null)
   assert.throws(() => focus(state, start + minute, 'f2'), /current focus/)
+})
+
+test('early and overtime finishes keep exact timestamps and count elapsed focus', () => {
+  const from = start + 30_000
+  const state = focus(plan(), from)
+  for (const [type, minutes] of [['stop-focus', 15], ['add-overtime', 25]] as const) {
+    const elapsed = minutes * minute + 40_000
+    const end = from + elapsed
+    const saved = reduce(state, { type, id: 'f1', breakId: 'b1' }, end)
+    const [record] = saved.records
+    assert.deepEqual([record.start, record.end], [from, end])
+    assert.equal(totals(saved.records).focus, elapsed)
+    assert.equal(saved.timer?.startedAt, end)
+    assert.throws(() => reduce(state, { type: 'discard-focus', id: 'f1' }, end), {
+      message: `This focus is long enough to count. Choose “Record ${minutes} min & rest”.`,
+    })
+  }
 })
 
 test('a pomodoro left to run out waits in overtime until its extra time is added or its break taken', () => {

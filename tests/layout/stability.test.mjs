@@ -91,9 +91,9 @@ async function waitForEditor(page) {
   })
 }
 
-test('Daily Plan keeps its layout across timer states', async t => {
-  const { page, vault } = await openTestVault(t)
-  for (const [index, language] of ['en', 'zh'].entries()) {
+for (const [index, language] of ['en', 'zh'].entries()) {
+  test('Daily Plan keeps its layout across timer states · ' + language, async t => {
+    const { page, vault } = await openTestVault(t)
     await openPlanner(page, vault, language, now)
     for (const width of widths) {
       await t.test(language + ' at ' + width + 'px', async () => {
@@ -131,25 +131,43 @@ test('Daily Plan keeps its layout across timer states', async t => {
         }
       })
     }
-  }
-})
+  })
+}
 
-test('the focus button updates at the recording threshold and during overtime', async t => {
+test('the focus button shows whole elapsed minutes in the saved record before and after the bell', async t => {
   const { page, vault } = await openTestVault(t)
-  await openPlanner(page, vault, 'en', now)
+  const at = clock => Date.parse(day + 'T' + clock + 'Z')
+  await openPlanner(page, vault, 'en', at('09:15:29.999'))
   const state = fixture('focus')
-  state.timer.startedAt = now - 15 * MINUTE + 1000
+  state.records = []
+  state.timer.startedAt = at('09:00:30')
   state.timer.planned = 25
   const initial = await page.evaluate(measure, state)
   assert.equal(initial.firstAction, 'Discard')
-  for (const elapsed of [15 * MINUTE, 16 * MINUTE - 1, 16 * MINUTE, 25 * MINUTE, 26 * MINUTE - 1, 26 * MINUTE]) {
-    const label = await page.evaluate(time => {
-      window.plannerTestTime = time
-      app.plugins.plugins['open-pomodoro'].tick()
-      return document.querySelector('.op-now-actions button').textContent
-    }, state.timer.startedAt + elapsed)
-    assert.equal(label, `Record ${Math.floor(elapsed / MINUTE)} min & rest`)
+  const labelAt = clock => page.evaluate(time => {
+    window.plannerTestTime = time
+    app.plugins.plugins['open-pomodoro'].tick()
+    return document.querySelector('.op-now-actions button').textContent
+  }, at(clock))
+  async function finishAndCheckRecord(finish) {
+    const label = await labelAt(finish)
+    await page.click('.op-now-actions button')
+    const duration = await page.waitForSelector('[data-op-focus="timeline-record-focus"] .op-record-length')
+    const record = await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.records.find(r => r.id === 'focus'))
+    assert.deepEqual([record.start, record.end], [state.timer.startedAt, at(finish)])
+    const minutes = Math.floor((record.end - record.start) / MINUTE)
+    assert.equal(label, `Record ${minutes} min & rest`)
+    // Both finishes cross one more wall-clock minute than the number of whole minutes elapsed.
+    assert.equal(await duration.evaluate(el => el.textContent), (minutes + 1) + 'm')
   }
+  assert.equal(await labelAt('09:15:30'), 'Record 15 min & rest')
+  await finishAndCheckRecord('09:16:10')
+
+  await page.evaluate(measure, state)
+  assert.equal(await labelAt('09:25:30'), 'Record 25 min & rest')
+  assert.equal(await labelAt('09:26:29.999'), 'Record 25 min & rest')
+  assert.equal(await labelAt('09:26:30'), 'Record 26 min & rest')
+  await finishAndCheckRecord('09:27:10')
 })
 
 test('overtime commands keep the full focus and the menu can record just the planned time', async t => {
@@ -772,11 +790,14 @@ test('timeline durations stay on one line at a stable size and wash-up fills the
     await page.type('.op-form textarea.op-form-wide', 'AM')
     if (language === 'zh') {
       await page.evaluate(async () => { await window.app.vault.create('Notes.md', '') })
-      await page.click('.op-add-record-link')
-      await page.click('.op-path-result[data-path="Notes.md"]')
-      await page.click('.op-add-record-link')
-      await page.type('.prompt-input', 'https://example.org/notes')
-      await page.click('.op-path-actions button')
+      const addLink = page.locator('.op-add-record-link')
+      await addLink.click()
+      await page.locator('.op-path-result[data-path="Notes.md"]').click()
+      await page.waitForSelector('.op-path-picker', { hidden: true })
+      await page.waitForSelector('.op-record-link-chip [title="Notes.md"]')
+      await addLink.click()
+      await page.locator('.op-path-picker .prompt-input').fill('https://example.org/notes')
+      await page.locator('.op-path-actions button').click()
       assert.equal(await page.$$eval('.op-record-link-chip', els => els.length), 2)
     }
     await waitForEditor(page)
