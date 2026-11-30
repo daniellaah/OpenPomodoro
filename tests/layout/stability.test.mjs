@@ -1406,6 +1406,12 @@ test('a folder module carries over today’s latest task and lists recent tasks 
   await page.waitForSelector('.op-path-group')
   assert.equal(await page.$eval('.op-path-trail', el => el.textContent), 'Coding')
   assert.deepEqual(await page.$$eval('.op-path-result[data-group="today"]', els => els.map(el => el.dataset.path)), [a])
+  await page.keyboard.press('Escape')
+
+  // Deleting a module folder itself drops it from the card once the folder has left the vault.
+  assert.ok(await page.$('[data-op-focus="select-Reading"]'))
+  await page.evaluate(async () => { await app.vault.delete(app.vault.getFolderByPath('Reading'), true) })
+  await page.waitForSelector('[data-op-focus="select-Reading"]', { hidden: true })
 })
 
 test('the timer offers only saved tasks and starts the selected Other by ID', async t => {
