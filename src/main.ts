@@ -1,6 +1,6 @@
 import { CATEGORIES } from './catalog.ts'
 import { errorText, t } from './locale.ts'
-import { Notice, Plugin, type TAbstractFile, TFolder } from 'obsidian'
+import { debounce, Notice, Plugin, type TAbstractFile, TFolder } from 'obsidian'
 import { DeviceTimerStorage } from './device-timer.ts'
 import { PlanStore } from './store.ts'
 import { dailyPlan, dayDeadline, availableFocusMinutes, planBasis, advance, phase, activePlanDay, dayLocked, type Plan, type Action } from './model.ts'
@@ -91,10 +91,22 @@ export default class OpenPomodoro extends Plugin {
     const refreshModule = (file: TAbstractFile) => {
       if (file instanceof TFolder && this.store?.state.settings.moduleFolders.includes(file.path)) this.renderViews()
     }
-    this.registerEvent(this.app.vault.on('delete', refreshModule))
+    // A linked task on the card, or a module folder itself, may be renamed or deleted without any stored path
+    // changing. Moving or deleting a folder reports each file inside it, so the redraws are combined into one.
+    const redraw = debounce(() => this.renderViews(), 50, true)
+    this.register(() => redraw.cancel())
+    // The configured folders, not just those still present: a deleted folder has already left the vault.
+    const inModule = (path: string) => (this.store?.state.settings.moduleFolders ?? [])
+      .some(folder => folder === path || folder === '/' || path.startsWith(folder + '/'))
+    this.registerEvent(this.app.vault.on('delete', file => { if (this.store && inModule(file.path)) redraw() }))
     this.registerEvent(this.app.vault.on('create', refreshModule))
     this.registerEvent(this.app.vault.on('rename', (file, from) => {
-      if (this.store) void this.act({ type: 'rename-note', from, to: file.path })
+      const store = this.store
+      if (!store) return
+      const before = store.state
+      void this.act({ type: 'rename-note', from, to: file.path }).then(() => {
+        if (store.state === before && (inModule(file.path) || inModule(from))) redraw()
+      })
     }))
     this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
       if (!this.store || !this.moduleFor(file)) return

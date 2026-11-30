@@ -1311,6 +1311,109 @@ test('Coding task picker browses direct folders and finds nested problems by num
   assert.deepEqual(selected, [file, null])
 })
 
+test('a folder module carries over today’s latest task and lists recent tasks above its folders', async t => {
+  const { page, vault } = await openTestVault(t)
+  await openPlanner(page, vault, 'zh', now)
+  const root = 'Coding'
+  const a = root + '/Problems/A.md', b = root + '/Problems/Arrays/B.md', old = root + '/Old.md'
+  await page.evaluate(async files => {
+    const vault = window.app.vault
+    for (const folder of ['Coding', 'Coding/Problems', 'Coding/Problems/Arrays']) await vault.createFolder(folder)
+    for (const file of files) await vault.create(file, '')
+  }, [a, b, old])
+  const focus = (id, note, start, planDay = day) => ({
+    id, planDay, kind: 'focus', type: null, title: '', taskId: 'Coding', folder: root, note, planned: 25, start, end: start + 25 * MINUTE,
+  })
+  const state = fixture('ready')
+  state.records.push(focus('a1', a, now - 100 * MINUTE), focus('a2', a, now - 60 * MINUTE),
+    focus('old', old, now - 26 * 60 * MINUTE, '2026-11-27'))
+  await page.evaluate(measure, state)
+  await page.click('[data-op-focus="select-Coding"]')
+  const button = '[data-op-focus="now-task"]'
+  const label = () => page.$eval(button, el => [el.querySelector('.op-link-carried')?.textContent ?? '', el.textContent])
+  assert.deepEqual(await label(), ['沿用', '沿用A'])
+
+  // Recent tasks come first under readable headings, and the arrows move across groups.
+  await page.click(button)
+  await page.waitForSelector('.op-path-group')
+  assert.deepEqual(await page.$$eval('.op-path-picker .prompt-results > *', els => els.map(el =>
+    el.classList.contains('op-path-group') ? [el.getAttribute('role'), el.textContent] : [el.dataset.group, el.dataset.path])), [
+    ['heading', '今天'], ['today', a], ['heading', '最近 7 天'], ['earlier', old], ['heading', '全部'], ['browse', root + '/Problems'], ['browse', old],
+  ])
+  assert.equal(await page.$eval(`.op-path-result[data-group="today"]`, el =>
+    document.getElementById(el.getAttribute('aria-describedby'))?.textContent + ' | ' + el.querySelector('.op-path-context').textContent), '今天 | Problems · 2 个番茄 · 50分')
+  await page.keyboard.press('ArrowDown')
+  assert.equal(await page.$eval('.suggestion-item.is-selected', el => el.dataset.path), old)
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('.op-path-picker', { hidden: true })
+  assert.deepEqual(await label(), ['', 'Old'])
+
+  // Typing hides the groups.
+  await page.click(button)
+  await page.waitForSelector('.op-path-group')
+  await page.type('.prompt-input', 'A')
+  await page.waitForFunction(() => !document.querySelector('.op-path-group'))
+  assert.equal(await page.$('.op-path-result[data-group]'), null)
+  await page.$eval('.prompt-input', el => { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })) })
+
+  // Unlinking holds until the focus starts.
+  await page.click('.op-path-actions button')
+  await page.waitForSelector('.op-path-picker', { hidden: true })
+  assert.deepEqual(await label(), ['', '关联任务'])
+
+  // The picker reopens in the folder it was left in, still showing today’s tasks.
+  await page.click(button)
+  await page.click(`.op-path-result[data-path="${root}/Problems"]`)
+  await page.waitForSelector(`.op-path-result[data-path="${root}/Problems/Arrays"]`)
+  await page.click(`.op-path-result[data-path="${root}/Problems/Arrays"]`)
+  await page.waitForSelector(`.op-path-result[data-path="${b}"]:not([data-group])`)
+  await page.click(`.op-path-result[data-path="${b}"]:not([data-group])`)
+  await page.waitForSelector('.op-path-picker', { hidden: true })
+  await page.click('.op-now-actions .op-solid')
+  await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.timer?.kind === 'focus')
+  assert.equal(await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.timer.note), b)
+
+  // Giving that focus up leaves no record, yet the card carries over B rather than the earlier A.
+  await page.click('.op-now-actions [data-op-focus="now-other"]')
+  await page.waitForSelector('.modal .mod-warning')
+  await page.click('.modal .mod-warning')
+  await page.waitForFunction(() => !app.plugins.plugins['open-pomodoro'].store.state.timer)
+  await page.click('[data-op-focus="select-Coding"]')
+  assert.deepEqual(await label(), ['沿用', '沿用B'])
+  const rename = (from, to) => page.evaluate(async (from, to) => {
+    await app.fileManager.renameFile(app.vault.getAbstractFileByPath(from), to)
+  }, from, to)
+  const renamed = root + '/Problems/Arrays/B2.md'
+  await rename(b, renamed)
+  await page.waitForFunction(selector => document.querySelector(selector)?.textContent === '沿用B2', { polling: 50 }, button)
+  await rename(renamed, b)
+  await page.waitForFunction(selector => document.querySelector(selector)?.textContent === '沿用B', { polling: 50 }, button)
+
+  state.records.push(focus('b1', b, now - 30 * MINUTE))
+  await page.evaluate(measure, state)
+  await page.click('[data-op-focus="select-Coding"]')
+  assert.deepEqual(await label(), ['沿用', '沿用B'])
+  await page.click(button)
+  await page.waitForSelector('.op-path-group')
+  assert.equal(await page.$eval('.op-path-trail', el => el.textContent), 'CodingProblemsArrays')
+  assert.deepEqual(await page.$$eval('.op-path-result[data-group="today"]', els => els.map(el => el.dataset.path)), [b, a])
+  await page.keyboard.press('Escape')
+
+  // A deleted folder or task falls back to the module root and is no longer offered.
+  await page.evaluate(async folder => { await app.vault.delete(app.vault.getFolderByPath(folder), true) }, root + '/Problems/Arrays')
+  await page.waitForFunction(selector => document.querySelector(selector)?.textContent === '关联任务', { polling: 50 }, button)
+  await page.click(button)
+  await page.waitForSelector('.op-path-group')
+  assert.equal(await page.$eval('.op-path-trail', el => el.textContent), 'Coding')
+  assert.deepEqual(await page.$$eval('.op-path-result[data-group="today"]', els => els.map(el => el.dataset.path)), [a])
+  await page.keyboard.press('Escape')
+
+  // Deleting a module folder itself drops it from the card once the folder has left the vault.
+  assert.ok(await page.$('[data-op-focus="select-Reading"]'))
+  await page.evaluate(async () => { await app.vault.delete(app.vault.getFolderByPath('Reading'), true) })
+  await page.waitForSelector('[data-op-focus="select-Reading"]', { hidden: true })
+})
+
 test('the timer offers only saved tasks and starts the selected Other by ID', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'zh', now)
