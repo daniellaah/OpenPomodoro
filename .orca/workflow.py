@@ -15,7 +15,7 @@ AGENTS = Path.home() / "Library/LaunchAgents"
 DOMAIN = f"gui/{os.getuid()}"
 PREFIX = "dev.openpomodoro.orca."
 ROLES = ["discovery", "triage", "build", "review"]
-FILES = ["driver.py", "transcript.py", "selection.py", "workflow.py", "README.md"]
+FILES = ["start_window.py", "driver.py", "transcript.py", "selection.py", "workflow.py", "README.md"]
 
 
 def sh(*cmd, check=True, quiet=False):

@@ -1,6 +1,6 @@
 # OpenPomodoro 项目工作流
 
-在 GitHub 给 issue 加 `agent-ready` 后，Codex 在独立的 Orca 工作区开发、运行完整测试，并通过 `orca/issue-N` 分支开 PR。Claude Code 独立审查新提交，在 PR 评论中注明被审查的 SHA。维护者查看最新审查与 CI 并合并。移除授权标签会停止下一轮派工；暂时搁置任务可加 `orca-blocked`。
+在 Orca 的 **OpenPomodoro 项目群** 里向项目经理提交想法。产品经理完善需求，开发建单，审查审核 issue，项目经理核准并添加 `agent-ready` 后，Codex 在独立的 Orca 工作区开发、运行完整测试，并通过 `orca/issue-N` 分支开 PR。Claude Code 独立审查新提交，在 PR 评论中注明被审查的 SHA。项目经理核对最新提交的审查、测试和 CI 后合并项目群接手的 PR。移除授权标签会停止下一轮派工；暂时搁置任务可加 `orca-blocked`。
 
 | 角色 | 调度 | 交付 |
 | --- | --- | --- |
@@ -9,7 +9,16 @@
 | Codex 开发 | 每 2 分钟检查队列 | 根据维护者 daniellaah 的打标记录接单，提交前运行 `npm test`，开 PR 或返工 |
 | Claude Code 审查 | 每 2 分钟检查新 SHA | 对照原始 issue、diff、测试和 CI 给出 PASS、REWORK 或 BLOCKED |
 
-每次变更从属于一项 issue。已完成审查的 SHA 会去重，新提交会重审。两轮返工仍需修改时标为 BLOCKED。所有发布步骤由本地控制程序执行，审查模型的输入是 GitHub 资料，模型没有 shell、网络或写入工具。各角色使用本机登录的账号。工作流不会自动合并、发布版本或部署到日用 Vault。
+每次变更从属于一项 issue。已完成审查的 SHA 会去重，新提交会重审。两轮返工仍需修改时标为 BLOCKED。所有发布步骤由本地控制程序执行，审查模型的输入是 GitHub 资料，模型没有 shell、网络或写入工具。各角色使用本机登录的账号。开发与审查执行器只处理队列。项目经理负责合并，发布和部署到日用 Vault 另行决定。
+
+开发与 PR 审查仅限洛杉矶时间 00:00–07:00 且系统输入空闲至少 15 分钟，或维护者针对某个 issue 明确说「现在跑」。项目经理在确认是维护者本人的指令后，运行 `python3 start_window.py allow-now ISSUE编号`。单工单许可在 60 分钟后到期，仅控制新启动。用 `python3 start_window.py status` 查看当前状态。
+
+## 工单审核与入队
+
+1. 开发把范围及验收条件写进 issue 标题与正文。审查读取该版本并运行 `python3 selection.py issue-key N`（在已安装的执行器目录运行）。输出是标题和正文的 SHA-256 摘要；如内容变更，请重新审核。
+2. 审查用维护者账号发布新评论，首行写 `Orca-Issue-Review: <摘要> PASS` 或 `Orca-Issue-Review: <摘要> REWORK`，后续行写审核理由和具体验收项。在群里将评论链接交给项目经理。
+3. 项目经理核对当前标题、正文和评论后，用维护者账号加 `agent-ready`。执行器要求最新有效审核评论对应当前内容且为 PASS，其时间不得晚于最近一次打标。返工或需求变化时撤下标签，完成复审后重新添加。旧的待办 issue 若只有标签，需要补齐审核后再打标。
+4. 本组的项目经理负责追踪到合并。PR 模板列出独立审查、本机测试、GitHub CI 三项证据；在 PR 正文或后续评论关联记录。三项均须对应当前 head，合并时使用 `gh pr merge … --match-head-commit <已核验的完整 SHA>`，然后复查状态并报告。
 
 ## 在 Orca 查看对话
 

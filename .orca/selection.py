@@ -1,5 +1,6 @@
 """Select an authorized work item. An empty queue returns exit code 1."""
 import argparse
+import hashlib
 import json
 import re
 import subprocess
@@ -17,12 +18,32 @@ def pages(endpoint):
     return [row for page in gh("api", "--paginate", "--slurp", f"repos/{REPO}/{endpoint}") for row in page]
 
 
+def issue_key(issue):
+    content = json.dumps([issue["title"], issue.get("body") or ""], ensure_ascii=False)
+    return hashlib.sha256(content.encode("utf-8")).hexdigest()
+
+
 def authorized(issue):
-    events = pages(f"issues/{issue}/events?per_page=100")
+    number = issue["number"]
+    events = pages(f"issues/{number}/events?per_page=100")
     changes = [e for e in events if e["event"] in ("labeled", "unlabeled")
                and e.get("label", {}).get("name") == "agent-ready"]
-    return bool(changes and changes[-1]["event"] == "labeled"
-                and (changes[-1].get("actor") or {}).get("login") == OWNER)
+    if not changes:
+        return False
+    label = changes[-1]
+    if label["event"] != "labeled" or (label.get("actor") or {}).get("login") != OWNER:
+        return False
+
+    # GitHub returns issue comments in creation order. Review decisions are new comments.
+    expected = "Orca-Issue-Review: " + issue_key(issue) + " PASS"
+    for comment in reversed(pages(f"issues/{number}/comments?per_page=100")):
+        if comment["user"]["login"] != OWNER:
+            continue
+        lines = comment["body"].strip().splitlines()
+        if lines and lines[0].startswith("Orca-Issue-Review:"):
+            return (lines[0] == expected and any(line.strip() for line in lines[1:])
+                    and comment["updated_at"] <= label["created_at"])
+    return False
 
 
 def review_history(pr):
@@ -35,18 +56,20 @@ def review_history(pr):
     return history
 
 
-def select(role):
+def select(role, issues_allowed=None):
     label = "orca-intake" if role == "triage" else "agent-ready"
     issues = pages(f"issues?state=open&labels={label}&sort=created&direction=asc&per_page=100")
     for issue in issues:
         if "pull_request" in issue or any(x["name"] == "orca-blocked" for x in issue["labels"]):
             continue
         number = issue["number"]
+        if issues_allowed is not None and number not in issues_allowed:
+            continue
         if role == "triage":
             if issue["user"]["login"] == OWNER:
                 return {"issue": number}
             continue
-        if not authorized(number):
+        if not authorized(issue):
             continue
         branch = f"orca/issue-{number}"
         prs = pages(f"pulls?state=all&base=main&head={OWNER}:{branch}&per_page=100")
@@ -54,21 +77,29 @@ def select(role):
                    and p["head"]["repo"]["full_name"] == REPO), None)
         if not pr:
             if not prs and role == "build":
-                return {"issue": number, "branch": branch}
+                return {"issue": number, "branch": branch, "issue_key": issue_key(issue)}
             continue
         history = review_history(pr["number"])
         sha = pr["head"]["sha"]
         result = history.get(sha)
         if (role == "review" and result is None) or (role == "build" and result == "REWORK"):
-            return {"issue": number, "branch": branch, "pr": pr["number"], "sha": sha,
+            return {"issue": number, "branch": branch, "issue_key": issue_key(issue),
+                    "pr": pr["number"], "sha": sha,
                     "past_rework": sum(v == "REWORK" for v in history.values())}
     return None
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("role", choices=["build", "review", "triage"])
-    item = select(parser.parse_args().role)
+    parser.add_argument("role", choices=["build", "review", "triage", "issue-key"])
+    parser.add_argument("number", type=int, nargs="?")
+    args = parser.parse_args()
+    if args.role == "issue-key":
+        if not args.number or args.number < 1:
+            parser.error("issue-key requires a positive issue number")
+        print(issue_key(gh("api", f"repos/{REPO}/issues/{args.number}")))
+        raise SystemExit(0)
+    item = select(args.role)
     if item is None:
         raise SystemExit(1)
     print(json.dumps(item))

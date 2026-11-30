@@ -4,7 +4,14 @@
 
 ## Verification
 
-<!-- List the commands or manual checks you ran and their results. Include screenshots for visible changes. -->
+<!-- List commands or manual checks and their results. Include screenshots for visible changes. -->
+
+For Orca-managed PRs, the project manager links all three results for the same head before merging. Later PR comments may supply the links.
+
+- Head SHA:
+- Independent Claude Code review (PASS):
+- Full local `npm test` (unit, build and desktop layout):
+- GitHub CI (Unit tests and build):
 
 ## Upgrade impact
 
