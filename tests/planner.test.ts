@@ -325,6 +325,33 @@ test('short gaps extend existing non-focus rows in the daily view without changi
   assert.deepEqual(totals(records), { focus: 75 * minute, rest: 15 * minute, other: 27 * minute, pomodoros: 3 })
   assert.deepEqual(recordsOn(state, day, false).map(r => [r.start, r.end]), state.records.map(r => [r.start, r.end]))
   assert.deepEqual([records[1].source.start, records[1].source.end], [at('09:27'), at('09:30')])
+  assert.deepEqual(dayGaps(state, day), [
+    { start: at('10:25'), end: at('10:28'), short: true },
+    { start: at('10:53'), end: at('10:58'), short: false },
+  ])
+})
+
+test('partial focus fills leave both confirmed remainders visible after restoring the plan', () => {
+  const first = { id: 'first', kind: 'focus' as const, type: null, title: '', taskId: 'a', planned: 25,
+    start: at('09:00'), end: at('09:25') + 59_900 }
+  const timer = { id: 'next', kind: 'focus' as const, title: '', taskId: 'a', planned: 25, startedAt: at('09:32') }
+  const state = { ...plan(), records: [first], timer }
+  const gap = { day, start: first.end, end: timer.startedAt }
+  const now = at('09:33')
+  const partial = reduce(state, { type: 'add-record', id: 'partial', gap, record: {
+    ...first, start: at('09:26'), end: at('09:31'),
+  } }, now)
+  const restored = readPlan(partial)
+  assert.deepEqual(dayGaps(restored, day), [
+    { start: first.end, end: at('09:26'), short: true },
+    { start: at('09:31'), end: timer.startedAt, short: true },
+  ])
+  const record = { kind: 'other' as const, type: 'meal', title: '', taskId: null, start: first.end, end: at('09:26') }
+  assert.throws(() => reduce(restored, { type: 'add-record', id: 'tiny', record }, now), /at least one minute/)
+  assert.throws(() => reduce(restored, { type: 'add-record', id: 'tiny', record, gap }, now), /gap has changed/)
+  const tiny = reduce(restored, { type: 'add-record', id: 'tiny', record, gap: { day, start: record.start, end: record.end } }, now)
+  assert.equal(recordsOn(tiny, day).find(r => r.id === 'tiny')?.source.end, record.end)
+  assert.deepEqual(dayGaps(tiny, day), [{ start: at('09:31'), end: timer.startedAt, short: true }])
 })
 
 test('short gaps absorb into the outer edge even when the clock crosses 04:00', () => {

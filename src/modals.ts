@@ -1,12 +1,12 @@
 import { errorText, t } from './locale.ts'
 import { type App, Modal, Setting } from 'obsidian'
 import {
-  MINUTE, focusRecordDay, isTimelineRecord, localDateTime, recordDay, parseLocalDateTime, shiftDay, wallClock,
+  MINUTE, floorMinute, focusRecordDay, isTimelineRecord, localDateTime, recordDay, parseLocalDateTime, shiftDay, wallClock,
   type Plan, type RecordInput, type RecordKind, type Settings, type TimeRecord,
 } from './model.ts'
 import { recordFields, type OpenModuleMenu } from './record-fields.ts'
 import { CATEGORIES } from './catalog.ts'
-import { inFlight, intervalText } from './ui.ts'
+import { inFlight, intervalText, textButton } from './ui.ts'
 
 /** Keep the vault's native searchable list and keyboard controls beside the row that opened it. */
 export function openPlanPicker(picker: Modal, anchor?: HTMLElement) {
@@ -227,13 +227,22 @@ export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
   for (const field of ['start', 'end'] as const) {
     const label = field === 'start' ? t('Start time', '开始时间') : t('End time', '结束时间')
     if (field === 'end') timeGrid.createSpan({ cls: 'op-time-arrow', text: '→', attr: { 'aria-hidden': 'true' } })
-    new Setting(timeGrid).setName(label).addText(text => {
+    const setting = new Setting(timeGrid).setName(label).addText(text => {
       fields[field] = text.inputEl
       text.inputEl.type = 'datetime-local'
       text.inputEl.title = t('Time zone · ', '时区 · ') + (settings.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone)
       text.inputEl.setAttribute('aria-label', label)
       text.setValue(times[field]).onChange(value => setTime(field, value))
     })
+    if (field === 'end' && !record && !isGap) {
+      setting.controlEl.addClass('op-end-with-now')
+      const now = textButton(setting.controlEl, 'NOW', () => {
+        end = floorMinute(Date.now())
+        fields.end.value = localDateTime(end, settings)
+        setTime('end', fields.end.value)
+      })
+      now.title = t('Set end time to now', '将结束时间设为现在')
+    }
   }
   for (const key of ['start', 'end', 'length'] as const) {
     const container = fields[key].closest('.setting-item')!
