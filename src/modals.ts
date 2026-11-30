@@ -35,15 +35,19 @@ function recordRange(start: number, end: number, settings: Settings) {
 
 export function describeSettings(root: HTMLElement) {
   for (const row of Array.from(root.querySelectorAll<HTMLElement>('.setting-item'))) {
-    const name = row.querySelector<HTMLElement>('.setting-item-name')
-    const description = row.querySelector<HTMLElement>('.setting-item-description')
-    if (!name) continue
-    name.id ||= crypto.randomUUID()
-    if (description) description.id ||= crypto.randomUUID()
-    for (const input of Array.from(row.querySelectorAll<HTMLElement>('input, select, textarea, [role="switch"]'))) {
-      if (!input.hasAttribute('aria-label')) input.setAttribute('aria-labelledby', name.id)
-      if (description) input.setAttribute('aria-describedby', description.id)
-    }
+    describeSettingRow(row)
+  }
+}
+
+export function describeSettingRow(row: HTMLElement) {
+  const name = row.querySelector<HTMLElement>('.setting-item-name')
+  const description = row.querySelector<HTMLElement>('.setting-item-description')
+  if (!name) return
+  name.id ||= crypto.randomUUID()
+  if (description) description.id ||= crypto.randomUUID()
+  for (const input of Array.from(row.querySelectorAll<HTMLElement>('input, select, textarea, [role="switch"]'))) {
+    if (!input.hasAttribute('aria-label')) input.setAttribute('aria-labelledby', name.id)
+    if (description) input.setAttribute('aria-describedby', description.id)
   }
 }
 
