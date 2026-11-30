@@ -49,6 +49,7 @@ const errors: Record<string, string> = {
   'End the current focus before starting a break.': '请先结束当前专注，再开始休息。',
   'There is no extra focus time to add yet.': '本次专注还未超时。',
   'That overtime is no longer available.': '本次超时已处理。',
+  'OpenPomodoro could not read the timer saved on this device.': '无法读取保存在此设备上的计时器。',
   'OpenPomodoro data could not be read. Keep a copy of data.json before restoring it.': '无法读取计划数据。请先备份 data.json，再恢复可用版本。',
   'OpenPomodoro data contains two entries with the same ID.': '计划数据中有重复的记录标识，请检查备份。',
   'OpenPomodoro could not read data.json. Keep a copy before restoring it.': '无法读取 data.json。请在恢复前保留一份副本。',

@@ -323,7 +323,7 @@ export function emptyPlan(): Plan {
   return { version: 7, days: {}, goalHoursByDay: {}, stops: {}, defaults: {}, later: [], tasks: [], records: [], timer: null, settings: { ...DEFAULT_SETTINGS, moduleFolders: [] } }
 }
 
-function isObject(value: unknown): value is Record<string, unknown> {
+export function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
@@ -338,6 +338,11 @@ export function isDay(value: unknown): value is string {
   if (typeof value !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(value)) return false
   const time = Date.parse(value)
   return Number.isFinite(time) && iso(time) === value
+}
+
+function isLaterNote(value: unknown): value is LaterNote {
+  return isObject(value) && isText(value.id) && isText(value.text)
+    && (value.state === 'open' || value.state === 'done' || value.state === 'dropped')
 }
 
 function isTask(value: unknown): value is Task {
@@ -373,7 +378,7 @@ function isRecord(value: unknown): value is TimeRecord {
     && (value.planned === null || isWhole(value.planned, 1, 1440))
 }
 
-function isTimer(value: unknown): value is Timer {
+export function isTimer(value: unknown): value is Timer {
   if (!isObject(value) || (value.planDay !== undefined && !isDay(value.planDay)) || !isText(value.id) || !isTime(value.startedAt) || !isWhole(value.planned, 1, 1440)) return false
   if (value.kind === 'break') return true
   return value.kind === 'focus' && (value.activityName === undefined || (isText(value.activityName) && value.activityName.length <= NOTES_LIMIT))
@@ -382,7 +387,10 @@ function isTimer(value: unknown): value is Timer {
 
 export function readSettings(value: unknown): Settings {
   const saved = isObject(value) ? value : {}
-  const whole = (name: keyof Settings, low: number, high: number) => isWhole(saved[name], low, high) ? saved[name] as number : DEFAULT_SETTINGS[name] as number
+  const whole = (name: 'dayStartHour' | 'longBreakEvery' | 'goalHours', low: number, high: number) => {
+    const value = saved[name]
+    return isWhole(value, low, high) ? value : DEFAULT_SETTINGS[name]
+  }
   const dayStartHour = whole('dayStartHour', 0, 12)
   return {
     moduleFolders: Array.isArray(saved.moduleFolders) ? [...new Set(saved.moduleFolders.filter(isText))] : [],
@@ -520,8 +528,7 @@ function readSnapshot(value: unknown): Plan {
   // Versions 4–6 automatically copied ordinary saves into routines. Only an explicit save creates a default.
   const defaults = value.version === 7 ? value.defaults : {}
   if (!plans(value.days) || !plans(defaults) || (value.version < 7 && !plans(value.routines)) || (value.version === 4 && (!Array.isArray(value.closed) || !value.closed.every(isDay)))
-    || !Array.isArray(value.later) || !value.later.every(note => isObject(note) && isText(note.id) && isText(note.text)
-      && ['open', 'done', 'dropped'].includes(String(note.state)))) throw new Error(UNREADABLE)
+    || !Array.isArray(value.later) || !value.later.every(isLaterNote)) throw new Error(UNREADABLE)
   const goals = value.goalHoursByDay === undefined ? {} : value.goalHoursByDay
   if (!isObject(goals) || !Object.entries(goals).every(([day, hours]) => isDay(day) && isWhole(hours, 0, 24))) throw new Error(UNREADABLE)
   const stops = value.stops ?? {}
