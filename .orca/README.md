@@ -1,27 +1,25 @@
-# OpenPomodoro 的 Orca 工作流
+# OpenPomodoro 项目工作流
 
-维护者给已有 issue 添加 `agent-ready` 后，Codex 按原 issue 的验收条件开发、测试、推送到 `orca/issue-N` 并开 PR。Claude Code 审查每个新提交，在同一个 PR 中留下带完整提交 SHA 的结论。维护者查看最新审查和 GitHub CI 后合并。
+在 GitHub 给 issue 加 `agent-ready` 后，Codex 在独立的 Orca 工作区开发、运行完整测试，并通过 `orca/issue-N` 分支开 PR。Claude Code 独立审查新提交，在 PR 评论中注明被审查的 SHA。维护者查看最新审查与 CI 并合并。移除授权标签会停止下一轮派工；暂时搁置任务可加 `orca-blocked`。
 
-| 角色 | 运行时间（洛杉矶） | 交付 |
+| 角色 | 调度 | 交付 |
 | --- | --- | --- |
-| Claude Code 收集 | 周一 09:00 | 有新证据时创建带 `orca-intake` 的候选汇总 |
-| Codex 整理 | 每小时第 6、21、36、51 分钟 | 去重、补充已有 issue，或建立新的候选 issue |
-| Codex 开发 | 每 5 分钟 | 用独立工作区开发、运行 `npm test`、创建或更新同一个 PR |
-| Claude Code 审查 | 每小时从第 2 分钟起每 5 分钟 | 在 PR 评论中记录 PASS、REWORK 或 BLOCKED |
+| Claude Code 收集 | Mac 当地时间每周一 09:00 | 根据公开项目材料提出有证据的候选，创建带 `orca-intake` 的汇总 |
+| Codex 整理 | 每 15 分钟检查汇总 | 按来源去重后创建或关联 issue，关闭已处理的汇总 |
+| Codex 开发 | 每 2 分钟检查队列 | 根据维护者 daniellaah 的打标记录接单，提交前运行 `npm test`，开 PR 或返工 |
+| Claude Code 审查 | 每 2 分钟检查新 SHA | 对照原始 issue、diff、测试和 CI 给出 PASS、REWORK 或 BLOCKED |
 
-队列仅接受仓库维护者 daniellaah 的打标事件。保留 issue 的 `agent-ready` 至审查结束。移除标签会停止下一轮派工；已经在运行的任务应在推送前重查授权。手工暂停某个 issue 时可使用 `orca-blocked`，解决原因后再移除。通过审查后发生新的推送，下一轮会审查新 SHA。GitHub 上普通审查评论附有模型身份，使用本机 gh 登录账号发表。PR 的合并由人操作。
+每次变更从属于一项 issue。已完成审查的 SHA 会去重，新提交会重审。两轮返工仍需修改时标为 BLOCKED。所有发布步骤由本地控制程序执行，审查模型的输入是 GitHub 资料，模型没有 shell、网络或写入工具。各角色使用本机登录的账号。工作流不会自动合并、发布版本或部署到日用 Vault。
 
-## 维护
+## 运行与维护
 
-调度器在注册了独立 OpenPomodoro 检出的 Mac 上运行，需要 Orca 在线、GitHub CLI 可访问仓库，且 Codex 和 Claude Code 均已登录。在 Orca 的 Automations 面板可以查看四个角色及运行记录。空队列会跳过模型调用。角色使用本机租约防止重入，意外退出的租约在两小时后失效。
-
-脚本适用于本项目的 macOS/Homebrew 环境。从本目录执行，最后的参数是独立 checkout 的实际路径。
+需要已注册独立检出的本机 Orca、已登录的 Codex、Claude Code 和 GitHub CLI，以及项目所需的 Node、npm 和 Obsidian。Orca 创建并登记与工单关联的隔离工作区；macOS LaunchAgents 调度非交互程序，避免 Orca 终端启动菜单阻塞。Mac 保持登录，运行开发任务时 Orca 应在线。空队列只查询 GitHub。可在 Orca 的项目工作区列表查看任务分支，在 PR 阅读结果。
 
 ```sh
-python3 workflow.py preview daniellaah/OpenPomodoro /path/to/OpenPomodoro-orca
-python3 workflow.py install daniellaah/OpenPomodoro /path/to/OpenPomodoro-orca
-python3 workflow.py enable daniellaah/OpenPomodoro /path/to/OpenPomodoro-orca
-python3 workflow.py pause daniellaah/OpenPomodoro /path/to/OpenPomodoro-orca
+python3 workflow.py install /path/to/OpenPomodoro-orca
+python3 workflow.py enable /path/to/OpenPomodoro-orca
+python3 workflow.py status /path/to/OpenPomodoro-orca
+python3 workflow.py pause /path/to/OpenPomodoro-orca
 ```
 
-先在 Orca 中注册独立检出。重复 install 会更新同名角色并暂停它们，确认后再 enable。自动化保存安装目录中脚本的绝对路径；移动目录后需从新位置重新安装和启用。审查和开发角色的授权相互独立，工作流不负责向日用 Vault 部署、创建版本标签或合并 PR。
+程序和分角色日志位于 `~/Library/Application Support/OpenPomodoro-Orca`。更新调度配置时先 pause，再 install 和 enable。每轮检查工作树、GitHub 工单和 PR；上一次中止后可以复用已有分支或 PR。手动启动单次检查可使用 `launchctl kickstart gui/$(id -u)/dev.openpomodoro.orca.build`，将末尾的 build 改为 review 可检查待审 PR。

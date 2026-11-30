@@ -1,1 +1,0 @@
-独立读取队列中的原始 issue、PR diff、相关源码、测试和 CI 状态。不要改代码。验证精确的 head SHA，判断是否满足验收条件。给出实际发现、测试信息和可核对的依据。重新查 HEAD 和队列后，在 PR 留一条普通评论，首行必须为 Orca-Review: <40位SHA> PASS 或 REWORK 或 BLOCKED，次行注明 Claude Code 独立审查。PASS 后由维护者决定合并。实质问题用 REWORK；past_rework >= 2 仍有问题则用 BLOCKED。新 SHA 另审，不给 GitHub 正式 approve，不合并。

@@ -1,101 +1,79 @@
-"""Configure project-scoped Orca automations. Preview is entirely offline."""
+"""Install and manage the OpenPomodoro workflows on the current Mac."""
 import argparse
-import json
-import re
-import shlex
+import os
+import plistlib
+import shutil
 import subprocess
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-PHASES = {
-    "discovery": ("claude", "0 9 * * 1"),
-    "triage": ("codex", "6-59/15 * * * *"),
-    "build": ("codex", "*/5 * * * *"),
-    "review": ("claude", "2-59/5 * * * *"),
-}
-LABELS = {
-    "agent-ready": "Maintainer authorizes this issue through a tested PR and independent review",
-    "orca-intake": "Product findings awaiting issue triage",
-    "orca-blocked": "Needs human attention before Orca continues",
-}
-GH = "/opt/homebrew/bin/gh"
+from selection import REPO, GH
 
-def run(argv):
-    return subprocess.run(argv, text=True, stdout=subprocess.PIPE, check=True).stdout.strip()
+SOURCE = Path(__file__).resolve().parent
+INSTALL = Path.home() / "Library/Application Support/OpenPomodoro-Orca"
+AGENTS = Path.home() / "Library/LaunchAgents"
+DOMAIN = f"gui/{os.getuid()}"
+PREFIX = "dev.openpomodoro.orca."
+ROLES = ["discovery", "triage", "build", "review"]
+FILES = ["driver.py", "selection.py", "workflow.py", "README.md"]
 
-def orca(*args):
-    payload = json.loads(run(["orca", *args, "--environment", "local", "--json"]))
-    if not payload.get("ok"):
-        raise SystemExit(str(payload.get("error")))
-    return payload["result"]
 
-def make_spec(repo, path, phase):
-    provider, schedule = PHASES[phase]
-    prompt = (f"你是 OpenPomodoro 的 {phase}。仓库 {repo}，GitHub CLI 使用 {GH} 并明确指定仓库。"
-              "维护者已批准 agent-ready 授权此 issue 的提交、推送、开 PR 及必要返工，独立工作区只构建和测试。"
-              "保持人工合并，不打标签发布版本。\n" + (HERE / "roles" / (phase + ".md")).read_text())
-    lease = shlex.join(["/usr/bin/python3", str(HERE / "queue_state.py")])
-    key = shlex.join([repo, phase])
-    prompt += (f"\n先执行 {lease} claim {key}，非零退出即停止。保存 token。"
-               f"远端写入之前运行 {lease} refresh {key} TOKEN 续租。"
-               f"结束时执行 {lease} release {key} TOKEN。")
-    precheck = f"{lease} available {key}"
-    if phase != "discovery":
-        selector = shlex.join(["/usr/bin/python3", str(HERE / "selection.py"), phase])
-        prompt += (f"\n认领后必须执行 {selector}，只处理输出的单项任务。无任务时释放租约后结束。"
-                   "授权源以 GitHub 可核对的维护者打标事件为准。")
-        precheck += " && " + selector
-    args = ["--provider", provider, "--repo", "path:" + str(path), "--setup", "skip",
-            "--base-branch", "origin/main", "--trigger", schedule, "--timezone", "America/Los_Angeles",
-            "--prompt", prompt, "--precheck", precheck]
-    return args
+def sh(*cmd, check=True, quiet=False):
+    return subprocess.run(cmd, check=check, text=True, capture_output=quiet)
+
+
+def loaded(label):
+    return sh("launchctl", "print", f"{DOMAIN}/{label}", check=False, quiet=True).returncode == 0
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["preview", "install", "enable", "pause"])
-    parser.add_argument("repo", help="GitHub owner/repo")
-    parser.add_argument("path", type=Path, help="local repository root")
-    opts = parser.parse_args()
-    repo, path = opts.repo, opts.path.expanduser().resolve()
-    if repo != "daniellaah/OpenPomodoro":
-        parser.error("Expected daniellaah/OpenPomodoro")
-    specs = {f"{repo} · {p}": make_spec(repo, path, p) for p in PHASES}
-    if opts.action == "preview":
-        print(json.dumps(specs, ensure_ascii=False, indent=2))
-        return
-    origin = run(["git", "-C", str(path), "remote", "get-url", "origin"])
-    match = re.fullmatch(r"(?:https://github\.com/|(?:ssh://)?git@github\.com(?:-work)?[:/])(.+?)(?:\.git)?/?", origin)
-    if not match or match[1].casefold() != repo.casefold():
-        parser.error("origin does not match the requested GitHub repository")
-    records = orca("automations", "list")["automations"]
-    known = {}
-    for record in records:
-        if record["name"] in specs:
-            if record["name"] in known:
-                parser.error("Duplicate automation: " + record["name"])
-            known[record["name"]] = record["id"]
-    if opts.action in ("pause", "enable"):
-        if opts.action == "enable" and set(known) != set(specs):
-            parser.error("Install all four roles before enabling")
-        for name, ident in known.items():
-            orca("automations", "edit", ident, "--enabled" if opts.action == "enable" else "--disabled")
-            print(opts.action, name, flush=True)
-        return
-    run([GH, "repo", "view", repo, "--json", "nameWithOwner"])
-    orca("repo", "show", "--repo", "path:" + str(path))
-    # Reuse existing labels without changing their color or description.
-    labels = set()
-    for page in json.loads(run([GH, "api", "--paginate", "--slurp", f"repos/{repo}/labels?per_page=100"])):
-        labels.update(label["name"] for label in page)
-    for label, description in LABELS.items():
-        if label not in labels:
-            run([GH, "label", "create", label, "-R", repo, "--description", description, "--color", "4B68AC"])
-    for name, args in specs.items():
-        if name in known:
-            orca("automations", "edit", known[name], *args, "--disabled")
-        else:
-            orca("automations", "create", "--name", name, *args, "--disabled")
-        print("installed (paused)", name, flush=True)
+    parser.add_argument("action", choices=["install", "enable", "pause", "status"])
+    parser.add_argument("clone", type=Path)
+    args = parser.parse_args()
+    clone = args.clone.resolve()
+    if args.action == "install":
+        origin = sh("git", "-C", str(clone), "remote", "get-url", "origin", quiet=True).stdout.strip()
+        if origin.removesuffix(".git") not in (f"https://github.com/{REPO}", f"git@github.com:{REPO}"):
+            parser.error("The checkout must point to " + REPO)
+        sh("orca", "repo", "show", "--repo", "path:" + str(clone), "--environment", "local", "--json", quiet=True)
+        for label, detail in {"agent-ready": "Maintainer authorizes this issue through review",
+                              "orca-intake": "Product findings awaiting triage",
+                              "orca-blocked": "Needs maintainer attention"}.items():
+            existing = sh(GH, "api", f"repos/{REPO}/labels/{label}", check=False, quiet=True)
+            if existing.returncode:
+                sh(GH, "label", "create", label, "-R", REPO, "--description", detail)
+        INSTALL.mkdir(mode=0o700, parents=True, exist_ok=True)
+        AGENTS.mkdir(parents=True, exist_ok=True)
+        for name in FILES:
+            dest = INSTALL / name
+            if (SOURCE / name).resolve() != dest.resolve():
+                staged = dest.with_suffix(dest.suffix + ".new")
+                shutil.copyfile(SOURCE / name, staged)
+                staged.replace(dest)
+    for role in ROLES:
+        label = PREFIX + role
+        plist = AGENTS / (label + ".plist")
+        if args.action == "install":
+            config = {"Label": label, "ProgramArguments": ["/usr/bin/python3", "-B", str(INSTALL / "driver.py"),
+                                                           role, str(clone)],
+                      "WorkingDirectory": str(clone), "ProcessType": "Background", "Umask": 0o077,
+                      "StandardOutPath": str(INSTALL / (role + ".log")),
+                      "StandardErrorPath": str(INSTALL / (role + ".error.log")),
+                      "EnvironmentVariables": {"PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+                                               "GIT_TERMINAL_PROMPT": "0"}}
+            if role == "discovery":
+                config["StartCalendarInterval"] = {"Weekday": 1, "Hour": 9, "Minute": 0}
+            else:
+                config["StartInterval"] = 900 if role == "triage" else 120
+            staged = plist.with_suffix(".new")
+            staged.write_bytes(plistlib.dumps(config))
+            staged.replace(plist)
+        elif args.action == "enable" and not loaded(label):
+            sh("launchctl", "bootstrap", DOMAIN, str(plist))
+        elif args.action == "pause" and loaded(label):
+            sh("launchctl", "bootout", DOMAIN + "/" + label)
+        print(role, "enabled" if loaded(label) else "paused")
+
 
 if __name__ == "__main__":
     main()
