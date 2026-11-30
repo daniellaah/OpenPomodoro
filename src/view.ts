@@ -15,7 +15,7 @@ import {
   type LaterNote, type TimeRecord, type DailyRecord, type Plan, type RecordKind, type RecordLink, type Task,
 } from './model.ts'
 import { CATEGORIES, GAP_ICONS, UI_ICONS, recordIcons, recordTitle, typeName } from './catalog.ts'
-import { clockText, dayClock, intervalRange, displayCategory, planTaskLabel, displayFileTitle, drawIcon, iconButton, inFlight, intervalText, minutesText, overText, textButton } from './ui.ts'
+import { clockText, dayClock, intervalRange, displayCategory, planTaskLabel, displayFileTitle, drawIcon, iconButton, inFlight, intervalText, minutesText, overText, runUiAction, textButton } from './ui.ts'
 import { drawDialReading, type DialReading } from './dial-reading.ts'
 
 export const VIEW_TYPE = 'open-pomodoro-plan'
@@ -115,10 +115,10 @@ export class PlannerView extends ItemView implements HoverParent {
   private nextDeadlineUpdate = Infinity
   private later = false
   private categoryPicker?: CategoryPicker
-  private draft?: { day: string; basis: string; rows: Task[] }
+  private draft?: { day: string; basis: string; rows: Task[]; saving?: boolean }
   private laterText = ''
   private undoNote?: LaterReceipt
-  private pendingUndo: LaterReceipt[] = []
+  private pendingLater = new Map<string, LaterReceipt | null>()
   private editor?: { day: string; key: string; start: number; element: HTMLElement; close: () => void }
   private message = ''
   private hidden = new Set<string>()
@@ -165,13 +165,13 @@ export class PlannerView extends ItemView implements HoverParent {
 
   addTask(anchor?: HTMLElement) {
     const state = this.plugin.store?.state
-    if (!state) return
+    if (!state || this.draft?.saving) return
     const day = this.draft?.day ?? activePlanDay(state, Date.now())
     if (dayLocked(state, day, Date.now())) return
     if (!this.draft) { this.day = null; this.openDraft(state, day) }
     const draft = this.draft!
     this.pickCategory(folder => {
-      if (this.draft !== draft || (folder !== null && draft.rows.some(row => row.folder === folder))) return
+      if (this.draft !== draft || draft.saving || (folder !== null && draft.rows.some(row => row.folder === folder))) return
       const id = crypto.randomUUID()
       draft.rows.push({ id, folder, title: '', note: null, estimate: 25, day, completedAt: null })
       this.render()
@@ -515,6 +515,7 @@ export class PlannerView extends ItemView implements HoverParent {
     const pending = rows.filter(row => !met(row))
     const ordered = [...pending, ...rows.filter(met)]
     const panel = columns.createEl('section', { cls: 'op-panel op-tasks' })
+    panel.inert = !!draft?.saving
     columns.toggleClass('op-other-day', past)
     const table = panel.createEl('table', { cls: 'op-table', attr: { 'aria-label': t('Daily plan', '每日计划') } })
     table.toggleClass('op-editing', !!draft)
@@ -640,11 +641,31 @@ export class PlannerView extends ItemView implements HoverParent {
       const cancel = () => { this.draft = undefined; this.render(); this.focusControl('edit-plan')?.focus({ preventScroll: true }) }
       textButton(actions, t('Cancel', '取消'), cancel)
       panel.onkeydown = event => { if (event.key === 'Escape') { event.preventDefault(); cancel() } }
-      const save = async (asDefault: boolean) => {
-        if (await this.plugin.act({ type: 'save-plan', day, basis: draft.basis, rows: draft.rows, asDefault, historical: day < today })) cancel()
+      const save = (asDefault: boolean) => runUiAction(async () => {
+        if (this.draft !== draft || draft.saving) return
+        draft.saving = true
+        panel.inert = true
+        try {
+          const saved = await this.plugin.act({ type: 'save-plan', day, basis: draft.basis, rows: draft.rows, asDefault, historical: day < today })
+          if (saved && this.draft === draft) cancel()
+        } finally {
+          draft.saving = false
+          if (this.draft === draft) {
+            this.render()
+            if (this.contentEl.ownerDocument.activeElement === this.contentEl.ownerDocument.body) {
+              this.focusControl(asDefault ? 'save-default-plan' : 'save-plan')?.focus({ preventScroll: true })
+            }
+          }
+        }
+      })
+      const savePlan = textButton(actions, t('Save plan', '保存计划'), () => save(false), 'mod-cta')
+      savePlan.dataset.opFocus = 'save-plan'
+      saveButtons.push(savePlan)
+      if (day === today) {
+        const saveDefault = textButton(actions, t('Save as default plan', '保存为默认计划'), () => save(true))
+        saveDefault.dataset.opFocus = 'save-default-plan'
+        saveButtons.push(saveDefault)
       }
-      saveButtons.push(textButton(actions, t('Save plan', '保存计划'), () => save(false), 'mod-cta'))
-      if (day === today) saveButtons.push(textButton(actions, t('Save as default plan', '保存为默认计划'), () => save(true)))
       updateSaveButtons()
       panel.createSpan({ cls: 'op-sr-only', text: this.message, attr: { role: 'status' } })
     } else if (!past) {
@@ -1051,32 +1072,39 @@ export class PlannerView extends ItemView implements HoverParent {
       const row = list!.createEl('li')
       row.createSpan({ text: note.text })
       for (const value of ['done', 'dropped'] as const) {
-        const button = textButton(row, value === 'done' ? t('Done', '完成') : t('Delete', '删除'), async () => {
-          const receipt = { id: note.id, expected: value }
-          this.pendingUndo.unshift(receipt)
-          const saved = await this.plugin.act({ type: 'park-state', id: note.id, expected: 'open', value })
-          this.pendingUndo = this.pendingUndo.filter(item => item !== receipt)
-          if (saved) {
-            this.undoNote = receipt
-            const neighbor = notes[index + 1] ?? notes[index - 1]
-            this.focusControl(neighbor ? 'later-' + value + '-' + neighbor.id : 'later-undo')?.focus({ preventScroll: true })
-          }
-        }, value === 'dropped' ? 'op-danger' : undefined)
+        const neighbor = notes[index + 1] ?? notes[index - 1]
+        const button = textButton(row, value === 'done' ? t('Done', '完成') : t('Delete', '删除'), () =>
+          this.changeLater({ id: note.id, expected: value }, value, neighbor ? 'later-' + value + '-' + neighbor.id : 'later-undo'),
+          value === 'dropped' ? 'op-danger' : undefined)
         button.dataset.opFocus = 'later-' + value + '-' + note.id
       }
     }
     // Show Undo in the same redraw as the removal, so a scrolled list never briefly shrinks twice.
-    const receipt = [...this.pendingUndo, this.undoNote].find(item =>
+    const receipt = [...Array.from(this.pendingLater.values()).reverse(), this.undoNote].find(item =>
       item && state.later.some(note => note.id === item.id && note.state === item.expected))
     if (receipt) {
-      const undo = textButton(parent, t('Undo', '撤销'), async () => {
-        if (await this.plugin.act({ type: 'park-state', ...receipt, value: 'open' })) {
-          this.undoNote = undefined
-          this.focusControl('later-' + receipt.expected + '-' + receipt.id)?.focus({ preventScroll: true })
-        }
-      })
+      const undo = textButton(parent, t('Undo', '撤销'), () =>
+        this.changeLater(receipt, 'open', 'later-' + receipt.expected + '-' + receipt.id))
       undo.dataset.opFocus = 'later-undo'
     }
+  }
+
+  private changeLater(receipt: LaterReceipt, value: LaterNote['state'], nextFocus: string) {
+    runUiAction(async () => {
+      if (this.pendingLater.has(receipt.id)) return
+      this.pendingLater.set(receipt.id, value === 'open' ? null : receipt)
+      try {
+        const expected = value === 'open' ? receipt.expected : 'open'
+        if (await this.plugin.act({ type: 'park-state', id: receipt.id, expected, value })) {
+          if (value !== 'open') this.undoNote = receipt
+          else if (this.undoNote === receipt) this.undoNote = undefined
+          const target = this.focusControl(nextFocus) ?? this.focusControl('later-undo') ?? this.focusControl('later-add')
+          target?.focus({ preventScroll: true })
+        }
+      } finally {
+        this.pendingLater.delete(receipt.id)
+      }
+    })
   }
 
   private renderLater(page: HTMLElement, state: Plan) {

@@ -1,5 +1,5 @@
-import { t } from './locale.ts'
-import { getIcon, setTooltip } from 'obsidian'
+import { errorText, t } from './locale.ts'
+import { getIcon, Notice, setTooltip } from 'obsidian'
 import { MINUTE, localDateTime, shiftDay, wallClock, type Settings, floorMinute, categoryName, specificTask, type Task } from './model.ts'
 
 export function displayCategory(task: Pick<Task, 'folder'>) {
@@ -85,6 +85,13 @@ export function iconButton(parent: HTMLElement, icons: string | string[], label:
   setTooltip(control, label)
   control.addEventListener('click', click)
   return control
+}
+
+/** DOM event listeners cannot report rejected promises to the user. */
+export function runUiAction(action: () => Promise<void>): void {
+  void action().catch((error: unknown) => {
+    new Notice(error instanceof Error ? errorText(error.message) : t('Could not complete this action.', '无法完成此操作。'))
+  })
 }
 
 /** Keep a control from being pressed twice while its action is saved. */

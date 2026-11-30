@@ -220,6 +220,100 @@ test('timeline edits and Later deletions keep the scrolled pane in place', async
   assert.equal(await active(), 'later-dropped-40')
 })
 
+test('pending plan, Later and time zone changes survive redraw, failure and retry', async t => {
+  const { page, vault } = await openTestVault(t)
+  await openPlanner(page, vault, 'en', now)
+  const state = fixture('ready')
+  state.later = [{ id: 'note', text: 'Remember', state: 'open' }]
+  await page.evaluate(measure, state)
+  await page.evaluate(() => {
+    window.uiCalls = []
+    window.uiRejections = []
+    window.addEventListener('unhandledrejection', event => window.uiRejections.push(String(event.reason)))
+    const plugin = app.plugins.plugins['open-pomodoro']
+    const act = plugin.act.bind(plugin)
+    plugin.act = action => {
+      window.uiCalls.push(action)
+      const gate = new Promise(resolve => { window.finishUiWrite = resolve })
+      window.uiWriteSettled = gate.then(result => {
+        if (result === 'throw') throw new Error('Unexpected UI write failure')
+        return result === 'save' && act(action)
+      })
+      return window.uiWriteSettled
+    }
+  })
+  const calls = () => page.evaluate(() => window.uiCalls.length)
+  const finish = async result => {
+    await page.evaluate(async result => {
+      window.finishUiWrite(result)
+      await Promise.allSettled([window.uiWriteSettled])
+    }, result)
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  }
+  const redraw = () => page.evaluate(() => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.render())
+  const key = id => '[data-op-focus="' + id + '"]'
+  // Dispatch directly, including on newly rendered controls, to exercise the action guards.
+  const press = id => page.$eval(key(id), el => el.click())
+  await press('edit-plan')
+  await page.$eval(key('minutes-Reading'), el => { el.value = '90'; el.dispatchEvent(new Event('input')) })
+  await press('save-default-plan')
+  await redraw()
+  await press('save-plan')
+  assert.equal(await calls(), 1)
+  await finish('reject')
+  assert.equal(await page.$eval(key('minutes-Reading'), el => [el.value, el.closest('.op-tasks').inert].join()), '90,false')
+  await press('save-plan')
+  await finish('save')
+  await page.waitForSelector(key('edit-plan'))
+  assert.equal(await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.days['2026-11-28'].find(row => row.id === 'Reading').estimate), 90)
+
+  await press('later')
+  await press('later-done-note')
+  await redraw()
+  await press('later-dropped-note')
+  assert.equal(await calls(), 3)
+  await finish('throw')
+  const notices = await page.evaluate(() => Array.from(activeWindow.document.querySelectorAll('.notice'), el => el.textContent))
+  assert.equal(notices.filter(text => text.includes('Unexpected UI write failure')).length, 1)
+  await press('later-dropped-note')
+  await press('later-dropped-note')
+  assert.equal(await calls(), 4)
+  await finish('save')
+  await page.waitForSelector(key('later-undo'))
+  await press('later-undo')
+  await redraw()
+  await press('later-undo')
+  assert.equal(await calls(), 5)
+  await finish('reject')
+  await press('later-undo')
+  await finish('save')
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.opFocus), 'later-dropped-note')
+
+  await page.evaluate(() => app.plugins.plugins['open-pomodoro'].openModuleSettings())
+  const settings = await moduleSettingsWindow(page)
+  const zone = '.op-settings input[placeholder="' + await settings.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone) + '"]'
+  const change = () => settings.$eval(zone, input => {
+    input.value = 'Asia/Shanghai'
+    input.dispatchEvent(new Event('change'))
+  })
+  await change()
+  await page.evaluate(() => {
+    const tab = app.setting.activeTab
+    if (typeof tab.update === 'function') tab.update()
+    else tab.display()
+  })
+  await settings.waitForSelector(zone)
+  await change()
+  assert.equal(await calls(), 7)
+  assert.equal(await settings.$eval(zone, input => input.readOnly), true)
+  await finish('throw')
+  assert.deepEqual(await settings.$eval(zone, input => [input.value, input.readOnly]), ['UTC', false])
+  await change()
+  await finish('save')
+  assert.equal(await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.settings.timeZone), 'Asia/Shanghai')
+  assert.deepEqual(await page.evaluate(() => window.uiRejections), [])
+})
+
 test('the sleeping tomato stays still and its Zs drift unless motion is reduced', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'zh', now)

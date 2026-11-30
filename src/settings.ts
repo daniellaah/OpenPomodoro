@@ -4,7 +4,7 @@ import { describeSettingRow } from './modals.ts'
 import { errorText, t } from './locale.ts'
 import { type App, Notice, PluginSettingTab, Setting } from 'obsidian'
 import type OpenPomodoro from './main.ts'
-import { displayCategory, minutesText } from './ui.ts'
+import { displayCategory, minutesText, runUiAction } from './ui.ts'
 import { BREAK_OPTIONS, FOCUS_OPTIONS, MINUTE, dayDeadline, deadlineFromClock, estimatedFinish, isZone, localDateTime, wallClock, activePlanDay, dayLocked, type Settings } from './model.ts'
 
 const numbered = (values: number[], unit: string) => Object.fromEntries(values.map(value => [String(value), value + ' ' + unit]))
@@ -26,6 +26,7 @@ export class SettingsTab extends PluginSettingTab {
   private readonly plugin: OpenPomodoro
   private indexedFolders?: string[]
   private lockControls?: (locked: boolean) => void
+  private savingZone?: { value: string; fields: Set<HTMLInputElement> }
   private refreshDeadline?: () => void
   private refreshDefaultPlan?: () => void
 
@@ -151,14 +152,7 @@ export class SettingsTab extends PluginSettingTab {
     zoneSetting
       .addText(text => {
         text.setDisabled(!!this.plugin.store?.state.timer).setPlaceholder(Intl.DateTimeFormat().resolvedOptions().timeZone).setValue(this.plugin.store!.state.settings.timeZone)
-        text.inputEl.addEventListener('change', async () => {
-          const zone = text.getValue().trim()
-          const valid = isZone(zone)
-          error.setText(valid ? '' : t('Unknown time zone. Try America/Los_Angeles or Asia/Shanghai.', '无法识别时区。可填写 Asia/Shanghai 或 America/Los_Angeles。'))
-          text.inputEl.setAttribute('aria-invalid', String(!valid))
-          text.inputEl.setAttribute('aria-describedby', zoneSetting.descEl.id + ' ' + error.id)
-          if (valid && !await this.set({ timeZone: zone }) && text.getValue().trim() === zone) text.setValue(this.plugin.store!.state.settings.timeZone)
-        })
+        this.bindTimeZone(text.inputEl, error, zoneSetting.descEl)
       })
 
     const lockHint = zoneSetting.descEl.createSpan({ text: t(' End the running timer to change this.', ' 请先结束当前计时再修改。') })
@@ -168,6 +162,40 @@ export class SettingsTab extends PluginSettingTab {
       lockHint.hidden = !locked
     }
     this.lockControls(!!this.plugin.store?.state.timer)
+  }
+
+  private bindTimeZone(input: HTMLInputElement, error: HTMLElement, description: HTMLElement) {
+    const showPending = () => {
+      if (!this.savingZone) return false
+      this.savingZone.fields.add(input)
+      input.value = this.savingZone.value
+      input.readOnly = true
+      return true
+    }
+    showPending()
+    input.addEventListener('change', () => runUiAction(async () => {
+      if (showPending()) return
+      const zone = input.value.trim()
+      const valid = isZone(zone)
+      error.setText(valid ? '' : t('Unknown time zone. Try America/Los_Angeles or Asia/Shanghai.', '无法识别时区。可填写 Asia/Shanghai 或 America/Los_Angeles。'))
+      input.setAttribute('aria-invalid', String(!valid))
+      input.setAttribute('aria-describedby', description.id + ' ' + error.id)
+      if (!valid) return
+
+      const fields = new Set([input])
+      this.savingZone = { value: zone, fields }
+      input.readOnly = true
+      try {
+        await this.set({ timeZone: zone })
+      } finally {
+        this.savingZone = undefined
+        // Search and the settings tab can rebuild a field during the same write.
+        for (const field of fields) {
+          field.readOnly = false
+          field.value = this.plugin.store!.state.settings.timeZone
+        }
+      }
+    }))
   }
 
   private addNotificationSetting(setting: Setting) {
