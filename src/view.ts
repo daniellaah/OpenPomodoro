@@ -76,6 +76,7 @@ function expandDetails(summary: HTMLElement, body: HTMLElement) {
 const scrollPanes = ['.op-later', '.op-history-modules']
 type Kept = {
   active: HTMLElement | SVGElement | null
+  selection?: [start: number, end: number, direction: 'forward' | 'backward' | 'none']
   page: number
   row?: { key: string; offset: number }
   panes: { selector: string; top: number; left: number }[]
@@ -119,6 +120,7 @@ export class PlannerView extends ItemView implements HoverParent {
   private laterText = ''
   private undoNote?: LaterReceipt
   private pendingLater = new Map<string, LaterReceipt | null>()
+  private deferredFocus?: { target: HTMLElement | SVGElement; selection: Kept['selection']; cancel: () => void }
   private editor?: { day: string; key: string; start: number; element: HTMLElement; close: () => void }
   private message = ''
   private hidden = new Set<string>()
@@ -153,7 +155,13 @@ export class PlannerView extends ItemView implements HoverParent {
   getIcon() { return CATEGORIES.focus.icons[0] }
   async onOpen() { this.render() }
   onResize() { this.resizeCurve?.() }
-  async onClose() { this.cancelRowSort?.(); this.resizeCurve = undefined; this.categoryPicker?.close(); this.contentEl.empty() }
+  async onClose() {
+    this.deferredFocus?.cancel()
+    this.cancelRowSort?.()
+    this.resizeCurve = undefined
+    this.categoryPicker?.close()
+    this.contentEl.empty()
+  }
 
   // --- Entry points the plugin's commands share ---------------------------------------------------------------------
 
@@ -417,7 +425,13 @@ export class PlannerView extends ItemView implements HoverParent {
   /** What a redraw must not lose: where the keyboard is, what is half typed, how far the page is scrolled. */
   private remember(): Kept {
     const root = this.contentEl
-    const active = root.ownerDocument.activeElement as HTMLElement | SVGElement | null
+    const doc = root.ownerDocument
+    // A previous background redraw may already have replaced the document's active element.
+    const deferred = doc.activeElement === doc.body ? this.deferredFocus : undefined
+    const focused = deferred?.target ?? doc.activeElement as HTMLElement | SVGElement | null
+    this.deferredFocus?.cancel()
+    const active = focused && root.contains(focused) ? focused : null
+    const field = active?.instanceOf(HTMLInputElement) || active?.instanceOf(HTMLTextAreaElement) ? active : null
     const bounds = root.getBoundingClientRect()
     const row = root.ownerDocument.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + 1)?.closest<HTMLElement>('.op-record')
     const panes = scrollPanes.flatMap(selector => {
@@ -425,7 +439,9 @@ export class PlannerView extends ItemView implements HoverParent {
       return pane && (pane.scrollTop || pane.scrollLeft) ? [{ selector, top: pane.scrollTop, left: pane.scrollLeft }] : []
     })
     return {
-      active: root.contains(active) ? active : null, page: root.scrollTop, panes,
+      active, page: root.scrollTop, panes,
+      selection: deferred?.selection ?? (field && field.selectionStart !== null && field.selectionEnd !== null
+        ? [field.selectionStart, field.selectionEnd, field.selectionDirection ?? 'none'] : undefined),
       row: row?.dataset.opFocus && root.contains(row) ? { key: row.dataset.opFocus, offset: row.getBoundingClientRect().top - bounds.top } : undefined,
       openHistoryDay: root.querySelector<HTMLElement>('details[data-history-day][open]')?.dataset.historyDay,
     }
@@ -448,7 +464,27 @@ export class PlannerView extends ItemView implements HoverParent {
     }
     const key = kept.active?.dataset.opFocus
     const target = root.contains(kept.active) ? kept.active : key && this.focusControl(key)
-    if (target) target.focus({ preventScroll: true })
+    if (!target) return
+    const doc = root.ownerDocument
+    const { selection } = kept
+    const focus = () => {
+      target.focus({ preventScroll: true })
+      if (selection && (target.instanceOf(HTMLInputElement) || target.instanceOf(HTMLTextAreaElement)) && target.selectionStart !== null) {
+        target.setSelectionRange(...selection)
+      }
+    }
+    if (doc.hasFocus()) { focus(); return }
+
+    const controller = new AbortController()
+    const cancel = () => { controller.abort(); this.deferredFocus = undefined }
+    this.deferredFocus = { target, selection, cancel }
+    const options = { signal: controller.signal }
+    doc.addEventListener('focusin', cancel, options)
+    doc.addEventListener('pointerdown', cancel, { ...options, capture: true })
+    root.win.addEventListener('focus', () => {
+      cancel()
+      if (root.ownerDocument === doc && root.contains(target) && doc.activeElement === doc.body) focus()
+    }, options)
   }
 
   private focusControl(key: string) {

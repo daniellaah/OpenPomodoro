@@ -33,7 +33,10 @@ export async function openTestVault(t) {
     vaults: { [id]: { path: vault, open: true, ts: Date.now() } },
   }))
   for (const file of ['main.js', 'styles.css', 'manifest.json']) {
-    await copyFile(new URL('../../dist/' + file, import.meta.url), join(pluginDir, file))
+    const source = process.env.OPENPOMODORO_ASSET_DIR
+      ? join(process.env.OPENPOMODORO_ASSET_DIR, file)
+      : new URL('../../dist/' + file, import.meta.url)
+    await copyFile(source, join(pluginDir, file))
   }
 
   browser = await puppeteer.launch({

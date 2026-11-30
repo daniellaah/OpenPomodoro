@@ -110,6 +110,12 @@ Enable **OpenPomodoro** in **Settings → Community plugins**. For a custom vaul
 
 The layout suite requires a graphical desktop session. For a nonstandard installation, set `OBSIDIAN_BINARY` to the Obsidian executable. The suite checks English and Chinese at widths of 360, 480, 640, 768, 1024, and 1512 CSS pixels. Across timer states, deadlines, and completed targets, it checks that the timer, plan, toolbar, chart, records list origin, and status bar stay within one CSS pixel of the ready layout. The records list can grow as entries are added.
 
+To verify delayed-save focus for a release, download its `main.js`, `manifest.json`, and `styles.css` into one directory. Run the following from the repository root. The tests install those files in temporary vaults and exercise typing, selection, keyboard focus handoff, and switching between the main window and a popout. Record the release tag, Obsidian Desktop version, and results in [issue #26](https://github.com/daniellaah/OpenPomodoro/issues/26).
+
+```sh
+OPENPOMODORO_ASSET_DIR=/path/to/release-assets node --test --test-name-pattern='delayed Later|pending plan' tests/layout/stability.test.mjs
+```
+
 When changing activity labels or icons, keep their storage IDs in `src/catalog.ts`. Set `offered` to `false` to retire an activity from the picker and keep its registry entry for historical display. Unrecognized activity IDs remain readable and editable.
 
 ### Prepare a release
