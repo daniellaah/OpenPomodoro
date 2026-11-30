@@ -249,7 +249,7 @@ export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
     feedback[key] = container.createDiv({ cls: 'op-field-message', attr: { role: 'alert', id: crypto.randomUUID() } })
   }
   const subjectParent = contentEl.createDiv({ cls: 'op-record-details' })
-  const subject = recordFields(app, subjectParent, state, record?.kind ?? options.draft.kind, record, options.openModuleMenu,
+  const subject = recordFields(app, subjectParent, record?.kind ?? options.draft.kind, record, options.openModuleMenu,
     () => focusRecordDay(options.currentState(), start, record), options.currentState)
 
   describeSettings(contentEl)

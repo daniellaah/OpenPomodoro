@@ -34,7 +34,7 @@ export class DeviceTimerStorage {
     if (timer && shared.records.some(record => record.id === timer!.id)) timer = null
     const plan = readPlan({ ...shared, timer })
     if (!local || local.pending || local.timer !== plan.timer) this.writeLocal({ timer: plan.timer })
-    if (migrateLegacy && shared.timer) await this.writeShared({ ...shared, timer: null })
+    if (migrateLegacy && shared.timer) await this.writeShared({ ...plan, timer: null })
     return plan
   }
 
