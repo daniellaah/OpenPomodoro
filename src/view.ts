@@ -147,7 +147,6 @@ export class PlannerView extends ItemView implements HoverParent {
   private clock?: HTMLElement
   private lastReading?: DialReading
   private stop?: HTMLButtonElement
-  private overtimeDuration?: HTMLElement
 
   constructor(leaf: WorkspaceLeaf, plugin: OpenPomodoro) {
     super(leaf)
@@ -374,7 +373,7 @@ export class PlannerView extends ItemView implements HoverParent {
     if (timer?.kind !== 'focus') return
     const counts = () => Date.now() - timer.startedAt >= EARLY_FINISH_MS
     if (!counts() && !await confirm(this.app, {
-      title: t('Give up this focus?', '放弃本次专注？'), message: t('Elapsed: ', '本次已用 ') + clockText(Date.now() - timer.startedAt) + t('. Discarding a focus under 15 minutes leaves no record.', '。放弃不足 15 分钟的专注将不会生成记录。'), action: t('Give up', '放弃本次'), keep: t('Keep focusing', '继续专注'),
+      title: t('Discard this focus?', '放弃本次专注？'), message: t('Elapsed: ', '本次已用 ') + clockText(Date.now() - timer.startedAt) + t('. Discarding a focus under 15 minutes leaves no record.', '。放弃不足 15 分钟的专注将不会生成记录。'), action: t('Discard', '放弃本次'), keep: t('Keep focusing', '继续专注'),
     })) return
     // The answer may have taken long enough for the focus to count after all.
     if (counts()) {
@@ -420,7 +419,7 @@ export class PlannerView extends ItemView implements HoverParent {
     root.addClass('op-view')
     root.lang = locale
     if (!this.clock) this.lastReading = undefined
-    this.ring = this.knob = this.clock = this.stop = this.overtimeDuration = undefined
+    this.ring = this.knob = this.clock = this.stop = undefined
 
     const state = this.plugin.store?.state
     if (!state) {
@@ -834,7 +833,7 @@ export class PlannerView extends ItemView implements HoverParent {
 
   private renderNow(columns: HTMLElement, state: Plan, now: number, today: string) {
     const { settings } = state
-    const card = columns.createEl('section', { cls: 'op-panel op-now', attr: { 'aria-label': t('Now', '当前专注') } })
+    const card = columns.createEl('section', { cls: 'op-panel op-now', attr: { 'aria-label': t('Pomodoro timer', '番茄钟') } })
     const current = phase(state, now)
     const cutoff = dayDeadline(state, today)
     const available = availableFocusMinutes(cutoff, now)
@@ -857,14 +856,14 @@ export class PlannerView extends ItemView implements HoverParent {
     const title = heading.createEl('h2', { cls: 'op-now-title' })
     if (resting) {
       drawIcon(title.createSpan({ cls: 'op-break-icon', attr: { 'aria-hidden': 'true' } }), ...CATEGORIES.break.icons)
-      title.createSpan({ text: t('On a break', '正在休息') })
+      title.createSpan({ text: t(`${current.timer.planned} min break`, `${current.timer.planned} 分钟休息`) })
     } else if (current.name === 'focus' || current.name === 'overtime') {
       title.createSpan({ text: current.timer.activityName || (task ? planTaskLabel(task) : t('Other', '其他')) })
     } else if (closed) {
       title.createSpan({ text: t('Focus ended at ', '今日专注截止于 ') + dayClock(cutoff, today, settings) })
     } else {
       const label = task ? planTaskLabel(task) : done ? t('Focused today', '今日专注') : t('Choose module', '选择模块')
-      const choose = title.createEl('button', { cls: 'op-now-choose', attr: { type: 'button', 'aria-haspopup': 'menu', 'aria-label': t('Switch focus target · ', '切换专注对象 · ') + label } })
+      const choose = title.createEl('button', { cls: 'op-now-choose', attr: { type: 'button', 'aria-haspopup': 'menu', 'aria-label': t('Switch module · ', '切换模块 · ') + label } })
       choose.createSpan({ text: label, cls: task ? undefined : 'op-now-open' })
       drawIcon(choose.createSpan({ cls: 'op-button-icon' }), UI_ICONS.expand)
       choose.dataset.opFocus = 'now-choose'
@@ -881,7 +880,7 @@ export class PlannerView extends ItemView implements HoverParent {
     }
     else if (current.name === 'focus' || current.name === 'overtime') heading.createDiv({ cls: 'op-now-detail', text: current.timer.title })
     else if (current.name === 'idle' && !task && !closed && !done) {
-      heading.createEl('p', { cls: 'op-hint', text: t('Choose a focus target.', '选择本次专注的内容。') })
+      heading.createEl('p', { cls: 'op-hint', text: t('Choose a module for this focus.', '选择本次专注的模块。') })
     }
 
     const dial = card.createDiv({ cls: 'op-clock' })
@@ -906,12 +905,10 @@ export class PlannerView extends ItemView implements HoverParent {
     this.clock = face.createSpan({ cls: 'op-countdown', attr: { role: 'timer' } })
 
     if (appearance === 'near' && cutoff !== null) {
-      this.paintClock(Math.ceil((cutoff - now) / MINUTE) + t(' min', ' 分'), 0, 'near')
+      this.paintClock(Math.ceil((cutoff - now) / MINUTE) + t(' min', ' 分钟'), 0, 'near')
       face.createSpan({ cls: 'op-dial-caption', text: t('Until ', '距截止 ') + dayClock(cutoff, today, settings) })
     } else if (appearance === 'limited') {
-      face.createSpan({ cls: 'op-dial-caption', text: t('Max ', '最长 ') + minutesText(available.at(-1)! * MINUTE) })
-    } else if (appearance === 'done') {
-      face.createSpan({ cls: 'op-dial-caption', text: t('Focused today', '累计专注') })
+      face.createSpan({ cls: 'op-dial-caption', text: t('Max ', '最长 ') + available.at(-1)! + t(' min', ' 分钟') })
     }
 
     // Before a focus starts and while a break runs, the dial's length moves five minutes at a time.
@@ -975,12 +972,11 @@ export class PlannerView extends ItemView implements HoverParent {
       return control
     }
     if (current.name === 'focus') {
-      this.stop = press(t('Discard session', '放弃本次'), () => this.stopFocus())
+      this.stop = press(t('Discard', '放弃本次'), () => this.stopFocus())
     } else if (current.name === 'overtime') {
       const timer = current.timer
       actions.addClass('op-overtime-actions')
-      const actual = press(t('Record & rest', '记录并休息'), () => this.plugin.act({ type: 'add-overtime', id: timer.id, breakId: crypto.randomUUID() }), true)
-      this.overtimeDuration = actual.createSpan({ cls: 'op-choice-time' })
+      this.stop = press('', () => this.plugin.act({ type: 'add-overtime', id: timer.id, breakId: crypto.randomUUID() }), true)
       const options = iconButton(actions, UI_ICONS.expand, t('More recording options', '更多记录方式'), () => {
         const { left, bottom } = options.getBoundingClientRect()
         new Menu().addItem(item => item.setTitle(t('Record only ', '仅记录原定 ') + timer.planned + t(' min & rest', ' 分钟并休息')).onClick(() => {
@@ -994,7 +990,7 @@ export class PlannerView extends ItemView implements HoverParent {
       this.stop = press(t('End break', '结束休息'), () => this.plugin.act({ type: 'end-break', id: timer.id }))
     } else {
       if (appearance === 'done') this.paintClock(minutesText([...moduleStats(recordsOn(state, today)).values()].reduce((sum, v) => sum + v.time, 0)), 1, 'done')
-      const start = press(done ? t('Choose task', '选择任务') : t('Start', '开始'), () => this.startFocus(), true)
+      const start = press(done ? t('Choose module', '选择模块') : t('Start', '开始'), () => this.startFocus(), true)
       start.disabled = !available.length
       drawIcon(start.createSpan({ cls: 'op-leading-icon' }), UI_ICONS.start)
       const rest = press(t('Break', '休息'), () => this.plugin.act({ type: 'start-break', id: crypto.randomUUID() }))
@@ -1032,7 +1028,7 @@ export class PlannerView extends ItemView implements HoverParent {
       menu.addItem(item => item.setSection('open-pomodoro-tasks').setTitle(title).setChecked(task.id === selected).onClick(() => choose(task)))
     }
     if (!rows.length) {
-      menu.addItem(item => item.setTitle(t('No tasks planned for this date.', '当天尚未安排任务。')).setIsLabel(true))
+      menu.addItem(item => item.setTitle(t('No modules planned for this date.', '当天尚未安排模块。')).setIsLabel(true))
       if (day <= today && !dayLocked(state, day, Date.now())) menu.addItem(item => item.setTitle(t('Edit plan', '编辑计划')).onClick(() => {
         this.day = day === today ? null : day
         if (this.draft?.day !== day) this.openDraft(this.plugin.store!.state, day)
@@ -1067,22 +1063,21 @@ export class PlannerView extends ItemView implements HoverParent {
     } else {
       this.paintClock(overText(now - current.endsAt), current.name === 'overtime' ? 1 : 0, current.name)
     }
-    if (current.name === 'focus' && this.stop) {
-      const label = now - current.timer.startedAt >= EARLY_FINISH_MS ? t('Finish & record', '结束并记录') : t('Discard session', '放弃本次')
-      this.stop.toggleClass('op-danger', now - current.timer.startedAt < EARLY_FINISH_MS)
+    if ((current.name === 'focus' || current.name === 'overtime') && this.stop) {
+      const discard = current.name === 'focus' && now - current.timer.startedAt < EARLY_FINISH_MS
+      const minutes = Math.floor((now - current.timer.startedAt) / MINUTE)
+      const label = discard ? t('Discard', '放弃本次') : t(`Record ${minutes} min & rest`, `记录 ${minutes} 分钟并休息`)
+      this.stop.toggleClass('op-danger', discard)
       if (this.stop.textContent !== label) this.stop.setText(label)
-    }
-    if (current.name === 'overtime' && this.overtimeDuration) {
-      const minutes = (floorMinute(now) - floorMinute(current.timer.startedAt)) / MINUTE
-      const value = minutes + t(' min', ' 分钟')
-      if (this.overtimeDuration.textContent !== value) this.overtimeDuration.setText(value)
     }
     if (current.name === 'break' && this.stop) {
       const label = now - current.timer.startedAt < MINUTE ? t('Cancel break', '取消休息') : t('End break', '结束休息')
       if (this.stop.textContent !== label) this.stop.setText(label)
     }
     if (current.name === 'break-overtime' && this.stop) {
-      this.stop.setText(t('End break & record · ', '结束休息并记录 · ') + minutesText(now - current.timer.startedAt))
+      const minutes = Math.floor((now - current.timer.startedAt) / MINUTE)
+      const label = t(`End break · ${minutes} min elapsed`, `结束休息 · 已休 ${minutes} 分钟`)
+      if (this.stop.textContent !== label) this.stop.setText(label)
     }
   }
 

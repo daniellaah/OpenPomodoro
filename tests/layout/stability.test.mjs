@@ -10,13 +10,14 @@ const now = Date.parse(day + 'T15:00:00Z')
 const widths = [1512, 1024, 768, 640, 480, 360]
 const cases = [
   { name: 'ready', badge: ['Ready', '准备专注'] },
-  { name: 'focus', badge: ['Focusing', '专注中'] },
-  { name: 'focus overtime', badge: ['Focus overtime', '专注超时'] },
-  { name: 'break', badge: ['On break', '休息中'] },
-  { name: 'break overtime', badge: ['Break overtime', '休息超时'] },
+  { name: 'focus', action: ['Record 20 min & rest', '记录 20 分钟并休息'], badge: ['Focusing', '专注中'] },
+  { name: 'focus overtime', action: ['Record 62 min & rest', '记录 62 分钟并休息'], badge: ['Focus overtime', '专注超时'] },
+  { name: 'break', action: ['End break', '结束休息'], badge: ['On break', '休息中'] },
+  { name: 'break overtime', action: ['End break · 7 min elapsed', '结束休息 · 已休 7 分钟'], badge: ['Break overtime', '休息超时'] },
   { name: 'past deadline', badge: ['Closed', '今日已截止'] },
-  { name: 'near deadline', badge: ['Under 25 min', '不足一轮'] },
-  { name: 'targets met', badge: ['Targets met', '计划已达标'] },
+  { name: 'limited', badge: ['Near cutoff', '临近截止'] },
+  { name: 'near deadline', badge: ['Under 25 min', '不足一个番茄'] },
+  { name: 'targets met', action: ['Choose module', '选择模块'], badge: ['Targets met', '计划已达标'] },
 ]
 
 function fixture(name) {
@@ -37,6 +38,8 @@ function fixture(name) {
       startedAt: now - (name === 'focus' ? 20 : 62) * MINUTE }
   } else if (name === 'break' || name === 'break overtime') {
     state.timer = { id: 'break', kind: 'break', planned: 5, startedAt: now - (name === 'break' ? 2 : 7) * MINUTE }
+  } else if (name === 'limited') {
+    state.stops[day] = now + 40 * MINUTE
   } else if (name === 'past deadline' || name === 'near deadline') {
     state.stops[day] = now + (name === 'near deadline' ? 20 : -1) * MINUTE
   }
@@ -72,9 +75,10 @@ async function measure(state) {
     sleeping: !!view.querySelector('[data-face="closed"] .op-expression'),
     hasTimer: !!view.querySelector('.op-dial [role="timer"]'),
     cardText: view.querySelector('.op-now').textContent,
+    cardLabel: view.querySelector('.op-now').getAttribute('aria-label'),
     closedHeading: view.querySelector('.op-now-title').textContent,
-    firstDisabled: buttons[0]?.disabled, overtimeOptions: !!actions.querySelector('[aria-haspopup="menu"]'),
-    overflowing: buttons.filter(button => button.scrollWidth > button.clientWidth + 1).map(button => button.innerText),
+    firstAction: buttons[0]?.textContent, firstDisabled: buttons[0]?.disabled, overtimeOptions: !!actions.querySelector('[aria-haspopup="menu"]'),
+    overflowing: buttons.filter(button => button.scrollWidth > button.clientWidth + 1 || button.scrollHeight > button.clientHeight + 1).map(button => button.innerText),
   }
 }
 
@@ -103,9 +107,11 @@ test('Daily Plan keeps its layout across timer states', async t => {
           return performance.now() - window.layoutSample.since >= 150
         }, { polling: 'raf' })
         let baseline
-        for (const { name, badge } of cases) {
+        for (const { name, badge, action } of cases) {
           const result = await page.evaluate(measure, fixture(name))
+          if (action) assert.equal(result.firstAction, action[index], name + ' action')
           assert.equal(result.viewport, width)
+          assert.equal(result.cardLabel, ['Pomodoro timer', '番茄钟'][index])
           assert.equal(result.badge, badge[index], name + ' phase')
           assert.equal(result.sleeping, name === 'past deadline', name + ' sleeping tomato')
           assert.equal(result.hasTimer, name !== 'past deadline', name + ' timer')
@@ -125,6 +131,49 @@ test('Daily Plan keeps its layout across timer states', async t => {
         }
       })
     }
+  }
+})
+
+test('the focus button updates at the recording threshold and during overtime', async t => {
+  const { page, vault } = await openTestVault(t)
+  await openPlanner(page, vault, 'en', now)
+  const state = fixture('focus')
+  state.timer.startedAt = now - 15 * MINUTE + 1000
+  state.timer.planned = 25
+  const initial = await page.evaluate(measure, state)
+  assert.equal(initial.firstAction, 'Discard')
+  for (const elapsed of [15 * MINUTE, 16 * MINUTE - 1, 16 * MINUTE, 25 * MINUTE, 26 * MINUTE - 1, 26 * MINUTE]) {
+    const label = await page.evaluate(time => {
+      window.plannerTestTime = time
+      app.plugins.plugins['open-pomodoro'].tick()
+      return document.querySelector('.op-now-actions button').textContent
+    }, state.timer.startedAt + elapsed)
+    assert.equal(label, `Record ${Math.floor(elapsed / MINUTE)} min & rest`)
+  }
+})
+
+test('overtime commands keep the full focus and the menu can record just the planned time', async t => {
+  const { page, vault } = await openTestVault(t)
+  await openPlanner(page, vault, 'en', now)
+  // The desktop-native menu lives outside the renderer that Puppeteer can inspect.
+  await page.evaluate(() => app.vault.setConfig('nativeMenus', false))
+  const state = fixture('focus overtime')
+  for (const choice of ['stop-focus', 'start-break', 'planned']) {
+    await page.evaluate(measure, state)
+    if (choice === 'planned') {
+      await page.click('.op-record-options')
+      const item = await page.waitForSelector('.menu .menu-item:not(.is-label)')
+      assert.equal((await item.evaluate(el => el.textContent)).trim(), 'Record only 60 min & rest')
+      await item.click()
+    } else {
+      await page.evaluate(id => app.commands.executeCommandById('open-pomodoro:' + id), choice)
+    }
+    await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.timer?.kind === 'break')
+    const result = await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state)
+    const record = result.records.find(row => row.id === state.timer.id)
+    assert.equal(record.end - record.start, (choice === 'planned' ? 60 : 62) * MINUTE, choice)
+    assert.equal(result.timer.startedAt, now)
+    assert.equal(result.timer.planned, state.settings.shortBreak)
   }
 })
 
