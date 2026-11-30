@@ -1,11 +1,17 @@
 # OpenPomodoro 项目规则
 
-## 日常开发与发布
+## 从群聊到合并
 
-- 开发者可在当前克隆中用 `git config --local openpomodoro.vaultPath "/absolute/path/to/vault"` 指定本机部署目标。
-- 每次完成修改后运行 `npm run build`。构建成功后，若 `git config --local --get openpomodoro.vaultPath` 返回已配置的路径，就将该路径作为单个参数传给 `npm run deploy --`，直接部署。未配置目标时跳过部署, 并询问用户部署 Vault 目标.
-- 每次部署成功后，由执行部署的助手在同一个 Vault 中重载 OpenPomodoro。优先执行 `obsidian vault="<目标 Vault 名称或 ID>" plugin:reload id=open-pomodoro` 并检查返回消息。若 Obsidian 未运行，先打开目标 Vault。若 CLI 无法连接，就在该 Vault 的「设置 → 第三方插件」中关闭再启用 OpenPomodoro，并确认它重新出现在设置侧栏。若两种方式均失败，分别说明部署结果和重载失败原因。
-- 日常修改保留在工作区。部署时不运行测试（包括单项测试），不自动提交或推送。
-- 只有用户明确要求本次「提交」（commit）或「推送」（push）时，才对本次要提交或推送的全部改动统一运行 `npm test`。测试通过后再执行用户要求的操作。
-- 只要求提交时，完成本地提交即止。随后若用户要求推送，且待推送版本与已通过测试的版本一致，直接推送；若代码有改动，先重新运行完整测试。
-- 提交或推送的指令仅适用于当次。
+1. **项目经理**接收维护者在 Orca 群里的想法并跟踪到合并。产品行为有歧义时请**产品经理**写明用户场景、范围和可验证的验收条件；涉及产品取舍时问维护者。
+2. **开发**先查重，再建立或补充原 issue，把待审范围和验收条件写入标题、正文。**审查（Claude Code）**独立核对 issue，在同一 issue 用新评论记录结论、依据和验收项。格式见[派工说明](.orca/README.md#工单审核与入队)。
+3. **项目经理**核对当前版本的审核通过记录后，使用本机维护者账号添加 `agent-ready`。标签授权在独立工作区实现、测试、推送任务分支和开 PR，包括同一范围内的返工。范围或验收条件改变时，移除标签、更新 issue、重新审核并打标。四个角色共用 GitHub 账号，交接时在群里关联 issue、审核评论与负责人。
+4. **开发和 PR 审查**从本机执行器启动。洛杉矶时间 00:00（含）到 07:00（不含），Mac 已唤醒且连续 15 分钟无键鼠输入时可启动。维护者在明确的工单说「现在跑」时，项目经理为该单登记 60 分钟启动许可。许可只改变启动时间；窗口结束或恢复用机后，已启动的任务继续运行。
+5. **开发（Codex）**从最新 `origin/main` 开始，在 `orca/issue-<编号>` 分支实现并测试，返工复用同一分支与 PR。PR 写明 `Closes #编号`、用户可见变化和升级影响。**审查**按 PR 最新提交独立给出 PASS、REWORK 或 BLOCKED，附核对依据；实现问题交开发，需求歧义交产品经理。
+6. **项目经理**只合并本群接手的 PR。合并前在 PR 汇集同一最新 head SHA 的三项证据：独立审查 PASS、本机完整 `npm test` 成功（含构建和桌面布局）、GitHub CI 的 `Unit tests and build` 成功。有新提交就重新验证；等待 CI 时跟进，阻塞时在群里说明。按已核验 SHA 匹配合并到 `main`，复查 PR 和关联 issue 的状态并回群报告。打版本标签、发布和部署到日用 Vault 须由维护者另行授权。
+
+## 本地开发与部署
+
+- 普通交互式开发按当次指令提交或推送。仅要求本地提交时，完成提交即止；已验证的提交原样推送时可复用测试结果。
+- 修改插件后运行 `npm run build`，或运行已经包含构建的 `npm test`。需要在 Obsidian 验收时，可明确指定一个专用测试 Vault。独立 agent 工作区默认只构建和测试。
+- 开发者可通过 `git config --local openpomodoro.vaultPath "/absolute/path/to/vault"` 保存本地部署目标。维护者明确要求部署时，把目标路径作为单个参数传给 `npm run deploy --`。日用 Vault 只在维护者明确指定时使用。
+- 部署成功后，在同一 Vault 执行 `obsidian vault="<目标 Vault 名称或 ID>" plugin:reload id=open-pomodoro` 并检查结果。若 Obsidian 未运行，先打开目标 Vault。若 CLI 无法连接，可在该 Vault 的第三方插件设置中重新启用插件并确认侧栏入口。分别报告部署与重载结果。
