@@ -1,11 +1,17 @@
 # OpenPomodoro 项目规则
 
-## 日常开发与发布
+## 从 issue 到 PR
 
-- 开发者可在当前克隆中用 `git config --local openpomodoro.vaultPath "/absolute/path/to/vault"` 指定本机部署目标。
-- 每次完成修改后运行 `npm run build`。构建成功后，若 `git config --local --get openpomodoro.vaultPath` 返回已配置的路径，就将该路径作为单个参数传给 `npm run deploy --`，直接部署。未配置目标时跳过部署, 并询问用户部署 Vault 目标.
-- 每次部署成功后，由执行部署的助手在同一个 Vault 中重载 OpenPomodoro。优先执行 `obsidian vault="<目标 Vault 名称或 ID>" plugin:reload id=open-pomodoro` 并检查返回消息。若 Obsidian 未运行，先打开目标 Vault。若 CLI 无法连接，就在该 Vault 的「设置 → 第三方插件」中关闭再启用 OpenPomodoro，并确认它重新出现在设置侧栏。若两种方式均失败，分别说明部署结果和重载失败原因。
-- 日常修改保留在工作区。部署时不运行测试（包括单项测试），不自动提交或推送。
-- 只有用户明确要求本次「提交」（commit）或「推送」（push）时，才对本次要提交或推送的全部改动统一运行 `npm test`。测试通过后再执行用户要求的操作。
-- 只要求提交时，完成本地提交即止。随后若用户要求推送，且待推送版本与已通过测试的版本一致，直接推送；若代码有改动，先重新运行完整测试。
-- 提交或推送的指令仅适用于当次。
+- 产品建议应附可核对的用户场景、来源和验收条件。先搜索开放与已关闭的 issue，同一问题继续使用原 issue。
+- 维护者给 issue 添加 `agent-ready`，即授权该任务在独立工作区内实现、测试、提交、推送至任务分支并创建 PR。授权包括按审查意见修正同一任务。需求扩大或验收条件不清时，在原 issue 询问维护者。
+- Orca 按标签分派任务。Codex 基于最新 `origin/main` 开发，使用 `orca/issue-<编号>` 远端分支。重试时复用分支与 PR，避免强制推送。在 PR 正文写 `Closes #<编号>`、验收结果与测试命令。
+- 开发时运行相关检查。最终版本运行 `npm test`，其中包括单元测试、构建与布局测试。审查后修改代码时重新验证。
+- Claude Code 独立核对原 issue、实际 diff、测试及 CI，并在 PR 中注明被审查的提交。需要修改时交回 Codex；两轮返工仍有阻塞时交给维护者。新增提交需重新审查。
+- 维护者在 CI 通过后决定是否合并到 `main`。打版本标签、发布和升级日用 Vault 由维护者另行决定。
+
+## 本地开发与部署
+
+- 普通交互式开发按当次指令提交或推送。仅要求本地提交时，完成提交即止；已验证的提交原样推送时可复用测试结果。
+- 修改插件后运行 `npm run build`，或运行已经包含构建的 `npm test`。需要在 Obsidian 验收时，可明确指定一个专用测试 Vault。独立 agent 工作区默认只构建和测试。
+- 开发者可通过 `git config --local openpomodoro.vaultPath "/absolute/path/to/vault"` 保存本地部署目标。维护者明确要求部署时，把目标路径作为单个参数传给 `npm run deploy --`。日用 Vault 只在维护者明确指定时使用。
+- 部署成功后，在同一 Vault 执行 `obsidian vault="<目标 Vault 名称或 ID>" plugin:reload id=open-pomodoro` 并检查结果。若 Obsidian 未运行，先打开目标 Vault。若 CLI 无法连接，可在该 Vault 的第三方插件设置中重新启用插件并确认侧栏入口。分别报告部署与重载结果。
