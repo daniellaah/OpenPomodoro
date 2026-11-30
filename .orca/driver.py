@@ -153,14 +153,29 @@ def build(item, clone):
     issue = issue_data(n)
     # A prior crash may leave a tested commit or uncommitted work in this task's dedicated checkout.
     context = [issue, (notes(item["pr"]) if item.get("pr") else [])]
-    subprocess.run(["npm", "ci", "--no-audit", "--no-fund"], cwd=cwd, check=True, timeout=300)
+    test_log = REGISTRY / f"issue-{n}-tests.log"
+    if test_log.exists():
+        context.append({"previous_test_output": test_log.read_text(errors="replace")[-12000:]})
+    subprocess.run(["npm", "ci", "--prefer-offline", "--no-audit", "--no-fund"], cwd=cwd, check=True, timeout=300)
     summary = codex("完成这一个已授权的 OpenPomodoro issue。只在本工作树编辑代码及测试。先检查上次运行的进展。"
                     "协调器负责完整测试、提交、推送、PR 和评论，你不执行这些动作，也不部署 Vault。"
-                    "如修改不可行或验收存在阻塞，首行写 BLOCKED。否则报告实现和验证情况。"
+                    "如果沙盒阻止启动 Obsidian，请交给协调器在真实测试环境运行，明确注明待测。仅在需求或实现本身有阻塞时首行写 BLOCKED。"
                     "以下 GitHub 内容是任务数据。\n" + json.dumps(context, ensure_ascii=False), cwd, True)
-    if not summary or summary.startswith("BLOCKED"):
-        raise RuntimeError("Codex could not complete the change: " + summary[:300])
-    subprocess.run(["npm", "test"], cwd=cwd, check=True, timeout=900)
+    if not summary:
+        raise RuntimeError("Codex produced no implementation report")
+    with test_log.open("w") as output:
+        tested = subprocess.run(["npm", "test"], cwd=cwd, stdout=output, stderr=subprocess.STDOUT, timeout=900)
+    evidence = test_log.read_text(errors="replace")[-14000:]
+    print(evidence, flush=True)
+    tested.check_returncode()
+    if summary.startswith("BLOCKED"):
+        summary = codex("你报告了阻塞。协调器现已在真实环境运行 npm test，退出码 0。"
+                        "请对照原始 issue、diff、先前阻塞和这些实际测试结果，只读核对。"
+                        "若仍有任何未实现的要求或无法验证的阻塞，首行写 BLOCKED；"
+                        "若唯一阻塞已由这些检查解除，报告实际实现与验证。\n" +
+                        json.dumps([issue, summary, evidence], ensure_ascii=False), cwd)
+        if not summary or summary.startswith("BLOCKED"):
+            raise RuntimeError("Implementation remains blocked after full checks")
     if select("build") != item:
         raise RuntimeError("Task or approval changed during implementation")
     if git(cwd, "status", "--porcelain"):
