@@ -117,6 +117,7 @@ When changing activity labels or icons, keep their storage IDs in `src/catalog.t
 1. Set the new version in `manifest.json` and run `npm version X.Y.Z --no-git-tag-version` with the same version to update `package.json` and `package-lock.json`. Run `npm test` on a desktop and merge the tested changes into `main`.
 2. Tag that commit with the exact version (for example, `X.Y.Z`, without a `v` prefix) and push the tag. The **Draft release** workflow checks the version, runs unit tests, builds the plugin, and attests the three release files.
 3. Once the workflow succeeds, open the draft on GitHub Releases. Review the notes and confirm that `main.js`, `manifest.json`, and `styles.css` are attached before choosing **Publish release**. To verify a downloaded file's provenance, run `gh attestation verify main.js --repo daniellaah/OpenPomodoro` with the appropriate filename.
+4. After publication, open **Actions → Verify published release** for the tag. Each of the three jobs downloads its named attachment and verifies its digest against the build attestation for that tag, source commit, and release workflow. For the first attested release, record the tag, run link, and three results in [issue #17](https://github.com/daniellaah/OpenPomodoro/issues/17). When the [Obsidian scorecard](https://community.obsidian.md/plugins/open-pomodoro#scorecard) refreshes, check its attestation findings for the same version.
 
 ## License
 
