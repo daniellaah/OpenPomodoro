@@ -462,6 +462,32 @@ export class PlannerView extends ItemView implements HoverParent {
     return this.contentEl.querySelector<HTMLElement>('[data-op-focus="' + CSS.escape(key) + '"]')
   }
 
+  private runControlAction(button: HTMLButtonElement, action: (restoreFocus: (...keys: string[]) => void) => Promise<void>) {
+    runUiAction(async () => {
+      const doc = button.ownerDocument
+      let restore = doc.activeElement === button
+      // Renders may replace the activating button. A different control taking focus ends the handoff.
+      const onFocus = (event: FocusEvent) => {
+        if (event.target !== doc.body && event.target !== this.focusControl(button.dataset.opFocus!)) restore = false
+      }
+      doc.addEventListener('focusin', onFocus)
+      try {
+        await action((...keys) => {
+          if (!restore || !doc.hasFocus()) return
+          for (const key of keys) {
+            const target = this.focusControl(key)
+            if (target) {
+              target.focus({ preventScroll: true })
+              return
+            }
+          }
+        })
+      } finally {
+        doc.removeEventListener('focusin', onFocus)
+      }
+    })
+  }
+
   private renderToolbar(page: HTMLElement, state: Plan, day: string, today: string) {
     const bar = page.createDiv({ cls: 'op-toolbar' })
     const nav = bar.createDiv({ cls: 'op-date-nav' })
@@ -638,31 +664,33 @@ export class PlannerView extends ItemView implements HoverParent {
     const actions = footer.createDiv({ cls: 'op-plan-actions' })
     if (draft) {
       if (stale) textButton(actions, t('Plan changed · reload draft', '计划已变化 · 重新载入草稿'), () => this.openDraft(state, day))
-      const cancel = () => { this.draft = undefined; this.render(); this.focusControl('edit-plan')?.focus({ preventScroll: true }) }
+      const closeDraft = () => { this.draft = undefined; this.render() }
+      const cancel = () => { closeDraft(); this.focusControl('edit-plan')?.focus({ preventScroll: true }) }
       textButton(actions, t('Cancel', '取消'), cancel)
       panel.onkeydown = event => { if (event.key === 'Escape') { event.preventDefault(); cancel() } }
-      const save = (asDefault: boolean) => runUiAction(async () => {
+      const save = (asDefault: boolean, button: HTMLButtonElement) => this.runControlAction(button, async restoreFocus => {
         if (this.draft !== draft || draft.saving) return
         draft.saving = true
         panel.inert = true
         try {
           const saved = await this.plugin.act({ type: 'save-plan', day, basis: draft.basis, rows: draft.rows, asDefault, historical: day < today })
-          if (saved && this.draft === draft) cancel()
+          if (saved && this.draft === draft) {
+            closeDraft()
+            restoreFocus('edit-plan')
+          }
         } finally {
           draft.saving = false
           if (this.draft === draft) {
             this.render()
-            if (this.contentEl.ownerDocument.activeElement === this.contentEl.ownerDocument.body) {
-              this.focusControl(asDefault ? 'save-default-plan' : 'save-plan')?.focus({ preventScroll: true })
-            }
+            restoreFocus(button.dataset.opFocus!)
           }
         }
       })
-      const savePlan = textButton(actions, t('Save plan', '保存计划'), () => save(false), 'mod-cta')
+      const savePlan = textButton(actions, t('Save plan', '保存计划'), () => save(false, savePlan), 'mod-cta')
       savePlan.dataset.opFocus = 'save-plan'
       saveButtons.push(savePlan)
       if (day === today) {
-        const saveDefault = textButton(actions, t('Save as default plan', '保存为默认计划'), () => save(true))
+        const saveDefault = textButton(actions, t('Save as default plan', '保存为默认计划'), () => save(true, saveDefault))
         saveDefault.dataset.opFocus = 'save-default-plan'
         saveButtons.push(saveDefault)
       }
@@ -1074,7 +1102,7 @@ export class PlannerView extends ItemView implements HoverParent {
       for (const value of ['done', 'dropped'] as const) {
         const neighbor = notes[index + 1] ?? notes[index - 1]
         const button = textButton(row, value === 'done' ? t('Done', '完成') : t('Delete', '删除'), () =>
-          this.changeLater({ id: note.id, expected: value }, value, neighbor ? 'later-' + value + '-' + neighbor.id : 'later-undo'),
+          this.changeLater(button, { id: note.id, expected: value }, value, neighbor ? 'later-' + value + '-' + neighbor.id : 'later-undo'),
           value === 'dropped' ? 'op-danger' : undefined)
         button.dataset.opFocus = 'later-' + value + '-' + note.id
       }
@@ -1084,13 +1112,13 @@ export class PlannerView extends ItemView implements HoverParent {
       item && state.later.some(note => note.id === item.id && note.state === item.expected))
     if (receipt) {
       const undo = textButton(parent, t('Undo', '撤销'), () =>
-        this.changeLater(receipt, 'open', 'later-' + receipt.expected + '-' + receipt.id))
+        this.changeLater(undo, receipt, 'open', 'later-' + receipt.expected + '-' + receipt.id))
       undo.dataset.opFocus = 'later-undo'
     }
   }
 
-  private changeLater(receipt: LaterReceipt, value: LaterNote['state'], nextFocus: string) {
-    runUiAction(async () => {
+  private changeLater(button: HTMLButtonElement, receipt: LaterReceipt, value: LaterNote['state'], nextFocus: string) {
+    this.runControlAction(button, async restoreFocus => {
       if (this.pendingLater.has(receipt.id)) return
       this.pendingLater.set(receipt.id, value === 'open' ? null : receipt)
       try {
@@ -1098,8 +1126,7 @@ export class PlannerView extends ItemView implements HoverParent {
         if (await this.plugin.act({ type: 'park-state', id: receipt.id, expected, value })) {
           if (value !== 'open') this.undoNote = receipt
           else if (this.undoNote === receipt) this.undoNote = undefined
-          const target = this.focusControl(nextFocus) ?? this.focusControl('later-undo') ?? this.focusControl('later-add')
-          target?.focus({ preventScroll: true })
+          restoreFocus(nextFocus, 'later-undo', 'later-add')
         }
       } finally {
         this.pendingLater.delete(receipt.id)
