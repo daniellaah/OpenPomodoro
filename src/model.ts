@@ -119,6 +119,8 @@ export type Plan = {
 export type TaskInput = Pick<Task, 'title' | 'note' | 'day' | 'estimate'>
 export type RecordInput = Pick<TimeRecord, 'kind' | 'type' | 'activityName' | 'title' | 'taskId' | 'start' | 'end' | 'folder' | 'note' | 'comment' | 'additionalTasks' | 'links'>
 
+type SelectedGap = { day: string; start: number; end: number }
+
 export type Action =
   | { type: 'set-stop'; day: string; clock: string | null; nextDay?: boolean }
   | { type: 'save-plan'; day: string; basis: string; rows: Task[]; asDefault?: boolean; historical?: boolean }
@@ -140,7 +142,7 @@ export type Action =
   | { type: 'start-break'; id: string; minutes?: number; focusId?: string }
   | { type: 'set-break'; minutes: number }
   /** `record` is apart from the action: a record has a `type` of its own. */
-  | { type: 'add-record' | 'edit-record'; id: string; expected?: TimeRecord; record: RecordInput }
+  | { type: 'add-record' | 'edit-record'; id: string; expected?: TimeRecord; record: RecordInput; gap?: SelectedGap }
   | { type: 'add-sleep'; id: string; day: string; start: number; end: number }
   | { type: 'delete-record'; id: string; expected?: TimeRecord }
   | { type: 'settings'; value: Partial<Settings> }
@@ -673,7 +675,7 @@ export function gaps(records: Pick<TimeRecord, 'start' | 'end'>[], until: number
 }
 
 /** A gap requires two confirmed boundaries in the same plan. */
-export function dayGaps(state: Plan, day: string, mergeShortGaps = true, least = SHORT_GAP_MS) {
+export function dayGaps(state: Plan, day: string, mergeShortGaps = true, least = 1) {
   const rows = recordsOn(state, day, mergeShortGaps)
   const until = state.timer && timerDay(state, state.timer) === day ? state.timer.startedAt : null
   if (!rows.length) return []
@@ -803,11 +805,21 @@ function renameNote(state: Plan, from: string, to: string): Plan {
   return syncPlanTitles({ ...state, settings, tasks, records, timer, days: snapshots(state.days), defaults: snapshots(state.defaults) })
 }
 
-function recordRange(state: Plan, value: RecordInput, known: TimeRecord | undefined, now: number) {
+function recordRange(state: Plan, value: RecordInput, known: TimeRecord | undefined, now: number, gap?: SelectedGap) {
+  if (gap) {
+    requireOpenDay(state, gap.day, now)
+    const available = dayGaps(state, gap.day).some(row => row.start === gap.start && row.end === gap.end)
+    if (!available) throw new Error('This gap has changed. Select it again on the timeline.')
+    if (known) {
+      const previous = known.end === gap.start && value.start === known.start && value.end === gap.end
+      const next = known.start === gap.end && value.start === gap.start && value.end === known.end
+      if (!previous && !next) throw new Error('Select a record adjacent to this gap.')
+    } else if (value.start < gap.start || value.end > gap.end) throw new Error('Keep the entry within the selected gap.')
+  }
   if (known && value.start === known.start && value.end === known.end) return { start: known.start, end: known.end }
-  if (value.end > value.start && value.end - value.start < MINUTE) throw new Error('A record must last at least one minute.')
+  if (!gap && value.end > value.start && value.end - value.start < MINUTE) throw new Error('A record must last at least one minute.')
   const neighbors = state.records.filter(r => r !== known && isTimelineRecord(r))
-  const precise = known && (known.start % MINUTE !== 0 || known.end % MINUTE !== 0)
+  const precise = gap || (known && (known.start % MINUTE !== 0 || known.end % MINUTE !== 0))
   // Gap fills and drags already carry exact neighbor endpoints. Typed times have minute precision.
   const from = precise || neighbors.some(r => r.end === value.start) ? value.start : floorMinute(value.start)
   const to = precise || neighbors.some(r => r.start === value.end) || value.end === state.timer?.startedAt ? value.end : floorMinute(value.end)
@@ -824,7 +836,7 @@ function recordRange(state: Plan, value: RecordInput, known: TimeRecord | undefi
     end = state.timer.startedAt
   }
   if (end <= start) throw new Error('The end time must be after the start time.')
-  if (end - start < MINUTE) throw new Error('A record must last at least one minute.')
+  if (!gap && end - start < MINUTE) throw new Error('A record must last at least one minute.')
   if (end - start > 24 * HOUR) throw new Error('A record can be at most 24 hours long.')
   if (end > now) throw new Error('A record cannot end in the future.')
   return { start, end }
@@ -834,10 +846,10 @@ export function focusRecordDay(state: Plan, start: number, known?: TimeRecord): 
   return known?.kind === 'focus' && start === known.start ? recordDay(state, known) : activePlanDay(state, start)
 }
 
-function recordInput(state: Plan, id: string, value: RecordInput, now: number): RecordInput & Pick<TimeRecord, 'note'> {
+function recordInput(state: Plan, id: string, value: RecordInput, now: number, gap?: SelectedGap): RecordInput & Pick<TimeRecord, 'note'> {
   if (!isKind(value.kind) || !isType(value.type)) throw new Error('Choose what kind of time this was.')
   const known = state.records.find(record => record.id === id)
-  const { start, end } = recordRange(state, value, known, now)
+  const { start, end } = recordRange(state, value, known, now, gap)
   const taskId = value.kind === 'focus' ? value.taskId : null
   const focus = value.kind === 'focus'
   const day = focusRecordDay(state, start, known)
@@ -1053,7 +1065,7 @@ function applyAction(state: Plan, action: Action, now: number): Plan {
       } }, now)
     case 'add-record': {
       if (state.records.some(record => record.id === action.id) || timer?.id === action.id) throw new Error('This record was already added.')
-      const input = recordInput(state, action.id, action.record, now)
+      const input = recordInput(state, action.id, action.record, now, action.gap)
       const day = recordDay(state, input)
       requireOpenDay(state, day, now)
       return { ...state, days: input.kind === 'focus' && !state.days[day] ? { ...state.days, [day]: dailyPlan(state, day) } : state.days,
@@ -1064,7 +1076,7 @@ function applyAction(state: Plan, action: Action, now: number): Plan {
       if (!known) throw new Error('This record is no longer available.')
       const owner = recordDay(state, known)
       requireOpenDay(state, owner, now)
-      const input = recordInput(state, action.id, action.record, now)
+      const input = recordInput(state, action.id, action.record, now, action.gap)
       const sleep = (r: RecordInput) => r.kind === 'other' && r.type === 'sleep'
       const move = sleep(input) !== sleep(known) || (sleep(input) ? input.end !== known.end : input.start !== known.start)
       const planDay = input.kind === 'focus' ? focusRecordDay(state, input.start, known) : move ? recordDay(state, input) : owner

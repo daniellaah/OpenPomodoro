@@ -32,11 +32,20 @@ export function overText(ms: number) {
   return '+' + [Math.floor(seconds / 60), seconds % 60].map(value => String(value).padStart(2, '0')).join(':')
 }
 
-export function dayClock(time: number, day: string, settings: Settings) {
+export function dayClock(time: number, day: string, settings: Settings, precise = false) {
   const date = localDateTime(time, settings).slice(0, 10)
   const label = date === day ? '' : date === shiftDay(day, 1) ? t('Next day ', '次日 ')
     : date === shiftDay(day, -1) ? t('Previous day ', '前一日 ') : date + ' '
-  return label + wallClock(time, settings)
+  const minute = label + wallClock(time, settings)
+  if (!precise) return minute
+  const seconds = String(Math.floor(time % MINUTE / 1000)).padStart(2, '0')
+  const milliseconds = time % 1000
+  return minute + ':' + seconds + (milliseconds ? '.' + String(milliseconds).padStart(3, '0') : '')
+}
+
+export function intervalRange(start: number, end: number, day: string, settings: Settings) {
+  const precise = end - start < MINUTE
+  return dayClock(start, day, settings, precise) + '–' + dayClock(end, day, settings, precise)
 }
 
 export function minutesText(ms: number) {
