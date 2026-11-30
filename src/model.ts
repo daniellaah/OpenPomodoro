@@ -119,6 +119,8 @@ export type Plan = {
 export type TaskInput = Pick<Task, 'title' | 'note' | 'day' | 'estimate'>
 export type RecordInput = Pick<TimeRecord, 'kind' | 'type' | 'activityName' | 'title' | 'taskId' | 'start' | 'end' | 'folder' | 'note' | 'comment' | 'additionalTasks' | 'links'>
 
+type SelectedGap = { day: string; start: number; end: number }
+
 export type Action =
   | { type: 'set-stop'; day: string; clock: string | null; nextDay?: boolean }
   | { type: 'save-plan'; day: string; basis: string; rows: Task[]; asDefault?: boolean; historical?: boolean }
@@ -140,7 +142,7 @@ export type Action =
   | { type: 'start-break'; id: string; minutes?: number; focusId?: string }
   | { type: 'set-break'; minutes: number }
   /** `record` is apart from the action: a record has a `type` of its own. */
-  | { type: 'add-record' | 'edit-record'; id: string; expected?: TimeRecord; record: RecordInput }
+  | { type: 'add-record' | 'edit-record'; id: string; expected?: TimeRecord; record: RecordInput; gap?: SelectedGap }
   | { type: 'add-sleep'; id: string; day: string; start: number; end: number }
   | { type: 'delete-record'; id: string; expected?: TimeRecord }
   | { type: 'settings'; value: Partial<Settings> }
@@ -321,7 +323,7 @@ export function emptyPlan(): Plan {
   return { version: 7, days: {}, goalHoursByDay: {}, stops: {}, defaults: {}, later: [], tasks: [], records: [], timer: null, settings: { ...DEFAULT_SETTINGS, moduleFolders: [] } }
 }
 
-function isObject(value: unknown): value is Record<string, unknown> {
+export function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
@@ -336,6 +338,11 @@ export function isDay(value: unknown): value is string {
   if (typeof value !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(value)) return false
   const time = Date.parse(value)
   return Number.isFinite(time) && iso(time) === value
+}
+
+function isLaterNote(value: unknown): value is LaterNote {
+  return isObject(value) && isText(value.id) && isText(value.text)
+    && (value.state === 'open' || value.state === 'done' || value.state === 'dropped')
 }
 
 function isTask(value: unknown): value is Task {
@@ -371,7 +378,7 @@ function isRecord(value: unknown): value is TimeRecord {
     && (value.planned === null || isWhole(value.planned, 1, 1440))
 }
 
-function isTimer(value: unknown): value is Timer {
+export function isTimer(value: unknown): value is Timer {
   if (!isObject(value) || (value.planDay !== undefined && !isDay(value.planDay)) || !isText(value.id) || !isTime(value.startedAt) || !isWhole(value.planned, 1, 1440)) return false
   if (value.kind === 'break') return true
   return value.kind === 'focus' && (value.activityName === undefined || (isText(value.activityName) && value.activityName.length <= NOTES_LIMIT))
@@ -380,7 +387,10 @@ function isTimer(value: unknown): value is Timer {
 
 export function readSettings(value: unknown): Settings {
   const saved = isObject(value) ? value : {}
-  const whole = (name: keyof Settings, low: number, high: number) => isWhole(saved[name], low, high) ? saved[name] as number : DEFAULT_SETTINGS[name] as number
+  const whole = (name: 'dayStartHour' | 'longBreakEvery' | 'goalHours', low: number, high: number) => {
+    const value = saved[name]
+    return isWhole(value, low, high) ? value : DEFAULT_SETTINGS[name]
+  }
   const dayStartHour = whole('dayStartHour', 0, 12)
   return {
     moduleFolders: Array.isArray(saved.moduleFolders) ? [...new Set(saved.moduleFolders.filter(isText))] : [],
@@ -426,7 +436,18 @@ function defaultRows(rows: Task[]): Task[] {
 
 /** Saved data as a plan. Anything it cannot vouch for is refused, so a damaged file is never written over. */
 export function readPlan(value: unknown): Plan {
-  return syncPlanTitles(readStoredPlan(value))
+  const state = readStoredPlan(value)
+  // Resolve legacy paths after the owning day and device timer are known.
+  function restorePaths<T extends TimeRecord | FocusTimer>(entry: T, day: string): T {
+    if (entry.folder !== undefined && entry.note !== undefined) return entry
+    const task = entry.taskId === null ? undefined : storedPlanOn(state, day).find(row => row.id === entry.taskId)
+      ?? state.tasks.find(row => row.id === entry.taskId)
+    return { ...entry, folder: entry.folder === undefined ? task?.folder ?? null : entry.folder,
+      note: entry.note === undefined ? task?.note ?? null : entry.note }
+  }
+  const records = state.records.map(record => record.kind === 'focus' ? restorePaths(record, recordDay(state, record)) : record)
+  const timer = state.timer?.kind === 'focus' ? restorePaths(state.timer, timerDay(state, state.timer)) : state.timer
+  return syncPlanTitles({ ...state, records, timer })
 }
 
 /** Validate the persisted snapshot before comparing it to a pending device write. */
@@ -507,8 +528,7 @@ function readSnapshot(value: unknown): Plan {
   // Versions 4–6 automatically copied ordinary saves into routines. Only an explicit save creates a default.
   const defaults = value.version === 7 ? value.defaults : {}
   if (!plans(value.days) || !plans(defaults) || (value.version < 7 && !plans(value.routines)) || (value.version === 4 && (!Array.isArray(value.closed) || !value.closed.every(isDay)))
-    || !Array.isArray(value.later) || !value.later.every(note => isObject(note) && isText(note.id) && isText(note.text)
-      && ['open', 'done', 'dropped'].includes(String(note.state)))) throw new Error(UNREADABLE)
+    || !Array.isArray(value.later) || !value.later.every(isLaterNote)) throw new Error(UNREADABLE)
   const goals = value.goalHoursByDay === undefined ? {} : value.goalHoursByDay
   if (!isObject(goals) || !Object.entries(goals).every(([day, hours]) => isDay(day) && isWhole(hours, 0, 24))) throw new Error(UNREADABLE)
   const stops = value.stops ?? {}
@@ -661,9 +681,9 @@ export function focusByTask(records: TimeRecord[]): Map<string, { time: number; 
 }
 
 /** Stretches of at least `least` between a day's records that nothing accounts for. `until` closes the last one. */
-export function gaps(records: Pick<TimeRecord, 'start' | 'end'>[], until: number | null, least = SHORT_GAP_MS): { start: number; end: number }[] {
+export function gaps(records: Pick<TimeRecord, 'start' | 'end'>[], until: number | null, least = SHORT_GAP_MS, since: number | null = null): { start: number; end: number }[] {
   const found: { start: number; end: number }[] = []
-  let cursor: number | null = null
+  let cursor = since
   for (const record of records) {
     if (cursor !== null && record.start - cursor >= least) found.push({ start: cursor, end: record.start })
     cursor = Math.max(cursor ?? 0, record.end)
@@ -672,8 +692,27 @@ export function gaps(records: Pick<TimeRecord, 'start' | 'end'>[], until: number
   return found
 }
 
+/** Suggest up to half an hour of free time on the selected plan's timeline. */
+export function suggestRecordRange(state: Plan, day: string, now: number) {
+  const today = day === activePlanDay(state, now)
+  const midnightStart = midnight(day, state.settings)
+  const since = Math.max(midnightStart, dayDeadline(state, shiftDay(day, -1)) ?? midnightStart)
+  const limit = Math.min(state.timer?.startedAt ?? now, today ? now : midnight(shiftDay(day, 1), state.settings))
+  // Records occupy both sides of midnight even though each is listed on only one plan.
+  const occupied = state.records.filter(r => isTimelineRecord(r) && r.end > since && r.start < limit)
+  const duration = 30 * MINUTE
+  const fallback = today ? floorMinute(limit) - duration : midnightStart + 5 * HOUR
+  const start = occupied.length ? occupied.reduce((latest, r) => Math.max(latest, r.end), since) : Math.max(since, fallback)
+  if (!today && limit - start < MINUTE) {
+    const lastGap = gaps(occupied.sort((a, b) => a.start - b.start), limit, MINUTE, since).at(-1)
+    if (!lastGap) return null
+    return { start: lastGap.start, end: Math.min(lastGap.end, lastGap.start + duration) }
+  }
+  return { start, end: Math.max(start, Math.min(limit, start + duration)) }
+}
+
 /** A gap requires two confirmed boundaries in the same plan. */
-export function dayGaps(state: Plan, day: string, mergeShortGaps = true, least = SHORT_GAP_MS) {
+export function dayGaps(state: Plan, day: string, mergeShortGaps = true, least = 1) {
   const rows = recordsOn(state, day, mergeShortGaps)
   const until = state.timer && timerDay(state, state.timer) === day ? state.timer.startedAt : null
   if (!rows.length) return []
@@ -727,8 +766,7 @@ function settle(state: Plan, timer: Timer, end: number): Plan {
   const record: TimeRecord = {
     planDay: timerDay(state, timer), id: timer.id, kind: timer.kind, type: null, title: timer.kind === 'focus' ? timer.title : '',
     ...(timer.kind === 'focus' && timer.activityName ? { activityName: timer.activityName } : {}),
-    ...(timer.kind === 'focus' && timer.folder !== undefined ? { folder: timer.folder } : {}),
-    ...(timer.kind === 'focus' && timer.note !== undefined ? { note: timer.note } : {}),
+    ...(timer.kind === 'focus' ? { folder: timer.folder ?? null, note: timer.note ?? null } : {}),
     ...(timer.kind === 'focus' && end < deadline(timer) && end - timer.startedAt < EARLY_FINISH_MS ? { partial: true as const } : {}),
     taskId: timer.kind === 'focus' ? timer.taskId : null, start, end, planned: timer.planned,
   }
@@ -803,14 +841,26 @@ function renameNote(state: Plan, from: string, to: string): Plan {
   return syncPlanTitles({ ...state, settings, tasks, records, timer, days: snapshots(state.days), defaults: snapshots(state.defaults) })
 }
 
-function recordRange(state: Plan, value: RecordInput, known: TimeRecord | undefined, now: number) {
+function recordRange(state: Plan, value: RecordInput, known: TimeRecord | undefined, now: number, gap?: SelectedGap) {
+  if (gap) {
+    requireOpenDay(state, gap.day, now)
+    const available = dayGaps(state, gap.day).some(row => row.start === gap.start && row.end === gap.end)
+    if (!available) throw new Error('This gap has changed. Select it again on the timeline.')
+    if (known) {
+      const previous = known.end === gap.start && value.start === known.start && value.end === gap.end
+      const next = known.start === gap.end && value.start === gap.start && value.end === known.end
+      if (!previous && !next) throw new Error('Select a record adjacent to this gap.')
+    } else if (value.start < gap.start || value.end > gap.end) throw new Error('Keep the entry within the selected gap.')
+  }
   if (known && value.start === known.start && value.end === known.end) return { start: known.start, end: known.end }
-  if (value.end > value.start && value.end - value.start < MINUTE) throw new Error('A record must last at least one minute.')
+  if (!gap && value.end > value.start && value.end - value.start < MINUTE) throw new Error('A record must last at least one minute.')
   const neighbors = state.records.filter(r => r !== known && isTimelineRecord(r))
-  const precise = known && (known.start % MINUTE !== 0 || known.end % MINUTE !== 0)
+  const precise = gap || (known && (known.start % MINUTE !== 0 || known.end % MINUTE !== 0))
   // Gap fills and drags already carry exact neighbor endpoints. Typed times have minute precision.
-  const from = precise || neighbors.some(r => r.end === value.start) ? value.start : floorMinute(value.start)
-  const to = precise || neighbors.some(r => r.start === value.end) || value.end === state.timer?.startedAt ? value.end : floorMinute(value.end)
+  // A record continued from an exact endpoint can reach a full minute between minute ticks.
+  const handoff = neighbors.some(r => r.end === value.start)
+  const from = precise || handoff ? value.start : floorMinute(value.start)
+  const to = precise || handoff || neighbors.some(r => r.start === value.end) || value.end === state.timer?.startedAt ? value.end : floorMinute(value.end)
   if (!isTime(from) || !isTime(to) || to <= from) throw new Error('The end time must be after the start time.')
   let start = from, end = to
   for (const other of neighbors) {
@@ -824,7 +874,7 @@ function recordRange(state: Plan, value: RecordInput, known: TimeRecord | undefi
     end = state.timer.startedAt
   }
   if (end <= start) throw new Error('The end time must be after the start time.')
-  if (end - start < MINUTE) throw new Error('A record must last at least one minute.')
+  if (!gap && end - start < MINUTE) throw new Error('A record must last at least one minute.')
   if (end - start > 24 * HOUR) throw new Error('A record can be at most 24 hours long.')
   if (end > now) throw new Error('A record cannot end in the future.')
   return { start, end }
@@ -834,10 +884,10 @@ export function focusRecordDay(state: Plan, start: number, known?: TimeRecord): 
   return known?.kind === 'focus' && start === known.start ? recordDay(state, known) : activePlanDay(state, start)
 }
 
-function recordInput(state: Plan, id: string, value: RecordInput, now: number): RecordInput & Pick<TimeRecord, 'note'> {
+function recordInput(state: Plan, id: string, value: RecordInput, now: number, gap?: SelectedGap): RecordInput & Pick<TimeRecord, 'note'> {
   if (!isKind(value.kind) || !isType(value.type)) throw new Error('Choose what kind of time this was.')
   const known = state.records.find(record => record.id === id)
-  const { start, end } = recordRange(state, value, known, now)
+  const { start, end } = recordRange(state, value, known, now, gap)
   const taskId = value.kind === 'focus' ? value.taskId : null
   const focus = value.kind === 'focus'
   const day = focusRecordDay(state, start, known)
@@ -846,9 +896,8 @@ function recordInput(state: Plan, id: string, value: RecordInput, now: number): 
   if (focus && !prior && !selected) throw new Error('Choose a task from the plan for this date.')
   const title = prior?.title ?? (selected ? taskName(selected) : value.title.trim())
   if (title.length > NOTES_LIMIT) throw new Error('Keep the notes under ' + NOTES_LIMIT + ' characters.')
-  const context = prior && recordContext(state, prior)
-  const note = focus ? context?.note ?? selected?.note ?? null : null
-  const folder = focus ? context?.folder ?? selected?.folder ?? null : undefined
+  const note = focus ? prior?.note ?? selected?.note ?? null : null
+  const folder = focus ? prior?.folder ?? selected?.folder ?? null : undefined
   const activityName = focus ? prior?.activityName : value.kind === 'other' && known?.kind === 'other' && known.type === value.type ? known.activityName : undefined
   if (activityName && activityName.length > NOTES_LIMIT) throw new Error('Keep the notes under ' + NOTES_LIMIT + ' characters.')
   if (value.kind !== 'break' && !activityName && !title && !value.type && taskId === null && !(known && known.kind === value.kind && known.type === value.type && !known.title && !known.activityName)) throw new Error('Say what this time was, or choose a type.')
@@ -931,14 +980,6 @@ function applyAction(state: Plan, action: Action, now: number): Plan {
       else if (!days[today] && dayLocked(state, today, now)) days = { ...days, [today]: dailyPlan(state, today) }
       const next = { ...state, tasks: [...catalog.values()], days,
         defaults: templateOnly || action.asDefault ? { ...state.defaults, [today]: defaultRows(rows) } : state.defaults }
-      // Older records resolved missing paths through the plan or task catalog. Keep their original
-      // paths if this edit would change what a historical record displays.
-      next.records = state.records.map(record => {
-        if (record.kind !== 'focus' || !record.taskId || (record.folder !== undefined && record.note !== undefined)) return record
-        const before = recordContext(state, record)
-        const after = recordContext(next, record)
-        return before.folder === after.folder && before.note === after.note ? record : { ...record, ...before }
-      })
       return templateOnly ? next : syncPlanTitles(next)
     }
     case 'park': {
@@ -1053,7 +1094,7 @@ function applyAction(state: Plan, action: Action, now: number): Plan {
       } }, now)
     case 'add-record': {
       if (state.records.some(record => record.id === action.id) || timer?.id === action.id) throw new Error('This record was already added.')
-      const input = recordInput(state, action.id, action.record, now)
+      const input = recordInput(state, action.id, action.record, now, action.gap)
       const day = recordDay(state, input)
       requireOpenDay(state, day, now)
       return { ...state, days: input.kind === 'focus' && !state.days[day] ? { ...state.days, [day]: dailyPlan(state, day) } : state.days,
@@ -1064,7 +1105,7 @@ function applyAction(state: Plan, action: Action, now: number): Plan {
       if (!known) throw new Error('This record is no longer available.')
       const owner = recordDay(state, known)
       requireOpenDay(state, owner, now)
-      const input = recordInput(state, action.id, action.record, now)
+      const input = recordInput(state, action.id, action.record, now, action.gap)
       const sleep = (r: RecordInput) => r.kind === 'other' && r.type === 'sleep'
       const move = sleep(input) !== sleep(known) || (sleep(input) ? input.end !== known.end : input.start !== known.start)
       const planDay = input.kind === 'focus' ? focusRecordDay(state, input.start, known) : move ? recordDay(state, input) : owner
@@ -1111,14 +1152,6 @@ export function planBasis(state: Plan, day: string) {
   return JSON.stringify([day, dailyPlan(state, day), defaultPlanOn(state, day)])
 }
 
-export function recordContext(state: Plan, record: Pick<TimeRecord, 'folder' | 'note' | 'taskId' | 'start' | 'planDay'>) {
-  if (record.folder !== undefined && record.note !== undefined) return { folder: record.folder, note: record.note }
-  const task = record.taskId && (storedPlanOn(state, record.planDay ?? activePlanDay(state, record.start)).find(row => row.id === record.taskId)
-    ?? state.tasks.find(row => row.id === record.taskId))
-  return { folder: record.folder !== undefined ? record.folder : (task && task.folder) || null,
-    note: record.note !== undefined ? record.note : (task && task.note) || null }
-}
-
 // Vault paths are relative (except "/" itself). Keep typed categories distinct even from identically named folders.
 const namedPrefix = '/category/'
 export const namedFocusKey = (name: string) => namedPrefix + name
@@ -1131,9 +1164,8 @@ export function planModuleKey(task: Pick<Task, 'folder' | 'id'>) {
 
 export const focusTypePrefix = '/type/'
 
-function focusModuleKey(state: Plan, record: TimeRecord) {
-  const { folder } = recordContext(state, record)
-  if (folder) return folder
+function focusModuleKey(record: TimeRecord) {
+  if (record.folder) return record.folder
   if (record.taskId && !record.activityName) return otherTaskPrefix + record.taskId
   if (record.activityName) return namedFocusKey(record.activityName)
   return record.type && record.type !== 'pomodoro' && record.type !== 'other' ? focusTypePrefix + record.type : null
@@ -1145,11 +1177,11 @@ export function isManualRecord(record: TimeRecord): boolean {
   return record.planned === null && record.end > record.start && !importedSleep
 }
 
-export function moduleStats(state: Plan, records: DailyRecord[]) {
+export function moduleStats(records: DailyRecord[]) {
   const sums = new Map<Task['folder'], { time: number; pomodoros: number }>()
   for (const record of accountedSpans(records)) {
     if (record.kind !== 'focus') continue
-    const folder = focusModuleKey(state, record.source)
+    const folder = focusModuleKey(record.source)
     const value = sums.get(folder) ?? { time: 0, pomodoros: 0 }
     value.time += record.end - record.start
     value.pomodoros++
@@ -1179,11 +1211,11 @@ export function suggestedModule(state: Plan, day: string, manual?: string | null
   const override = rows.find(row => row.id === manual)
   if (override) return override
   const records = recordsOn(state, day)
-  const sums = moduleStats(state, records)
+  const sums = moduleStats(records)
   const open = rows.filter(row => row.estimate && !targetMet(row, sums.get(planModuleKey(row))?.time ?? 0))
   if (!open.length) return undefined
   const recent = accountedSpans(records).filter(record => record.kind === 'focus' && record.end > record.start).reverse()
-  const folderOf = (record: DailyRecord) => focusModuleKey(state, record.source)
+  const folderOf = (record: DailyRecord) => focusModuleKey(record.source)
   const last = recent.length ? folderOf(recent[0]) : undefined
   let run = 0
   for (const record of recent) {
@@ -1197,7 +1229,7 @@ export function suggestedModule(state: Plan, day: string, manual?: string | null
   // Rank the remaining fraction of this week's module targets, with plan order breaking ties.
   const weekday = (new Date(day + 'T12:00:00Z').getUTCDay() + 6) % 7
   const weekStart = shiftDay(day, -weekday)
-  const weekly = moduleStats(state, Array.from({ length: weekday + 1 }, (_, i) => recordsOn(state, shiftDay(weekStart, i))).flat())
+  const weekly = moduleStats(Array.from({ length: weekday + 1 }, (_, i) => recordsOn(state, shiftDay(weekStart, i))).flat())
   return candidates.slice().sort((a, b) =>
     (weekly.get(planModuleKey(a))?.time ?? 0) / a.estimate! - (weekly.get(planModuleKey(b))?.time ?? 0) / b.estimate!)[0]
 }
@@ -1205,7 +1237,7 @@ export function suggestedModule(state: Plan, day: string, manual?: string | null
 /** Estimate full focus blocks per module and the breaks between them, keeping an active block at its selected length. */
 export function estimatedFinish(state: Plan, day: string, rows: Task[], now: number, firstMinutes = state.settings.focusMinutes) {
   const { settings, timer } = state
-  const spent = moduleStats(state, recordsOn(state, day))
+  const spent = moduleStats(recordsOn(state, day))
   const active = timer?.kind === 'focus' ? timer : null
   const timerEnd = timer ? Math.min(deadline(timer), dayDeadline(state, timerDay(state, timer)) ?? Infinity) : now
   let clock = Math.max(now, timerEnd)

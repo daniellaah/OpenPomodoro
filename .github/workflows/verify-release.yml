@@ -1,0 +1,35 @@
+name: Verify published release
+run-name: Verify release ${{ github.event.release.tag_name }}
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  attestations: read
+
+jobs:
+  verify:
+    name: Verify ${{ matrix.asset }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        asset: [main.js, manifest.json, styles.css]
+    steps:
+      - name: Verify downloaded release asset
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSET: ${{ matrix.asset }}
+        run: |
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern "$ASSET" -- "$GITHUB_REF_NAME"
+          digest=$(sha256sum "$ASSET" | cut -d ' ' -f 1)
+          # One signed statement covers all three files. Match this filename to its signed digest.
+          gh attestation verify "$ASSET" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+            --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA" --format json |
+            jq -e --arg asset "$ASSET" --arg digest "$digest" \
+              'any(.[].verificationResult.statement.subject[]; .name == $asset and .digest.sha256 == $digest)'

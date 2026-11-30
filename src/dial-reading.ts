@@ -12,9 +12,8 @@ export function drawDialReading(clock: HTMLElement, next: DialReading, previous?
   const backwards = minutes !== undefined && previous?.minutes !== undefined && minutes < previous.minutes
   clock.setAttribute('aria-label', text)
   clock.toggleClass('op-countdown-long', text.length > 5 || stage === 'done')
-  const row = clock.ownerDocument.createElement('span')
-  row.className = 'op-clock-reading'
-  row.setAttribute('aria-hidden', 'true')
+  clock.empty()
+  const row = clock.createSpan({ cls: 'op-clock-reading', attr: { 'aria-hidden': 'true' } })
   row.toggleAttribute('data-back', backwards)
   if (previous && !sameStage && previous.text !== text) {
     row.style.setProperty('--op-stage-from', text > previous.text ? '6px' : '-6px')
@@ -30,5 +29,4 @@ export function drawDialReading(clock: HTMLElement, next: DialReading, previous?
     const old = previous?.text[index]
     if (sameStage && old && old !== character && /\d/.test(old)) digit.dataset.previous = old
   }
-  clock.replaceChildren(row)
 }

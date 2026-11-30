@@ -67,11 +67,15 @@ Set **Today's deadline** under **Settings → OpenPomodoro → Day**. Choose **S
 <details>
 <summary><strong>Editing the timeline and reading daily totals</strong></summary>
 
+To log an activity that just ended, open **Add record** at the bottom of the timeline and select **NOW** beside the end time. The duration updates immediately. Select **Save** to add the record.
+
 Use the date control to browse earlier days. Drag a record endpoint or edit its time fields. For **Focus**, choose a task from the plan for the record's start date. Expand a focus row to see tasks and remarks. You can attach links and record several tasks in one session. The session counts once. **Break** accepts a remark. **Other** covers activities such as sleep and wash-up.
 
-Timers store exact timestamps. The timeline displays ranges and durations at minute boundaries. Reports sum elapsed time before formatting and assign overlapping time to the earlier interval. When a manual edit crosses a neighboring endpoint by less than a minute, it snaps to that endpoint. Larger or contained conflicts need a manual correction. Ending a timer before a full minute clears it. Older sessions under a minute remain in storage and are excluded from the timeline, totals, and overlap checks.
+Timers store exact timestamps. The timeline displays ranges and durations at minute boundaries, with seconds shown for intervals shorter than one minute. Reports sum elapsed time before formatting and assign overlapping time to the earlier interval. When a manual edit crosses a neighboring endpoint by less than a minute, it snaps to that endpoint. Larger or contained conflicts need a manual correction. Ending a timer before a full minute clears it. Older timer sessions under a minute remain in storage and are excluded from the timeline, totals, and overlap checks.
 
-Gaps shorter than five minutes count toward an adjacent break or waking non-focus activity. The preceding activity takes priority when both qualify. Select **Show short gaps** to see and edit the original times. Sleep keeps its recorded bedtime and wake time. The timeline shows gaps between confirmed boundaries for the plan. On a day without records, unrecorded time is unknown.
+Gaps shorter than five minutes count toward an adjacent break or waking non-focus activity. The preceding activity takes priority when both qualify. If focus ends at 09:25 and a break starts at 09:27, the timeline shows the break beginning at 09:25. Opening its editor shows the recorded 09:27 start. Sleep keeps its recorded bedtime and wake time.
+
+If focus ends at 10:25 and the next focus starts at 10:28, the timeline shows **10:25–10:28 · Unrecorded**. Every gap between confirmed boundaries that remains after automatic merging appears here and in the day's unrecorded total, including gaps under one minute. On an editable day, use the row to log time or merge it into an available neighbor. Saving a partial entry recalculates the gaps on both sides. Locked days show the same intervals for review. On a day without records, unrecorded time is unknown.
 
 Each record belongs to one plan day (`planDay`). Sleep belongs to its wake date and the first sleep ending that day appears at the top of the timeline, with a slot to fill when missing. Other activities belong to the plan active when they start. A next-day deadline keeps that plan active after midnight until the deadline. Otherwise the calendar date applies. Reports count the whole session once.
 
@@ -106,6 +110,12 @@ Enable **OpenPomodoro** in **Settings → Community plugins**. For a custom vaul
 
 The layout suite requires a graphical desktop session. For a nonstandard installation, set `OBSIDIAN_BINARY` to the Obsidian executable. The suite checks English and Chinese at widths of 360, 480, 640, 768, 1024, and 1512 CSS pixels. Across timer states, deadlines, and completed targets, it checks that the timer, plan, toolbar, chart, records list origin, and status bar stay within one CSS pixel of the ready layout. The records list can grow as entries are added.
 
+To verify delayed-save focus for a release, download its `main.js`, `manifest.json`, and `styles.css` into one directory. Run the following from the repository root. The tests install those files in temporary vaults and exercise typing, selection, keyboard focus handoff, and switching between the main window and a popout. Record the release tag, Obsidian Desktop version, and results in [issue #26](https://github.com/daniellaah/OpenPomodoro/issues/26).
+
+```sh
+OPENPOMODORO_ASSET_DIR=/path/to/release-assets node --test --test-name-pattern='delayed Later|pending plan' tests/layout/stability.test.mjs
+```
+
 When changing activity labels or icons, keep their storage IDs in `src/catalog.ts`. Set `offered` to `false` to retire an activity from the picker and keep its registry entry for historical display. Unrecognized activity IDs remain readable and editable.
 
 ### Prepare a release
@@ -113,6 +123,7 @@ When changing activity labels or icons, keep their storage IDs in `src/catalog.t
 1. Set the new version in `manifest.json` and run `npm version X.Y.Z --no-git-tag-version` with the same version to update `package.json` and `package-lock.json`. Run `npm test` on a desktop and merge the tested changes into `main`.
 2. Tag that commit with the exact version (for example, `X.Y.Z`, without a `v` prefix) and push the tag. The **Draft release** workflow checks the version, runs unit tests, builds the plugin, and attests the three release files.
 3. Once the workflow succeeds, open the draft on GitHub Releases. Review the notes and confirm that `main.js`, `manifest.json`, and `styles.css` are attached before choosing **Publish release**. To verify a downloaded file's provenance, run `gh attestation verify main.js --repo daniellaah/OpenPomodoro` with the appropriate filename.
+4. After publication, open **Actions → Verify published release** for the tag. Each of the three jobs downloads its named attachment and verifies its digest against the build attestation for that tag, source commit, and release workflow. For the first attested release, record the tag, run link, and three results in [issue #17](https://github.com/daniellaah/OpenPomodoro/issues/17). When the [Obsidian scorecard](https://community.obsidian.md/plugins/open-pomodoro#scorecard) refreshes, check its attestation findings for the same version.
 
 ## License
 

@@ -30,16 +30,14 @@ export class TaskPathPicker extends SuggestModal<TAbstractFile> {
     this.current = root
     this.excluded = new Set(options.excluded)
     this.containerEl.addClass('op-path-picker')
-    this.navigation = this.resultContainerEl.ownerDocument.createElement('div')
-    this.navigation.className = 'op-path-nav'
+    this.navigation = this.modalEl.createDiv({ cls: 'op-path-nav' })
     this.resultContainerEl.before(this.navigation)
     this.setPlaceholder(t('Search by name, problem number or path', '搜任务名、题号或路径'))
     this.emptyStateText = t('No matching folders or files.', '没有匹配的目录或文件。')
     this.renderNavigation()
     const actions = options.actions
     if (actions) {
-      const footer = this.navigation.ownerDocument.createElement('div')
-      footer.className = 'op-path-actions'
+      const footer = this.modalEl.createDiv({ cls: 'op-path-actions' })
       this.resultContainerEl.after(footer)
       const update = () => {
         footer.empty()

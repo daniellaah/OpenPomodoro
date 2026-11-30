@@ -1,7 +1,7 @@
 import { type App, Setting } from 'obsidian'
 import { TaskPathPicker } from './task-path-picker.ts'
 import { t } from './locale.ts'
-import { NOTES_LIMIT, webAddress, recordContext, specificTask, dailyPlan, recordDay, type Plan, type RecordInput, type RecordLink, type RecordKind, type RecordTask, type Task, type TimeRecord } from './model.ts'
+import { NOTES_LIMIT, webAddress, specificTask, dailyPlan, recordDay, type Plan, type RecordInput, type RecordLink, type RecordKind, type RecordTask, type Task, type TimeRecord } from './model.ts'
 import { CATEGORIES, RECORD_TYPES, UI_ICONS, recordIcons, typeName } from './catalog.ts'
 import { displayCategory, planTaskLabel, drawIcon, textButton } from './ui.ts'
 
@@ -9,17 +9,16 @@ type Subject = Omit<RecordInput, 'start' | 'end'>
 
 export type OpenModuleMenu = (anchor: HTMLElement, day: string, selected: string | null | undefined, choose: (task: Task) => void) => void
 
-export function recordFields(app: App, parent: HTMLElement, state: Plan, initialKind: RecordKind, record: TimeRecord | undefined,
+export function recordFields(app: App, parent: HTMLElement, initialKind: RecordKind, record: TimeRecord | undefined,
   openModuleMenu: OpenModuleMenu, planDay: () => string, currentState: () => Plan) {
   let kind = initialKind
   const previous = record?.kind === 'focus' ? record : undefined
-  const context = previous && recordContext(state, previous)
   let taskId = previous?.taskId
   let selectionDay = planDay()
   const originalModule = previous?.activityName || (previous?.type && previous.type !== 'pomodoro'
-    ? typeName(previous.type) : displayCategory({ folder: context?.folder ?? null }))
+    ? typeName(previous.type) : displayCategory({ folder: previous?.folder ?? null }))
   const originalLabel = previous ? [...new Set([originalModule, previous.title].filter(Boolean))].join(' · ') : ''
-  const originalTasks: RecordTask[] = previous ? [{ title: previous.title, note: context?.note ?? null, comment: previous.comment },
+  const originalTasks: RecordTask[] = previous ? [{ title: previous.title, note: previous.note ?? null, comment: previous.comment },
     ...(previous.additionalTasks ?? []).map(item => ({ ...item }))] : []
   let selectedLabel = originalLabel
   let tasks = originalTasks
@@ -61,8 +60,9 @@ export function recordFields(app: App, parent: HTMLElement, state: Plan, initial
         const field = kind === 'focus' ? task : notes
         revealGrowth(height, field.settingEl.hidden ? typeRow.settingEl : field.settingEl)
       }
-      drawIcon(label.createSpan({ cls: 'op-record-icon', attr: { 'aria-hidden': 'true' } }), ...CATEGORIES[key].icons)
-      label.createSpan({ text: CATEGORIES[key].name })
+      const caption = label.createSpan({ cls: 'op-kind-label' })
+      drawIcon(caption.createSpan({ cls: 'op-record-icon', attr: { 'aria-hidden': 'true' } }), ...CATEGORIES[key].icons)
+      caption.createSpan({ text: CATEGORIES[key].name })
     }
   }
   const activity = header.createDiv({ cls: 'op-activity-picker' })
@@ -101,7 +101,7 @@ export function recordFields(app: App, parent: HTMLElement, state: Plan, initial
       comment.oninput = () => { item.comment = comment.value }
     }
   }
-  const notes = new Setting(parent).setName(t('Notes', '备注'))
+  const notes = new Setting(parent).setClass('op-record-notes').setName(t('Notes', '备注'))
   const memo = notes.controlEl.createEl('textarea', { cls: 'op-form-wide', attr: { rows: 2, placeholder: t('What did you do?', '这段时间做了什么？') } })
   memo.maxLength = NOTES_LIMIT
   memo.value = record && record.kind !== 'focus' ? record.title : ''
@@ -157,6 +157,7 @@ export function recordFields(app: App, parent: HTMLElement, state: Plan, initial
     moduleError.hidden = kind !== 'focus'
     task.setName(tasks.length > 1 ? t('Tasks', '任务') : t('Task note', '任务备注'))
     notes.settingEl.hidden = kind === 'focus'
+    activity.dataset.kind = kind
     activity.hidden = kind === 'break'
     task.settingEl.hidden = kind !== 'focus' || !tasks.length
     types.hidden = kind !== 'other'

@@ -29,15 +29,21 @@ test('timer-only transitions stay on the originating device across restarts and 
   assert.equal((await b.adapter.load(b.disk, true)).timer, null)
 })
 
-test('migrates a legacy running timer before sharing, then records it once on settlement', async () => {
-  const a = device({ ...emptyPlan(), timer })
+test('migrating a legacy timer persists restored focus paths before the timer settles', async () => {
+  const task = { id: 'writing', title: 'Outline', folder: 'Writing', note: 'Writing/Outline.md',
+    day: null, completedAt: null, estimate: null }
+  const focus = { id: 'old-focus', kind: 'focus' as const, taskId: task.id, title: task.title,
+    planDay: '1970-01-01', type: null, start: 0, end: timer.startedAt, planned: null }
+  const a = device({ ...emptyPlan(), tasks: [task], records: [focus], timer })
   const before = await a.adapter.load(a.disk, true)
   assert.deepEqual(before.timer, timer)
   assert.equal(a.disk.timer, null)
+  const restoredFocus = { ...focus, folder: task.folder, note: task.note }
+  assert.deepEqual(a.disk.records, [restoredFocus])
   const record = { id:timer.id, kind:'break' as const, taskId:null, title:'', type:null, start:60000, end:360000, planned:5 }
-  await a.adapter.save({ ...before, timer:null, records:[record] }, before)
-  assert.equal((await a.adapter.load(a.disk,true)).timer, null)
-  assert.deepEqual(a.disk.records,[record])
+  await a.adapter.save({ ...before, timer: null, records: [...before.records, record] }, before)
+  assert.equal((await a.adapter.load(a.disk, true)).timer, null)
+  assert.deepEqual(a.disk.records, [restoredFocus, record])
 })
 
 test('recover a handoff if interrupted after saving a completed interval to the shared file', async () => {
@@ -52,4 +58,15 @@ test('recover a handoff if interrupted after saving a completed interval to the 
   assert.equal(a.disk.records.length,1)
   a.resume()
   assert.deepEqual((await a.adapter.load(a.disk,true)).timer,next.timer)
+})
+
+test('reject invalid device storage before recovering or migrating either copy', async () => {
+  const shared = { ...emptyPlan(), timer }
+  for (const local of [{}, { timer: [] }, { timer, pending: null },
+    { timer, pending: { timer, sharedDigest: 'damaged' } },
+    { timer, pending: { timer: {}, sharedDigest: '0'.repeat(64) } }]) {
+    const adapter = new DeviceTimerStorage(() => local, () => assert.fail('overwrote local data'),
+      async () => assert.fail('overwrote shared data'))
+    await assert.rejects(adapter.load(shared, true), /timer saved on this device/)
+  }
 })

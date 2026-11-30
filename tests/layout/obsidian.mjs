@@ -35,7 +35,10 @@ export async function openTestVault(t) {
     vaults: { [id]: { path: vault, open: true, ts: Date.now() } },
   }))
   for (const file of ['main.js', 'styles.css', 'manifest.json']) {
-    await copyFile(new URL('../../dist/' + file, import.meta.url), join(pluginDir, file))
+    const source = process.env.OPENPOMODORO_ASSET_DIR
+      ? join(process.env.OPENPOMODORO_ASSET_DIR, file)
+      : new URL('../../dist/' + file, import.meta.url)
+    await copyFile(source, join(pluginDir, file))
   }
 
   browser = await puppeteer.launch({
@@ -61,6 +64,10 @@ export async function openPlanner(page, vault, language, now) {
   await page.evaluate(async (vault, language, now) => {
     const { workspace, plugins } = window.app
     if (window.app.vault.adapter.getBasePath() !== vault) throw new Error('Unexpected test vault')
+    // Trusting a fresh vault on older desktop builds can leave Community plugins covering the planner.
+    if (window.app.setting.activeTab?.id === 'community-plugins' && document.querySelector('.modal.mod-settings')) {
+      window.app.setting.close()
+    }
     if (plugins.plugins['open-pomodoro']) await plugins.disablePlugin('open-pomodoro')
     localStorage.setItem('language', language)
     window.plannerTestTime = now
