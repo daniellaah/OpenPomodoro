@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { emptyPlan, MINUTE } from '../../src/model.ts'
 import { openPlanner, openTestVault } from './obsidian.mjs'
@@ -1360,6 +1362,17 @@ async function moduleSettingsWindow(page) {
   throw new Error('Module settings window did not open')
 }
 
+test('the open planner refreshes when data.json is restored externally', async t => {
+  const { page, vault } = await openTestVault(t)
+  await openPlanner(page, vault, 'en', now)
+  await page.click('.op-later-toggle')
+  const restored = emptyPlan()
+  restored.later = [{ id: 'restored', text: 'Restored from backup', state: 'open' }]
+  await writeFile(join(vault, '.obsidian', 'plugins', 'open-pomodoro', 'data.json'), JSON.stringify(restored))
+  const row = await page.waitForSelector('.op-later-list li', { visible: true, timeout: 10000 })
+  assert.match(await row.evaluate(el => el.textContent), /Restored from backup/)
+})
+
 test('settings search opens localized controls and the legacy settings tab saves the same values', async t => {
   const { page, vault } = await openTestVault(t)
   for (const [lang, labels] of [
@@ -1376,12 +1389,12 @@ test('settings search opens localized controls and the legacy settings tab saves
           input.value = value
           input.dispatchEvent(new Event('input', { bubbles: true }))
         }, label)
-        const result = await settings.waitForFunction(label => {
+        await settings.locator(() => {
+          const label = document.querySelector('.setting-search-container input').value
           const group = [...document.querySelectorAll('.setting-search-result-group')]
             .find(group => group.querySelector('.setting-search-result-tab-label')?.textContent === 'OpenPomodoro')
           return group && [...group.querySelectorAll('.setting-search-result-item')].find(item => item.textContent === label)
-        }, {}, label)
-        await result.asElement().click()
+        }).click()
         await settings.waitForFunction(label => [...document.querySelectorAll('.op-settings .setting-item')]
           .some(row => row.querySelector('.setting-item-name')?.textContent === label && row.contains(document.activeElement)), {}, label)
       }
