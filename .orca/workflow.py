@@ -1,11 +1,14 @@
 """Install and manage the OpenPomodoro workflows on the current Mac."""
 import argparse
+import contextlib
+import fcntl
 import os
 import plistlib
 import shutil
 import subprocess
 from pathlib import Path
 
+from native_schedule import BOTS, configure
 from selection import REPO, GH
 from transcript import STORE
 
@@ -14,8 +17,8 @@ INSTALL = Path.home() / "Library/Application Support/OpenPomodoro-Orca"
 AGENTS = Path.home() / "Library/LaunchAgents"
 DOMAIN = f"gui/{os.getuid()}"
 PREFIX = "dev.openpomodoro.orca."
-ROLES = ["discovery", "triage", "build", "review"]
-FILES = ["start_window.py", "driver.py", "transcript.py", "selection.py", "workflow.py", "README.md"]
+ROLES = ["discovery", "triage"]
+FILES = ["bot_queue.py", "native_schedule.py", "start_window.py", "driver.py", "transcript.py", "selection.py", "workflow.py", "README.md"]
 
 
 def sh(*cmd, check=True, quiet=False):
@@ -24,6 +27,23 @@ def sh(*cmd, check=True, quiet=False):
 
 def loaded(label):
     return sh("launchctl", "print", f"{DOMAIN}/{label}", check=False, quiet=True).returncode == 0
+
+
+def retire_legacy_roles():
+    # Hold both old driver locks until launchd is detached. Never kill in-flight work.
+    with contextlib.ExitStack() as stack:
+        for role in BOTS:
+            lock = stack.enter_context((INSTALL / (role + ".lock")).open("a"))
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise RuntimeError("Existing " + role + " is running; retry after it finishes")
+        for role in BOTS:
+            label = PREFIX + role
+            if (AGENTS / (label + ".plist")).exists() or loaded(label):
+                sh("launchctl", "disable", f"{DOMAIN}/{label}")
+                if loaded(label):
+                    sh("launchctl", "bootout", f"{DOMAIN}/{label}")
 
 
 def main():
@@ -51,6 +71,8 @@ def main():
             sh("orca", "repo", "add", "--kind", "folder", "--path", str(STORE), "--environment", "local",
                "--json", quiet=True)
         AGENTS.mkdir(parents=True, exist_ok=True)
+        configure("install", INSTALL, clone)
+        retire_legacy_roles()
         for name in FILES:
             dest = INSTALL / name
             if (SOURCE / name).resolve() != dest.resolve():
@@ -63,7 +85,7 @@ def main():
         if args.action == "install":
             config = {"Label": label, "ProgramArguments": ["/usr/bin/python3", "-B", str(INSTALL / "driver.py"),
                                                            role, str(clone)],
-                      "WorkingDirectory": str(clone), "ProcessType": "Interactive" if role == "build" else "Background", "Umask": 0o077,
+                      "WorkingDirectory": str(clone), "ProcessType": "Background", "Umask": 0o077,
                       "StandardOutPath": str(INSTALL / (role + ".log")),
                       "StandardErrorPath": str(INSTALL / (role + ".error.log")),
                       "EnvironmentVariables": {"PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
@@ -71,7 +93,7 @@ def main():
             if role == "discovery":
                 config["StartCalendarInterval"] = {"Weekday": 1, "Hour": 9, "Minute": 0}
             else:
-                config["StartInterval"] = 900 if role == "triage" else 120
+                config["StartInterval"] = 900
             staged = plist.with_suffix(".new")
             staged.write_bytes(plistlib.dumps(config))
             staged.replace(plist)
@@ -80,6 +102,9 @@ def main():
         elif args.action == "pause" and loaded(label):
             sh("launchctl", "bootout", DOMAIN + "/" + label)
         print(role, "enabled" if loaded(label) else "paused")
+
+    if args.action != "install":
+        configure(args.action, INSTALL, clone)
 
 
 if __name__ == "__main__":

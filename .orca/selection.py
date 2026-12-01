@@ -56,14 +56,14 @@ def review_history(pr):
     return history
 
 
-def select(role, issues_allowed=None):
+def select(role, issues_allowed=None, exclude=()):
     label = "orca-intake" if role == "triage" else "agent-ready"
     issues = pages(f"issues?state=open&labels={label}&sort=created&direction=asc&per_page=100")
     for issue in issues:
         if "pull_request" in issue or any(x["name"] == "orca-blocked" for x in issue["labels"]):
             continue
         number = issue["number"]
-        if issues_allowed is not None and number not in issues_allowed:
+        if number in exclude or (issues_allowed is not None and number not in issues_allowed):
             continue
         if role == "triage":
             if issue["user"]["login"] == OWNER:
