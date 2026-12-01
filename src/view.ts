@@ -242,12 +242,9 @@ export class PlannerView extends ItemView implements HoverParent {
       })
       openPlanPicker(picker, button)
     }, 'op-task-detail')
-    const label = button.createSpan()
-    if (carried) label.createSpan({ cls: 'op-link-carried', text: t('Continuing', '沿用') })
-    label.appendText(file ? displayFileTitle(file.name.replace(/\.md$/i, '')) : t('Link task', '关联任务'))
+    button.createSpan({ text: file ? displayFileTitle(file.name.replace(/\.md$/i, '')) : t('Link task', '关联任务') })
     if (carried) button.title = t('Carried over from this module’s latest focus today. Choose another task or unlink it.', '沿用本模块今天最近一次关联的任务，可改选或取消关联。')
     button.dataset.opFocus = 'now-task'
-    button.toggleClass('is-carried', carried)
     button.setAttribute('aria-label', [t('Link task', '关联任务'), displayCategory(task), carried ? t('Continuing', '沿用') : '', file?.path].filter(Boolean).join(' · '))
     button.setAttribute('aria-haspopup', 'dialog')
     drawIcon(button.createSpan(), UI_ICONS.expand)

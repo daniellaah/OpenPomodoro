@@ -1381,6 +1381,77 @@ test('Coding task picker browses direct folders and finds nested problems by num
   assert.deepEqual(selected, [file, null])
 })
 
+for (const lang of ['en', 'zh']) {
+  test('carried and manually selected tasks look alike at 360px · ' + lang, async t => {
+    const { page, vault } = await openTestVault(t)
+    await page.setViewport({ width: 360, height: 900 })
+    await openPlanner(page, vault, lang, now)
+    const state = fixture('ready')
+    const path = 'Coding/LeetCode_0056_Merge_Intervals.md'
+    await page.evaluate(async path => {
+      await app.vault.createFolder('Coding')
+      await app.vault.create(path, '')
+    }, path)
+    Object.assign(state.records[0], { planDay: day, folder: 'Coding', note: path })
+    await page.evaluate(measure, state)
+    await page.click('[data-op-focus="select-Coding"]')
+    const button = '[data-op-focus="now-task"]'
+    const snapshot = async () => {
+      await page.mouse.move(0, 0)
+      return page.$eval(button, el => {
+        el.blur()
+        const label = el.firstElementChild
+        const icon = el.querySelector('svg')
+        const labelBox = label.getBoundingClientRect()
+        const iconBox = icon.getBoundingClientRect()
+        const box = el.getBoundingClientRect()
+        const card = el.closest('.op-now').getBoundingClientRect()
+        return {
+          text: el.textContent, title: el.title, name: el.getAttribute('aria-label'),
+          appearance: [el.className, el.innerHTML, box.x, box.width, labelBox.x, labelBox.width, iconBox.x],
+          fits: card.left >= 0 && card.right <= innerWidth && card.left <= box.left && box.right <= card.right
+            && box.left <= labelBox.left && labelBox.right <= iconBox.left && iconBox.right <= box.right
+            && labelBox.top <= iconBox.bottom && iconBox.top <= labelBox.bottom,
+        }
+      })
+    }
+    const carried = await snapshot()
+    const link = lang === 'en' ? 'Link task' : '关联任务'
+    const source = lang === 'en' ? 'Continuing' : '沿用'
+    assert.equal(carried.text, '56 · Merge Intervals')
+    assert.ok(carried.fits, 'label and arrow fit on the same row inside the card')
+    assert.match(carried.title, lang === 'en' ? /latest focus today/ : /本模块今天最近一次/)
+    assert.equal(carried.name, [link, 'Coding', source, path].join(' · '))
+
+    await page.focus(button)
+    await page.keyboard.press('Enter')
+    await page.click('.op-path-result[data-group="today"]')
+    await page.waitForSelector('.op-path-picker', { hidden: true })
+    const manual = await snapshot()
+    assert.deepEqual(manual.appearance, carried.appearance)
+    assert.equal(manual.text, carried.text)
+    assert.equal(manual.title, '')
+    assert.equal(manual.name, [link, 'Coding', path].join(' · '))
+
+    // Selecting the module again after switching away restores the automatic choice.
+    await page.click('[data-op-focus="select-Reading"]')
+    await page.click('[data-op-focus="select-Coding"]')
+    assert.equal((await snapshot()).name, carried.name)
+    const startAndCheck = async expected => {
+      await page.click('.op-now-actions .op-solid')
+      await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.timer?.kind === 'focus')
+      assert.equal(await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.timer.note), expected)
+    }
+    await startAndCheck(path)
+    await page.evaluate(measure, state)
+    await page.click('[data-op-focus="select-Coding"]')
+    await page.click(button)
+    await page.click('.op-path-actions button')
+    await page.waitForSelector('.op-path-picker', { hidden: true })
+    await startAndCheck(null)
+  })
+}
+
 test('a folder module carries over today’s latest task and lists recent tasks above its folders', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'zh', now)
@@ -1400,8 +1471,8 @@ test('a folder module carries over today’s latest task and lists recent tasks 
   await page.evaluate(measure, state)
   await page.click('[data-op-focus="select-Coding"]')
   const button = '[data-op-focus="now-task"]'
-  const label = () => page.$eval(button, el => [el.querySelector('.op-link-carried')?.textContent ?? '', el.textContent])
-  assert.deepEqual(await label(), ['沿用', '沿用A'])
+  const label = () => page.$eval(button, el => el.textContent)
+  assert.equal(await label(), 'A')
 
   // Recent tasks come first under readable headings, and the arrows move across groups.
   await page.click(button)
@@ -1416,7 +1487,7 @@ test('a folder module carries over today’s latest task and lists recent tasks 
   assert.equal(await page.$eval('.suggestion-item.is-selected', el => el.dataset.path), old)
   await page.keyboard.press('Enter')
   await page.waitForSelector('.op-path-picker', { hidden: true })
-  assert.deepEqual(await label(), ['', 'Old'])
+  assert.equal(await label(), 'Old')
 
   // Typing hides the groups.
   await page.click(button)
@@ -1429,7 +1500,7 @@ test('a folder module carries over today’s latest task and lists recent tasks 
   // Unlinking holds until the focus starts.
   await page.click('.op-path-actions button')
   await page.waitForSelector('.op-path-picker', { hidden: true })
-  assert.deepEqual(await label(), ['', '关联任务'])
+  assert.equal(await label(), '关联任务')
 
   // The picker reopens in the folder it was left in, still showing today’s tasks.
   await page.click(button)
@@ -1449,20 +1520,20 @@ test('a folder module carries over today’s latest task and lists recent tasks 
   await page.click('.modal .mod-warning')
   await page.waitForFunction(() => !app.plugins.plugins['open-pomodoro'].store.state.timer)
   await page.click('[data-op-focus="select-Coding"]')
-  assert.deepEqual(await label(), ['沿用', '沿用B'])
+  assert.equal(await label(), 'B')
   const rename = (from, to) => page.evaluate(async (from, to) => {
     await app.fileManager.renameFile(app.vault.getAbstractFileByPath(from), to)
   }, from, to)
   const renamed = root + '/Problems/Arrays/B2.md'
   await rename(b, renamed)
-  await page.waitForFunction(selector => document.querySelector(selector)?.textContent === '沿用B2', { polling: 50 }, button)
+  await page.waitForFunction(selector => document.querySelector(selector)?.textContent === 'B2', { polling: 50 }, button)
   await rename(renamed, b)
-  await page.waitForFunction(selector => document.querySelector(selector)?.textContent === '沿用B', { polling: 50 }, button)
+  await page.waitForFunction(selector => document.querySelector(selector)?.textContent === 'B', { polling: 50 }, button)
 
   state.records.push(focus('b1', b, now - 30 * MINUTE))
   await page.evaluate(measure, state)
   await page.click('[data-op-focus="select-Coding"]')
-  assert.deepEqual(await label(), ['沿用', '沿用B'])
+  assert.equal(await label(), 'B')
   await page.click(button)
   await page.waitForSelector('.op-path-group')
   assert.equal(await page.$eval('.op-path-trail', el => el.textContent), 'CodingProblemsArrays')
