@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -45,17 +46,7 @@ def wait_for_desktop(number, label="desktop suite"):
         time.sleep(15)
 
 
-def receipt_matches_scope(receipt, item):
-    try:
-        record = json.loads(receipt.read_text())
-    except (FileNotFoundError, ValueError):
-        return False
-    return (isinstance(record, dict) and record.get("format") == 1
-            and record.get("head") == item["sha"] and record.get("issue") == item["issue"]
-            and record.get("scope") == item["issue_key"] and bool(record.get("commands")))
-
-
-def verify_changes(cwd, store, item, sha, profile):
+def verification_plan(cwd, item, sha, profile):
     base = "origin/" + profile.get("base", "main")
     fork = subprocess.check_output(["git", "merge-base", base, sha], cwd=cwd, text=True).strip()
     paths = subprocess.check_output(
@@ -70,12 +61,37 @@ def verify_changes(cwd, store, item, sha, profile):
               "scope": item["issue_key"], "group": group, "commands": commands,
               "node": subprocess.check_output(["node", "--version"], cwd=cwd, text=True).strip()}
     record["desktop_commands"] = profile.get("desktop_commands", [])
+    return record
+
+
+def receipt_matches_scope(receipt, item, profile, origin):
+    try:
+        record = json.loads(receipt.read_text())
+        if not isinstance(record, dict) or record.get("head") != item["sha"]:
+            return False
+        # Review can run outside the build checkout. Read both remote refs together
+        # without touching a working tree or executing the candidate's tests.
+        base = profile.get("base", "main")
+        with tempfile.TemporaryDirectory() as repo:
+            subprocess.run(["git", "init", "--bare", "--quiet", repo], check=True)
+            subprocess.run(["git", "remote", "add", "origin", origin], cwd=repo, check=True)
+            subprocess.run(["git", "fetch", "--quiet", "--no-tags", "--filter=blob:none", "origin",
+                            f"refs/heads/{base}:refs/remotes/origin/{base}",
+                            f"refs/pull/{item['pr']}/head:refs/heads/review"], cwd=repo, check=True)
+            head = subprocess.check_output(["git", "rev-parse", "refs/heads/review"], cwd=repo, text=True).strip()
+            return head == item["sha"] and record == verification_plan(repo, item, head, profile)
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        return False
+
+
+def verify_changes(cwd, store, item, sha, profile):
+    record = verification_plan(cwd, item, sha, profile)
     evidence = json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n"
     receipt = store / f"verified-{sha}.txt"
     if receipt.is_file() and receipt.read_text() == evidence:
         print("复用同一提交和工单范围的验证记录。")
         return evidence
-    for command in commands:
+    for command in record["commands"]:
         env = os.environ.copy()
         desktop = command in profile.get("desktop_commands", [])
         if desktop:

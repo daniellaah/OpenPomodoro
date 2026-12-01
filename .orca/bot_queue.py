@@ -13,6 +13,7 @@ from verification import receipt_matches_scope, verify_changes
 from selection import REPO, select
 from start_window import STORE, allowed_issues
 
+REVIEW_ORIGIN = f"https://github.com/{REPO}.git"
 CONFIG = json.loads(Path(__file__).with_name("verification.json").read_text())
 
 
@@ -74,7 +75,8 @@ def verify(role, number, token):
         raise ValueError("The authorized scope, label, PR or head changed")
     if role == "review" and item.get("scoped"):
         receipt = STORE / f"verified-{item['sha']}.txt"
-        return dict(item, verification="verified" if receipt_matches_scope(receipt, item) else "missing")
+        matches = receipt_matches_scope(receipt, item, CONFIG, REVIEW_ORIGIN)
+        return dict(item, verification="verified" if matches else "missing")
     return item
 
 
