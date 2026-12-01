@@ -14,3 +14,7 @@ Run the regression suite from a graphical desktop session. It covers the planner
 ## Submit a pull request
 
 Open a pull request against `main`. Describe the user-visible change, link a related issue if available, and record your verification results. If the change affects existing plans, records, settings, or timers, explain what happens on upgrade. [Pull request template](.github/pull_request_template.md)
+
+<!-- obsidian-plugin-workflow -->
+Orca-managed changes follow [the four-role workflow](docs/agent-workflow.md). See [AGENTS.md](AGENTS.md) for the local checks, CI and upgrade acceptance.
+<!-- /obsidian-plugin-workflow -->

@@ -1,5 +1,6 @@
 # OpenPomodoro 项目工作流
 
+群内角色、授权和合并标准见 [跨插件协作约定](../docs/agent-workflow.md)。下文的 CLI 名称说明此版本随仓库提供的旧执行器；维护者 Mac 的原生群派工迁移由 #34 跟踪，后续角色约定由 #35 跟踪。
 在 Orca 的 **OpenPomodoro 项目群** 里向项目经理提交想法。产品经理完善需求，开发建单，审查审核 issue，项目经理核准并添加 `agent-ready` 后，Codex 在独立的 Orca 工作区开发、运行完整测试，并通过 `orca/issue-N` 分支开 PR。Claude Code 独立审查新提交，在 PR 评论中注明被审查的 SHA。项目经理核对最新提交的审查、测试和 CI 后合并项目群接手的 PR。移除授权标签会停止下一轮派工；暂时搁置任务可加 `orca-blocked`。
 
 | 角色 | 调度 | 交付 |
