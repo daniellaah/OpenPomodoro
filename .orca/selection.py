@@ -4,10 +4,12 @@ import hashlib
 import json
 import re
 import subprocess
+from urllib.parse import urlencode
 
 GH = "/opt/homebrew/bin/gh"
 REPO = "daniellaah/OpenPomodoro"
 OWNER = "daniellaah"
+PATCH_START = "e5005bb8d78e631e80ae3e7dc7669910b4635037"
 
 
 def gh(*args):
@@ -56,28 +58,71 @@ def review_history(pr):
     return history
 
 
+def approved_base(body):
+    fields = {line.partition(":")[2].strip() for line in body.splitlines()
+              if line.startswith("Base branch:")}
+    if not fields:
+        return "main"
+    if len(fields) != 1:
+        return None
+    base = fields.pop()
+    if base == "main":
+        return base
+    if base.startswith("release/") and subprocess.run(
+            ["git", "check-ref-format", "refs/heads/" + base]).returncode == 0:
+        return base
+    return None
+
+
+def matching_prs(branch, base):
+    params = urlencode(dict(state="all", head=f"{OWNER}:{branch}", per_page=100))
+    return [pr for pr in pages("pulls?" + params)
+            if pr["head"]["ref"] == branch and pr["base"]["ref"] == base
+            and (pr["head"]["repo"] or {}).get("full_name") == REPO
+            and (pr["base"]["repo"] or {}).get("full_name") == REPO]
+
+
+def patch_start_ready(item):
+    if item["issue"] != 52 or "pr" in item:
+        return True
+    base = "refs/heads/release/0.1"
+    head = "refs/heads/" + item["branch"]
+    tag = "refs/tags/0.1.1"
+    if item["base_branch"] != "release/0.1":
+        return False
+    output = subprocess.check_output(["git", "ls-remote", f"https://github.com/{REPO}.git",
+                                      base, head, tag, tag + "^{}"], text=True)
+    refs = {}
+    for line in output.splitlines():
+        sha, ref = line.split()
+        refs[ref] = sha
+    return refs.get(base) == refs.get(head) == refs.get(tag + "^{}", refs.get(tag)) == PATCH_START
+
+
 def select(role, issues_allowed=None, exclude=()):
     label = "orca-intake" if role == "triage" else "agent-ready"
-    issues = pages(f"issues?state=open&labels={label}&sort=created&direction=asc&per_page=100")
+    issues = pages(f"issues?state=open&creator={OWNER}&labels={label}&sort=created&direction=asc&per_page=100")
     for issue in issues:
-        if "pull_request" in issue or any(x["name"] == "orca-blocked" for x in issue["labels"]):
+        if issue["user"]["login"] != OWNER or "pull_request" in issue:
+            continue
+        if any(x["name"] == "orca-blocked" for x in issue["labels"]):
             continue
         number = issue["number"]
         if number in exclude or (issues_allowed is not None and number not in issues_allowed):
             continue
         if role == "triage":
-            if issue["user"]["login"] == OWNER:
-                return {"issue": number}
-            continue
+            return {"issue": number}
         if not authorized(issue):
             continue
-        options = {}
+        base = approved_base(issue.get("body") or "")
+        if base is None:
+            continue
+        options = {"base_branch": base}
         if "Verification: scoped" in (issue.get("body") or "").splitlines():
             options["scoped"] = True
         branch = f"orca/issue-{number}"
-        prs = pages(f"pulls?state=all&base=main&head={OWNER}:{branch}&per_page=100")
-        pr = next((p for p in prs if p["state"] == "open" and p["head"]["repo"]
-                   and p["head"]["repo"]["full_name"] == REPO), None)
+        prs = matching_prs(branch, base)
+        pr = next((p for p in prs if p["state"] == "open" and (p.get("user") or {}).get("login") == OWNER), None)
         if not pr:
             if not prs and role == "build":
                 return {"issue": number, "branch": branch, "issue_key": issue_key(issue), **options}

@@ -135,6 +135,13 @@ class VerificationTests(unittest.TestCase):
                 git("update-ref", "refs/remotes/origin/main", next_base)
                 receipt.write_text(verify_changes(repo, store, item, head, unit))
                 self.assertEqual(review(unit), "verified")
+                git("branch", "release/0.1", base)
+                git("update-ref", "refs/remotes/origin/release/0.1", base)
+                item["base_branch"] = "release/0.1"
+                self.assertEqual(review(unit), "missing")
+                receipt.write_text(verify_changes(repo, store, item, head, unit))
+                self.assertEqual(json.loads(receipt.read_text())["base"], base)
+                self.assertEqual(review(unit), "verified")
                 git("update-ref", "refs/pull/51/head", next_base)
                 with self.subTest("remote head moved after selection"):
                     self.assertEqual(review(unit), "missing")
