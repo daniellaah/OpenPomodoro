@@ -1,17 +1,19 @@
 # OpenPomodoro 项目工作流
 
-在 Orca 的 **OpenPomodoro 项目群** 里向项目经理提交想法。产品经理完善需求，开发建单，审查审核 issue，项目经理核准并添加 `agent-ready` 后，群里的开发 bot 在独立的 Orca 工作区开发、运行完整测试，并通过 `orca/issue-N` 分支开 PR。群里的审查 bot 独立审查新提交，在 PR 评论中注明被审查的 SHA。项目经理核对最新提交的审查、测试和 CI 后合并项目群接手的 PR。移除授权标签会停止下一轮派工；暂时搁置任务可加 `orca-blocked`。
+在 Orca 的 **OpenPomodoro 项目群** 里向项目经理提交想法。产品经理完善需求，开发建单，审查审核 issue，项目经理核准并添加 `agent-ready` 后，群里的开发 bot 在独立的 Orca 工作区开发、运行已审核范围的测试，并通过 `orca/issue-N` 分支开 PR。群里的审查 bot 独立审查新提交，在 PR 评论中注明被审查的 SHA。项目经理核对最新提交的审查、测试和 CI 后合并项目群接手的 PR。移除授权标签会停止下一轮派工；暂时搁置任务可加 `orca-blocked`。
 
 | 角色 | 调度 | 交付 |
 | --- | --- | --- |
 | Claude Code 收集 | Mac 当地时间每周一 09:00 | 根据公开项目材料提出有证据的候选，创建带 `orca-intake` 的汇总 |
 | Codex 整理 | 每 15 分钟检查汇总 | 按来源去重后创建或关联 issue，关闭已处理的汇总 |
-| Codex 开发 | 每 2 分钟检查队列 | 根据维护者 daniellaah 的打标记录接单，提交前运行 `npm test`，开 PR 或返工 |
+| Codex 开发 | 每 2 分钟检查队列 | 根据维护者 daniellaah 的打标记录接单，提交候选后通过队列验证，开 PR 或返工 |
 | Claude Code 审查 | 每 2 分钟检查新 SHA | 对照原始 issue、diff、测试和 CI 给出 PASS、REWORK 或 BLOCKED |
 
 每次变更从属于一项 issue。已完成审查的 SHA 会去重，新提交会重审。两轮返工仍需修改时标为 BLOCKED。开发 bot 自己提交代码、运行测试并开 PR，审查 bot 读取实际 diff 并发表结论。两者都在群里交接。各角色使用本机登录的账号。本机检查只负责时间、授权、领取和测试凭据。项目经理负责合并，发布和部署到日用 Vault 另行决定。
 
 开发与 PR 审查仅限洛杉矶时间 00:00–07:00 且系统输入空闲至少 15 分钟，或维护者针对某个 issue 明确说「现在跑」。项目经理在确认是维护者本人的指令后，运行 `python3 start_window.py allow-now ISSUE编号`。单工单许可在 60 分钟后到期，仅控制新启动。用 `python3 start_window.py status` 查看当前状态。
+
+新工单可在独立审核前写入单独一行 `Verification: scoped`，并明确本次验收场景。执行器按整个 PR 的实际改动选择本机检查。仅改协作文件时检查完整差异并运行派工回归；纯逻辑或局部界面只在仓库明确列出对应检查时分组运行。未知改动、发布候选和要求完整验证的工单走全套。已有工单沿用已审核的验收，发布候选或明确要求全套时不要添加此行。独立审查核对实际 diff、已执行命令和当前提交的验证记录，仍需覆盖工单单独列出的场景。只有提交、工单范围、测试计划及基线一致才能复用凭据。受 Orca 调度的桌面套件在每次通过 `puppeteer.launch` 启动新 Obsidian 测试实例前复查空闲或本单许可，并按实例记录获准和启动的顺序。已开始的用例可以继续，包括同一进程内的弹窗。
 
 ## 工单审核与入队
 
@@ -38,3 +40,5 @@ python3 workflow.py pause /path/to/OpenPomodoro-orca
 ```
 
 安装目录为 `~/Library/Application Support/OpenPomodoro-Orca`。Orca 的 Automations 页面显示两项原生计划及检查结果。重新安装后运行 enable，status 会分别显示两项后台收集任务与两个 bot 计划的状态。
+
+对分级工单，审查执行 verify review 时还会返回 verification。只有 verified 可记录 PASS；missing 应报告缺少当前工单和提交的凭据。
