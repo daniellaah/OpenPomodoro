@@ -26,7 +26,7 @@
 3. 项目经理核对当前标题、正文和评论后，用维护者账号加 `agent-ready`。执行器要求最新有效审核评论对应当前内容且为 PASS，其时间不得晚于最近一次打标。返工或需求变化时撤下标签，完成复审后重新添加。旧的待办 issue 若只有标签，需要补齐审核后再打标。
 4. 本组的项目经理负责追踪到合并。PR 模板列出独立审查、本机测试、GitHub CI 三项证据；在 PR 正文或后续评论关联记录。三项均须对应当前 head，合并时使用 `gh pr merge … --match-head-commit <已核验的完整 SHA>`，然后复查状态并报告。
 
-An issue may declare its target on a standalone line, e.g. `Base branch: release/0.1`. The default is `main`. The approved issue revision binds that exact branch through the build, host test receipt, review, rework and completion. A changed declaration requires another issue review. Before the first #52 claim, seed both remote branches `release/0.1` and `orca/issue-52` at the exact 0.1.1 tag. After a build, push the tested commit and open or update the maintainer PR into the approved base before finishing the claim.
+An issue may declare its target on a standalone line, e.g. `Base branch: release/0.1`. The default is `main`. The approved issue revision binds that exact branch through the build, host test receipt, review, rework and completion. A changed declaration requires another issue review. Before the first #52 claim, seed both remote branches `release/0.1` and `orca/issue-52` at the exact 0.1.1 tag. The first #52 reservation prepares the registered issue worktree at that seed. Resolve a mismatched local branch or worktree separately. A resumed claim continues in its existing worktree. A PASS review records the verified plan before publication so completion can match the original receipt if the PR merges first. After a build, push the tested commit and open or update the maintainer PR into the approved base before finishing the claim.
 
 ## 在 Orca 查看对话
 

@@ -9,7 +9,8 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
-from verification import receipt_matches_scope, verify_changes
+from verification import verified_plan, verify_changes
+import selection
 from selection import OWNER, REPO, approved_base, authorized, gh, issue_key, matching_prs, patch_start_ready, review_history, select
 from start_window import STORE, allowed_issues
 
@@ -39,6 +40,41 @@ def save(role, values):
     atomic_write(STORE / f"native-{role}.json", json.dumps(values, ensure_ascii=False))
 
 
+def prepare_patch_workspace(item):
+    """Resolve the actual first checkout before issuing the #52 build token."""
+    config = json.loads((STORE / "delivery-project.json").read_text())
+    primary = Path(config["checkout"])
+    path = STORE / "worktrees" / f"issue-{item['issue']}"
+    branch = item["branch"]
+    seed = selection.PATCH_START
+
+    def git(cwd, *args):
+        return subprocess.check_output(["git", *args], cwd=cwd, text=True).strip()
+
+    with locked("worktree"):
+        if git(primary, "remote", "get-url", "origin").removesuffix(".git") not in (
+                f"https://github.com/{REPO}", f"git@github.com:{REPO}"):
+            raise ValueError("Unexpected primary repository")
+        local = git(primary, "for-each-ref", "--format=%(objectname)", "refs/heads/" + branch)
+        if local and local != seed:
+            raise ValueError("Local patch branch differs from the approved seed")
+        if not path.exists():
+            git(primary, "fetch", "--no-tags", "origin", "refs/heads/" + branch)
+            if git(primary, "rev-parse", "FETCH_HEAD") != seed:
+                raise ValueError("Remote patch branch moved after admission")
+            path.parent.mkdir(exist_ok=True)
+            if local:
+                git(primary, "worktree", "add", str(path), branch)
+            else:
+                git(primary, "worktree", "add", "-b", branch, str(path), seed)
+        common = ["rev-parse", "--path-format=absolute", "--git-common-dir"]
+        if (Path(git(path, *common)).resolve() != Path(git(primary, *common)).resolve()
+                or Path(git(path, "rev-parse", "--show-toplevel")).resolve() != path.resolve()
+                or git(path, "branch", "--show-current") != branch
+                or git(path, "rev-parse", "HEAD") != seed or git(path, "status", "--porcelain")):
+            raise ValueError("Preserve the existing workspace: the patch requires a clean checkout at the approved seed")
+
+
 def available(role, reserve=False, number=None):
     permitted = allowed_issues()
     if number is not None:
@@ -60,6 +96,8 @@ def available(role, reserve=False, number=None):
             return None
         if not reserve:
             return item
+        if role == "build" and item["issue"] == 52 and "pr" not in item:
+            prepare_patch_workspace(item)
         receipt = {"token": uuid.uuid4().hex, "item": item}
         active[str(item["issue"])] = receipt
         save(role, active)
@@ -79,8 +117,15 @@ def verify(role, number, token):
         raise ValueError("The authorized scope, label, PR or head changed")
     if role == "review":
         receipt = STORE / f"verified-{item['sha']}.txt"
-        matches = receipt_matches_scope(receipt, item, CONFIG, REVIEW_ORIGIN)
-        return dict(item, verification="verified" if matches else "missing")
+        plan = verified_plan(receipt, item, CONFIG, REVIEW_ORIGIN)
+        with locked(role):
+            active = claims(role)
+            claim = active.get(str(number))
+            if not claim or claim["token"] != token:
+                raise ValueError("Review claim changed during verification")
+            claim["verified_plan"] = plan
+            save(role, active)
+        return dict(item, verification="verified" if plan else "missing")
     return item
 
 
@@ -106,11 +151,12 @@ def tested(number, token, cwd):
         current("build", number, token)
         active = claims("build")
         active[str(number)]["tested_sha"] = sha
+        active[str(number)]["verified_plan"] = json.loads(evidence)
         atomic_write(STORE / f"verified-{sha}.txt", evidence)
         save("build", active)
 
 
-def check_completion(role, item, tested_sha):
+def check_completion(role, item, claim):
     number = item["issue"]
     issue = gh("api", f"repos/{REPO}/issues/{number}")
     if (issue["user"]["login"] != OWNER or issue_key(issue) != item["issue_key"]
@@ -118,7 +164,7 @@ def check_completion(role, item, tested_sha):
             or not authorized(issue) or any(label["name"] == "orca-blocked" for label in issue["labels"])):
         raise ValueError("The approved issue or base has changed")
 
-    expected_sha = item["sha"] if role == "review" else tested_sha
+    expected_sha = item["sha"] if role == "review" else claim.get("tested_sha")
     prs = matching_prs(item["branch"], item["base_branch"])
     pr = next((p for p in prs if (p.get("user") or {}).get("login") == OWNER
                and p["head"]["sha"] == expected_sha
@@ -136,8 +182,18 @@ def check_completion(role, item, tested_sha):
     elif sha == item.get("sha"):
         raise ValueError("The rework claim still needs an updated PR head")
     review_item = dict(item, pr=pr["number"], sha=sha)
-    if not receipt_matches_scope(STORE / f"verified-{sha}.txt", review_item, CONFIG, REVIEW_ORIGIN):
-        raise ValueError("Missing test evidence for this head, base and plan")
+    receipt = STORE / f"verified-{sha}.txt"
+    if pr.get("merged_at"):
+        # The target now includes the PR head. Use the plan validated while the
+        # PR was open, still requiring the same PR, target, head and receipt.
+        plan = claim.get("verified_plan")
+        if (plan and plan["head"] == sha and plan["base_branch"] == item["base_branch"]
+                and plan["scope"] == item["issue_key"] and plan["issue"] == number
+                and plan == json.loads(receipt.read_text())):
+            return
+    elif verified_plan(receipt, review_item, CONFIG, REVIEW_ORIGIN):
+        return
+    raise ValueError("Missing test evidence for this head, base and plan")
 
 
 def main():
@@ -168,7 +224,7 @@ def main():
             item = current(args.role, args.number, args.token)
             active = claims(args.role)
             if args.action == "finish":
-                check_completion(args.role, item, active[str(args.number)].get("tested_sha"))
+                check_completion(args.role, item, active[str(args.number)])
             del active[str(args.number)]
             save(args.role, active)
 

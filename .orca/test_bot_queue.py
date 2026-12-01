@@ -62,5 +62,5 @@ class BotQueueTests(unittest.TestCase):
         self.assertIn("29", q.claims("build"))
         with patch.object(q, "check_completion") as completed, patch.object(sys, "argv", args):
             q.main()
-        completed.assert_called_once_with("build", self.item, None)
+        completed.assert_called_once_with("build", self.item, r)
         self.assertEqual(q.claims("build"), {})

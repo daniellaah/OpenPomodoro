@@ -143,10 +143,37 @@ class ReleaseQueueTests(unittest.TestCase):
             change_ref(ref, git("rev-parse", "main"))
             self.assertIsNone(queue.available("build", reserve=True))
             change_ref(ref, seed)
+        primary = tree
+        (store/"delivery-project.json").write_text(json.dumps({"checkout": str(primary)}))
+        workspace = store/"worktrees"/"issue-52"
+        main_head = git("rev-parse", "main")
+        git("branch", "-f", "orca/issue-52", main_head)
+        with self.assertRaises(ValueError):
+            queue.available("build", reserve=True)
+        self.assertFalse(workspace.exists())
+        self.assertEqual(queue.claims("build"), {})
+        workspace.parent.mkdir(exist_ok=True)
+        git("worktree", "add", "-q", str(workspace), "orca/issue-52")
+        local_file = workspace/"pending.txt"
+        local_file.write_text("local changes")
+        with self.assertRaises(ValueError):
+            queue.available("build", reserve=True)
+        self.assertEqual(git("-C", str(workspace), "rev-parse", "HEAD"), main_head)
+        self.assertEqual(local_file.read_text(), "local changes")
+        self.assertEqual(queue.claims("build"), {})
+        # Even at the exact seed, preserve any uncommitted work.
+        git("-C", str(workspace), "reset", "--soft", seed)
+        with self.assertRaises(ValueError):
+            queue.available("build", reserve=True)
+        self.assertEqual(local_file.read_text(), "local changes")
+        local_file.unlink()
+        git("worktree", "remove", str(workspace))
+        git("branch", "-D", "orca/issue-52")
+
         build = queue.available("build", reserve=True)
         self.assertEqual(build["item"]["base_branch"], "release/0.1")
-        git("fetch", "-q", str(remote), "+refs/heads/*:refs/remotes/origin/*")
-        git("switch", "-q", build["item"]["branch"])
+        tree = workspace
+        self.assertEqual(git("branch", "--show-current"), build["item"]["branch"])
         self.assertEqual(git("rev-parse", "HEAD"), seed)
         (tree/"fix.txt").write_text("patch")
         git("add", "fix.txt")
@@ -196,6 +223,22 @@ class ReleaseQueueTests(unittest.TestCase):
         self.prs[1]["number"] = 5
         finish("build", rework)
         review = queue.available("review", reserve=True)
+        self.assertEqual(queue.verify("review", 52, review["token"])["verification"], "verified")
         self.history[5][new_head] = "PASS"
+        git("switch", "-q", "release/0.1")
+        git("merge", "-q", "--no-ff", new_head, "-m", "Merge reviewed patch")
+        git("push", "-q", str(remote), "HEAD:refs/heads/release/0.1")
+        self.prs[1].update(state="closed", merged_at="2026-12-01T01:00:00Z",
+                           merge_commit_sha=git("rev-parse", "HEAD"))
+        latest = store/f"verified-{new_head}.txt"
+        verified = latest.read_text()
+        latest.write_text(json.dumps(dict(json.loads(verified), base=new_head)))
+        with self.assertRaises(ValueError):
+            finish("review", review)
+        latest.write_text(verified)
+        self.prs[1]["base"]["ref"] = "main"
+        with self.assertRaises(ValueError):
+            finish("review", review)
+        self.prs[1]["base"]["ref"] = "release/0.1"
         finish("review", review)
         self.assertEqual(queue.claims("review"), {})

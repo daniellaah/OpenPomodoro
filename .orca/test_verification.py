@@ -116,6 +116,7 @@ class VerificationTests(unittest.TestCase):
                  patch.object(bot_queue, "current", return_value=item), \
                  patch.object(bot_queue, "select", return_value=item):
                 def review(profile):
+                    bot_queue.save("review", {"46": {"token": "fixture", "item": item}})
                     with patch.object(bot_queue, "CONFIG", profile):
                         return bot_queue.verify("review", 46, "fixture")["verification"]
 

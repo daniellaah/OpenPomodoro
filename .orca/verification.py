@@ -65,11 +65,11 @@ def verification_plan(cwd, item, sha, profile):
     return record
 
 
-def receipt_matches_scope(receipt, item, profile, origin):
+def verified_plan(receipt, item, profile, origin):
     try:
         record = json.loads(receipt.read_text())
         if not isinstance(record, dict) or record.get("head") != item["sha"]:
-            return False
+            return None
         # Review can run outside the build checkout. Read both remote refs together
         # without touching a working tree or executing the candidate's tests.
         base = item.get("base_branch", "main")
@@ -80,9 +80,11 @@ def receipt_matches_scope(receipt, item, profile, origin):
                             f"refs/heads/{base}:refs/remotes/origin/{base}",
                             f"refs/pull/{item['pr']}/head:refs/heads/review"], cwd=repo, check=True)
             head = subprocess.check_output(["git", "rev-parse", "refs/heads/review"], cwd=repo, text=True).strip()
-            return head == item["sha"] and record == verification_plan(repo, item, head, profile)
+            if head == item["sha"] and record == verification_plan(repo, item, head, profile):
+                return record
+            return None
     except (OSError, ValueError, subprocess.CalledProcessError):
-        return False
+        return None
 
 
 def verify_changes(cwd, store, item, sha, profile):
