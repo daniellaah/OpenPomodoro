@@ -1,7 +1,7 @@
 {
   "id": "open-pomodoro",
   "name": "OpenPomodoro",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "minAppVersion": "1.9.10",
   "description": "Plan daily tasks and track focused time with a Pomodoro timer.",
   "author": "Bo Gao",
