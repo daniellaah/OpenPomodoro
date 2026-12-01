@@ -11,7 +11,7 @@ import start_window
 
 class IssueAdmissionTests(unittest.TestCase):
     def setUp(self):
-        self.issue = {"number": 12, "labels": [], "title": "Timer", "body": "Continue after a break"}
+        self.issue = {"user": {"login": selection.OWNER}, "number": 12, "labels": [], "title": "Timer", "body": "Continue after a break"}
         self.event = {"event": "labeled", "created_at": "2026-11-29T02:00:00Z",
                       "label": {"name": "agent-ready"}, "actor": {"login": selection.OWNER}}
         self.events = [self.event]
@@ -35,6 +35,19 @@ class IssueAdmissionTests(unittest.TestCase):
     def select(self, allowed=None):
         with patch.object(selection, "pages", self.pages):
             return selection.select("build", allowed)
+
+    def test_untrusted_issue_pr_and_comment_cannot_enter_the_queue(self):
+        self.issue["user"] = {"login": "external-user"}
+        self.assertIsNone(self.select())
+        self.issue["user"] = {"login": selection.OWNER}
+        pr = {"user": {"login": "external-user"}, "state": "open", "head": {
+            "repo": {"full_name": selection.REPO}, "sha": "a" * 40}, "number": 18}
+        def pages(endpoint):
+            return [pr] if endpoint.startswith("pulls?") else self.pages(endpoint)
+        with patch.object(selection, "pages", pages):
+            self.assertIsNone(selection.select("review", {12}))
+        self.comments[0]["user"] = {"login": "external-user"}
+        self.assertIsNone(self.select())
 
     def test_review_then_label_starts_only_the_approved_issue(self):
         self.assertEqual(self.select({12})["issue_key"], selection.issue_key(self.issue))

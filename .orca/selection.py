@@ -18,7 +18,13 @@ def pages(endpoint):
     return [row for page in gh("api", "--paginate", "--slurp", f"repos/{REPO}/{endpoint}") for row in page]
 
 
+def by_maintainer(item):
+    return ((item.get("user") or {}).get("login") or "").casefold() == OWNER.casefold()
+
+
 def issue_key(issue):
+    if not by_maintainer(issue) or "pull_request" in issue:
+        raise ValueError("Expected an issue opened by the project maintainer")
     content = json.dumps([issue["title"], issue.get("body") or ""], ensure_ascii=False)
     return hashlib.sha256(content.encode("utf-8")).hexdigest()
 
@@ -37,7 +43,7 @@ def authorized(issue):
     # GitHub returns issue comments in creation order. Review decisions are new comments.
     expected = "Orca-Issue-Review: " + issue_key(issue) + " PASS"
     for comment in reversed(pages(f"issues/{number}/comments?per_page=100")):
-        if comment["user"]["login"] != OWNER:
+        if not by_maintainer(comment):
             continue
         lines = comment["body"].strip().splitlines()
         if lines and lines[0].startswith("Orca-Issue-Review:"):
@@ -49,7 +55,7 @@ def authorized(issue):
 def review_history(pr):
     history = {}
     for c in pages(f"issues/{pr}/comments?per_page=100"):
-        if c["user"]["login"] == OWNER:
+        if by_maintainer(c):
             found = re.match(r"^Orca-Review: ([0-9a-f]{40}) (PASS|REWORK|BLOCKED)(?:\s|$)", c["body"])
             if found:
                 history[found[1]] = found[2]
@@ -58,9 +64,9 @@ def review_history(pr):
 
 def select(role, issues_allowed=None, exclude=()):
     label = "orca-intake" if role == "triage" else "agent-ready"
-    issues = pages(f"issues?state=open&labels={label}&sort=created&direction=asc&per_page=100")
+    issues = pages(f"issues?state=open&creator={OWNER}&labels={label}&sort=created&direction=asc&per_page=100")
     for issue in issues:
-        if "pull_request" in issue or any(x["name"] == "orca-blocked" for x in issue["labels"]):
+        if not by_maintainer(issue) or "pull_request" in issue or any(x["name"] == "orca-blocked" for x in issue["labels"]):
             continue
         number = issue["number"]
         if number in exclude or (issues_allowed is not None and number not in issues_allowed):
@@ -73,7 +79,7 @@ def select(role, issues_allowed=None, exclude=()):
             continue
         branch = f"orca/issue-{number}"
         prs = pages(f"pulls?state=all&base=main&head={OWNER}:{branch}&per_page=100")
-        pr = next((p for p in prs if p["state"] == "open" and p["head"]["repo"]
+        pr = next((p for p in prs if by_maintainer(p) and p["state"] == "open" and p["head"]["repo"]
                    and p["head"]["repo"]["full_name"] == REPO), None)
         if not pr:
             if not prs and role == "build":
