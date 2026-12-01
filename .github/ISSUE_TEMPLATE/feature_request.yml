@@ -16,3 +16,8 @@ body:
       description: A concrete example helps others understand the change.
     validations:
       required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance and effect on existing vaults
+      description: Describe an observable result and what should happen to existing data.

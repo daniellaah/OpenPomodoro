@@ -3,7 +3,7 @@
 ## 从群聊到合并
 
 1. **项目经理**接收维护者在 Orca 群里的想法并跟踪到合并。产品行为有歧义时请**产品经理**写明用户场景、范围和可验证的验收条件；涉及产品取舍时问维护者。
-2. **开发**先查重，再建立或补充原 issue，把待审范围和验收条件写入标题、正文。**审查（Claude Code）**独立核对 issue，在同一 issue 用新评论记录结论、依据和验收项。格式见[派工说明](.orca/README.md#工单审核与入队)。
+2. **开发**先查重，再建立或补充原 issue，把待审范围和验收条件写入标题、正文。**审查 bot**独立核对 issue，在同一 issue 用新评论记录结论、依据和验收项。格式见[派工说明](.orca/README.md#工单审核与入队)。
 3. **项目经理**核对当前版本的审核通过记录后，使用本机维护者账号添加 `agent-ready`。标签授权在独立工作区实现、测试、推送任务分支和开 PR，包括同一范围内的返工。范围或验收条件改变时，移除标签、更新 issue、重新审核并打标。四个角色共用 GitHub 账号，交接时在群里关联 issue、审核评论与负责人。
 4. **开发和 PR 审查**由同名 Orca bot 在项目群接单。Orca 原生计划先调用本机检查，bot 开工前再领取同一项授权。洛杉矶时间 00:00（含）到 07:00（不含），Mac 已唤醒且连续 15 分钟无键鼠输入时可启动。维护者在明确的工单说「现在跑」时，项目经理为该单登记 60 分钟启动许可。许可只改变启动时间；窗口结束或恢复用机后，已启动的任务继续运行。
 5. **开发 bot** 用自己的 Orca 会话在专用工作区执行，从最新 `origin/main` 开始，在 `orca/issue-<编号>` 分支实现并测试，返工复用同一分支与 PR。PR 写明 `Closes #编号`、用户可见变化和升级影响。**审查 bot** 在自己的会话按 PR 最新提交独立给出 PASS、REWORK 或 BLOCKED，附核对依据；实现问题交开发，需求歧义交产品经理。
@@ -15,8 +15,7 @@
 
 - 普通交互式开发按当次指令提交或推送。仅要求本地提交时，完成提交即止；已验证的提交原样推送时可复用测试结果。
 - 修改插件后运行 `npm run build`，或运行已经包含构建的 `npm test`。需要在 Obsidian 验收时，可明确指定一个专用测试 Vault。独立 agent 工作区默认只构建和测试。
-- 开发者可通过 `git config --local openpomodoro.vaultPath "/absolute/path/to/vault"` 保存本地部署目标。维护者明确要求部署时，把目标路径作为单个参数传给 `npm run deploy --`。日用 Vault 只在维护者明确指定时使用。
-- 部署成功后，在同一 Vault 执行 `obsidian vault="<目标 Vault 名称或 ID>" plugin:reload id=open-pomodoro` 并检查结果。若 Obsidian 未运行，先打开目标 Vault。若 CLI 无法连接，可在该 Vault 的第三方插件设置中重新启用插件并确认侧栏入口。分别报告部署与重载结果。
+- 群内每次合并后按[合并后的交付](docs/agent-workflow.md#合并后的交付)执行。项目经理在原群交开发运行已安装的交付命令，并跟进到群内回报。纯文档、协作规则或 CI 工作流变更到主工作区同步为止。部署或重载由开发按该节的授权、启动窗口和重试规则执行。
 
 ## 四个角色如何交接
 
@@ -27,3 +26,12 @@
 **开发**修复已确认的缺陷时，在同一 PR 里优先用具体用例重现问题，验证修复前失败、修复后通过。已有测试能捕获该缺陷时复用它。无法稳定自动验证时，记录原因、可重复的人工步骤、预期和实测结果。纯文档或措辞调整可直接列出核对依据。
 
 **审查**对 PR 的最新提交分别记录阻塞问题和可选建议。能指出具体触发条件、用户影响和证据的正确性问题、数据损坏、授权越界或已约定验收项失败，判为 `REWORK`；注明如何重现或引用失败用例。仅有命名、风格或可选重构建议时可给 `PASS`。两个合理产品定义会导致不同结果且无法据现有证据裁定时，交项目经理协调产品经理。若该取舍妨碍验证，先在群里说明等待什么，待项目经理确认验收口径后再给结论；范围改变时须按新的 issue 内容重新审核和打标。复审先核实上轮问题，再检查修改引入的回归及新发现的实质缺陷。沿用项目的返工上限和同一提交的三项合并条件。
+
+<!-- obsidian-plugin-workflow -->
+Read and follow [the project group's workflow](docs/agent-workflow.md) before acting on assigned issues.
+Repository: `daniellaah/OpenPomodoro`. Plugin: `open-pomodoro`. Use Node 22.
+Local verification: `npm test`.
+Required PR checks: Unit tests and build.
+Upgrade acceptance: Exercise timer, planner and saved history in a disposable desktop vault with graphical layout tests.
+Dispatch and recovery: [.orca/README.md](.orca/README.md).
+<!-- /obsidian-plugin-workflow -->

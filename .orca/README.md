@@ -1,5 +1,9 @@
 # OpenPomodoro 项目工作流
 
+#34 已完成开发与 PR 审查的原生派工迁移。原生计划、手动派工和返工均须领取对应工单。[共享协作流程](../docs/agent-workflow.md)规定四个角色的职责；本项目的完整或分级验收见下文和 [AGENTS.md](../AGENTS.md)。
+
+每次合并后由项目经理在原群交开发按[合并后的交付](../docs/agent-workflow.md#合并后的交付)运行主机已安装的交付命令，并跟到同步及适用的部署、重载结果回群。仅改 CI 工作流、文档或协作规则时，到主工作区同步为止。
+
 在 Orca 的 **OpenPomodoro 项目群** 里向项目经理提交想法。产品经理完善需求，开发建单，审查审核 issue，项目经理核准并添加 `agent-ready` 后，群里的开发 bot 在独立的 Orca 工作区开发、运行已审核范围的测试，并通过 `orca/issue-N` 分支开 PR。群里的审查 bot 独立审查新提交，在 PR 评论中注明被审查的 SHA。项目经理核对最新提交的审查、测试和 CI 后合并项目群接手的 PR。移除授权标签会停止下一轮派工；暂时搁置任务可加 `orca-blocked`。
 
 | 角色 | 调度 | 交付 |
@@ -42,3 +46,24 @@ python3 workflow.py pause /path/to/OpenPomodoro-orca
 安装目录为 `~/Library/Application Support/OpenPomodoro-Orca`。Orca 的 Automations 页面显示两项原生计划及检查结果。重新安装后运行 enable，status 会分别显示两项后台收集任务与两个 bot 计划的状态。
 
 对分级工单，审查执行 verify review 时还会返回 verification。只有 verified 可记录 PASS；missing 应报告缺少当前工单和提交的凭据。
+
+## Reproduce the shared workflow import
+
+From the project root, point `TEMPLATE` to a clean checkout of [obsidian-plugin-workflow](https://github.com/daniellaah/obsidian-plugin-workflow) at the revision below. The tracked profile selects the existing runtime. The upstream initializer writes the managed-file hashes. The final command records the source revision alongside those hashes.
+
+```sh
+(
+  set -eu
+  revision=f9da64ffa86d5ab8a8e718690890958c45fc5e24
+  test "$(git -C "$TEMPLATE" rev-parse HEAD)" = "$revision"
+  test -z "$(git -C "$TEMPLATE" status --porcelain)"
+  python3 -B "$TEMPLATE/bootstrap.py" apply . --profile .orca/project.json
+  lock=.orca/template-lock.json
+  tmp=$(mktemp)
+  jq --arg revision "$revision" '. + {source_revision: $revision}' "$lock" > "$tmp"
+  cat "$tmp" > "$lock"
+  rm "$tmp"
+)
+```
+
+To check repeatability in a disposable checkout, stage all files after each complete run with `git add -A` and compare the two `git write-tree` results. This comparison includes newly created files.

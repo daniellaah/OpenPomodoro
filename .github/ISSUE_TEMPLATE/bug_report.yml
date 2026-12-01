@@ -41,3 +41,8 @@ body:
       description: If a screenshot helps, use sample tasks or redact private vault content.
     validations:
       required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance and effect on existing vaults
+      description: Describe an observable result and what should happen to existing data.
