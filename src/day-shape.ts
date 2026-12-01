@@ -6,8 +6,9 @@ export function dayShape(state: Plan, day: string, now: number, records = record
   const timer = state.timer && timerDay(state, state.timer) === day ? state.timer : null
   const focus = accountedSpans(records).filter(r => r.kind === 'focus' && r.end > r.start)
   const first = Math.min(focus[0]?.start ?? Infinity, timer?.kind === 'focus' ? timer.startedAt : Infinity)
-  const begin = sleep ? records.reduce((start, r) => Math.min(start, r.start), Math.min(sleep.start, timer?.startedAt ?? Infinity))
-    : midnight(day, state.settings)
+  // A persisted plan day can contain records before local midnight after a time zone change.
+  const firstBoundary = Math.min(sleep?.start ?? midnight(day, state.settings), timer?.startedAt ?? Infinity)
+  const begin = records.reduce((start, r) => Math.min(start, r.start), firstBoundary)
   const next = shiftDay(day, 1)
   const end = records.reduce((last, r) => Math.max(last, r.end), Math.max(midnight(next, state.settings), state.stops[day] ?? 0))
   const shades: TimeRecord[] = records.filter(r => (r.kind === 'other' && r.type === 'nap') || r.id === sleep?.id)

@@ -1327,12 +1327,12 @@ export class PlannerView extends ItemView implements HoverParent {
     if (goal) {
       entry('op-legend-goal', t('Daily focus goal', '每日专注目标'), minutesText(goal), sum.focus >= goal ? t('· reached', '· 已达成') : day === today ? '· ' + minutesText(goal - sum.focus) + t(' left', ' 剩余') : undefined)
     }
-    const curve = day <= today || records.length
+    const curve = day <= today || records.length || shape.timer
       ? renderFocusCurve(panel.createDiv(), state, day, shape, goal, best?.day ?? null, alignment?.offset ?? 0, now,
         current => { if (sleep) wakeValue.setText(current) })
       : undefined
     if (curve) this.resizeCurve = () => curve.refresh(Date.now())
-    if (!records.length && !sleep && day <= today && !(day === today && state.timer)) panel.createDiv({ cls: 'op-hint', text: t('No records for this day.', '当天无记录。') })
+    if (!records.length && !sleep && day <= today && !shape.timer) panel.createDiv({ cls: 'op-hint', text: t('No records for this day.', '当天无记录。') })
     else if (!sum.focus) panel.createDiv({ cls: 'op-hint', text: t('No completed focus for this day.', '这一天还没有已完成的专注记录。') })
 
     const list = panel.createEl('ol', { cls: 'op-records' })
@@ -1376,6 +1376,16 @@ export class PlannerView extends ItemView implements HoverParent {
         appendEditor('gap-' + row.start)
       } else if (row.record.id !== sleep?.id && row.record.end > row.record.start) linkRecord(row.record)
     }
+    if (curve && shape.timer) {
+      const timer = shape.timer
+      const label = timer.kind === 'focus' ? t('Focus in progress', '专注进行中') : t('Break in progress', '休息进行中')
+      // The timer card lives on today's view. Its owning day still needs a destination after midnight.
+      const target = page.querySelector<HTMLElement>('.op-now-actions button') ?? list.createEl('li', {
+        cls: 'op-hint', text: dayClock(timer.startedAt, day, settings) + ' · ' + label,
+        attr: { tabindex: '-1', 'data-op-focus': 'running-timer-' + timer.id },
+      })
+      curve.linkTimer(target, label)
+    }
     if (day <= today && !locked) {
       const slot = list.createEl('li', { cls: 'op-add-record-slot' })
       if (this.editor?.key === 'new') slot.append(this.editor.element)
@@ -1395,7 +1405,7 @@ export class PlannerView extends ItemView implements HoverParent {
       neighbor?.after(slot)
       slot.append(this.editor.element)
     }
-    if (day > today && !rows.length) {
+    if (day > today && !rows.length && !shape.timer) {
       panel.createEl('p', { cls: 'op-empty', text: t('Nothing is recorded on a day that has not begun.', '这一天还没有开始。') })
     }
   }

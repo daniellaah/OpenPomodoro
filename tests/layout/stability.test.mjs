@@ -82,6 +82,15 @@ async function measure(state) {
   }
 }
 
+async function focusWindow(target) {
+  await target.bringToFront()
+  await target.evaluate(() => {
+    const remote = require('electron').remote ?? require('@electron/remote')
+    remote.getCurrentWindow().focus()
+  })
+  await target.waitForFunction(() => document.hasFocus())
+}
+
 // A newly inserted editor can still be resizing and scrolling its controls into view.
 async function waitForEditor(page) {
   const editor = await page.waitForSelector('.op-record-form')
@@ -291,6 +300,79 @@ test('the interval advances until the first timer starts, with a combined marker
     app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.paintTimer(stamp)
   }, at('08:32'))
   assert.ok(await page.$eval(live, el => el.width.baseVal.value) > width)
+})
+
+test('the strip and curve keep an owned focus record after a time zone change', async t => {
+  const { page, vault } = await openTestVault(t)
+  const date = '2026-12-01', stamp = Date.parse(date + 'T18:00Z')
+  await openPlanner(page, vault, 'en', stamp)
+  const state = fixture('ready')
+  state.records = [{ ...state.records[0], planDay: date, start: Date.parse(date + 'T02:00Z'), end: Date.parse(date + 'T04:00Z') }]
+  await page.evaluate(measure, state)
+  for (const [zone, range] of [['UTC', '02:00–04:00'], ['America/Los_Angeles', 'Previous day 18:00–Previous day 20:00']]) {
+    await page.evaluate(zone => app.plugins.plugins['open-pomodoro'].run({ type: 'settings', value: { timeZone: zone } }), zone)
+    assert.equal(await page.$eval('.op-record[data-kind="focus"] .op-record-time', el => el.textContent), range)
+    const segment = await page.$('.op-activity-segment[data-kind="focus"]')
+    assert.ok(segment, 'the recorded interval should also be visible in ' + zone)
+    assert.ok(await segment.evaluate(el => el.width.baseVal.value > 0 && el.getAttribute('aria-label').includes(el.closest('.op-timeline').querySelector('.op-record[data-kind="focus"] .op-record-time').textContent)))
+    const rise = await page.$eval('.op-curve-line', path => {
+      const points = path.getAttribute('d').slice(1).split(' L').map(p => p.split(',').map(Number))
+      return points[0][1] > points[1][1] && points[0][0] < points[1][0]
+    })
+    assert.equal(rise, true)
+  }
+})
+
+test('the running strip follows its owning day beyond midnight', async t => {
+  const { page, vault } = await openTestVault(t)
+  const date = '2026-12-01', stamp = Date.parse('2026-12-02T00:05Z')
+  await openPlanner(page, vault, 'en', stamp)
+  const state = fixture('focus')
+  state.records = [{ ...state.records[0], kind: 'other', type: 'sleep', planned: null,
+    start: Date.parse(date + 'T00:00Z'), end: Date.parse(date + 'T07:00Z') }]
+  state.timer = { ...state.timer, planDay: date, startedAt: Date.parse(date + 'T23:55Z'), planned: 25 }
+  await page.evaluate(measure, state)
+  await page.evaluate(date => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(date), date)
+  const selector = '.op-activity-segment[data-kind="focus"]'
+  assert.ok(await page.$('.op-mark-first'))
+  assert.ok(await page.$(selector), 'the timer belongs to yesterday’s strip')
+  for (const minute of [5, 6]) {
+    await page.evaluate(time => {
+      window.plannerTestTime = time
+      app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.paintTimer(time)
+    }, stamp + (minute - 5) * MINUTE)
+    const segment = await page.$eval(selector, el => ({ label: el.getAttribute('aria-label'), width: el.width.baseVal.value }))
+    assert.ok(segment.label.includes('23:55–Next day 00:0' + minute) && segment.width > 0)
+    assert.ok(await page.$eval('.op-focus-curve', (svg, minute) => Number(svg.getAttribute('aria-valuemax')) >= 1440 + minute, minute))
+    assert.equal(await page.$('.op-mark-now'), null)
+  }
+  await page.$eval(selector, el => el.focus())
+  await page.keyboard.press('Enter')
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.opFocus), 'running-timer-' + state.timer.id)
+})
+
+test('keyboard focus stays on the same activity when a timer enters overtime', async t => {
+  const { page, vault } = await openTestVault(t)
+  await openPlanner(page, vault, 'en', now)
+  const state = fixture('focus')
+  state.records = [{ ...state.records[0], id: 'meal', kind: 'other', type: 'meal', planned: null }]
+  state.timer.startedAt = now - 24 * MINUTE
+  state.timer.planned = 25
+  await page.evaluate(measure, state)
+  const meal = '.op-activity-segment[data-activity="meal"]'
+  await focusWindow(page)
+  await page.$eval(meal, el => el.focus({ preventScroll: true }))
+  assert.ok(await page.$eval(meal, el => el === document.activeElement))
+  await page.evaluate(time => { window.plannerTestTime = time; app.plugins.plugins['open-pomodoro'].tick() }, now + 2 * MINUTE)
+  await page.waitForFunction(() => document.querySelector('.op-phase')?.textContent === 'Focus overtime')
+  assert.ok(await page.$eval(meal, el => el === document.activeElement), 'overtime redraw lost the focused meal')
+  await page.keyboard.press('Tab')
+  assert.ok(await page.evaluate(() => document.activeElement.matches('.op-activity-segment')))
+  await page.keyboard.down('Shift')
+  await page.keyboard.press('Tab')
+  await page.keyboard.up('Shift')
+  await page.keyboard.press('Enter')
+  assert.ok(await page.evaluate(() => document.activeElement.matches('.op-record[data-activity="meal"]')))
 })
 
 test('the missing sleep legend opens the selected day until its plan is locked', async t => {
@@ -530,14 +612,6 @@ test('delayed Later writes preserve the selected text and window, or hand off ke
   const popout = await (await newWindow).page()
   await popout.waitForSelector(key('later'))
   await popout.click(key('later'))
-  async function focusWindow(target) {
-    await target.bringToFront()
-    await target.evaluate(() => {
-      const remote = require('electron').remote ?? require('@electron/remote')
-      remote.getCurrentWindow().focus()
-    })
-    await target.waitForFunction(() => document.hasFocus())
-  }
   // Both planners redraw for each write. Only the user's chosen window should receive the next key.
   for (const [source, destination, action, expected] of [
     [page, popout, 'later-undo', 'open'],

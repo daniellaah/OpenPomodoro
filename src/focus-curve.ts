@@ -17,7 +17,9 @@ type LinkedRow = Interval & { row: HTMLElement; label: string }
 export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, shape: DayShape,
   goal: number, best: string | null, bestOffset: number, initialStamp: number, setWakeLabel: (value: string) => void) {
   const { settings } = state
-  const { begin, end, focus } = shape
+  const { begin, focus } = shape
+  let renderedAt = initialStamp
+  let end = shape.end
   const initialTime = shape.today ? initialStamp : null
   const earlier = best ? accountedSpans(recordsOn(state, best)).filter(r => r.kind === 'focus' && r.end > r.start) : []
   const at = (items: TimeRecord[], stamp: number) => items.reduce((sum, span) => sum + Math.max(0, Math.min(stamp, span.end) - span.start), 0)
@@ -29,7 +31,7 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
   const pace = now !== null && best ? parent.createDiv({ cls: 'op-pace' }) : undefined
   const frame = parent.createDiv({ cls: 'op-curve-frame' })
   const svg = frame.createSvg('svg', { cls: 'op-focus-curve', attr: {
-    role: 'slider', tabindex: '0', preserveAspectRatio: 'none', 'aria-valuemin': 0, 'aria-valuemax': (end - begin) / MINUTE,
+    role: 'slider', tabindex: '0', preserveAspectRatio: 'none', 'aria-valuemin': 0,
   } })
   const left = 36, top = 56, bottom = 170
   const band = svg.createSvg('rect', { cls: 'op-curve-interval', attr: { y: top, height: bottom - top, visibility: 'hidden', 'aria-hidden': 'true' } })
@@ -191,7 +193,11 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
   const refresh = (stamp: number) => {
     const time = shape.today ? stamp : null
     const nextWidth = Math.max(1, svg.getBoundingClientRect().width)
-    if (nextWidth === width && floorMinute(time ?? 0) === floorMinute(now ?? 0)) return
+    const live = shape.today || shape.timer !== null
+    if (nextWidth === width && (!live || floorMinute(stamp) === floorMinute(renderedAt))) return
+    renderedAt = stamp
+    end = shape.timer ? Math.max(shape.end, stamp) : shape.end
+    svg.setAttribute('aria-valuemax', String((end - begin) / MINUTE))
     if (!pointVisible) {
       cursor = Math.min(time ?? end, end)
       svg.setAttribute('aria-valuenow', String(Math.floor((cursor - begin) / MINUTE)))
@@ -285,13 +291,14 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
   type Segment = { link: LinkedRow; rect: SVGRectElement; running: boolean }
   const segments: Segment[] = []
   function positionSegment({ rect, link, running }: Segment) {
-    if (running && now !== null) link.end = Math.max(link.start, now)
+    if (running) link.end = Math.max(link.start, renderedAt)
     rect.setAttribute('x', String(x(link.start)))
     rect.setAttribute('width', String(Math.max(0, x(link.end) - x(link.start))))
     rect.setAttribute('aria-label', intervalRange(link.start, link.end, day, settings) + ' · ' + link.label + ' · ' + durationText(link.end - link.start))
   }
-  function addSegment(link: LinkedRow, kind: string | undefined, activity?: string, running = false) {
+  function addSegment(link: LinkedRow, key: string, kind: string | undefined, activity?: string, running = false) {
     const rect = strip.createSvg('rect', { cls: 'op-activity-segment', attr: { height: 8, tabindex: 0, role: 'button' } })
+    rect.dataset.opFocus = 'strip-' + key
     if (kind) rect.dataset.kind = kind
     else rect.style.fill = 'url(#' + hatchId + ')'
     if (activity) rect.dataset.activity = activity
@@ -313,11 +320,12 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
       if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); activate() }
     })
   }
-  function linkRow(interval: Interval, row: HTMLElement, label: string) {
+  function linkRow(interval: Interval & { id?: string }, row: HTMLElement, label: string) {
     if (interval.start >= end || interval.end <= begin) return
     const link = { start: interval.start, end: interval.end, row, label }
     links.push(link)
-    addSegment(link, row.dataset.kind, row.dataset.activity)
+    const key = interval.id === undefined ? 'gap-' + interval.start : 'record-' + interval.id
+    addSegment(link, key, row.dataset.kind, row.dataset.activity)
     row.tabIndex = row.querySelector('button') ? -1 : 0
     // Scrolling a focused row into view can move other rows underneath a stationary pointer.
     row.addEventListener('pointermove', () => { if (pointVisible || active !== link) showRow(link) })
@@ -327,12 +335,10 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
       if (!row.contains(event.relatedTarget as Node | null)) restoreFocus(event.relatedTarget as Element | null)
     })
   }
-  refresh(initialStamp)
-  const timer = shape.timer
-  const timerControl = parent.closest('.op-view')?.querySelector<HTMLElement>('.op-now-actions button')
-  if (timer && timerControl && now !== null) {
-    const label = timer.kind === 'focus' ? t('Focus in progress', '专注进行中') : t('Break in progress', '休息进行中')
-    addSegment({ row: timerControl, start: timer.startedAt, end: now, label }, timer.kind, undefined, true)
+  function linkTimer(row: HTMLElement, label: string) {
+    const timer = shape.timer
+    if (timer) addSegment({ row, start: timer.startedAt, end: renderedAt, label }, 'timer-' + timer.id, timer.kind, undefined, true)
   }
-  return { refresh, linkRow }
+  refresh(initialStamp)
+  return { refresh, linkRow, linkTimer }
 }
