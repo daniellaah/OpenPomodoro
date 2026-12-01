@@ -71,13 +71,15 @@ export class SettingsTab extends PluginSettingTab {
     }
 
     const numeric = (key: 'focusMinutes' | 'shortBreak' | 'longBreak' | 'longBreakEvery' | 'goalHours', name: string, desc: string, options: Record<string, string>) =>
-      row(name, desc, setting => setting.addDropdown(dropdown => {
-        dropdown.addOptions(options).setValue(String(this.plugin.store!.state.settings[key])).onChange(async value => {
-          if (!await this.set({ [key]: Number(value) }) && dropdown.getValue() === value) {
-            dropdown.setValue(String(this.plugin.store!.state.settings[key]))
-          }
+      row(name, desc, setting => {
+        setting.addDropdown(dropdown => {
+          dropdown.addOptions(options).setValue(String(this.plugin.store!.state.settings[key])).onChange(async value => {
+            if (!await this.set({ [key]: Number(value) }) && dropdown.getValue() === value) {
+              dropdown.setValue(String(this.plugin.store!.state.settings[key]))
+            }
+          })
         })
-      }))
+      })
     const folderHint = t('Search by folder name or path. Select a result to add it as a module.', '可按目录名或路径搜索，选中结果即可添加模块。')
     const minutes = t('minutes', '分钟')
     return [

@@ -551,6 +551,38 @@ test('timeline ends at the last confirmed boundary while idle, focusing and rest
   assert.deepEqual(await ranges(), [saved, '12:50–14:58', '14:58–15:00'])
 })
 
+test('the visually hidden timer status exposes its overtime announcement', async t => {
+  const { page, vault } = await openTestVault(t)
+  await openPlanner(page, vault, 'en', now)
+  const state = fixture('focus')
+  state.timer.title = 'Example task'
+  state.timer.startedAt = now - 24 * MINUTE
+  state.timer.planned = 25
+  await page.evaluate(measure, state)
+  const status = '.op-status .op-sr-only[role="status"]'
+  assert.equal(await page.$eval(status, el => el.textContent), 'Example task')
+  await page.evaluate(time => {
+    window.plannerTestTime = time
+    app.plugins.plugins['open-pomodoro'].tick()
+  }, now + 2 * MINUTE)
+  await page.waitForFunction(() => document.querySelector('.op-phase')?.textContent === 'Focus overtime')
+  assert.deepEqual(await page.$eval(status, el => {
+    const style = getComputedStyle(el)
+    return [style.position, style.clip, style.overflow]
+  }), ['absolute', 'rect(0px, 0px, 0px, 0px)', 'hidden'])
+
+  const session = await page.createCDPSession()
+  try {
+    const { root } = await session.send('DOM.getDocument')
+    const { nodeId } = await session.send('DOM.querySelector', { nodeId: root.nodeId, selector: status })
+    const { nodes } = await session.send('Accessibility.getPartialAXTree', { nodeId })
+    const region = nodes.find(node => !node.ignored && node.role.value === 'status')
+    assert.ok(region, 'the live region must be present in the accessibility tree')
+    const spoken = nodes.find(node => region.childIds.includes(node.nodeId) && !node.ignored && node.role.value === 'StaticText')
+    assert.equal(spoken?.name.value, 'Example task · overtime')
+  } finally { await session.detach() }
+})
+
 test('scoped menu and record styles preserve host, keyboard and accessibility behavior', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'en', now)

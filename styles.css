@@ -791,7 +791,7 @@
 .op-day-card { grid-template-rows: auto auto; align-content: start; }
 .op-later-actions { margin-inline-start: auto; }
 .op-later h3 { margin-block: 12px 4px; font-size: 14px; }
-.op-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.op-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .op-form { container-type: inline-size; }
 .op-form .op-form-time .setting-item-control { flex-direction: row; align-items: center; }
 .op-form .op-form-time input[type="text"] { flex: 0 0 7ch; max-width: 7ch; }
@@ -1065,10 +1065,10 @@
 }
 :is(.op-view, .op-form, .op-settings) button:is(.mod-cta, .op-solid) {
   --op-btn-bg: var(--op-solid, #bd353c);
-  --op-btn-ink: white;
+  --op-btn-ink: #fff;
   --op-btn-line: transparent;
-  --op-btn-hover: color-mix(in srgb, var(--op-btn-bg) 88%, black);
-  --op-btn-down: color-mix(in srgb, var(--op-btn-bg) 78%, black);
+  --op-btn-hover: color-mix(in srgb, var(--op-btn-bg) 88%, #000);
+  --op-btn-down: color-mix(in srgb, var(--op-btn-bg) 78%, #000);
 }
 :is(.op-view, .op-form, .op-settings) button:is(.clickable-icon, .op-task-title, .op-task-detail, .op-note-link, .op-now-choose, .op-date, .op-later-toggle) {
   --op-btn-bg: transparent;
