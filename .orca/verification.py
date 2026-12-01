@@ -47,7 +47,8 @@ def wait_for_desktop(number, label="desktop suite"):
 
 
 def verification_plan(cwd, item, sha, profile):
-    base = "origin/" + profile.get("base", "main")
+    base_branch = item.get("base_branch", "main")
+    base = "refs/remotes/origin/" + base_branch
     fork = subprocess.check_output(["git", "merge-base", base, sha], cwd=cwd, text=True).strip()
     paths = subprocess.check_output(
         ["git", "diff", "--no-renames", "--name-only", "-z", fork, sha, "--"], cwd=cwd)
@@ -57,21 +58,21 @@ def verification_plan(cwd, item, sha, profile):
         if group != "workflow":
             commands = [DISPATCH_TESTS, *commands]
         commands = [["git", "diff", "--check", fork, sha], *commands]
-    record = {"format": 1, "head": sha, "base": fork, "issue": item["issue"],
+    record = {"format": 2, "base_branch": base_branch, "head": sha, "base": fork, "issue": item["issue"],
               "scope": item["issue_key"], "group": group, "commands": commands,
               "node": subprocess.check_output(["node", "--version"], cwd=cwd, text=True).strip()}
     record["desktop_commands"] = profile.get("desktop_commands", [])
     return record
 
 
-def receipt_matches_scope(receipt, item, profile, origin):
+def verified_plan(receipt, item, profile, origin):
     try:
         record = json.loads(receipt.read_text())
         if not isinstance(record, dict) or record.get("head") != item["sha"]:
-            return False
+            return None
         # Review can run outside the build checkout. Read both remote refs together
         # without touching a working tree or executing the candidate's tests.
-        base = profile.get("base", "main")
+        base = item.get("base_branch", "main")
         with tempfile.TemporaryDirectory() as repo:
             subprocess.run(["git", "init", "--bare", "--quiet", repo], check=True)
             subprocess.run(["git", "remote", "add", "origin", origin], cwd=repo, check=True)
@@ -79,9 +80,11 @@ def receipt_matches_scope(receipt, item, profile, origin):
                             f"refs/heads/{base}:refs/remotes/origin/{base}",
                             f"refs/pull/{item['pr']}/head:refs/heads/review"], cwd=repo, check=True)
             head = subprocess.check_output(["git", "rev-parse", "refs/heads/review"], cwd=repo, text=True).strip()
-            return head == item["sha"] and record == verification_plan(repo, item, head, profile)
+            if head == item["sha"] and record == verification_plan(repo, item, head, profile):
+                return record
+            return None
     except (OSError, ValueError, subprocess.CalledProcessError):
-        return False
+        return None
 
 
 def verify_changes(cwd, store, item, sha, profile):

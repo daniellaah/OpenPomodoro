@@ -11,7 +11,7 @@ import start_window
 
 class IssueAdmissionTests(unittest.TestCase):
     def setUp(self):
-        self.issue = {"number": 12, "labels": [], "title": "Timer", "body": "Continue after a break"}
+        self.issue = {"number": 12, "user": {"login": selection.OWNER}, "labels": [], "title": "Timer", "body": "Continue after a break"}
         self.event = {"event": "labeled", "created_at": "2026-11-29T02:00:00Z",
                       "label": {"name": "agent-ready"}, "actor": {"login": selection.OWNER}}
         self.events = [self.event]

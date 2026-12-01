@@ -10,7 +10,7 @@ class BotQueueTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.item = {"issue": 29, "branch": "orca/issue-29", "issue_key": "approved"}
+        self.item = {"issue": 29, "branch": "orca/issue-29", "issue_key": "approved", "base_branch": "main"}
         for target, value in [("STORE", Path(temp.name)), ("allowed_issues", lambda: {29})]:
             change = patch.object(q, target, value)
             change.start()
@@ -56,16 +56,11 @@ class BotQueueTests(unittest.TestCase):
         import sys
         r = q.available("build", reserve=True)
         args = ["bot_queue.py", "finish", "build", "29", r["token"]]
-        with patch.object(sys, "argv", args), self.assertRaises(ValueError):
+        with patch.object(q, "check_completion", side_effect=ValueError("pending")), patch.object(sys, "argv", args):
+            with self.assertRaises(ValueError):
+                q.main()
+        self.assertIn("29", q.claims("build"))
+        with patch.object(q, "check_completion") as completed, patch.object(sys, "argv", args):
             q.main()
-        self.select.side_effect = lambda role, allowed, exclude=(): (
-            dict(self.item, pr=42, sha="a"*40) if role == "review" and 29 not in exclude else None)
-        with patch.object(sys, "argv", args):
-            q.main()
-        self.assertIsNone(q.available("build"))
-        review = q.available("review", reserve=True)
-        self.assertEqual(review["item"]["sha"], "a"*40)
-        self.select.side_effect = lambda *args, **kwargs: None
-        with patch.object(sys, "argv", ["bot_queue.py", "finish", "review", "29", review["token"]]):
-            q.main()
-        self.assertEqual(q.claims("review"), {})
+        completed.assert_called_once_with("build", self.item, r)
+        self.assertEqual(q.claims("build"), {})

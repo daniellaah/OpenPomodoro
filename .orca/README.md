@@ -26,6 +26,8 @@
 3. 项目经理核对当前标题、正文和评论后，用维护者账号加 `agent-ready`。执行器要求最新有效审核评论对应当前内容且为 PASS，其时间不得晚于最近一次打标。返工或需求变化时撤下标签，完成复审后重新添加。旧的待办 issue 若只有标签，需要补齐审核后再打标。
 4. 本组的项目经理负责追踪到合并。PR 模板列出独立审查、本机测试、GitHub CI 三项证据；在 PR 正文或后续评论关联记录。三项均须对应当前 head，合并时使用 `gh pr merge … --match-head-commit <已核验的完整 SHA>`，然后复查状态并报告。
 
+An issue may declare its target on a standalone line, e.g. `Base branch: release/0.1`. The default is `main`. The approved issue revision binds that exact branch through the build, host test receipt, review, rework and completion. A changed declaration requires another issue review. Before the first #52 claim, seed both remote branches `release/0.1` and `orca/issue-52` at the exact 0.1.1 tag. The first #52 reservation prepares the registered issue worktree at that seed. Resolve a mismatched local branch or worktree separately. A resumed claim continues in its existing worktree. A PASS review records the verified plan before publication so completion can match the original receipt if the PR merges first. After a build, push the tested commit and open or update the maintainer PR into the approved base before finishing the claim.
+
 ## 在 Orca 查看对话
 
 在 **Bots → OpenPomodoro 项目群** 查看开发、审查的接单、工具活动、结果及项目经理的交接。开发 bot 在自己的群聊回合操作独立工作区，审查 bot 在自己的回合核对 PR，两项计划均使用角色会话的模型。切换前的任务（例如 #31）仍可在 conversations 项目的旧时间线回看。
@@ -45,7 +47,7 @@ python3 workflow.py pause /path/to/OpenPomodoro-orca
 
 安装目录为 `~/Library/Application Support/OpenPomodoro-Orca`。Orca 的 Automations 页面显示两项原生计划及检查结果。重新安装后运行 enable，status 会分别显示两项后台收集任务与两个 bot 计划的状态。
 
-对分级工单，审查执行 verify review 时还会返回 verification。只有 verified 可记录 PASS；missing 应报告缺少当前工单和提交的凭据。
+审查执行 verify review 时还会返回 verification。只有 verified 可记录 PASS；missing 应报告缺少当前工单和提交的凭据。
 
 ## Reproduce the shared workflow import
 

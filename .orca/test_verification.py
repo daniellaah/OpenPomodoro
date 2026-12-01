@@ -116,6 +116,7 @@ class VerificationTests(unittest.TestCase):
                  patch.object(bot_queue, "current", return_value=item), \
                  patch.object(bot_queue, "select", return_value=item):
                 def review(profile):
+                    bot_queue.save("review", {"46": {"token": "fixture", "item": item}})
                     with patch.object(bot_queue, "CONFIG", profile):
                         return bot_queue.verify("review", 46, "fixture")["verification"]
 
@@ -134,6 +135,13 @@ class VerificationTests(unittest.TestCase):
                     self.assertEqual(review(full), "missing")
                 git("update-ref", "refs/remotes/origin/main", next_base)
                 receipt.write_text(verify_changes(repo, store, item, head, unit))
+                self.assertEqual(review(unit), "verified")
+                git("branch", "release/0.1", base)
+                git("update-ref", "refs/remotes/origin/release/0.1", base)
+                item["base_branch"] = "release/0.1"
+                self.assertEqual(review(unit), "missing")
+                receipt.write_text(verify_changes(repo, store, item, head, unit))
+                self.assertEqual(json.loads(receipt.read_text())["base"], base)
                 self.assertEqual(review(unit), "verified")
                 git("update-ref", "refs/pull/51/head", next_base)
                 with self.subTest("remote head moved after selection"):
