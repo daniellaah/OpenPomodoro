@@ -1599,11 +1599,32 @@ test('module settings control plan choices and survive reload, rename and remova
   await settings.type('.op-folder-search input', 'system design')
   await settings.waitForSelector('.op-folder-results [aria-selected="true"]')
   await settings.click('.op-folder-results [aria-selected="true"]')
+  // The same folder change refreshes both the open list and the 1.13+ global search index.
+  async function checkModule(settingsPage, path, present) {
+    await settingsPage.waitForFunction((path, present) =>
+      [...document.querySelectorAll('.op-module-entry .setting-item-name')].some(el => el.title === path) === present, {}, path, present)
+    if (!await page.evaluate(() => typeof app.setting.activeTab.update === 'function')) return
+    const search = '.setting-search-container input'
+    const query = value => settingsPage.$eval(search, (input, value) => {
+      input.value = value
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    }, value)
+    await query('Module folder')
+    await settingsPage.waitForFunction((path, present) => {
+      const group = [...document.querySelectorAll('.setting-search-result-group')]
+        .find(el => el.querySelector('.setting-search-result-tab-label')?.textContent === 'OpenPomodoro')
+      if (!group) return false
+      const names = Array.from(group.querySelectorAll('.setting-search-result-item'), el => el.textContent)
+      return names.includes('Module folders') && names.includes('Module folder · ' + path) === present
+    }, {}, path, present)
+    await query('')
+  }
   const choose = async label => {
     await page.waitForFunction(label => [...document.querySelectorAll('.suggestion-item')].some(el => el.textContent === label), {}, label)
     await page.$$eval('.suggestion-item', (els, label) => els.find(el => el.textContent === label).click(), label)
   }
   await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.settings.moduleFolders.includes('System Design'))
+  await checkModule(settings, 'System Design', true)
   await page.evaluate(async () => {
     app.setting.close()
     const plugin = app.plugins.plugins['open-pomodoro']
@@ -1629,8 +1650,11 @@ test('module settings control plan choices and survive reload, rename and remova
   await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.settings.moduleFolders.includes('Design'), { polling: 50 })
   await page.evaluate(() => app.plugins.plugins['open-pomodoro'].openModuleSettings())
   await page.waitForFunction(() => app.setting.activeTab?.containerEl.querySelector('[aria-label="Remove module · Design"]'))
+  const reopened = await moduleSettingsWindow(page)
+  await checkModule(reopened, 'Design', true)
   await page.evaluate(() => app.setting.activeTab.containerEl.querySelector('[aria-label="Remove module · Design"]').click())
   await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.settings.moduleFolders.length === 0)
+  await checkModule(reopened, 'Design', false)
   assert.equal(await page.evaluate(() => !!app.vault.getFileByPath('Design/Cache.md')), true)
 })
 
