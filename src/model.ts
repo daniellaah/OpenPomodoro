@@ -29,13 +29,14 @@ export type Settings = {
   goalHours: number
   /** An IANA time zone, or '' for the computer's own. */
   timeZone: string
+  bestAlignment: 'clock' | 'wake'
   notifications: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   moduleFolders: [],
   focusMinutes: 25, shortBreak: 5, longBreak: 15, longBreakEvery: 3, dayStartHour: 4, goalHours: 6,
-  timeZone: '', notifications: true,
+  timeZone: '', notifications: true, bestAlignment: 'clock',
 }
 
 export type Task = {
@@ -266,7 +267,7 @@ export function recordDay(state: Plan, record: Pick<TimeRecord, 'planDay' | 'kin
     ? localDateTime(record.end, state.settings).slice(0, 10) : activePlanDay(state, record.start)
 }
 
-function timerDay(state: Plan, timer: Timer) {
+export function timerDay(state: Plan, timer: Timer) {
   return timer.planDay ?? activePlanDay(state, timer.startedAt)
 }
 
@@ -401,6 +402,7 @@ export function readSettings(value: unknown): Settings {
     dayStartHour,
     goalHours: whole('goalHours', 0, 24),
     timeZone: typeof saved.timeZone === 'string' && isZone(saved.timeZone) ? saved.timeZone : '',
+    bestAlignment: saved.bestAlignment === 'wake' ? 'wake' : 'clock',
     notifications: typeof saved.notifications === 'boolean' ? saved.notifications : DEFAULT_SETTINGS.notifications,
   }
 }

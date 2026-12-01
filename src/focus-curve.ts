@@ -1,6 +1,10 @@
 import { dayClock, intervalRange, minutesText } from './ui.ts'
 import { t } from './locale.ts'
-import { MINUTE, accountedSpans, midnight, shiftDay, floorMinute, recordsOn, wallClock, type Plan, type TimeRecord } from './model.ts'
+import type { DayShape } from './day-shape.ts'
+import { dayLocked } from './model.ts'
+import { durationText, wakeLabels } from './wake-labels.ts'
+import { drawAnnotations } from './curve-annotations.ts'
+import { MINUTE, accountedSpans, floorMinute, recordsOn, wallClock, type Plan, type TimeRecord } from './model.ts'
 
 const HOUR = 60 * MINUTE
 const hours = (time: number) => Math.round(time / HOUR * 10) / 10 + 'h'
@@ -10,15 +14,14 @@ type LinkedRow = Interval & { row: HTMLElement; label: string }
 
 /** Cumulative focus over the day: this day as a filled line, the best earlier day dashed, the goal dotted.
  *  An open interval ends at the live cursor. All positions use the selected planner day's bounds. */
-export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, records: TimeRecord[], goal: number, best: string | null, initialTime: number | null) {
+export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, shape: DayShape,
+  goal: number, best: string | null, bestOffset: number, initialStamp: number, setWakeLabel: (value: string) => void) {
   const { settings } = state
-  const origin = midnight(day, settings)
-  const begin = records.reduce((first, r) => Math.min(first, r.start), origin)
-  const end = records.reduce((last, r) => Math.max(last, r.end), Math.max(midnight(shiftDay(day, 1), settings), state.stops[day] ?? 0))
-  const focusOnly = (items: TimeRecord[]) => accountedSpans(items).filter(record => record.kind === 'focus' && record.end > record.start)
-  const focus = focusOnly(records)
-  const bestStart = best ? midnight(best, settings) : origin
-  const earlier = best ? focusOnly(recordsOn(state, best)) : []
+  const { begin, focus } = shape
+  let renderedAt = initialStamp
+  let end = shape.end
+  const initialTime = shape.today ? initialStamp : null
+  const earlier = best ? accountedSpans(recordsOn(state, best)).filter(r => r.kind === 'focus' && r.end > r.start) : []
   const at = (items: TimeRecord[], stamp: number) => items.reduce((sum, span) => sum + Math.max(0, Math.min(stamp, span.end) - span.start), 0)
   const total = at(focus, end), bestTotal = at(earlier, Infinity)
   const compared = (diff: number) => {
@@ -28,14 +31,19 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
   const pace = now !== null && best ? parent.createDiv({ cls: 'op-pace' }) : undefined
   const frame = parent.createDiv({ cls: 'op-curve-frame' })
   const svg = frame.createSvg('svg', { cls: 'op-focus-curve', attr: {
-    role: 'slider', tabindex: '0', preserveAspectRatio: 'none', 'aria-valuemin': 0, 'aria-valuemax': (end - begin) / MINUTE,
+    role: 'slider', tabindex: '0', preserveAspectRatio: 'none', 'aria-valuemin': 0,
   } })
-  const left = 36, top = 23, bottom = 150
+  const left = 36, top = 56, bottom = 170
   const band = svg.createSvg('rect', { cls: 'op-curve-interval', attr: { y: top, height: bottom - top, visibility: 'hidden', 'aria-hidden': 'true' } })
   const plot = svg.createSvg('g', { attr: { 'aria-hidden': 'true' } })
   const guide = svg.createSvg('line', { cls: 'op-curve-guide', attr: { y1: top, y2: bottom, visibility: 'hidden', 'aria-hidden': 'true' } })
   const bestMarker = svg.createSvg('circle', { cls: 'op-curve-best-point', attr: { r: 5, visibility: 'hidden', 'aria-hidden': 'true' } })
   const marker = svg.createSvg('circle', { cls: 'op-curve-cursor', attr: { r: 4.5, visibility: 'hidden', 'aria-hidden': 'true' } })
+  // A sibling group keeps each activity accessible outside the slider's presentational descendants.
+  const strip = frame.createSvg('svg', { cls: 'op-activity-strip', attr: { role: 'group', preserveAspectRatio: 'none', 'aria-label': t('Activity timeline', '活动色带') } })
+  const hatchId = 'op-gap-' + crypto.randomUUID()
+  const hatch = strip.createSvg('defs').createSvg('pattern', { attr: { id: hatchId, width: 5, height: 5, patternUnits: 'userSpaceOnUse' } })
+  hatch.createSvg('path', { cls: 'op-gap-hatch', attr: { d: 'M-1,1l2,-2 M0,5l5,-5 M4,6l2,-2' } })
   const tip = frame.createDiv({ cls: 'op-curve-tooltip', attr: { 'aria-hidden': 'true' } })
   tip.hidden = true
   const tipTime = tip.createEl('strong', { cls: 'op-tip-time' })
@@ -106,7 +114,7 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
     if (elapsed) values.push(t('Cumulative focus ', '累计专注 ') + minutesText(current))
     tipDelta.hidden = !best || !elapsed
     if (best) {
-      const previous = at(earlier, bestStart + stamp - origin)
+      const previous = at(earlier, stamp - bestOffset)
       bestMarker.setAttribute('visibility', 'visible')
       bestMarker.setAttribute('cx', String(px))
       bestMarker.setAttribute('cy', String(y(previous)))
@@ -136,13 +144,14 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
     highlight(link)
     const range = intervalRange(link.start, link.end, day, settings)
     tipStats.hidden = true
-    showTip(range, link.label, x((link.start + link.end) / 2))
-    const text = range + ' · ' + link.label
+    const detail = link.label + ' · ' + durationText(link.end - link.start)
+    showTip(range, detail, x((link.start + link.end) / 2))
+    const text = range + ' · ' + detail
     if (rowStatus.textContent !== text) rowStatus.setText(text)
   }
   const restoreFocus = (focused: Element | null) => {
     if (focused === svg) { show(cursor); return }
-    const link = links.find(item => focused && item.row.contains(focused))
+    const link = segments.find(s => s.rect === focused)?.link ?? links.find(item => focused && item.row.contains(focused))
     if (link) { showRow(link); return }
     hidePoint()
     highlight()
@@ -181,9 +190,14 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
   })
 
   // Keep the focusable SVG and its inspection cursor alive when the plot changes.
-  const refresh = (time: number | null) => {
-    const nextWidth = Math.max(240, parent.clientWidth)
-    if (nextWidth === width && floorMinute(time ?? 0) === floorMinute(now ?? 0)) return
+  const refresh = (stamp: number) => {
+    const time = shape.today ? stamp : null
+    const nextWidth = Math.max(1, svg.getBoundingClientRect().width)
+    const live = shape.today || shape.timer !== null
+    if (nextWidth === width && (!live || floorMinute(stamp) === floorMinute(renderedAt))) return
+    renderedAt = stamp
+    end = shape.timer ? Math.max(shape.end, stamp) : shape.end
+    svg.setAttribute('aria-valuemax', String((end - begin) / MINUTE))
     if (!pointVisible) {
       cursor = Math.min(time ?? end, end)
       svg.setAttribute('aria-valuenow', String(Math.floor((cursor - begin) / MINUTE)))
@@ -193,51 +207,73 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
     now = time
     if (pace && now !== null) {
       const stamp = Math.min(now, end)
-      pace.setText(compared(at(focus, stamp) - at(earlier, bestStart + stamp - origin)))
+      pace.setText(compared(at(focus, stamp) - at(earlier, stamp - bestOffset)))
     }
     const right = width - 8
 
+    const labels = wakeLabels(shape, day, settings, stamp, dayLocked(state, day, stamp))
+    setWakeLabel(labels.value)
     const summary = [
+      labels.sleepText ? t('Sleep ', '睡眠 ') + labels.sleepText : '',
+      labels.description,
       t('Cumulative focus', '累计专注') + ' ' + Math.floor(total / MINUTE) + t(' minutes', ' 分钟'),
       focus.length ? t('First start ', '首次开始 ') + wallClock(focus[0].start, settings)
         + t(' · Last finish ', ' · 最近完成 ') + wallClock(focus[focus.length - 1].end, settings) : '',
       goal ? t('Minutes to goal: ', '距目标还差（分钟）') + Math.ceil(Math.max(0, goal - total) / MINUTE) : '',
       now !== null ? t('As of ', '截至 ') + wallClock(now, settings) : '',
     ].filter(Boolean).join(' · ')
-    svg.setAttribute('viewBox', '0 0 ' + width + ' 174')
+    svg.setAttribute('viewBox', '0 0 ' + width + ' 202')
+    strip.setAttribute('viewBox', '0 0 ' + width + ' 8')
     svg.setAttribute('aria-label', summary)
     plot.replaceChildren()
+    for (const shade of shape.shades) {
+      plot.createSvg('rect', { attr: { class: 'op-sleep-shade' + (shade.type === 'nap' ? ' op-nap-shade' : ''), x: x(shade.start), width: x(shade.end) - x(shade.start), y: top, height: bottom - top } })
+    }
     for (const sum of [0, ceiling / 3, ceiling * 2 / 3, ceiling]) {
       plot.createSvg('line', { cls: 'op-curve-grid', attr: { x1: left, x2: right, y1: y(sum), y2: y(sum) } })
       plot.createSvg('text', { attr: { x: left - 8, y: y(sum) + 4, 'text-anchor': 'end' } }).textContent = hours(sum)
     }
     const step = (width < 420 ? 6 : end - begin > 16 * HOUR || width < 680 ? 4 : 2) * HOUR
-    for (let tick = begin; tick < end; tick += step) {
-      if (tick !== begin && (right - x(tick) < 96 || x(tick) - left < 42)) continue
-      plot.createSvg('text', { attr: { x: x(tick), y: 170, 'text-anchor': tick === begin ? 'start' : 'middle' } })
-        .textContent = wallClock(tick, settings)
+    const tickLabel = (stamp: number, anchor: string, label: string) => {
+      const text = plot.createSvg('text', { attr: { x: x(stamp), y: 198, 'text-anchor': anchor } })
+      text.textContent = label
+      return text
     }
-    plot.createSvg('text', { attr: { x: right, y: 170, 'text-anchor': 'end' } }).textContent = dayClock(end, day, settings)
+    const finalTick = tickLabel(end, 'end', dayClock(end, day, settings))
+    const limit = finalTick.getBBox().x - 4
+    let previousRight = left - 4
+    for (let tick = begin; tick < end; tick += step) {
+      const text = tickLabel(tick, tick === begin ? 'start' : 'middle', wallClock(tick, settings))
+      const box = text.getBBox()
+      if (box.x < previousRight + 4 || box.x + box.width > limit) text.remove()
+      else previousRight = box.x + box.width
+    }
     if (goal) plot.createSvg('line', { cls: 'op-curve-goal', attr: { x1: left, x2: right, y1: y(goal), y2: y(goal) } })
 
     const path = (spans: TimeRecord[], offset: number) => {
       let sum = 0
       const points: string[] = []
       for (const span of spans) {
-        points.push(x(span.start + offset) + ',' + y(sum))
-        sum += span.end - span.start
-        points.push(x(span.end + offset) + ',' + y(sum))
+        const from = span.start + offset, to = span.end + offset
+        const visibleStart = Math.max(begin, from), visibleEnd = Math.min(end, to)
+        if (visibleStart < visibleEnd) {
+          points.push(x(visibleStart) + ',' + y(sum + visibleStart - from))
+          points.push(x(visibleEnd) + ',' + y(sum + visibleEnd - from))
+        }
+        sum += to - from
       }
       return points
     }
     if (best && earlier.length) {
-      // The earlier day is laid over this one by time of day.
-      const points = path(earlier, origin - bestStart)
-      plot.createSvg('path', { cls: 'op-curve-best', attr: { d: 'M' + points.join(' L') + ' L' + right + ',' + y(bestTotal) } })
+      const points = path(earlier, bestOffset)
+      points.unshift(left + ',' + y(at(earlier, begin - bestOffset)))
+      points.push(right + ',' + y(at(earlier, end - bestOffset)))
+      plot.createSvg('path', { cls: 'op-curve-best', attr: { d: 'M' + points.join(' L') } })
     }
     if (focus.length) {
       const points = path(focus, 0)
       const last = Math.max(focus[focus.length - 1].end, now ?? 0)
+      if (!points.length) points.push(left + ',' + y(at(focus, begin)))
       const line = 'M' + points.join(' L') + (now !== null ? ' L' + x(last) + ',' + y(total) : '')
       plot.createSvg('path', { cls: 'op-curve-fill', attr: { d: line + ' L' + x(last) + ',' + bottom + ' L' + x(focus[0].start) + ',' + bottom + ' Z' } })
       plot.createSvg('path', { cls: 'op-curve-line', attr: { d: line } })
@@ -247,18 +283,49 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
       plot.createSvg('line', { cls: 'op-curve-line', attr: { x1: left, x2: x(now), y1: bottom, y2: bottom } })
       plot.createSvg('circle', { attr: { cx: x(now), cy: bottom, r: 4 } })
     }
-    if (now !== null && now > begin && now < end) {
-      const anchor = x(now) < left + 44 ? 'start' : x(now) > right - 44 ? 'end' : 'middle'
-      plot.createSvg('text', { attr: { x: x(now), y: 13, 'text-anchor': anchor } }).textContent = t('Now ', '现在 ') + wallClock(now, settings)
-      plot.createSvg('line', { cls: 'op-curve-now', attr: { x1: x(now), x2: x(now), y1: top, y2: bottom } })
-    }
+    drawAnnotations(plot, shape, labels.gap, now, value => dayClock(value, day, settings), x, width, bottom)
+    for (const segment of segments) positionSegment(segment)
     if (pointVisible) show(cursor)
     else if (active) showRow(active)
   }
-  function linkRow(interval: Interval, row: HTMLElement, label: string) {
+  type Segment = { link: LinkedRow; rect: SVGRectElement; running: boolean }
+  const segments: Segment[] = []
+  function positionSegment({ rect, link, running }: Segment) {
+    if (running) link.end = Math.max(link.start, renderedAt)
+    rect.setAttribute('x', String(x(link.start)))
+    rect.setAttribute('width', String(Math.max(0, x(link.end) - x(link.start))))
+    rect.setAttribute('aria-label', intervalRange(link.start, link.end, day, settings) + ' · ' + link.label + ' · ' + durationText(link.end - link.start))
+  }
+  function addSegment(link: LinkedRow, key: string, kind: string | undefined, activity?: string, running = false) {
+    const rect = strip.createSvg('rect', { cls: 'op-activity-segment', attr: { height: 8, tabindex: 0, role: 'button' } })
+    rect.dataset.opFocus = 'strip-' + key
+    if (kind) rect.dataset.kind = kind
+    else rect.style.fill = 'url(#' + hatchId + ')'
+    if (activity) rect.dataset.activity = activity
+    const next = segments.findIndex(other => other.link.start > link.start)
+    const segment = { link, rect, running }
+    if (next >= 0) {
+      strip.insertBefore(rect, segments[next].rect)
+      segments.splice(next, 0, segment)
+    } else segments.push(segment)
+    positionSegment(segment)
+    const preview = () => showRow(link)
+    rect.addEventListener('focus', preview)
+    rect.addEventListener('pointermove', preview)
+    rect.addEventListener('blur', event => restoreFocus(event.relatedTarget as Element | null))
+    rect.addEventListener('pointerleave', () => restoreFocus(svg.ownerDocument.activeElement))
+    const activate = () => { preview(); locate() }
+    rect.addEventListener('click', activate)
+    rect.addEventListener('keydown', event => {
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); activate() }
+    })
+  }
+  function linkRow(interval: Interval & { id?: string }, row: HTMLElement, label: string) {
     if (interval.start >= end || interval.end <= begin) return
     const link = { start: interval.start, end: interval.end, row, label }
     links.push(link)
+    const key = interval.id === undefined ? 'gap-' + interval.start : 'record-' + interval.id
+    addSegment(link, key, row.dataset.kind, row.dataset.activity)
     row.tabIndex = row.querySelector('button') ? -1 : 0
     // Scrolling a focused row into view can move other rows underneath a stationary pointer.
     row.addEventListener('pointermove', () => { if (pointVisible || active !== link) showRow(link) })
@@ -268,6 +335,10 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
       if (!row.contains(event.relatedTarget as Node | null)) restoreFocus(event.relatedTarget as Element | null)
     })
   }
-  refresh(initialTime)
-  return { refresh, linkRow }
+  function linkTimer(row: HTMLElement, label: string) {
+    const timer = shape.timer
+    if (timer) addSegment({ row, start: timer.startedAt, end: renderedAt, label }, 'timer-' + timer.id, timer.kind, undefined, true)
+  }
+  refresh(initialStamp)
+  return { refresh, linkRow, linkTimer }
 }
