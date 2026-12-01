@@ -8,6 +8,8 @@ import { type HoverParent, type HoverPopover, ItemView, Keymap, Menu, Notice, Sc
 import type OpenPomodoro from './main.ts'
 import { timerFace, drawTimerFace } from './timer-face.ts'
 import tomatoArtwork from './tomato.svg'
+import { bestAlignment, dayShape } from './day-shape.ts'
+import { wakeLabels } from './wake-labels.ts'
 import { renderFocusCurve } from './focus-curve.ts'
 import { addSleep, confirm, openPlanPicker, renderRecordForm } from './modals.ts'
 import {
@@ -1290,8 +1292,18 @@ export class PlannerView extends ItemView implements HoverParent {
       item.createSpan({ text: name })
       item.createEl('strong', { text: value })
       if (note) item.createSpan({ text: note, cls: 'op-legend-note' })
+      return item
     }
     entry('op-legend-focus', t('Cumulative focus', '累计专注'), minutesText(sum.focus))
+    const shape = dayShape(state, day, now, records)
+    const labels = wakeLabels(shape, day, settings, now, locked)
+    if (sleep) entry('op-legend-sleep', t('Sleep', '睡眠'), labels.sleepText)
+    const wakeItem = legend.createSpan({ cls: sleep ? 'op-wake-legend' : 'op-wake-legend op-missing-sleep' })
+    wakeItem.createSpan({ text: t('Wake → first focus', '起床→首个专注') + ' ' })
+    const logSleep = () => addSleep(this.app, day, settings, (start, end) =>
+      this.plugin.run({ type: 'add-sleep', id: crypto.randomUUID(), day, start, end }))
+    const wakeValue = !sleep && !locked && day <= today
+      ? textButton(wakeItem, labels.value, logSleep, 'op-log-sleep') : wakeItem.createEl('strong', { text: !sleep && day > today ? labels.description : labels.value })
     const awakeEnd = day === today ? now : sleepOn(state, shiftDay(day, 1))?.start
     if (sleep && awakeEnd !== undefined && awakeEnd > sleep.end) {
       const elapsed = awakeEnd - sleep.end
@@ -1300,15 +1312,26 @@ export class PlannerView extends ItemView implements HoverParent {
       legend.createSpan({ cls: 'op-hint', text: t('Awake time in focus ', '清醒时段专注占比 ') + Math.round(100 * focus / elapsed) + '%' })
     }
     const best = day === today ? bestDay(state, day) : null
-    if (best && day <= today) entry('op-legend-best', t('Personal best', '历史最佳'), minutesText(best.focus), '· ' + dayText(best.day))
+    const alignment = best ? bestAlignment(state, day, best.day) : null
+    if (best && alignment) {
+      const item = entry('op-legend-best', t('Personal best', '历史最佳'), minutesText(best.focus), '· ' + dayText(best.day))
+      const select = item.createEl('select', { attr: { 'aria-label': t('Align personal best', '历史最佳对齐方式') } })
+      select.dataset.opFocus = 'best-alignment'
+      select.createEl('option', { text: t('By clock', '按钟点'), value: 'clock' })
+      select.createEl('option', { text: t('By wake time', '按起床'), value: 'wake' }).disabled = !alignment.available
+      select.value = alignment.aligned ? 'wake' : 'clock'
+      select.onchange = () => { void this.plugin.run({ type: 'settings', value: { bestAlignment: select.value === 'wake' ? 'wake' : 'clock' } }) }
+      if (!alignment.available) item.createSpan({ text: t('Log sleep on both days to align by wake time.', '填写两天的睡眠后可按起床对齐') })
+    }
     const goal = (day === today ? settings.goalHours : state.goalHoursByDay[day] ?? 0) * 60 * MINUTE
     if (goal) {
       entry('op-legend-goal', t('Daily focus goal', '每日专注目标'), minutesText(goal), sum.focus >= goal ? t('· reached', '· 已达成') : day === today ? '· ' + minutesText(goal - sum.focus) + t(' left', ' 剩余') : undefined)
     }
-    const curve = day === today || records.length
-      ? renderFocusCurve(panel.createDiv(), state, day, records, goal, best?.day ?? null, day === today ? now : null)
+    const curve = day <= today || records.length
+      ? renderFocusCurve(panel.createDiv(), state, day, shape, goal, best?.day ?? null, alignment?.offset ?? 0, now,
+        current => { if (sleep) wakeValue.setText(current) })
       : undefined
-    if (curve) this.resizeCurve = () => curve.refresh(day === today ? Date.now() : null)
+    if (curve) this.resizeCurve = () => curve.refresh(Date.now())
     if (!records.length && !sleep && day <= today && !(day === today && state.timer)) panel.createDiv({ cls: 'op-hint', text: t('No records for this day.', '当天无记录。') })
     else if (!sum.focus) panel.createDiv({ cls: 'op-hint', text: t('No completed focus for this day.', '这一天还没有已完成的专注记录。') })
 
@@ -1335,8 +1358,7 @@ export class PlannerView extends ItemView implements HoverParent {
       const label = t('Last night’s sleep · Not filled in', '昨晚睡眠 · 待填写')
       if (locked) slot.setText(label)
       else {
-        const button = textButton(slot, label, () => addSleep(this.app, day, settings, (start, end) =>
-          this.plugin.run({ type: 'add-sleep', id: crypto.randomUUID(), day, start, end })))
+        const button = textButton(slot, label, logSleep)
         button.setAttribute('aria-label', t('Log sleep', '填写睡眠'))
         button.dataset.opFocus = 'sleep-' + day
       }

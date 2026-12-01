@@ -134,6 +134,190 @@ for (const [index, language] of ['en', 'zh'].entries()) {
   })
 }
 
+for (const language of ['en', 'zh']) {
+  test('wake intervals and the activity strip fit the timeline · ' + language, async t => {
+    const { page, vault } = await openTestVault(t)
+    await openPlanner(page, vault, language, now)
+    const start = time => Date.parse(day + 'T' + time + ':00Z')
+    const state = fixture('ready')
+    const record = (type, from, to) => ({
+      ...state.records[0], id: type, kind: type === 'focus' || type === 'break' ? type : 'other',
+      type, title: '', planned: null, start: start(from), end: start(to),
+    })
+    state.records = [
+      record('sleep', '00:21', '07:17'), record('wash-up', '07:17', '07:40'),
+      record('meal', '07:47', '08:47'), record('poop', '08:47', '08:52'), record('commute', '08:52', '09:30'),
+      record('focus', '09:44', '10:09'), record('break', '10:09', '10:14'), record('nap', '13:00', '13:30'),
+    ]
+    await page.evaluate(measure, state)
+    const zh = language === 'zh'
+    const times = zh ? ['入睡 00:21', '起床 07:17', '首个专注 09:44'] : ['Asleep 00:21', 'Wake 07:17', 'First focus 09:44']
+    const durations = zh ? ['6小时56分', '2小时27分'] : ['6h 56m', '2h 27m']
+    for (const viewport of widths) {
+      await page.setViewport({ width: viewport, height: 900 })
+      // Exercise the exact threshold as well as the full pane and narrow phone layouts.
+      const sample = await page.evaluate(async viewport => {
+        const chart = document.querySelector('.op-focus-curve'), frame = chart.parentElement
+        frame.style.maxWidth = viewport === 1024 ? '720px' : ''
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.onResize()
+        const bounds = chart.getBoundingClientRect()
+        const labels = [...chart.querySelectorAll('text')].map(el => ({ text: el.textContent, box: el.getBoundingClientRect() }))
+        const issues = []
+        for (const [i, { text, box }] of labels.entries()) {
+          if (box.left < bounds.left - 1 || box.right > bounds.right + 1 || box.top < bounds.top - 1 || box.bottom > bounds.bottom + 1) issues.push(text + ' clipped')
+          for (const other of labels.slice(i + 1)) {
+            if (box.left < other.box.right && other.box.left < box.right && box.top < other.box.bottom && other.box.top < box.bottom) issues.push(text + ' overlaps ' + other.text)
+          }
+        }
+        const section = chart.closest('.op-timeline')
+        const wakeX = chart.querySelector('.op-mark-wake').getBoundingClientRect().left
+        const sleepBand = section.querySelector('.op-activity-segment[data-activity="sleep"]').getBoundingClientRect()
+        if (Math.abs(sleepBand.right - wakeX) > 1) issues.push('sleep band ends away from the wake marker')
+        return { width: bounds.width, labels: labels.map(label => label.text), issues,
+          marks: chart.querySelectorAll('.op-mark-sleep, .op-mark-wake, .op-mark-first').length, arrows: chart.querySelectorAll('.op-span-arrow').length,
+          overflow: section.scrollWidth - section.clientWidth, legend: section.querySelector('.op-legend').innerText,
+          summary: chart.getAttribute('aria-label'), count: section.querySelectorAll('.op-activity-segment[tabindex="0"]').length }
+      }, viewport)
+      assert.deepEqual(sample.issues, [], language + ' ' + viewport)
+      assert.ok(sample.overflow <= 1)
+      assert.equal(sample.marks, 3)
+      assert.equal(sample.arrows, 2)
+      assert.ok(sample.count > state.records.length) // Includes recorded gaps.
+      if (viewport === 1024) assert.equal(sample.width, 720)
+      if (sample.width >= 720) for (const label of [...times, ...durations]) assert.ok(sample.labels.includes(label), label)
+      for (const value of ['00:21–07:17', '07:17–09:44', ...durations]) assert.ok(sample.legend.includes(value), value)
+      for (const value of ['07:17', '09:44', ...durations]) assert.ok(sample.summary.includes(value), value)
+    }
+    const meal = '.op-activity-segment[data-activity="meal"]'
+    await page.$eval(meal, rect => rect.previousElementSibling.focus({ preventScroll: true }))
+    await page.keyboard.press('Tab')
+    assert.equal(await page.$eval(meal, rect => document.activeElement === rect), true)
+    assert.match(await page.$eval('.op-curve-tooltip', el => el.innerText), /07:47–08:47/)
+    assert.match(await page.$eval(meal, el => el.getAttribute('aria-label')), zh ? /吃饭.*1小时/ : /meal.*1h/i)
+    assert.equal(await page.$eval(meal, el => getComputedStyle(el).getPropertyValue('--op-record-color') === getComputedStyle(document.querySelector('.op-record-preview')).getPropertyValue('--op-record-color')), true)
+    await page.keyboard.press('Enter')
+    assert.equal(await page.evaluate(() => document.activeElement.matches('.op-record[data-activity="meal"]')), true)
+    for (const theme of ['theme-dark', 'theme-light']) {
+      const paint = await page.evaluate(theme => {
+        document.body.classList.remove('theme-dark', 'theme-light')
+        document.body.classList.add(theme)
+        const shade = document.querySelector('.op-sleep-shade'), nap = document.querySelector('.op-nap-shade')
+        const grid = document.querySelector('.op-curve-grid'), line = document.querySelector('.op-curve-line')
+        return { opacity: Number(getComputedStyle(shade).opacity), nap: Number(getComputedStyle(nap).opacity),
+          behind: [grid, line].every(el => !!(shade.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)),
+          line: getComputedStyle(line).stroke, grid: getComputedStyle(grid).stroke }
+      }, theme)
+      assert.ok(paint.behind && paint.nap > 0 && paint.nap < paint.opacity && paint.opacity < 0.2)
+      assert.notEqual(paint.line, paint.grid)
+    }
+  })
+}
+
+test('wake alignment moves the best curve, cursor and pace together and restores the saved choice', async t => {
+  const { page, vault } = await openTestVault(t)
+  await openPlanner(page, vault, 'en', now)
+  const state = fixture('ready')
+  const yesterday = '2026-11-27'
+  const at = (date, time) => Date.parse(date + 'T' + time + ':00Z')
+  const sleep = (date, wake) => ({ ...state.records[0], kind: 'other', type: 'sleep', id: date, planned: null, start: at(date, '00:00'), end: at(date, wake) })
+  const currentSleep = sleep(day, '07:00'), priorSleep = sleep(yesterday, '06:00')
+  state.records = [currentSleep, priorSleep, { ...state.records[0], start: at(yesterday, '14:00'), end: at(yesterday, '15:00') }]
+  await page.evaluate(measure, state)
+  const select = '[data-op-focus="best-alignment"]'
+  const sample = async () => {
+    await page.$eval('.op-focus-curve', svg => svg.focus({ preventScroll: true }))
+    await page.keyboard.press('ArrowLeft')
+    await page.keyboard.press('ArrowRight')
+    return page.evaluate(() => ({
+      startMinute: (() => {
+        const grid = document.querySelector('.op-curve-grid')
+        const start = Number(document.querySelector('.op-curve-best').getAttribute('d').split(' L')[1].split(',')[0])
+        return Math.round(1440 * (start - grid.x1.baseVal.value) / (grid.x2.baseVal.value - grid.x1.baseVal.value))
+      })(),
+      best: document.querySelector('.op-tip-best strong').textContent,
+      delta: document.querySelector('.op-tip-delta').textContent, pace: document.querySelector('.op-pace').textContent,
+    }))
+  }
+  const clock = await sample()
+  assert.equal(clock.best, '1h')
+  assert.equal(clock.delta, clock.pace)
+  await page.select(select, 'wake')
+  await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.settings.bestAlignment === 'wake' && document.querySelector('.op-pace').textContent === 'Level with best')
+  const wake = await sample()
+  assert.equal(clock.startMinute, 14 * 60)
+  assert.equal(wake.startMinute, 15 * 60)
+  assert.equal(wake.best, '0m')
+  assert.equal(wake.delta, wake.pace)
+  state.settings.bestAlignment = 'wake'
+  const all = state.records
+  state.records = all.filter(r => r.id !== yesterday)
+  await page.evaluate(measure, state)
+  assert.equal(await page.$eval(select, el => el.value === 'clock' && el.querySelector('[value="wake"]').disabled), true)
+  assert.deepEqual(await sample(), clock)
+  assert.equal(await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.settings.bestAlignment), 'wake')
+  state.records = all
+  await page.evaluate(measure, state)
+  assert.equal(await page.$eval(select, el => el.value), 'wake')
+  assert.deepEqual(await sample(), wake)
+})
+
+test('the interval advances until the first timer starts, with a combined marker at wake time', async t => {
+  const { page, vault } = await openTestVault(t)
+  const at = time => Date.parse(day + 'T' + time + ':00Z')
+  await openPlanner(page, vault, 'zh', at('08:30'))
+  const state = fixture('ready')
+  state.records = [{ ...state.records[0], kind: 'other', type: 'sleep', id: 'sleep', planned: null, start: at('00:21'), end: at('07:17') }]
+  await page.evaluate(measure, state)
+  const legend = () => page.$eval('.op-wake-legend', el => el.textContent)
+  assert.match(await legend(), /已 1小时13分 · 进行中/)
+  await page.evaluate(stamp => {
+    window.plannerTestTime = stamp
+    app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.paintTimer(stamp)
+  }, at('08:31'))
+  assert.match(await legend(), /已 1小时14分 · 进行中/)
+  state.timer = { kind: 'focus', id: 'live', planned: 25, taskId: null, title: '', startedAt: at('08:31') }
+  await page.evaluate(measure, state)
+  assert.match(await legend(), /1小时14分（07:17–08:31）/)
+  assert.ok(await page.$('.op-mark-first'))
+  state.timer.startedAt = at('07:17')
+  await page.evaluate(measure, state)
+  assert.match(await legend(), /0分钟（起床与首个专注均为 07:17）/)
+  assert.equal(await page.$('.op-mark-first, .op-arrow-focus'), null)
+  const live = '.op-activity-segment[data-kind="focus"]'
+  const width = await page.$eval(live, el => el.width.baseVal.value)
+  await page.evaluate(stamp => {
+    window.plannerTestTime = stamp
+    app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.paintTimer(stamp)
+  }, at('08:32'))
+  assert.ok(await page.$eval(live, el => el.width.baseVal.value) > width)
+})
+
+test('the missing sleep legend opens the selected day until its plan is locked', async t => {
+  const { page, vault } = await openTestVault(t)
+  const date = '2026-12-01'
+  const stamp = Date.parse(date + 'T19:00:00Z')
+  await openPlanner(page, vault, 'zh', stamp)
+  const state = emptyPlan()
+  state.settings = { ...state.settings, timeZone: 'UTC' }
+  state.stops[date] = stamp + 60 * MINUTE
+  await page.evaluate(measure, state)
+  await page.focus('.op-log-sleep')
+  await page.keyboard.press('Enter')
+  assert.equal(await page.$eval('.op-sleep-times input[readonly]', el => el.value), date)
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('.op-sleep-times', { hidden: true })
+  await page.evaluate(({ date, stamp }) => {
+    window.plannerTestTime = stamp + 24 * 60 * 60000
+    app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(date)
+  }, { date, stamp })
+  assert.equal(await page.$('.op-wake-legend :is(button, a, [tabindex])'), null)
+  assert.match(await page.$eval('.op-wake-legend', el => el.textContent), /昨晚睡眠 · 待填写 · 已锁定/)
+  assert.match(await page.$eval('.op-focus-curve', el => el.getAttribute('aria-label')), /未记录睡眠，当天计划已锁定/)
+  await page.click('.op-wake-legend')
+  assert.equal(await page.$('.op-sleep-times'), null)
+})
+
 test('the focus button shows whole elapsed minutes in the saved record before and after the bell', async t => {
   const { page, vault } = await openTestVault(t)
   const at = clock => Date.parse(day + 'T' + clock + 'Z')
