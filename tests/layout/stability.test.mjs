@@ -1398,22 +1398,37 @@ for (const lang of ['en', 'zh']) {
     const button = '[data-op-focus="now-task"]'
     const snapshot = async () => {
       await page.mouse.move(0, 0)
-      return page.$eval(button, el => {
+      await page.$eval(button, el => {
         el.blur()
+        delete window.taskButtonSample
+      })
+      const sample = await page.waitForFunction(selector => {
+        const el = document.querySelector(selector)
         const label = el.firstElementChild
         const icon = el.querySelector('svg')
         const labelBox = label.getBoundingClientRect()
         const iconBox = icon.getBoundingClientRect()
         const box = el.getBoundingClientRect()
         const card = el.closest('.op-now').getBoundingClientRect()
+        const geometry = {
+          buttonX: box.x, buttonY: box.y - card.y, buttonWidth: box.width, buttonHeight: box.height,
+          labelX: labelBox.x, labelY: labelBox.y - box.y, labelWidth: labelBox.width, labelHeight: labelBox.height,
+          iconX: iconBox.x, iconY: iconBox.y - box.y, iconWidth: iconBox.width, iconHeight: iconBox.height,
+        }
+        const key = Object.values(geometry).join('/')
+        if (window.taskButtonSample?.key !== key) window.taskButtonSample = { key, since: performance.now() }
+        if (performance.now() - window.taskButtonSample.since < 150) return false
         return {
           text: el.textContent, title: el.title, name: el.getAttribute('aria-label'),
-          appearance: [el.className, el.innerHTML, box.x, box.width, labelBox.x, labelBox.width, iconBox.x],
+          structure: [el.className, el.innerHTML], geometry,
           fits: card.left >= 0 && card.right <= innerWidth && card.left <= box.left && box.right <= card.right
             && box.left <= labelBox.left && labelBox.right <= iconBox.left && iconBox.right <= box.right
             && labelBox.top <= iconBox.bottom && iconBox.top <= labelBox.bottom,
         }
-      })
+      }, { polling: 'raf' }, button)
+      const result = await sample.jsonValue()
+      await sample.dispose()
+      return result
     }
     const carried = await snapshot()
     const link = lang === 'en' ? 'Link task' : '关联任务'
@@ -1428,7 +1443,12 @@ for (const lang of ['en', 'zh']) {
     await page.click('.op-path-result[data-group="today"]')
     await page.waitForSelector('.op-path-picker', { hidden: true })
     const manual = await snapshot()
-    assert.deepEqual(manual.appearance, carried.appearance)
+    assert.deepEqual(manual.structure, carried.structure)
+    assert.ok(manual.fits, 'manually selected label and arrow fit on the same row inside the card')
+    for (const [property, expected] of Object.entries(carried.geometry)) {
+      const actual = manual.geometry[property]
+      assert.ok(Math.abs(actual - expected) <= 1, property + ' changed from ' + expected + ' to ' + actual)
+    }
     assert.equal(manual.text, carried.text)
     assert.equal(manual.title, '')
     assert.equal(manual.name, [link, 'Coding', path].join(' · '))
@@ -1436,7 +1456,7 @@ for (const lang of ['en', 'zh']) {
     // Selecting the module again after switching away restores the automatic choice.
     await page.click('[data-op-focus="select-Reading"]')
     await page.click('[data-op-focus="select-Coding"]')
-    assert.equal((await snapshot()).name, carried.name)
+    assert.equal(await page.$eval(button, el => el.getAttribute('aria-label')), carried.name)
     const startAndCheck = async expected => {
       await page.click('.op-now-actions .op-solid')
       await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.timer?.kind === 'focus')
