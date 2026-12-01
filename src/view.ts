@@ -278,7 +278,8 @@ export class PlannerView extends ItemView implements HoverParent {
     const isGap = key.startsWith('gap-')
     const trigger = record ? 'record-' + record.id : isGap ? key : 'add-record'
     // Build the form detached in its view's document. render() moves it into the correct timeline slot.
-    const element = this.contentEl.ownerDocument.createElement('div')
+    const element = this.contentEl.createDiv()
+    element.detach()
     let savedId: string | undefined
     // Editing inserts a form below the record. Adding replaces a button that already occupies space.
     const compactHeight = addButton?.getBoundingClientRect().height ?? 0
@@ -1020,8 +1021,7 @@ export class PlannerView extends ItemView implements HoverParent {
     const today = activePlanDay(state, Date.now())
     const rows = day === today ? this.plugin.configuredPlan(state, day) : dailyPlan(state, day)
     for (const task of rows) {
-      // Menu titles accept a fragment. Its document follows the anchor even when the view is popped out.
-      const title = anchor.ownerDocument.createDocumentFragment()
+      const title = createFragment()
       const label = planTaskLabel(task)
       title.createSpan({ cls: 'op-focus-menu-option', text: label, attr: { title: label } })
       menu.addItem(item => item.setSection('open-pomodoro-tasks').setTitle(title).setChecked(task.id === selected).onClick(() => choose(task)))
