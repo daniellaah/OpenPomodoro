@@ -3,7 +3,7 @@ import json
 import shlex
 import subprocess
 
-BOTS = {"build": "开发", "review": "审查"}
+BOTS = {"build": "OpenPomodoro 开发", "review": "OpenPomodoro 审查"}
 GROUP = "OpenPomodoro 项目群"
 JOBS = {
     "build": "在本 bot 的这一轮中实现，不启动独立 codex/claude CLI。关联 Orca 跟踪项。用本机已注册项目的独立 Orca 工作区，"
@@ -29,7 +29,7 @@ def schedules():
 def configure(action, install, clone):
     jobs = schedules()
     for role, bot_name in BOTS.items():
-        name = f"OpenPomodoro · {bot_name} bot"
+        name = bot_name + " bot"
         matches = [j for j in jobs if j["name"] == name]
         if len(matches) > 1:
             raise ValueError("Multiple schedules named " + name)
@@ -47,7 +47,7 @@ def configure(action, install, clone):
             raise ValueError(name + " already belongs to a different conversation")
         if action == "install":
             queue = "/usr/bin/python3 -B " + shlex.quote(str(install / "bot_queue.py"))
-            prompt = (f"你是 OpenPomodoro 的{bot_name} bot。先运行 {queue} claim {role}。退出码 1 表示无可接工单，"
+            prompt = (f"你是{bot_name} bot。先运行 {queue} claim {role}。退出码 1 表示无可接工单，"
                       "结束即可；其他错误回报项目经理。成功后只处理回执标识的工单和版本。"
                       f"代码仓库 {clone}。群内报告接单及进度。{JOBS[role]} "
                       f"命令均使用 {queue} 为前缀。verify {role} N TOKEN 确认范围和授权；"
