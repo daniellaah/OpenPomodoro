@@ -4,6 +4,9 @@ import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import puppeteer from 'puppeteer-core'
 
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+
 export async function openTestVault(t) {
   const defaults = {
     darwin: '/Applications/Obsidian.app/Contents/MacOS/Obsidian',
@@ -41,6 +44,11 @@ export async function openTestVault(t) {
     await copyFile(source, join(pluginDir, file))
   }
 
+  if (process.env.ORCA_DESKTOP_GATE) {
+    await promisify(execFile)(process.env.ORCA_PYTHON, [
+      process.env.ORCA_DESKTOP_GATE, process.env.ORCA_DESKTOP_ISSUE,
+    ])
+  }
   browser = await puppeteer.launch({
     executablePath, headless: false, pipe: true, ignoreDefaultArgs: true,
     args: ['--user-data-dir=' + profile, '--lang=en-US', '--disable-backgrounding-occluded-windows',

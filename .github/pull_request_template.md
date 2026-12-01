@@ -10,7 +10,7 @@ For Orca-managed PRs, the project manager links all three results for the same h
 
 - Head SHA:
 - Independent Claude Code review (PASS):
-- Full local `npm test` (unit, build and desktop layout):
+- Local verification group, commands, result and any additional issue acceptance:
 - GitHub CI (Unit tests and build):
 
 ## Upgrade impact
