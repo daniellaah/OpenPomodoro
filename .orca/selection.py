@@ -71,19 +71,22 @@ def select(role, issues_allowed=None, exclude=()):
             continue
         if not authorized(issue):
             continue
+        options = {}
+        if "Verification: scoped" in (issue.get("body") or "").splitlines():
+            options["scoped"] = True
         branch = f"orca/issue-{number}"
         prs = pages(f"pulls?state=all&base=main&head={OWNER}:{branch}&per_page=100")
         pr = next((p for p in prs if p["state"] == "open" and p["head"]["repo"]
                    and p["head"]["repo"]["full_name"] == REPO), None)
         if not pr:
             if not prs and role == "build":
-                return {"issue": number, "branch": branch, "issue_key": issue_key(issue)}
+                return {"issue": number, "branch": branch, "issue_key": issue_key(issue), **options}
             continue
         history = review_history(pr["number"])
         sha = pr["head"]["sha"]
         result = history.get(sha)
         if (role == "review" and result is None) or (role == "build" and result == "REWORK"):
-            return {"issue": number, "branch": branch, "issue_key": issue_key(issue),
+            return {"issue": number, "branch": branch, "issue_key": issue_key(issue), **options,
                     "pr": pr["number"], "sha": sha,
                     "past_rework": sum(v == "REWORK" for v in history.values())}
     return None

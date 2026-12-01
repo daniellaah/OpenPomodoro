@@ -8,7 +8,7 @@ GROUP = "OpenPomodoro 项目群"
 JOBS = {
     "build": "在本 bot 的这一轮中实现，不启动独立 codex/claude CLI。关联 Orca 跟踪项。用本机已注册项目的独立 Orca 工作区，"
              "复用或建立回执中的任务分支、已有改动和原 PR，从最新 origin/main 开始。按仓库 AGENTS.md 实现及返工。"
-             "在任务分支提交候选代码，运行下述 test 命令取得真实宿主机 npm test 凭据。推送前 verify。"
+             "在任务分支提交候选代码，运行下述 test 命令取得本次工单的宿主机测试凭据。推送前 verify。"
              "新建或更新带 Closes #N 的 PR 并发布测试 SHA 与结果。群里报告 issue、工作区、测试和 PR 链接，请审查排队。",
     "review": "由你在本群会话独立检查已授权 issue、实际 PR diff、精确 head SHA、测试和 CI。读取 verified-<SHA>.txt，"
               "清楚说明待验证项。不要修改产品代码。发布前 verify，再对照远端当前 head。"

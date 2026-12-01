@@ -9,8 +9,12 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
+from verification import receipt_matches_scope, verify_changes
 from selection import REPO, select
 from start_window import STORE, allowed_issues
+
+REVIEW_ORIGIN = f"https://github.com/{REPO}.git"
+CONFIG = json.loads(Path(__file__).with_name("verification.json").read_text())
 
 
 def atomic_write(path, text):
@@ -69,6 +73,10 @@ def verify(role, number, token):
     item = current(role, number, token)
     if select(role, {number}) != item:
         raise ValueError("The authorized scope, label, PR or head changed")
+    if role == "review" and item.get("scoped"):
+        receipt = STORE / f"verified-{item['sha']}.txt"
+        matches = receipt_matches_scope(receipt, item, CONFIG, REVIEW_ORIGIN)
+        return dict(item, verification="verified" if matches else "missing")
     return item
 
 
@@ -84,11 +92,11 @@ def tested(number, token, cwd):
     if git("branch", "--show-current") != item["branch"] or git("status", "--porcelain"):
         raise ValueError("Commit the changes on the issue branch before running full tests")
     sha = git("rev-parse", "HEAD")
-    subprocess.run(["npm", "test"], cwd=cwd, check=True, timeout=1800)
+    evidence = verify_changes(cwd, STORE, item, sha, CONFIG)
     verify("build", number, token)
     if git("rev-parse", "HEAD") != sha or git("status", "--porcelain"):
         raise ValueError("The tested tree changed")
-    atomic_write(STORE / f"verified-{sha}.txt", f"开发 bot 在独立工作区对提交 {sha} 执行 npm test，退出码 0。\n")
+    atomic_write(STORE / f"verified-{sha}.txt", evidence)
 
 
 def main():
