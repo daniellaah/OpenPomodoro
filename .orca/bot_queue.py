@@ -98,6 +98,12 @@ def available(role, reserve=False, number=None):
             return item
         if role == "build" and item["issue"] == 52 and "pr" not in item:
             prepare_patch_workspace(item)
+            # Worktree locking and fetch can outlast the selection or start grant.
+            if select(role, {item["issue"]}) != item or not patch_start_ready(item):
+                return None
+            permitted = allowed_issues()
+            if permitted is not None and item["issue"] not in permitted:
+                return None
         receipt = {"token": uuid.uuid4().hex, "item": item}
         active[str(item["issue"])] = receipt
         save(role, active)

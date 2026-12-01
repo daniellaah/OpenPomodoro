@@ -170,8 +170,33 @@ class ReleaseQueueTests(unittest.TestCase):
         git("worktree", "remove", str(workspace))
         git("branch", "-D", "orca/issue-52")
 
+        # The remote refs and initial admission are valid, then the grant expires
+        # while Git is preparing the worktree. No reservation may escape.
+        eligible = {52}
+        prepare = queue.prepare_patch_workspace
+
+        def expire_during_prepare(item):
+            prepare(item)
+            eligible.clear()
+
+        with patch.object(queue, "allowed_issues", side_effect=lambda: eligible.copy()), \
+             patch.object(queue, "prepare_patch_workspace", side_effect=expire_during_prepare):
+            self.assertIsNone(queue.available("build", reserve=True))
+        self.assertEqual(queue.claims("build"), {})
+        self.assertEqual(git("-C", str(workspace), "rev-parse", "HEAD"), seed)
+        prepared = workspace.stat()
+
+        def move_base_during_prepare(item):
+            prepare(item)
+            change_ref("refs/heads/release/0.1", main_head)
+
+        with patch.object(queue, "prepare_patch_workspace", side_effect=move_base_during_prepare):
+            self.assertIsNone(queue.available("build", reserve=True))
+        self.assertEqual(queue.claims("build"), {})
+        change_ref("refs/heads/release/0.1", seed)
         build = queue.available("build", reserve=True)
         self.assertEqual(build["item"]["base_branch"], "release/0.1")
+        self.assertEqual(workspace.stat().st_ino, prepared.st_ino)
         tree = workspace
         self.assertEqual(git("branch", "--show-current"), build["item"]["branch"])
         self.assertEqual(git("rev-parse", "HEAD"), seed)
