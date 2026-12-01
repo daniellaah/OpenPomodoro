@@ -2,7 +2,7 @@ import { folderSearch } from './settings-folder-search.ts'
 import { defaultPlanSetting } from './default-plan-settings.ts'
 import { describeSettingRow } from './modals.ts'
 import { errorText, t } from './locale.ts'
-import { type App, Notice, PluginSettingTab, Setting } from 'obsidian'
+import { type App, Notice, PluginSettingTab, requireApiVersion, Setting } from 'obsidian'
 import type OpenPomodoro from './main.ts'
 import { displayCategory, minutesText, runUiAction } from './ui.ts'
 import { BREAK_OPTIONS, FOCUS_OPTIONS, MINUTE, dayDeadline, deadlineFromClock, estimatedFinish, isZone, localDateTime, wallClock, activePlanDay, dayLocked, type Settings } from './model.ts'
@@ -49,7 +49,7 @@ export class SettingsTab extends PluginSettingTab {
   }
 
   private refreshDefinitions() {
-    if (typeof this.update === 'function') this.update()
+    if (requireApiVersion('1.13.0')) this.update()
     else if (this.containerEl.isConnected) this.renderLegacy()
   }
 
