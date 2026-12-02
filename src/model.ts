@@ -58,11 +58,11 @@ export function categoryName(task: Pick<Task, 'folder'>): string {
   return task.folder?.split('/').at(-1) || 'Other'
 }
 
-export function specificTask(task: Task): string {
+export function specificTask(task: Pick<Task, 'title' | 'note'>): string {
   return task.title || task.note?.split('/').at(-1)?.replace(/\.md$/i, '') || ''
 }
 
-export function taskName(task: Task): string {
+export function taskName(task: Pick<Task, 'title' | 'note' | 'folder'>): string {
   return specificTask(task) || categoryName(task)
 }
 
@@ -118,7 +118,10 @@ export type Plan = {
 }
 
 export type TaskInput = Pick<Task, 'title' | 'note' | 'day' | 'estimate'>
-export type RecordInput = Pick<TimeRecord, 'kind' | 'type' | 'activityName' | 'title' | 'taskId' | 'start' | 'end' | 'folder' | 'note' | 'comment' | 'additionalTasks' | 'links'>
+export type RecordInput = Pick<TimeRecord, 'kind' | 'type' | 'activityName' | 'title' | 'taskId' | 'start' | 'end' | 'folder' | 'note' | 'comment' | 'additionalTasks' | 'links'> & {
+  /** An explicit choice in the record editor. Range-only edits carry the stored note instead. */
+  taskFile?: string | null
+}
 
 type SelectedGap = { day: string; start: number; end: number }
 
@@ -862,7 +865,8 @@ function recordRange(state: Plan, value: RecordInput, known: TimeRecord | undefi
   // A record continued from an exact endpoint can reach a full minute between minute ticks.
   const handoff = neighbors.some(r => r.end === value.start)
   const from = precise || handoff ? value.start : floorMinute(value.start)
-  const to = precise || handoff || neighbors.some(r => r.start === value.end) || value.end === state.timer?.startedAt ? value.end : floorMinute(value.end)
+  // Edited ends are already resolved: Now is exact, while typed times use minute precision.
+  const to = precise || known || handoff || neighbors.some(r => r.start === value.end) || value.end === state.timer?.startedAt ? value.end : floorMinute(value.end)
   if (!isTime(from) || !isTime(to) || to <= from) throw new Error('The end time must be after the start time.')
   let start = from, end = to
   for (const other of neighbors) {
@@ -893,28 +897,33 @@ function recordInput(state: Plan, id: string, value: RecordInput, now: number, g
   const taskId = value.kind === 'focus' ? value.taskId : null
   const focus = value.kind === 'focus'
   const day = focusRecordDay(state, start, known)
-  const prior = focus && known?.kind === 'focus' && known.taskId === taskId && recordDay(state, known) === day ? known : undefined
+  const oldFocus = focus && known?.kind === 'focus' ? known : undefined
+  const prior = oldFocus && oldFocus.taskId === taskId && recordDay(state, oldFocus) === day ? oldFocus : undefined
   const selected = focus && !prior ? dailyPlan(state, day).find(row => row.id === taskId) : undefined
   if (focus && !prior && !selected) throw new Error('Choose a task from the plan for this date.')
-  const title = prior?.title ?? (selected ? taskName(selected) : value.title.trim())
-  if (title.length > NOTES_LIMIT) throw new Error('Keep the notes under ' + NOTES_LIMIT + ' characters.')
-  const note = focus ? prior?.note ?? selected?.note ?? null : null
   const folder = focus ? prior?.folder ?? selected?.folder ?? null : undefined
+  const note = focus && value.taskFile !== undefined ? value.taskFile : prior?.note ?? selected?.note ?? null
+  let title = prior?.title ?? (selected ? taskName(selected) : value.title.trim())
+  if (folder && oldFocus && (selected || value.taskFile !== undefined)) {
+    title = taskName({ title: '', folder, note })
+  }
+  if (title.length > NOTES_LIMIT) throw new Error('Keep the notes under ' + NOTES_LIMIT + ' characters.')
   const activityName = focus ? prior?.activityName : value.kind === 'other' && known?.kind === 'other' && known.type === value.type ? known.activityName : undefined
   if (activityName && activityName.length > NOTES_LIMIT) throw new Error('Keep the notes under ' + NOTES_LIMIT + ' characters.')
   if (value.kind !== 'break' && !activityName && !title && !value.type && taskId === null && !(known && known.kind === value.kind && known.type === value.type && !known.title && !known.activityName)) throw new Error('Say what this time was, or choose a type.')
-  const comment = focus ? (value.comment ?? prior?.comment)?.trim() : undefined
-  const additionalTasks = prior?.additionalTasks?.map((task, index) => {
+  const comment = value.comment === undefined || value.comment === oldFocus?.comment ? oldFocus?.comment : value.comment.trim()
+  const additionalTasks = oldFocus?.additionalTasks?.map((task, index) => {
     const comment = value.additionalTasks?.[index]?.comment
-    return comment === undefined ? task : { ...task, comment: comment.trim() }
+    return comment === undefined || comment === task.comment ? task : { ...task, comment: comment.trim() }
   })
   if (additionalTasks?.some(task => !task.title.trim() || task.title.length > NOTES_LIMIT)) throw new Error('Enter a task name.')
   if ((comment && comment.length > NOTES_LIMIT) || additionalTasks?.some(task => (task.comment?.length ?? 0) > NOTES_LIMIT)) throw new Error('Keep the notes under ' + NOTES_LIMIT + ' characters.')
   const links = value.links ?? known?.links
   if (links && !links.every(isRecordLink)) throw new Error('Choose a vault item or a web address.')
-  return { note, ...(activityName ? { activityName } : {}), ...(links?.length ? { links } : {}), ...(folder !== undefined ? { folder } : {}), ...(comment !== undefined ? { comment } : {}),
+  const focusType = prior?.type ?? (oldFocus?.type === 'pomodoro' ? 'pomodoro' : null)
+  return { note, ...(activityName ? { activityName } : {}), ...(links?.length ? { links } : {}), ...(folder !== undefined ? { folder } : {}), ...(focus && comment !== undefined ? { comment } : {}),
     ...(additionalTasks?.length ? { additionalTasks } : {}),
-    kind: value.kind, type: focus ? prior?.type ?? null : value.kind === 'break' ? null : value.type, title, taskId, start, end }
+    kind: value.kind, type: focus ? focusType : value.kind === 'break' ? null : value.type, title, taskId, start, end }
 }
 
 function beginBreak(state: Plan, id: string, minutes: number, now: number): Plan {

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { emptyPlan, MINUTE } from '../../src/model.ts'
+import { emptyPlan, MINUTE, moduleStats, recordsOn, shiftDay, totals } from '../../src/model.ts'
+import { recentLinks } from '../../src/recent-links.ts'
 import { openPlanner, openTestVault } from './obsidian.mjs'
 
 const day = '2026-11-28'
@@ -1152,9 +1153,9 @@ test('timeline selects real vault targets, saves remarks and renders historical 
   const summary = disclosure + ' summary'
   const taskNames = () => page.$$eval(disclosure + ' li', els => els.map(el => el.firstElementChild.textContent))
   const shownNotes = () => page.$$eval(disclosure + ' li', els => els.map(el => el.querySelector('.op-record-comment')?.textContent ?? ''))
-  assert.equal(await page.$eval(summary, el => el.textContent), '专注 · Projects')
+  assert.equal(await page.$eval(summary, el => el.textContent), '专注 · Projects · Outline')
   assert.equal(await page.$eval(disclosure, el => el.open), false)
-  assert.equal(await page.$eval(disclosure, el => el.innerText.trim()), '专注 · Projects')
+  assert.equal(await page.$eval(disclosure, el => el.innerText.trim()), '专注 · Projects · Outline')
   const recordRow = '.op-record:has(.op-record-disclosure)'
   await page.$eval(recordRow, el => el.scrollIntoView({ block: 'center' }))
   const titleBox = await (await page.$(recordRow + ' .op-record-title')).boundingBox()
@@ -1208,33 +1209,37 @@ test('the end time stays fully readable after selecting NOW in narrow and wide p
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'en', now)
   await page.evaluate(measure, fixture('ready'))
-  await page.click('.op-add-record')
-  await waitForEditor(page)
-  await page.click('.op-end-with-now button')
-  for (const width of [820, 360, 1512]) {
-    await page.setViewport({ width, height: 900 })
-    const layout = await page.$eval('.op-end-with-now', async controls => {
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-      const input = controls.querySelector('input')
-      // Ask Chromium for the width of the same native date/time editor without column constraints.
-      const probe = input.cloneNode()
-      probe.style.cssText = 'position: fixed; visibility: hidden; width: max-content; max-width: none;'
-      controls.append(probe)
-      const fullWidth = probe.getBoundingClientRect().width
-      probe.remove()
-      const end = input.getBoundingClientRect()
-      const button = controls.querySelector('button').getBoundingClientRect()
-      const form = controls.closest('.op-record-form').getBoundingClientRect()
-      return {
-        fullWidth, width: end.width, value: input.value,
-        fits: Math.min(end.left, button.left) >= form.left && Math.max(end.right, button.right) <= form.right,
-        adjacent: Math.abs(button.top - end.top) <= 1 && button.left >= end.right && button.left - end.right <= 12,
-      }
-    })
-    assert.equal(layout.value, day + 'T15:00')
-    assert.ok(layout.width >= layout.fullWidth - 1, `end time at ${width}px needs ${layout.fullWidth}px, has ${layout.width}px`)
-    assert.ok(layout.fits, 'time controls overflow the form at ' + width)
-    if (width === 1512) assert.ok(layout.adjacent)
+  for (const trigger of ['.op-add-record', '[data-op-focus="record-record-0"]']) {
+    await page.$eval(trigger, button => button.click())
+    await waitForEditor(page)
+    await page.click('.op-end-with-now button')
+    for (const width of [820, 360, 1512]) {
+      await page.setViewport({ width, height: 900 })
+      const layout = await page.$eval('.op-end-with-now', async controls => {
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        const input = controls.querySelector('input')
+        // Ask Chromium for the width of the same native date/time editor without column constraints.
+        const probe = input.cloneNode()
+        probe.style.cssText = 'position: fixed; visibility: hidden; width: max-content; max-width: none;'
+        controls.append(probe)
+        const fullWidth = probe.getBoundingClientRect().width
+        probe.remove()
+        const end = input.getBoundingClientRect()
+        const button = controls.querySelector('button').getBoundingClientRect()
+        const form = controls.closest('.op-record-form').getBoundingClientRect()
+        return {
+          fullWidth, width: end.width, value: input.value,
+          fits: Math.min(end.left, button.left) >= form.left && Math.max(end.right, button.right) <= form.right,
+          adjacent: Math.abs(button.top - end.top) <= 1 && button.left >= end.right && button.left - end.right <= 12,
+        }
+      })
+      assert.equal(layout.value, day + 'T15:00')
+      assert.ok(layout.width >= layout.fullWidth - 1, `end time at ${width}px needs ${layout.fullWidth}px, has ${layout.width}px`)
+      assert.ok(layout.fits, 'time controls overflow the form at ' + width)
+      if (width === 1512) assert.ok(layout.adjacent)
+    }
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('.op-record-form', { hidden: true })
   }
 })
 
@@ -2039,15 +2044,22 @@ test('module settings control plan choices and survive reload, rename and remova
   assert.equal(await page.evaluate(() => !!app.vault.getFileByPath('Design/Cache.md')), true)
 })
 
-test('folder search in detached settings supports long paths, empty results and keyboard selection', async t => {
+test('folder search dismisses results before inline settings or the separate settings window', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'zh', now)
+  const version = (await page.title()).match(/Obsidian (\d+)\.(\d+)\.\d+/)
+  assert.ok(version, 'expected the desktop runtime version in the window title')
+  const separate = Number(version[1]) > 1 || Number(version[2]) >= 13
+  if (separate) await page.evaluate(() => app.vault.setConfig('settingsPopoutWindow', true))
   const path = 'Job-Search/Interview-Prep/System-Design/' + 'Distributed-Systems-'.repeat(7) + 'Notes'
   await page.evaluate(async path => {
     await app.vault.createFolder(path)
     app.plugins.plugins['open-pomodoro'].openModuleSettings()
   }, path)
-  const settings = await moduleSettingsWindow(page)
+  let settings = await moduleSettingsWindow(page)
+  assert.equal(settings !== page, separate, 'expected the settings target for this runtime')
+  if (!separate) assert.ok(await settings.$('.modal.mod-settings .op-folder-search input'))
+  t.diagnostic(version[0] + (separate ? ' · separate settings window' : ' · inline settings dialog'))
   for (const width of [900, 700]) {
     await settings.setViewport({ width, height: 700 })
     const layout = await settings.$eval('.op-module-controls', controls => {
@@ -2066,12 +2078,28 @@ test('folder search in detached settings supports long paths, empty results and 
     assert.match(layout.description, /尚未配置任务模块/)
   }
   const search = '.op-folder-search input'
+  async function dismissResults(query) {
+    const input = await settings.waitForSelector(search, { visible: true })
+    const state = () => input.evaluate(el => ({
+      connected: el.isConnected, focused: el.ownerDocument.activeElement === el,
+      value: el.value, expanded: el.getAttribute('aria-expanded'),
+    }))
+    const expected = { connected: true, focused: true, value: query }
+    assert.deepEqual(await state(), { ...expected, expanded: 'true' })
+    await settings.keyboard.press('Escape')
+    assert.deepEqual(await state(), { ...expected, expanded: 'false' })
+    assert.equal(await settings.$eval('.op-folder-results', list => list.hidden), true)
+  }
+  await settings.type(search, 'Job-Search')
+  assert.ok(await settings.$('.op-folder-results [role="option"]'))
+  await dismissResults('Job-Search')
+  await settings.$eval(search, el => { el.value = '' })
   await settings.type(search, 'missing-folder')
   assert.equal(await settings.$$eval('.op-folder-results [role="option"]', options => options.length), 0)
   assert.match(await settings.$eval('.op-folder-search [role="status"]', el => el.textContent), /没有匹配/)
   await settings.keyboard.press('Enter')
-  await settings.keyboard.press('Escape')
-  assert.equal(await settings.$eval(search, el => el.getAttribute('aria-expanded')), 'false')
+  await dismissResults('missing-folder')
+  assert.equal(await settings.$eval('.op-folder-search [role="status"]', el => el.textContent), '')
   await settings.$eval(search, el => { el.value = '' })
   await settings.type(search, 'interview-prep/SYSTEM')
   assert.deepEqual(await settings.$$eval('.op-folder-results [role="option"]', options => options.map(el => el.textContent)),
@@ -2084,11 +2112,30 @@ test('folder search in detached settings supports long paths, empty results and 
   }))
   assert.ok(lines[1].length > 1, 'the long path wraps')
   assert.ok(lines.flat().every(offset => Math.abs(offset) < 1), 'each line starts at the left padding')
+  const longOption = await settings.$('::-p-aria([role="option"][name="' + path + '"])')
+  assert.ok(longOption, 'the full long path is the accessible option name')
+  assert.equal(await longOption.evaluate(el => el.title), path)
+  await dismissResults('interview-prep/SYSTEM')
+  await settings.keyboard.press('ArrowDown') // Reopen at the first result.
   await settings.keyboard.press('ArrowDown')
+  assert.equal(await settings.$eval('.op-folder-results [aria-selected="true"]', el => el.title), path)
   await settings.keyboard.press('Enter')
-  await page.waitForFunction(path => app.plugins.plugins['open-pomodoro'].store.state.settings.moduleFolders.includes(path), {}, path)
+  await page.waitForFunction(async path =>
+    (await app.plugins.plugins['open-pomodoro'].loadData())?.settings.moduleFolders.includes(path), {}, path)
+  await settings.waitForSelector('.op-module-entry', { visible: true })
   assert.equal(await settings.$$eval('.op-folder-results [role="option"]', (options, path) => options.some(el => el.textContent === path), path), false)
+  // Saving can rebuild the search field. Exercise a later Escape from the collapsed field.
+  await settings.click(search)
+  await dismissResults(await settings.$eval(search, el => el.value))
   await settings.keyboard.press('Escape')
+  if (!separate) {
+    await page.waitForSelector('.modal.mod-settings', { hidden: true })
+    assert.equal(await page.$('.modal.mod-settings'), null)
+    await page.evaluate(() => app.plugins.plugins['open-pomodoro'].openModuleSettings())
+    settings = await moduleSettingsWindow(page)
+  }
+  await settings.waitForSelector('.op-module-entry', { visible: true })
+  assert.equal(await settings.$eval('.op-module-entry .setting-item-name', el => el.title), path)
   assert.equal(await settings.$eval('.op-module-entry', row => {
     const name = row.querySelector('.setting-item-name')
     const remove = row.querySelector('.extra-setting-button').getBoundingClientRect()
@@ -2131,4 +2178,308 @@ test('settings recover after a failed load and keep timer locks and default plan
   await modal.type('.op-default-rows input[type="text"]', 'Settings test')
   await clickButton('Save default plan')
   await settings.waitForFunction(() => document.querySelector('.op-default-summary')?.textContent.includes('Settings test'))
+})
+
+test('Edit record Now keeps exact instants, pending edits and existing validation', async t => {
+  const { page, vault } = await openTestVault(t)
+  await page.emulateTimezone('UTC')
+  const clock = Date.parse('2026-01-02T07:10:47Z')
+  await openPlanner(page, vault, 'en', clock)
+  await page.setViewport({ width: 1200, height: 900 })
+  assert.equal(await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone), 'UTC')
+  const state = fixture('ready')
+  state.settings.timeZone = 'America/Los_Angeles'
+  state.tasks = state.tasks.map(task => ({ ...task, day: '2026-01-01' }))
+  state.days = { '2026-01-01': state.tasks }
+  const original = { ...state.records[0], id: 'fictional-now', type: 'pomodoro', planDay: '2026-01-01',
+    title: 'Example Task A', folder: 'Coding', note: 'Coding/Example Task A.md',
+    start: Date.parse('2026-01-02T06:40:15Z'), end: Date.parse('2026-01-02T06:55:30Z'),
+    comment: 'Fictional task note', additionalTasks: [{ title: 'Fictional second task', note: null, comment: 'Keep this note' }],
+    links: [{ url: 'https://example.org/fictional' }] }
+  state.records = [original]
+  const form = '.op-record-form'
+  const end = form + ' input[aria-label="End time"]'
+  const nowButton = form + ' button[aria-label="Set end time to now"]'
+  const load = () => page.evaluate(async state => {
+    for (const path of state.settings.moduleFolders) {
+      if (!app.vault.getFolderByPath(path)) await app.vault.createFolder(path)
+    }
+    await app.plugins.plugins['open-pomodoro'].store.replace(state)
+  }, state)
+  const snapshot = () => page.evaluate(() => structuredClone(app.plugins.plugins['open-pomodoro'].store.state))
+  const setClock = time => page.evaluate(time => { window.plannerTestTime = time }, time)
+  const open = async () => {
+    await page.$eval('.op-date-picker', picker => {
+      const record = app.plugins.plugins['open-pomodoro'].store.state.records.find(row => row.id === 'fictional-now')
+      picker.value = record.planDay
+      picker.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await page.$eval('[data-op-focus="record-fictional-now"]', button => button.click())
+    await waitForEditor(page)
+  }
+  const cancel = async () => {
+    await page.$eval(form + ' .modal-button-container', el => [...el.querySelectorAll('button')].find(b => b.textContent === 'Cancel').click())
+    await page.waitForSelector(form, { hidden: true })
+  }
+  const save = () => page.click(form + ' .mod-cta')
+  const message = () => page.$eval(end, el => el.closest('.setting-item').querySelector('[role="alert"]').textContent)
+  const values = () => page.$$eval(form + ' input[type="datetime-local"], ' + form + ' .op-form-time input', fields => fields.map(el => el.value))
+  const manualEnd = value => page.$eval(end, (el, value) => {
+    el.value = value
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+  }, value)
+
+  for (const seconds of [true, false]) {
+    state.records = [{ ...original,
+      start: Date.parse('2026-01-02T06:40:00Z') + (seconds ? 15_000 : 0),
+      end: Date.parse('2026-01-02T06:55:00Z') + (seconds ? 30_000 : 0) }]
+    await load()
+    const before = await snapshot()
+    await open()
+    const button = await page.$(nowButton)
+    assert.ok(button, 'Edit record exposes the same Now control as Add record')
+    assert.deepEqual(await button.evaluate(el => [el.textContent, el.title, el.tabIndex,
+      el.previousElementSibling?.getAttribute('aria-label')]), ['NOW', 'Set end time to now', 0, 'End time'])
+    // Tab from the final segment of the date picker; no programmatic button focus.
+    await page.focus(end)
+    for (let i = 0; i < 12 && !await button.evaluate(el => el === document.activeElement); i++) await page.keyboard.press('Tab')
+    assert.equal(await button.evaluate(el => el === document.activeElement), true)
+    await page.keyboard.press(seconds ? 'Enter' : 'Space')
+    assert.deepEqual(await values(), ['30', '2026-01-01T22:40', '2026-01-01T23:10'])
+    assert.equal(await message(), '')
+    assert.deepEqual(await snapshot(), before, 'Now is only a pending edit')
+    if (seconds && process.env.OPENPOMODORO_NOW_SCREENSHOT) {
+      await (await page.$(form)).screenshot({ path: process.env.OPENPOMODORO_NOW_SCREENSHOT })
+    }
+    const session = await page.createCDPSession()
+    try {
+      const { root } = await session.send('DOM.getDocument')
+      const { nodeId } = await session.send('DOM.querySelector', { nodeId: root.nodeId, selector: nowButton })
+      const { nodes } = await session.send('Accessibility.getPartialAXTree', { nodeId })
+      assert.ok(nodes.some(node => !node.ignored && node.role?.value === 'button' && node.name?.value === 'Set end time to now'))
+    } finally { await session.detach() }
+    await save()
+    await page.waitForSelector(form, { hidden: true })
+    const saved = await snapshot()
+    assert.deepEqual(saved.records, [{ ...before.records[0], end: clock }], 'all non-time fields and stored start are preserved')
+    assert.equal(saved.version, before.version)
+    await openPlanner(page, vault, 'en', clock)
+    assert.deepEqual((await snapshot()).records, saved.records, 'saved history reopens without a migration')
+  }
+
+  // A later manual edit uses the existing minute picker rules after Now.
+  await load()
+  await open()
+  await page.click(nowButton)
+  await manualEnd('2026-01-01T23:09')
+  await save()
+  await page.waitForSelector(form, { hidden: true })
+  assert.equal((await snapshot()).records[0].end, Date.parse('2026-01-02T07:09:00Z'))
+
+  const midnight = Date.parse('2026-01-02T08:10:00Z')
+  await setClock(midnight)
+  state.records = [{ ...original, start: Date.parse('2026-01-02T07:50:00Z'), end: Date.parse('2026-01-02T07:55:00Z') }]
+  await load()
+  const beforeMidnight = await snapshot()
+  await open()
+  await page.click(nowButton)
+  assert.deepEqual(await values(), ['20', '2026-01-01T23:50', '2026-01-02T00:10'])
+  await cancel()
+  assert.deepEqual(await snapshot(), beforeMidnight)
+  await open()
+  await page.click(nowButton)
+  await save()
+  await page.waitForSelector(form, { hidden: true })
+  assert.deepEqual((await snapshot()).records, [{ ...beforeMidnight.records[0], end: midnight }])
+
+  for (const invalid of [state.records[0].start, state.records[0].start - MINUTE]) {
+    await setClock(midnight)
+    await load()
+    const before = await snapshot()
+    await open()
+    await setClock(invalid)
+    await page.click(nowButton)
+    assert.equal(await message(), 'The end time must be after the start time.')
+    assert.equal(await page.$eval(end, el => el.getAttribute('aria-invalid')), 'true')
+    await save()
+    assert.ok(await page.$(form))
+    assert.deepEqual(await snapshot(), before)
+    const nowMessage = await message()
+    await manualEnd('2026-01-01T23:49')
+    assert.equal(await message(), nowMessage, 'manual invalid end has the same inline feedback')
+    await cancel()
+  }
+
+  await setClock(clock)
+  state.records = [original]
+  for (const running of [true, false]) {
+    state.timer = running ? { id: 'fictional-live', kind: 'focus', taskId: null, title: 'Fictional live task',
+      planned: 60, startedAt: clock - 5 * MINUTE } : null
+    state.records = running ? [original] : [original, { ...original, id: 'fictional-neighbor', kind: 'break', type: null,
+      taskId: null, start: clock - 5 * MINUTE, end: clock - MINUTE }]
+    await load()
+    const before = await snapshot()
+    await open()
+    await page.click(nowButton)
+    await save()
+    await page.waitForFunction(selector => document.querySelector(selector)?.getAttribute('aria-invalid') === 'true', {}, end)
+    const error = await message()
+    assert.match(error, running ? /overlaps the running timer/ : /overlaps the record/)
+    assert.deepEqual(await snapshot(), before, 'failed Save changes neither completed records nor the live timer')
+    await manualEnd('2026-01-01T23:10')
+    await save()
+    assert.equal(await message(), error)
+    await cancel()
+  }
+
+  // With no configured planner zone the same control uses the device zone.
+  state.timer = null
+  state.settings.timeZone = ''
+  state.records = [{ ...original, planDay: '2026-01-02' }]
+  state.days['2026-01-02'] = state.tasks.map(task => ({ ...task, day: '2026-01-02' }))
+  await load()
+  await open()
+  await page.click(nowButton)
+  assert.deepEqual(await values(), ['30', '2026-01-02T06:40', '2026-01-02T07:10'])
+  await cancel()
+})
+
+test('Edit focus attribution in the Daily Plan', async t => {
+  const { page: firstPage, vault, restart } = await openTestVault(t)
+  let page = firstPage
+  await openPlanner(page, vault, 'en', now)
+  const state = fixture('ready')
+  state.tasks = ['Coding', 'Writing'].map(folder => ({ ...state.tasks[0], id: folder, folder, title: '' }))
+  state.days[day] = state.tasks
+  const start = Date.parse(day + 'T09:00:17.345Z')
+  const record = { ...state.records[0], title: 'Example Task A', note: 'Coding/Example Task A.md', folder: 'Coding',
+    planDay: day, type: 'pomodoro', planned: 25, start, end: start + 25 * MINUTE, comment: 'Draft outline',
+    additionalTasks: [{ title: 'Second task', note: 'Coding/Second task.md', comment: 'Second remark' }],
+    links: [{ path: 'Coding/Example Task A.md' }, { url: 'https://example.org/outline' }] }
+  state.records = [record]
+  await page.evaluate(measure, state)
+  await page.evaluate(async () => {
+    for (const path of ['Coding/Example Task A.md', 'Coding/Example Task B.md', 'Coding/Second task.md', 'Writing/Example Task C.md']) {
+      await app.vault.create(path, '')
+    }
+  })
+  const form = '.op-record-form'
+  const pickModule = form + ' button[aria-haspopup="menu"]'
+  const pickFile = form + ' button[aria-label^="Choose task file"]'
+  const activate = async selector => {
+    await page.focus(selector)
+    await page.keyboard.press('Enter')
+  }
+  const changeModule = async () => {
+    await activate(pickModule)
+    await page.waitForSelector('.op-focus-menu-option')
+    await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 0)))
+    for (let i = 0; i < 3; i++) {
+      await page.keyboard.press('ArrowDown')
+      if (await page.$eval('.menu-item.selected', el => el.textContent) === 'Writing') break
+    }
+    assert.equal(await page.$eval('.menu-item.selected', el => el.textContent), 'Writing')
+    await page.keyboard.press('Enter')
+    await page.waitForSelector('.menu-item', { hidden: true })
+  }
+  const choose = async name => {
+    await activate(pickFile)
+    await page.waitForSelector('.op-path-picker input:focus')
+    await page.keyboard.type(name)
+    await page.waitForFunction(name => document.querySelector('.op-path-result.is-selected')?.dataset.path.endsWith('/' + name + '.md'), {}, name)
+    await page.keyboard.press('Enter')
+    await page.waitForSelector('.op-path-picker', { hidden: true })
+  }
+  const unlink = () => activate(form + ' ::-p-aria(Unlink task file)')
+  const open = async () => {
+    await page.$eval('[data-op-focus="record-record-0"]', button => button.click())
+    await waitForEditor(page)
+    assert.ok(await page.$(pickFile), 'a bound focus record offers a keyboard-accessible task file picker')
+  }
+  const check = async expected => {
+    const saved = await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state)
+    assert.deepEqual(saved.records, [expected])
+    const rows = recordsOn(saved, day)
+    assert.deepEqual(totals(rows), { focus: 25 * MINUTE, pomodoros: 1, rest: 0, other: 0 })
+    assert.deepEqual([...moduleStats(rows)], [[expected.folder, { time: 25 * MINUTE, pomodoros: 1 }]])
+    for (const folder of ['Coding', 'Writing']) {
+      const credit = expected.note && folder === expected.folder
+        ? [{ path: expected.note, last: expected.start, time: 25 * MINUTE, pomodoros: 1 }] : []
+      assert.deepEqual(recentLinks(saved, day, folder, () => true), { today: credit, earlier: [] })
+      assert.deepEqual(recentLinks(saved, shiftDay(day, 1), folder, () => true), { today: [], earlier: credit })
+    }
+    const row = '[data-op-focus="timeline-record-record-0"]'
+    assert.equal(await page.$eval(row + ' .op-record-time', el => el.textContent), '09:00–09:25')
+    assert.equal(await page.$eval(row + ' summary .op-activity-name', el => el.textContent), expected.folder)
+    assert.equal(await page.$eval(row + ' summary', el => el.querySelector('.op-caption-note')?.textContent ?? null),
+      expected.note ? expected.title : null)
+    const primary = row + ' .op-record-expanded ul:not(.op-linked-items) li:first-child'
+    assert.equal(await page.$eval(primary, el => el.firstElementChild.textContent), expected.title)
+    assert.equal(await page.$eval(primary, el => el.querySelector('.op-record-comment')?.textContent), expected.comment)
+  }
+  for (const scenario of [
+    { name: 'replace', folder: 'Coding', file: 'Example Task B', edit: () => choose('Example Task B') },
+    { name: 'unlink', folder: 'Coding', edit: unlink },
+    { name: 'move', folder: 'Writing', edit: changeModule },
+    { name: 'move then choose', folder: 'Writing', file: 'Example Task C', edit: async () => {
+      await changeModule()
+      await choose('Example Task C')
+    } },
+    { name: 'unbound to a module with a default file', unbound: true, defaultFile: true,
+      folder: 'Writing', file: 'Example Task C', edit: changeModule },
+  ]) {
+    await t.test(scenario.name, async () => {
+      const original = scenario.unbound ? { ...record, note: null, title: 'Coding' } : record
+      // A pre-existing record can lack the captured folder. Opening or cancelling must not rewrite it.
+      const { folder, ...stored } = original
+      const tasks = state.tasks.map(row => scenario.defaultFile && row.id === 'Writing'
+        ? { ...row, note: 'Writing/Example Task C.md' } : row)
+      await page.evaluate(async seed => {
+        const plugin = app.plugins.plugins['open-pomodoro']
+        await app.plugins.disablePlugin('open-pomodoro')
+        await plugin.saveData(seed)
+      }, { ...state, tasks, days: { [day]: tasks }, records: [stored] })
+      await openPlanner(page, vault, 'en', now)
+      await check(original)
+      await open()
+      await scenario.edit()
+      await activate(form + ' ::-p-aria(Cancel)')
+      await page.waitForSelector(form, { hidden: true })
+      await check(original)
+      assert.deepEqual(await page.evaluate(async () => (await app.plugins.plugins['open-pomodoro'].loadData()).records), [stored])
+
+      await open()
+      if (scenario.name === 'replace' && process.env.OPENPOMODORO_ATTRIBUTION_SCREENSHOT) {
+        await (await page.$(form)).screenshot({ path: process.env.OPENPOMODORO_ATTRIBUTION_SCREENSHOT })
+      }
+      await scenario.edit()
+      await activate(form + ' .mod-cta')
+      await page.waitForSelector(form, { hidden: true })
+      const expected = { ...original, folder: scenario.folder, taskId: scenario.folder,
+        note: scenario.file ? scenario.folder + '/' + scenario.file + '.md' : null, title: scenario.file ?? scenario.folder }
+      await check(expected)
+      await page.evaluate(() => app.workspace.detachLeavesOfType('open-pomodoro-plan'))
+      await page.waitForFunction(() => !app.workspace.getLeavesOfType('open-pomodoro-plan').length)
+      await page.evaluate(() => app.plugins.plugins['open-pomodoro'].open())
+      await page.waitForSelector('.op-view .op-record-time')
+      await check(expected)
+      page = await restart()
+      await openPlanner(page, vault, 'en', now)
+      await check(expected)
+    })
+  }
+  // The first remark remains editable after a binding change, including a deliberate clear.
+  for (const comment of ['Revised outline', '']) {
+    await open()
+    const field = form + ' .op-task-comment-input'
+    await page.$eval(field, (input, value) => {
+      input.value = value
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    }, comment)
+    await activate(form + ' .mod-cta')
+    await page.waitForSelector(form, { hidden: true })
+    const saved = await page.evaluate(async () => (await app.plugins.plugins['open-pomodoro'].loadData()).records[0])
+    assert.equal(saved.comment, comment)
+    assert.deepEqual(saved.additionalTasks, record.additionalTasks)
+  }
 })

@@ -1460,7 +1460,8 @@ export class PlannerView extends ItemView implements HoverParent {
     const tasks = [{ title: record.title || note?.split('/').at(-1)?.replace(/\.md$/i, '') || '', note, comment: record.comment },
       ...(record.additionalTasks ?? [])].filter(task => task.comment || (task.title && (task.note || task.title !== category)))
     if (!tasks.length && !record.links?.length && !(folder && legacyType)) { recordCaption(parent, record.kind, category); return }
-    const { caption, body } = this.recordDisclosure(parent, record.id, record.kind, category)
+    const boundTitle = note ? tasks[0]?.title : ''
+    const { caption, body } = this.recordDisclosure(parent, record.id, record.kind, category, boundTitle)
     if (folder && legacyType) body.createDiv({ text: legacyType })
     if (tasks.length) {
       const list = body.createEl('ul')
@@ -1472,7 +1473,7 @@ export class PlannerView extends ItemView implements HoverParent {
       }
     }
     if (record.links?.length) this.showRecordLinks(body, record.links, record.id)
-    parent.dataset.curveLabel = [caption.textContent, ...tasks.flatMap(task => [task.title, task.comment])].filter(Boolean).join(' · ')
+    parent.dataset.curveLabel = [caption.textContent, ...tasks.flatMap((task, index) => [index === 0 && boundTitle ? '' : task.title, task.comment])].filter(Boolean).join(' · ')
   }
 
   private renderRecord(list: HTMLElement, state: Plan, record: DailyRecord, day: string, locked: boolean) {

@@ -242,7 +242,7 @@ export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
       text.inputEl.setAttribute('aria-label', label)
       text.setValue(times[field]).onChange(value => setTime(field, value))
     })
-    if (field === 'end' && !record && !isGap) {
+    if (field === 'end' && !isGap) {
       timeGrid.addClass('op-times-with-now')
       setting.controlEl.addClass('op-end-with-now')
       const now = textButton(setting.controlEl, 'NOW', () => {
@@ -251,6 +251,7 @@ export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
         setTime('end', fields.end.value)
       })
       now.title = t('Set end time to now', '将结束时间设为现在')
+      now.setAttribute('aria-label', now.title)
     }
   }
   for (const key of ['start', 'end', 'length'] as const) {
