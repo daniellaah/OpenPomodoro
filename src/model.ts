@@ -1,9 +1,12 @@
 /** The planner's rules, with no Obsidian in them: what a day is, what a timer means at a moment, and every change
  *  a user can make. `reduce` answers with the next state or throws the sentence the user is shown. */
 
+import { isGapLabel, MAX_GAP_LABELS } from './activity-types.ts'
+
 export const MINUTE = 60_000
 export const SHORT_GAP_MS = 5 * MINUTE
 const HOUR = 60 * MINUTE
+export const MAX_RECORD_MS = 24 * HOUR
 /** A focus shorter than this is given up and leaves no record; from here on it can be stopped and counts. */
 export const EARLY_FINISH_MS = 15 * MINUTE
 /** A break nobody ended keeps counting this long past its deadline, then stands as ended there. */
@@ -16,6 +19,7 @@ export const TITLE_LIMIT = 160
 export const NOTES_LIMIT = 500
 
 export type Settings = {
+  gapLabelDefaults?: string[]
   moduleFolders: string[]
   /** Minutes the dial offers first. */
   focusMinutes: number
@@ -31,6 +35,10 @@ export type Settings = {
   timeZone: string
   bestAlignment: 'clock' | 'wake'
   notifications: boolean
+}
+
+export function gapLabelDefaults(settings: Settings): string[] {
+  return settings.gapLabelDefaults ?? ['wash-up', 'meal', 'commute']
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -147,6 +155,7 @@ export type Action =
   | { type: 'set-break'; minutes: number }
   /** `record` is apart from the action: a record has a `type` of its own. */
   | { type: 'add-record' | 'edit-record'; id: string; expected?: TimeRecord; record: RecordInput; gap?: SelectedGap }
+  | { type: 'label-gap'; id: string; label: string; gap: SelectedGap }
   | { type: 'add-sleep'; id: string; day: string; start: number; end: number }
   | { type: 'delete-record'; id: string; expected?: TimeRecord }
   | { type: 'settings'; value: Partial<Settings> }
@@ -182,7 +191,7 @@ export function isZone(zone: string): boolean {
   }
 }
 
-function wallStamp(time: number, zone: string): number {
+export function wallStamp(time: number, zone: string): number {
   const at = wall(time, zone)
   return Date.UTC(at.year, at.month - 1, at.day, at.hour, at.minute)
 }
@@ -397,6 +406,9 @@ export function readSettings(value: unknown): Settings {
   }
   const dayStartHour = whole('dayStartHour', 0, 12)
   return {
+    ...(Array.isArray(saved.gapLabelDefaults) ? {
+      gapLabelDefaults: [...new Set(saved.gapLabelDefaults.filter(isGapLabel))].slice(0, MAX_GAP_LABELS),
+    } : {}),
     moduleFolders: Array.isArray(saved.moduleFolders) ? [...new Set(saved.moduleFolders.filter(isText))] : [],
     focusMinutes: FOCUS_OPTIONS.includes(saved.focusMinutes as number) ? saved.focusMinutes as number : DEFAULT_SETTINGS.focusMinutes,
     shortBreak: BREAK_OPTIONS.includes(saved.shortBreak as number) ? saved.shortBreak as number : DEFAULT_SETTINGS.shortBreak,
@@ -881,7 +893,7 @@ function recordRange(state: Plan, value: RecordInput, known: TimeRecord | undefi
   }
   if (end <= start) throw new Error('The end time must be after the start time.')
   if (!gap && end - start < MINUTE) throw new Error('A record must last at least one minute.')
-  if (end - start > 24 * HOUR) throw new Error('A record can be at most 24 hours long.')
+  if (end - start > MAX_RECORD_MS) throw new Error('A record can be at most 24 hours long.')
   if (end > now) throw new Error('A record cannot end in the future.')
   return { start, end }
 }
@@ -1107,10 +1119,15 @@ function applyAction(state: Plan, action: Action, now: number): Plan {
       return applyAction(state, { type: 'add-record', id: action.id, record: {
         kind: 'other', type: 'sleep', title: '', taskId: null, start: action.start, end: action.end,
       } }, now)
+    case 'label-gap':
     case 'add-record': {
       if (state.records.some(record => record.id === action.id) || timer?.id === action.id) throw new Error('This record was already added.')
-      const input = recordInput(state, action.id, action.record, now, action.gap)
-      const day = recordDay(state, input)
+      if (action.type === 'label-gap' && !isGapLabel(action.label)) throw new Error('Choose what kind of time this was.')
+      const record: RecordInput = action.type === 'label-gap' ? {
+        kind: 'other', type: action.label, title: '', taskId: null, start: action.gap.start, end: action.gap.end,
+      } : action.record
+      const input = recordInput(state, action.id, record, now, action.gap)
+      const day = action.type === 'label-gap' ? action.gap.day : recordDay(state, input)
       requireOpenDay(state, day, now)
       return { ...state, days: input.kind === 'focus' && !state.days[day] ? { ...state.days, [day]: dailyPlan(state, day) } : state.days,
         records: [...state.records, { ...input, planDay: day, id: action.id, planned: null }] }

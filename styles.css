@@ -713,6 +713,9 @@
 .op-picker-chevron svg { width: 12px; height: 12px; vertical-align: middle; margin-inline-start: 4px; }
 .op-form .setting-item-control > button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .op-record-gap { color: var(--op-muted); }
+.op-gap-description, .op-gap-labels, .op-gap-defaults { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.op-gap-description { justify-content: space-between; gap: 4px 10px; }
+.op-view .op-gap-labels button { min-height: 24px; height: auto; padding: 2px 7px; font-size: var(--font-ui-smaller); }
 .op-gap-row-actions { display: flex; align-items: center; gap: 3px; }
 .op-gap-row-actions button:disabled { opacity: .35; }
 .op-later-list li { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--op-border); }
@@ -797,6 +800,9 @@
   }
   .op-record .op-record-icon { grid-area: icon; align-self: start; }
   .op-record-title { grid-area: title; }
+  .op-gap-description { display: contents; }
+  .op-record-gap:has(.op-gap-labels) { grid-template-areas: "icon title action" "meta meta action" "labels labels labels"; }
+  .op-gap-labels { grid-area: labels; }
   .op-record > button, .op-gap-row-actions { grid-area: action; }
   .op-record .op-record-meta { grid-area: meta; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
   .op-timeline,.op-later { padding: 12px; }
