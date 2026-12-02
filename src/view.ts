@@ -1294,7 +1294,7 @@ export class PlannerView extends ItemView implements HoverParent {
     }
     const dismiss = () => { this.later = false; this.render(); this.focusControl('later')?.focus({ preventScroll: true }) }
     iconButton(form, UI_ICONS.close, t('Close Later', '关闭稍后'), dismiss)
-    panel.onkeydown = event => { if (event.key === 'Escape') dismiss() }
+    panel.onkeydown = event => { if (event.key === 'Escape' && !event.isComposing) dismiss() }
     this.noteList(panel, state)
   }
 

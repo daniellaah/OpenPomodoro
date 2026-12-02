@@ -782,6 +782,23 @@ test('open Later notes can be edited in place after an upgrade', async t => {
   await edit('first', 'Buy milk', 'Buy oat milk')
   await page.click('.op-later-editor ::-p-aria(Cancel)')
   await checkRows(expected)
+
+  await edit('first', 'Buy milk', 'Unsaved draft')
+  const ime = await page.createCDPSession()
+  await ime.send('Input.imeSetComposition', { text: '字', selectionStart: 1, selectionEnd: 1 })
+  await page.$eval(input, el => el.addEventListener('keydown', event => {
+    el.dataset.composingEscape = String(event.key === 'Escape' && event.isTrusted && event.isComposing)
+  }, { once: true }))
+  await page.keyboard.press('Escape')
+  assert.equal(await page.$eval(toggle, el => el.getAttribute('aria-expanded')), 'true')
+  assert.equal(await page.$eval(input, el => el.dataset.composingEscape), 'true')
+  // End any remaining preedit, then check the text typed before composition began.
+  await ime.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 })
+  assert.equal(await page.$eval(input, el => el.value), 'Unsaved draft')
+  await page.keyboard.press('Escape')
+  assert.equal(await page.$(input), null)
+  await checkRows(expected)
+  await ime.detach()
   await page.evaluate(() => app.workspace.detachLeavesOfType('open-pomodoro-plan'))
   await page.waitForSelector('.op-view', { hidden: true })
   await page.evaluate(() => app.plugins.plugins['open-pomodoro'].open())
