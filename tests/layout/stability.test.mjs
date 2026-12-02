@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { emptyPlan, MINUTE } from '../../src/model.ts'
+import { emptyPlan, MINUTE, moduleStats, recordsOn, shiftDay, totals } from '../../src/model.ts'
+import { recentLinks } from '../../src/recent-links.ts'
 import { openPlanner, openTestVault } from './obsidian.mjs'
 
 const day = '2026-11-28'
@@ -1152,9 +1153,9 @@ test('timeline selects real vault targets, saves remarks and renders historical 
   const summary = disclosure + ' summary'
   const taskNames = () => page.$$eval(disclosure + ' li', els => els.map(el => el.firstElementChild.textContent))
   const shownNotes = () => page.$$eval(disclosure + ' li', els => els.map(el => el.querySelector('.op-record-comment')?.textContent ?? ''))
-  assert.equal(await page.$eval(summary, el => el.textContent), '专注 · Projects')
+  assert.equal(await page.$eval(summary, el => el.textContent), '专注 · Projects · Outline')
   assert.equal(await page.$eval(disclosure, el => el.open), false)
-  assert.equal(await page.$eval(disclosure, el => el.innerText.trim()), '专注 · Projects')
+  assert.equal(await page.$eval(disclosure, el => el.innerText.trim()), '专注 · Projects · Outline')
   const recordRow = '.op-record:has(.op-record-disclosure)'
   await page.$eval(recordRow, el => el.scrollIntoView({ block: 'center' }))
   const titleBox = await (await page.$(recordRow + ' .op-record-title')).boundingBox()
@@ -2191,6 +2192,7 @@ test('Edit record Now keeps exact instants, pending edits and existing validatio
   state.tasks = state.tasks.map(task => ({ ...task, day: '2026-01-01' }))
   state.days = { '2026-01-01': state.tasks }
   const original = { ...state.records[0], id: 'fictional-now', type: 'pomodoro', planDay: '2026-01-01',
+    title: 'Example Task A', folder: 'Coding', note: 'Coding/Example Task A.md',
     start: Date.parse('2026-01-02T06:40:15Z'), end: Date.parse('2026-01-02T06:55:30Z'),
     comment: 'Fictional task note', additionalTasks: [{ title: 'Fictional second task', note: null, comment: 'Keep this note' }],
     links: [{ url: 'https://example.org/fictional' }] }
@@ -2340,4 +2342,144 @@ test('Edit record Now keeps exact instants, pending edits and existing validatio
   await page.click(nowButton)
   assert.deepEqual(await values(), ['30', '2026-01-02T06:40', '2026-01-02T07:10'])
   await cancel()
+})
+
+test('Edit focus attribution in the Daily Plan', async t => {
+  const { page: firstPage, vault, restart } = await openTestVault(t)
+  let page = firstPage
+  await openPlanner(page, vault, 'en', now)
+  const state = fixture('ready')
+  state.tasks = ['Coding', 'Writing'].map(folder => ({ ...state.tasks[0], id: folder, folder, title: '' }))
+  state.days[day] = state.tasks
+  const start = Date.parse(day + 'T09:00:17.345Z')
+  const record = { ...state.records[0], title: 'Example Task A', note: 'Coding/Example Task A.md', folder: 'Coding',
+    planDay: day, type: 'pomodoro', planned: 25, start, end: start + 25 * MINUTE, comment: 'Draft outline',
+    additionalTasks: [{ title: 'Second task', note: 'Coding/Second task.md', comment: 'Second remark' }],
+    links: [{ path: 'Coding/Example Task A.md' }, { url: 'https://example.org/outline' }] }
+  state.records = [record]
+  await page.evaluate(measure, state)
+  await page.evaluate(async () => {
+    for (const path of ['Coding/Example Task A.md', 'Coding/Example Task B.md', 'Coding/Second task.md', 'Writing/Example Task C.md']) {
+      await app.vault.create(path, '')
+    }
+  })
+  const form = '.op-record-form'
+  const pickModule = form + ' button[aria-haspopup="menu"]'
+  const pickFile = form + ' button[aria-label^="Choose task file"]'
+  const activate = async selector => {
+    await page.focus(selector)
+    await page.keyboard.press('Enter')
+  }
+  const changeModule = async () => {
+    await activate(pickModule)
+    await page.waitForSelector('.op-focus-menu-option')
+    await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 0)))
+    for (let i = 0; i < 3; i++) {
+      await page.keyboard.press('ArrowDown')
+      if (await page.$eval('.menu-item.selected', el => el.textContent) === 'Writing') break
+    }
+    assert.equal(await page.$eval('.menu-item.selected', el => el.textContent), 'Writing')
+    await page.keyboard.press('Enter')
+    await page.waitForSelector('.menu-item', { hidden: true })
+  }
+  const choose = async name => {
+    await activate(pickFile)
+    await page.waitForSelector('.op-path-picker input:focus')
+    await page.keyboard.type(name)
+    await page.waitForFunction(name => document.querySelector('.op-path-result.is-selected')?.dataset.path.endsWith('/' + name + '.md'), {}, name)
+    await page.keyboard.press('Enter')
+    await page.waitForSelector('.op-path-picker', { hidden: true })
+  }
+  const unlink = () => activate(form + ' ::-p-aria(Unlink task file)')
+  const open = async () => {
+    await page.$eval('[data-op-focus="record-record-0"]', button => button.click())
+    await waitForEditor(page)
+    assert.ok(await page.$(pickFile), 'a bound focus record offers a keyboard-accessible task file picker')
+  }
+  const check = async expected => {
+    const saved = await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state)
+    assert.deepEqual(saved.records, [expected])
+    const rows = recordsOn(saved, day)
+    assert.deepEqual(totals(rows), { focus: 25 * MINUTE, pomodoros: 1, rest: 0, other: 0 })
+    assert.deepEqual([...moduleStats(rows)], [[expected.folder, { time: 25 * MINUTE, pomodoros: 1 }]])
+    for (const folder of ['Coding', 'Writing']) {
+      const credit = expected.note && folder === expected.folder
+        ? [{ path: expected.note, last: expected.start, time: 25 * MINUTE, pomodoros: 1 }] : []
+      assert.deepEqual(recentLinks(saved, day, folder, () => true), { today: credit, earlier: [] })
+      assert.deepEqual(recentLinks(saved, shiftDay(day, 1), folder, () => true), { today: [], earlier: credit })
+    }
+    const row = '[data-op-focus="timeline-record-record-0"]'
+    assert.equal(await page.$eval(row + ' .op-record-time', el => el.textContent), '09:00–09:25')
+    assert.equal(await page.$eval(row + ' summary .op-activity-name', el => el.textContent), expected.folder)
+    assert.equal(await page.$eval(row + ' summary', el => el.querySelector('.op-caption-note')?.textContent ?? null),
+      expected.note ? expected.title : null)
+    const primary = row + ' .op-record-expanded ul:not(.op-linked-items) li:first-child'
+    assert.equal(await page.$eval(primary, el => el.firstElementChild.textContent), expected.title)
+    assert.equal(await page.$eval(primary, el => el.querySelector('.op-record-comment')?.textContent), expected.comment)
+  }
+  for (const scenario of [
+    { name: 'replace', folder: 'Coding', file: 'Example Task B', edit: () => choose('Example Task B') },
+    { name: 'unlink', folder: 'Coding', edit: unlink },
+    { name: 'move', folder: 'Writing', edit: changeModule },
+    { name: 'move then choose', folder: 'Writing', file: 'Example Task C', edit: async () => {
+      await changeModule()
+      await choose('Example Task C')
+    } },
+    { name: 'unbound to a module with a default file', unbound: true, defaultFile: true,
+      folder: 'Writing', file: 'Example Task C', edit: changeModule },
+  ]) {
+    await t.test(scenario.name, async () => {
+      const original = scenario.unbound ? { ...record, note: null, title: 'Coding' } : record
+      // A pre-existing record can lack the captured folder. Opening or cancelling must not rewrite it.
+      const { folder, ...stored } = original
+      const tasks = state.tasks.map(row => scenario.defaultFile && row.id === 'Writing'
+        ? { ...row, note: 'Writing/Example Task C.md' } : row)
+      await page.evaluate(async seed => {
+        const plugin = app.plugins.plugins['open-pomodoro']
+        await app.plugins.disablePlugin('open-pomodoro')
+        await plugin.saveData(seed)
+      }, { ...state, tasks, days: { [day]: tasks }, records: [stored] })
+      await openPlanner(page, vault, 'en', now)
+      await check(original)
+      await open()
+      await scenario.edit()
+      await activate(form + ' ::-p-aria(Cancel)')
+      await page.waitForSelector(form, { hidden: true })
+      await check(original)
+      assert.deepEqual(await page.evaluate(async () => (await app.plugins.plugins['open-pomodoro'].loadData()).records), [stored])
+
+      await open()
+      if (scenario.name === 'replace' && process.env.OPENPOMODORO_ATTRIBUTION_SCREENSHOT) {
+        await (await page.$(form)).screenshot({ path: process.env.OPENPOMODORO_ATTRIBUTION_SCREENSHOT })
+      }
+      await scenario.edit()
+      await activate(form + ' .mod-cta')
+      await page.waitForSelector(form, { hidden: true })
+      const expected = { ...original, folder: scenario.folder, taskId: scenario.folder,
+        note: scenario.file ? scenario.folder + '/' + scenario.file + '.md' : null, title: scenario.file ?? scenario.folder }
+      await check(expected)
+      await page.evaluate(() => app.workspace.detachLeavesOfType('open-pomodoro-plan'))
+      await page.waitForFunction(() => !app.workspace.getLeavesOfType('open-pomodoro-plan').length)
+      await page.evaluate(() => app.plugins.plugins['open-pomodoro'].open())
+      await page.waitForSelector('.op-view .op-record-time')
+      await check(expected)
+      page = await restart()
+      await openPlanner(page, vault, 'en', now)
+      await check(expected)
+    })
+  }
+  // The first remark remains editable after a binding change, including a deliberate clear.
+  for (const comment of ['Revised outline', '']) {
+    await open()
+    const field = form + ' .op-task-comment-input'
+    await page.$eval(field, (input, value) => {
+      input.value = value
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    }, comment)
+    await activate(form + ' .mod-cta')
+    await page.waitForSelector(form, { hidden: true })
+    const saved = await page.evaluate(async () => (await app.plugins.plugins['open-pomodoro'].loadData()).records[0])
+    assert.equal(saved.comment, comment)
+    assert.deepEqual(saved.additionalTasks, record.additionalTasks)
+  }
 })

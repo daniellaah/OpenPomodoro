@@ -13,22 +13,25 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   openModuleMenu: OpenModuleMenu, planDay: () => string, currentState: () => Plan) {
   let kind = initialKind
   const previous = record?.kind === 'focus' ? record : undefined
-  let taskId = previous?.taskId
   let selectionDay = planDay()
-  const originalModule = previous?.activityName || (previous?.type && previous.type !== 'pomodoro'
-    ? typeName(previous.type) : displayCategory({ folder: previous?.folder ?? null }))
-  const originalLabel = previous ? [...new Set([originalModule, previous.title].filter(Boolean))].join(' · ') : ''
-  const originalTasks: RecordTask[] = previous ? [{ title: previous.title, note: previous.note ?? null, comment: previous.comment },
-    ...(previous.additionalTasks ?? []).map(item => ({ ...item }))] : []
-  let selectedLabel = originalLabel
-  let tasks = originalTasks
-  function selectTask(day: string, planned?: Task) {
-    const keepOriginal = previous && day === recordDay(currentState(), previous)
-      && (planned ? planned.id === previous.taskId : tasks.length === 0 || taskId === previous.taskId)
+  const original = previous && {
+    id: previous.taskId, folder: previous.folder ?? null, note: previous.note ?? null, title: previous.title,
+    label: previous.folder ? displayCategory({ folder: previous.folder }) : previous.activityName ||
+      (previous.type && previous.type !== 'pomodoro' ? typeName(previous.type) : displayCategory({ folder: null })),
+  }
+  const moduleChoice = (row: Task) => ({
+    id: row.id, folder: row.folder, label: planTaskLabel(row), note: row.note,
+    title: specificTask(previous && row.folder ? { title: '', note: row.note } : row),
+  })
+  let selected = original
+  const primary: RecordTask = { title: previous?.title ?? '', note: previous?.note ?? null, comment: previous?.comment }
+  const additionalTasks = (previous?.additionalTasks ?? []).map(item => ({ ...item }))
+  function selectTask(day: string, choice: typeof original) {
     selectionDay = day
-    taskId = keepOriginal ? previous.taskId : planned?.id
-    selectedLabel = keepOriginal ? originalLabel : planned ? planTaskLabel(planned) : ''
-    tasks = keepOriginal ? originalTasks : planned ? [{ title: specificTask(planned), note: planned.note }] : []
+    selected = choice
+    primary.title = choice?.title ?? ''
+    primary.note = choice?.note ?? null
+    if (!previous) primary.comment = undefined
   }
   let otherType = record?.kind === 'other' ? record.type : 'other'
   const label = (path: string) => path.split('/').at(-1)?.replace(/\.md$/i, '') || path
@@ -78,25 +81,38 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   const announce = () => parent.dispatchEvent(new Event('change', { bubbles: true }))
   const moduleError = header.createDiv({ cls: 'op-field-message', attr: { role: 'alert', id: crypto.randomUUID() } })
   const pickFolder = textButton(activity, '', () => {
-    openModuleMenu(pickFolder, planDay(), taskId, planned => {
+    openModuleMenu(pickFolder, planDay(), selected?.id, planned => {
       const current = dailyPlan(currentState(), planDay()).find(row => row.id === planned.id)
       if (!current) return
       const height = parent.offsetHeight
-      if (taskId !== current.id || selectionDay !== planDay()) selectTask(planDay(), current)
+      if (selected?.id !== current.id || selectionDay !== planDay()) selectTask(planDay(), moduleChoice(current))
       refresh(); announce()
       revealGrowth(height, task.settingEl)
     })
   })
   pickFolder.setAttribute('aria-describedby', moduleError.id)
+  const setFile = (path: string | null) => {
+    primary.note = path
+    primary.title = path ? label(path) : ''
+    refresh()
+    announce()
+    const next = chooseFile.hidden ? pickFolder : chooseFile
+    next.focus({ preventScroll: true })
+  }
+  const chooseFile = textButton(header, '', () => {
+    if (selected?.folder) new TaskPathPicker(app, selected.folder, setFile).open()
+  })
+  chooseFile.setAttribute('aria-haspopup', 'dialog')
+  const unlinkFile = textButton(header, t('Unlink task file', '解除任务文件关联'), () => setFile(null))
   task.controlEl.addClass('op-record-task-list')
   const renderTasks = () => {
     task.controlEl.empty()
-    if (kind !== 'focus') return
-    for (const item of tasks) {
+    if (kind !== 'focus' || !selected) return
+    for (const item of [primary, ...additionalTasks]) {
       const entry = task.controlEl.createDiv({ cls: 'op-task-entry' })
-      if (tasks.length > 1) entry.createSpan({ text: item.title || (item.note && label(item.note)) || selectedLabel })
+      if (additionalTasks.length) entry.createSpan({ text: item.title || (item.note && label(item.note)) || selected.label })
       const comment = entry.createEl('input', { cls: 'op-task-comment-input', type: 'text',
-        placeholder: t('Task note', '任务备注'), attr: { maxlength: NOTES_LIMIT, 'aria-label': t('Task note', '任务备注') + ' · ' + (item.title || selectedLabel) } })
+        placeholder: t('Task note', '任务备注'), attr: { maxlength: NOTES_LIMIT, 'aria-label': t('Task note', '任务备注') + ' · ' + (item.title || selected.label) } })
       comment.value = item.comment ?? ''
       comment.oninput = () => { item.comment = comment.value }
     }
@@ -155,14 +171,22 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
     moduleError.empty()
     pickFolder.removeAttribute('aria-invalid')
     moduleError.hidden = kind !== 'focus'
-    task.setName(tasks.length > 1 ? t('Tasks', '任务') : t('Task note', '任务备注'))
+    task.setName(additionalTasks.length ? t('Tasks', '任务') : t('Task note', '任务备注'))
     notes.settingEl.hidden = kind === 'focus'
     activity.dataset.kind = kind
     activity.hidden = kind === 'break'
-    task.settingEl.hidden = kind !== 'focus' || !tasks.length
+    task.settingEl.hidden = kind !== 'focus' || !selected
     types.hidden = kind !== 'other'
     pickFolder.hidden = kind !== 'focus'
     renderTasks()
+    const editFile = previous && kind === 'focus' && selected
+    chooseFile.hidden = !editFile || !selected?.folder
+    unlinkFile.hidden = !editFile || !primary.note
+    chooseFile.setText(primary.note ? label(primary.note) : t('Choose task file', '选择任务文件'))
+    chooseFile.setAttribute('aria-label', [t('Choose task file', '选择任务文件'), primary.note].filter(Boolean).join(' · '))
+    chooseFile.title = primary.note ?? ''
+    const selectedLabel = previous && selected && !selected.folder
+      ? [...new Set([selected.label, primary.title].filter(Boolean))].join(' · ') : selected?.label ?? ''
     pickFolder.setText(selectedLabel || t('Choose planned task', '选择计划任务'))
     pickFolder.title = selectedLabel
     pickFolder.setAttribute('aria-label', t('Activity type', '活动类型') + ' · ' + pickFolder.textContent)
@@ -176,12 +200,16 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
     dateChanged() {
       const day = planDay()
       if (selectionDay === day) return
-      selectTask(day, dailyPlan(currentState(), day).find(row => row.id === taskId))
+      const planned = dailyPlan(currentState(), day).find(row => row.id === selected?.id)
+      const restore = previous && day === recordDay(currentState(), previous)
+        && (planned ? planned.id === previous.taskId : !selected || selected.id === previous.taskId)
+      selectTask(day, restore ? original : planned && moduleChoice(planned))
       refresh()
     },
     value(): Subject | undefined {
       const comment = memo.value.trim()
       if (kind !== 'focus') return { kind, links, type: kind === 'break' ? null : otherType ?? (comment ? null : 'other'), title: comment, taskId: null }
+      const taskId = selected?.id
       const keepOriginal = previous && previous.taskId === taskId && recordDay(currentState(), previous) === planDay()
       if (!keepOriginal && !dailyPlan(currentState(), planDay()).some(row => row.id === taskId)) {
         pickFolder.setAttribute('aria-invalid', 'true')
@@ -189,8 +217,9 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
         moduleError.setText(t('Choose a task from the plan for this date.', '请选择当天计划中的任务。'))
         return
       }
-      return { kind, links, type: keepOriginal ? previous.type : null, title: tasks[0]?.title ?? '', taskId: taskId ?? null,
-        additionalTasks: tasks.slice(1), comment: tasks[0]?.comment?.trim() ?? '' }
+      const taskFile = previous && selected && (selected !== original || primary.note !== original?.note) ? primary.note : undefined
+      return { kind, links, type: keepOriginal ? previous.type : null, title: primary.title, taskId: taskId ?? null,
+        taskFile, additionalTasks, comment: primary.comment }
     },
   }
 }
