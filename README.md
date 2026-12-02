@@ -77,7 +77,9 @@ Gaps shorter than five minutes count toward an adjacent break or waking non-focu
 
 If focus ends at 10:25 and the next focus starts at 10:28, the timeline shows **10:25–10:28 · Unrecorded**. Every gap between confirmed boundaries that remains after automatic merging appears here and in the day's unrecorded total, including gaps under one minute. On an editable day, use the row to log time or merge it into an available neighbor. Saving a partial entry recalculates the gaps on both sides. Locked days show the same intervals for review. On a day without records, unrecorded time is unknown.
 
-Each record belongs to one plan day (`planDay`). Sleep belongs to its wake date and the first sleep ending that day appears at the top of the timeline, with a slot to fill when missing. Other activities belong to the plan active when they start. A next-day deadline keeps that plan active after midnight until the deadline. Otherwise the calendar date applies. Reports count the whole session once.
+Select an activity button on an **Unrecorded** row to fill the whole gap. Suggestions come from this vault's current and previous 14 plan days, with activities used around the same local time first. Change the fallback activities and their order in **Settings → OpenPomodoro → Day → Default gap labels**. Use **+** to split a gap or record a different activity.
+
+Each record belongs to one plan day (`planDay`). Sleep belongs to its wake date and the first sleep ending that day appears at the top of the timeline, with a slot to fill when missing. Quick labels stay on the displayed plan day, including after a time-zone change. Other new activities belong to the plan active when they start. A next-day deadline keeps that plan active after midnight until the deadline. Otherwise the calendar date applies. Reports count the whole session once.
 
 </details>
 
@@ -116,7 +118,7 @@ To verify delayed-save focus for a release, download its `main.js`, `manifest.js
 OPENPOMODORO_ASSET_DIR=/path/to/release-assets node --test --test-name-pattern='delayed Later|pending plan' tests/layout/stability.test.mjs
 ```
 
-When changing activity labels or icons, keep their storage IDs in `src/catalog.ts`. Set `offered` to `false` to retire an activity from the picker and keep its registry entry for historical display. Unrecognized activity IDs remain readable and editable.
+When changing activity labels or icons, keep their storage IDs in `src/activity-types.ts`. Set `offered` to `false` to retire an activity from the picker and keep its registry entry for historical display. Unrecognized activity IDs remain readable and editable.
 
 ### Prepare a release
 

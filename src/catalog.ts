@@ -1,3 +1,4 @@
+import { ACTIVITY_TYPES } from './activity-types.ts'
 import { t } from './locale.ts'
 import type { RecordKind, TimeRecord } from './model.ts'
 
@@ -17,34 +18,7 @@ export const CATEGORIES: Record<RecordKind, { name: string; icons: string[] }> =
 }
 export const GAP_ICONS = ['circle-dashed', 'circle']
 
-export const RECORD_TYPES: { id: string; name: string; icons: string[]; offered?: boolean }[] = [
-  { id: 'meal', name: t('Meal', '吃饭'), icons: ['utensils'] },
-  { id: 'poop', name: t('Poop', '如厕'), icons: ['toilet', 'bath'] },
-  { id: 'rest', name: t('Rest', '小憩'), icons: ['eye-closed', 'eye-off'] },
-  { id: 'distracted', name: t('Distracted', '分心'), icons: ['smartphone'] },
-  { id: 'walk', name: t('Walk', '散步'), icons: ['footprints'] },
-  { id: 'exercise', name: t('Exercise', '运动'), icons: ['dumbbell'] },
-  { id: 'wash-up', name: t('Wash up', '洗漱'), icons: ['droplets'] },
-  { id: 'shower', name: t('Shower', '淋浴'), icons: ['shower-head', 'droplet'] },
-  { id: 'sleep', name: t('Sleep', '睡眠'), icons: ['moon'] },
-  { id: 'nap', name: t('Nap', '午睡'), icons: ['bed-double', 'bed'] },
-  { id: 'cooking', name: t('Cooking', '做饭'), icons: ['cooking-pot', 'chef-hat'] },
-  { id: 'chores', name: t('Chores', '家务'), icons: ['washing-machine', 'home'] },
-  { id: 'errand', name: t('Errand', '办事'), icons: ['shopping-cart'] },
-  { id: 'commute', name: t('Commute', '通勤'), icons: ['car'] },
-  { id: 'call', name: t('Call', '通话'), icons: ['phone'] },
-  { id: 'chat', name: t('Chat', '聊天'), icons: ['messages-square', 'message-circle'] },
-  { id: 'family', name: t('Family', '家庭'), icons: ['users'] },
-  { id: 'pet', name: t('Pet', '宠物'), icons: ['dog', 'paw-print'] },
-  { id: 'health', name: t('Health', '健康'), icons: ['pill', 'heart-pulse'] },
-  { id: 'work', name: t('Work', '工作'), icons: ['briefcase'] },
-  { id: 'reading', name: t('Reading', '阅读'), icons: ['book-open'] },
-  { id: 'music', name: t('Music', '音乐'), icons: ['headphones'] },
-  { id: 'video', name: t('Video', '视频'), icons: ['tv'] },
-  { id: 'game', name: t('Game', '游戏'), icons: ['gamepad-2', 'gamepad'] },
-  { id: 'other', name: CATEGORIES.other.name, icons: CATEGORIES.other.icons },
-]
-
+export const RECORD_TYPES = ACTIVITY_TYPES.map(type => ({ ...type, name: t(...type.name) }))
 
 const byId = new Map(RECORD_TYPES.map(type => [type.id, type]))
 

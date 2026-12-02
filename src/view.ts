@@ -9,11 +9,12 @@ import type OpenPomodoro from './main.ts'
 import { timerFace, drawTimerFace } from './timer-face.ts'
 import tomatoArtwork from './tomato.svg'
 import { bestAlignment, dayShape } from './day-shape.ts'
+import { gapSuggestions } from './gap-suggestions.ts'
 import { wakeLabels } from './wake-labels.ts'
 import { renderFocusCurve } from './focus-curve.ts'
 import { addSleep, confirm, openPlanPicker, renderRecordForm } from './modals.ts'
 import {
-  accountedSpans, availableFocusMinutes, BREAK_OPTIONS, EARLY_FINISH_MS, MINUTE, bestDay, suggestRecordRange, dayLocked, floorMinute, dayDeadline, dayGaps, phase,
+  accountedSpans, availableFocusMinutes, BREAK_OPTIONS, EARLY_FINISH_MS, MAX_RECORD_MS, MINUTE, bestDay, suggestRecordRange, dayLocked, floorMinute, dayDeadline, dayGaps, phase,
   categoryName, planModuleKey, otherTaskPrefix, TITLE_LIMIT, focusTypePrefix, isManualRecord, namedFocusLabel, recordsOn, shiftDay, sleepOn, specificTask, dailyPlan, planBasis, planProgress, suggestedModule, moduleStats, targetMet, totals, wallClock, activePlanDay,
   type LaterNote, type TimeRecord, type DailyRecord, type Plan, type RecordKind, type RecordLink, type Task,
 } from './model.ts'
@@ -115,7 +116,7 @@ function mergedRange(record: TimeRecord, side: MergeSide, gap: GapRange) {
   if (gap.end <= gap.start) return
   const start = side === 'previous' ? record.start : gap.start
   const end = side === 'previous' ? gap.end : record.end
-  if ((side === 'previous' ? record.end !== gap.start : record.start !== gap.end) || end - start > 1440 * MINUTE) return
+  if ((side === 'previous' ? record.end !== gap.start : record.start !== gap.end) || end - start > MAX_RECORD_MS) return
   return { start, end }
 }
 
@@ -136,6 +137,7 @@ export class PlannerView extends ItemView implements HoverParent {
   private undoNote?: LaterReceipt
   private pendingLater = new Map<string, LaterReceipt | null>()
   private deferredFocus?: { target: HTMLElement | SVGElement; selection: Kept['selection']; cancel: () => void }
+  private readonly pendingGapLabels = new Set<string>()
   private editor?: { day: string; key: string; start: number; element: HTMLElement; close: () => void }
   private message = ''
   private hidden = new Set<string>()
@@ -1375,6 +1377,7 @@ export class PlannerView extends ItemView implements HoverParent {
       }
     }
     const allGaps = dayGaps(state, day)
+    const suggestions = !locked && allGaps.length ? gapSuggestions(state, day) : undefined
     const byStart = new Map(records.map(r => [r.source.start, r.source]))
     const byEnd = new Map(records.map(r => [r.source.end, r.source]))
     if (sleep) byEnd.set(sleep.end, sleep)
@@ -1382,7 +1385,7 @@ export class PlannerView extends ItemView implements HoverParent {
     const rows = [...records.map(record => ({ record, start: record.start })), ...allGaps.map(gap => ({ gap, start: gap.start }))].sort((a, b) => a.start - b.start)
     for (const row of rows) {
       if ('gap' in row) {
-        const gapRow = this.renderGap(list, state, row.gap, byEnd.get(row.gap.start), byStart.get(row.gap.end), day, locked)
+        const gapRow = this.renderGap(list, state, row.gap, byEnd.get(row.gap.start), byStart.get(row.gap.end), day, locked, suggestions?.(row.gap) ?? [])
         curve?.linkRow(row.gap, gapRow, unrecorded)
         appendEditor('gap-' + row.start)
       } else if (row.record.id !== sleep?.id && row.record.end > row.record.start) linkRecord(row.record)
@@ -1558,7 +1561,7 @@ export class PlannerView extends ItemView implements HoverParent {
     return range && this.plugin.act({ type: 'edit-record', id: adjacent.id, expected: adjacent, record: { ...adjacent, ...range }, gap: { day, ...gap } })
   }
 
-  private renderGap(list: HTMLElement, state: Plan, gap: GapRange, previous: TimeRecord | undefined, next: TimeRecord | undefined, day: string, locked: boolean) {
+  private renderGap(list: HTMLElement, state: Plan, gap: GapRange, previous: TimeRecord | undefined, next: TimeRecord | undefined, day: string, locked: boolean, labels: string[]) {
     const { settings } = state
     const row = list.createEl('li', { cls: 'op-record op-record-gap' })
     row.dataset.opFocus = 'timeline-gap-' + gap.start
@@ -1567,8 +1570,30 @@ export class PlannerView extends ItemView implements HoverParent {
     meta.createSpan({ cls: 'op-record-time', text: range })
     meta.createSpan({ cls: 'op-record-length', text: intervalText(gap.start, gap.end) })
     drawIcon(row.createSpan({ cls: 'op-record-icon', attr: { 'aria-hidden': 'true' } }), ...GAP_ICONS)
-    row.createSpan({ cls: 'op-record-title', text: t('Unrecorded', '未记录') })
+    const description = row.createDiv({ cls: 'op-gap-description' })
+    description.createSpan({ cls: 'op-record-title', text: t('Unrecorded', '未记录') })
     if (locked) { row.tabIndex = -1; row.dataset.opFocus = 'gap-' + gap.start; return row }
+    const key = day + '/' + gap.start
+    if (labels.length) {
+      const choices = description.createDiv({ cls: 'op-gap-labels' })
+      for (const label of labels) {
+        const name = typeName(label)
+        const button = textButton(choices, name, () => this.runControlAction(button, async restoreFocus => {
+          if (this.pendingGapLabels.has(key)) return
+          this.pendingGapLabels.add(key)
+          row.querySelectorAll('button').forEach(control => { control.disabled = true })
+          const id = crypto.randomUUID()
+          const saved = await this.plugin.act({ type: 'label-gap', id, label, gap: { day, ...gap } })
+          this.pendingGapLabels.delete(key)
+          if (saved) {
+            if (this.editor?.day === day && this.editor.key === 'gap-' + gap.start) this.editor = undefined
+            restoreFocus('record-' + id)
+          } else this.render()
+        }))
+        button.dataset.opFocus = 'label-' + label + '-' + gap.start
+        button.setAttribute('aria-label', t('Label ' + range + ' as ' + name, '将 ' + range + ' 标为' + name))
+      }
+    }
     const actions = row.createDiv({ cls: 'op-gap-row-actions' })
     for (const side of ['previous', 'next'] as const) {
       const adjacent = side === 'previous' ? previous : next
@@ -1586,6 +1611,7 @@ export class PlannerView extends ItemView implements HoverParent {
     add.dataset.opFocus = 'gap-' + gap.start
     add.dataset.opStart = String(gap.start)
     add.setAttribute('aria-expanded', String(this.editor?.key === add.dataset.opFocus))
+    if (this.pendingGapLabels.has(key)) row.querySelectorAll('button').forEach(control => { control.disabled = true })
     return row
   }
 }

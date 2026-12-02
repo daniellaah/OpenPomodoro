@@ -1,3 +1,5 @@
+import { isGapLabel, MAX_GAP_LABELS } from './activity-types.ts'
+import { RECORD_TYPES } from './catalog.ts'
 import { folderSearch } from './settings-folder-search.ts'
 import { defaultPlanSetting } from './default-plan-settings.ts'
 import { describeSettingRow } from './modals.ts'
@@ -5,7 +7,7 @@ import { errorText, t } from './locale.ts'
 import { type App, Notice, PluginSettingTab, requireApiVersion, Setting } from 'obsidian'
 import type OpenPomodoro from './main.ts'
 import { displayCategory, minutesText, runUiAction } from './ui.ts'
-import { BREAK_OPTIONS, FOCUS_OPTIONS, MINUTE, dayDeadline, deadlineFromClock, estimatedFinish, isZone, localDateTime, wallClock, activePlanDay, dayLocked, type Settings } from './model.ts'
+import { BREAK_OPTIONS, FOCUS_OPTIONS, MINUTE, gapLabelDefaults, dayDeadline, deadlineFromClock, estimatedFinish, isZone, localDateTime, wallClock, activePlanDay, dayLocked, type Settings } from './model.ts'
 
 const numbered = (values: number[], unit: string) => Object.fromEntries(values.map(value => [String(value), value + ' ' + unit]))
 
@@ -27,6 +29,7 @@ export class SettingsTab extends PluginSettingTab {
   private indexedFolders?: string[]
   private lockControls?: (locked: boolean) => void
   private savingZone?: { value: string; fields: Set<HTMLInputElement> }
+  private refreshGapDefaults?: () => void
   private refreshDeadline?: () => void
   private refreshDefaultPlan?: () => void
 
@@ -44,6 +47,7 @@ export class SettingsTab extends PluginSettingTab {
     }
     if (!this.containerEl.isConnected) return
     this.lockControls?.(!!this.plugin.store?.state.timer)
+    this.refreshGapDefaults?.()
     this.refreshDeadline?.()
     this.refreshDefaultPlan?.()
   }
@@ -106,6 +110,9 @@ export class SettingsTab extends PluginSettingTab {
         row(t('Today’s deadline', '今日截止时间'), undefined, setting => this.addDeadlineSetting(setting)),
         numeric('goalHours', t('Daily focus goal', '每日专注目标'), t('Drawn on the timeline.', '目标显示在时间线上。'),
           { ...numbered(Array.from({ length: 12 }, (_, index) => index + 1), t('hours', '小时')), '0': t('None', '无') }),
+        row(t('Default gap labels', '默认空档标签'),
+          t('Fill unused timeline suggestions in this order. Choose an existing label to swap positions, or None to remove it.',
+            '按此顺序补足时间线建议。选择已有标签可交换位置，选择「无」可移除。'), setting => this.addGapDefaults(setting)),
         row(t('Time zone', '时区'), t('Leave empty to use system time, or enter an IANA zone such as America/Los_Angeles.', '留空跟随系统，也可输入时区名称，例如 Asia/Shanghai。'),
           setting => this.addTimeZoneSetting(setting)),
       ]),
@@ -131,6 +138,45 @@ export class SettingsTab extends PluginSettingTab {
         item.render(setting)
       }
     }
+  }
+
+  private addGapDefaults(setting: Setting) {
+    setting.controlEl.addClass('op-gap-defaults')
+    const options = RECORD_TYPES.filter(type => isGapLabel(type.id))
+    const fields: HTMLSelectElement[] = []
+    let saving = false
+    const refresh = () => {
+      const labels = gapLabelDefaults(this.plugin.store!.state.settings)
+      fields.forEach((field, index) => {
+        field.value = labels[index] ?? ''
+        field.disabled = saving || index > labels.length
+      })
+    }
+    for (let index = 0; index < MAX_GAP_LABELS; index++) {
+      setting.addDropdown(dropdown => {
+        const field = dropdown.selectEl
+        field.setAttribute('aria-label', t('Default gap label ', '默认空档标签 ') + (index + 1))
+        fields.push(field)
+        dropdown.addOption('', t('None', '无'))
+        for (const type of options) dropdown.addOption(type.id, type.name)
+        dropdown.onChange(async value => {
+          const labels = [...gapLabelDefaults(this.plugin.store!.state.settings)]
+          const previous = labels.indexOf(value)
+          if (previous >= 0) labels[previous] = labels[index] ?? ''
+          labels[index] = value
+          saving = true
+          fields.forEach(field => { field.disabled = true })
+          try {
+            await this.set({ gapLabelDefaults: labels.filter(Boolean) })
+          } finally {
+            saving = false
+            refresh()
+          }
+        })
+      })
+    }
+    this.refreshGapDefaults = refresh
+    refresh()
   }
 
   private addFolderSearch(setting: Setting) {
