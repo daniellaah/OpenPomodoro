@@ -18,7 +18,7 @@ import {
   categoryName, planModuleKey, otherTaskPrefix, TITLE_LIMIT, LATER_TEXT_LIMIT, focusTypePrefix, isManualRecord, namedFocusLabel, recordsOn, shiftDay, sleepOn, specificTask, dailyPlan, planBasis, planProgress, suggestedModule, moduleStats, targetMet, totals, wallClock, activePlanDay,
   type LaterNote, type TimeRecord, type DailyRecord, type Plan, type RecordKind, type RecordLink, type Task,
 } from './model.ts'
-import { CATEGORIES, GAP_ICONS, UI_ICONS, recordIcons, recordTitle, typeName } from './catalog.ts'
+import { activityNames, CATEGORIES, GAP_ICONS, UI_ICONS, recordIcons, recordTitle, typeName } from './catalog.ts'
 import { clockText, dayClock, intervalRange, displayCategory, planTaskLabel, displayFileTitle, drawIcon, iconButton, inFlight, intervalText, minutesText, overText, runUiAction, textButton } from './ui.ts'
 import { drawDialReading, type DialReading } from './dial-reading.ts'
 
@@ -138,6 +138,7 @@ export class PlannerView extends ItemView implements HoverParent {
   private undoNote?: LaterReceipt
   private pendingLater = new Map<string, LaterReceipt | null>()
   private deferredFocus?: { target: HTMLElement | SVGElement; selection: Kept['selection']; cancel: () => void }
+  private gapSelection?: { key: string; types: string[] }
   private readonly pendingGapLabels = new Set<string>()
   private editor?: { day: string; key: string; start: number; element: HTMLElement; close: () => void }
   private message = ''
@@ -1431,6 +1432,9 @@ export class PlannerView extends ItemView implements HoverParent {
     }
     const allGaps = dayGaps(state, day)
     const suggestions = !locked && allGaps.length ? gapSuggestions(state, day) : undefined
+    if (this.gapSelection && (locked || !allGaps.some(gap => this.gapSelection?.key === [day, gap.start, gap.end].join('/')))) {
+      this.gapSelection = undefined
+    }
     const byStart = new Map(records.map(r => [r.source.start, r.source]))
     const byEnd = new Map(records.map(r => [r.source.end, r.source]))
     if (sleep) byEnd.set(sleep.end, sleep)
@@ -1514,9 +1518,9 @@ export class PlannerView extends ItemView implements HoverParent {
   }
 
   private recordSubject(parent: HTMLElement,
-    record: Pick<TimeRecord, 'id' | 'kind' | 'type' | 'activityName' | 'title' | 'comment' | 'folder' | 'note' | 'additionalTasks' | 'links'>) {
+    record: Pick<TimeRecord, 'id' | 'kind' | 'type' | 'additionalTypes' | 'activityName' | 'title' | 'comment' | 'folder' | 'note' | 'additionalTasks' | 'links'>) {
     if (record.kind !== 'focus') {
-      const activity = record.activityName || (record.kind === 'other' && record.type !== 'other' ? typeName(record.type) : '')
+      const activity = record.activityName || (record.kind === 'other' && record.type !== 'other' ? activityNames(record) : '')
       if (record.links?.length) {
         const { caption, body } = this.recordDisclosure(parent, record.id, record.kind, activity, record.title)
         parent.dataset.curveLabel = caption.textContent ?? ''
@@ -1626,25 +1630,58 @@ export class PlannerView extends ItemView implements HoverParent {
     const description = row.createDiv({ cls: 'op-gap-description' })
     description.createSpan({ cls: 'op-record-title', text: t('Unrecorded', '未记录') })
     if (locked) { row.tabIndex = -1; row.dataset.opFocus = 'gap-' + gap.start; return row }
-    const key = day + '/' + gap.start
+    const key = [day, gap.start, gap.end].join('/')
+    if (this.gapSelection?.key === key && (labels.length < 2 || this.gapSelection.types.some(type => !labels.includes(type)))) {
+      this.gapSelection = undefined
+    }
     if (labels.length) {
       const choices = description.createDiv({ cls: 'op-gap-labels' })
-      for (const label of labels) {
-        const name = typeName(label)
-        const button = textButton(choices, name, () => this.runControlAction(button, async restoreFocus => {
-          if (this.pendingGapLabels.has(key)) return
-          this.pendingGapLabels.add(key)
-          row.querySelectorAll('button').forEach(control => { control.disabled = true })
-          const id = crypto.randomUUID()
-          const saved = await this.plugin.act({ type: 'label-gap', id, label, gap: { day, ...gap } })
-          this.pendingGapLabels.delete(key)
+      const selection = this.gapSelection?.key === key ? this.gapSelection.types : undefined
+      const save = (button: HTMLButtonElement, types: string[]) => this.runControlAction(button, async restoreFocus => {
+        if (this.pendingGapLabels.has(key)) return
+        this.pendingGapLabels.add(key)
+        row.querySelectorAll('button').forEach(control => { control.disabled = true })
+        const id = crypto.randomUUID()
+        let saved = false
+        try {
+          saved = await this.plugin.act({ type: 'label-gap', id, labels: [...types], gap: { day, ...gap } })
           if (saved) {
             if (this.editor?.day === day && this.editor.key === 'gap-' + gap.start) this.editor = undefined
             restoreFocus('record-' + id)
-          } else this.render()
-        }))
+          }
+        } finally {
+          this.pendingGapLabels.delete(key)
+          if (!saved) this.render()
+        }
+      })
+      let apply: HTMLButtonElement
+      for (const label of labels) {
+        const name = typeName(label)
+        const button = textButton(choices, name, () => {
+          if (!selection) return save(button, [label])
+          const index = selection.indexOf(label)
+          if (index < 0) selection.push(label)
+          else selection.splice(index, 1)
+          button.setAttribute('aria-pressed', String(index < 0))
+          apply.disabled = !selection.length
+        })
         button.dataset.opFocus = 'label-' + label + '-' + gap.start
-        button.setAttribute('aria-label', t('Label ' + range + ' as ' + name, '将 ' + range + ' 标为' + name))
+        if (selection) button.setAttribute('aria-pressed', String(selection.includes(label)))
+        button.setAttribute('aria-label', selection ? name : t('Label ' + range + ' as ' + name, '将 ' + range + ' 标为' + name))
+      }
+      if (selection) {
+        apply = textButton(choices, t('Apply', '应用'), () => save(apply, selection))
+        apply.disabled = !selection.length
+        apply.dataset.opFocus = 'apply-labels-' + gap.start
+      }
+      if (labels.length > 1) {
+        const toggle = textButton(choices, selection ? t('Cancel', '取消') : t('Select multiple', '多选'), () => {
+          this.gapSelection = selection ? undefined : { key, types: [] }
+          this.render()
+          this.focusControl('label-' + labels[0] + '-' + gap.start)?.focus({ preventScroll: true })
+        })
+        toggle.dataset.opFocus = 'multiple-labels-' + gap.start
+        toggle.setAttribute('aria-label', toggle.textContent + ' · ' + range)
       }
     }
     const actions = row.createDiv({ cls: 'op-gap-row-actions' })

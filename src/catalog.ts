@@ -29,9 +29,13 @@ export function recordIcons(record: Pick<TimeRecord, 'kind' | 'type'>): string[]
   return record.kind === 'other' && record.type ? [...(byId.get(record.type)?.icons ?? []), ...category.icons] : category.icons
 }
 
+export function activityNames(record: Pick<TimeRecord, 'type' | 'additionalTypes'>) {
+  return [record.type, ...(record.additionalTypes ?? [])].map(typeName).join(t(', ', '、'))
+}
+
 /** What a record is called: its own words, else its type, else its kind. */
-export function recordTitle(record: Pick<TimeRecord, 'kind' | 'type' | 'title' | 'activityName'>): string {
+export function recordTitle(record: Pick<TimeRecord, 'kind' | 'type' | 'additionalTypes' | 'title' | 'activityName'>): string {
   if (record.activityName) return record.activityName
   if (record.title) return record.title
-  return typeName(record.type) || CATEGORIES[record.kind].name
+  return activityNames(record) || CATEGORIES[record.kind].name
 }

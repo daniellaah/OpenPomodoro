@@ -2834,7 +2834,7 @@ function loadQuickLabelFixture(state) {
 }
 
 function quickLabelTimeline(page) {
-  const buttons = '.op-gap-labels button'
+  const buttons = '.op-gap-labels [data-op-focus^="label-"]'
   const read = () => page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state)
   const figures = () => page.$$eval('.op-legend, .op-wake-legend', els => els.map(el => el.textContent))
   const labels = () => page.$$eval(buttons, els => els.map(el => el.textContent))
@@ -2898,7 +2898,7 @@ test('gap labels rank local activity, save once through the timeline, and reject
   const firstButton = '[aria-label="Label 08:00–09:00 as Commute"]'
   await focusWindow(page)
   await page.focus(firstButton)
-  for (const next of ['Meal', 'Walk', 'Merge into previous']) {
+  for (const next of ['Meal', 'Walk', 'Select multiple', 'Merge into previous']) {
     await page.keyboard.press('Tab')
     const label = await page.evaluate(() => document.activeElement.getAttribute('aria-label'))
     assert.ok(label.includes(next), label)
@@ -2929,10 +2929,12 @@ test('gap labels rank local activity, save once through the timeline, and reject
   assert.deepEqual(await labels(), ['Commute', 'Wash up', 'Meal'])
   const partial = { kind: 'other', type: 'nap', title: '', taskId: null, start: left.end + 10 * MINUTE, end: left.end + 25 * MINUTE }
   const before = await read()
+  await page.click('[data-op-focus="multiple-labels-' + left.end + '"]')
+  for (const label of ['commute', 'meal']) await page.click('[data-op-focus="label-' + label + '-' + left.end + '"]')
   // Start another ordinary save while this row is still visible. The store serializes both actions.
   await page.evaluate(async record => {
     const save = app.plugins.plugins['open-pomodoro'].run({ type: 'add-record', id: 'partial', record })
-    document.querySelector('.op-gap-labels button').click()
+    document.querySelector('[data-op-focus^="apply-labels-"]').click()
     await save
   }, partial)
   await page.waitForFunction(() => document.querySelector('.notice-container')?.textContent.includes('This gap has changed'))
@@ -3041,13 +3043,174 @@ test('gap label defaults, timer boundaries, long gaps and plan ownership survive
   await page.evaluate(loadQuickLabelFixture, locked)
   await show(owner)
   const last = await timeline.read()
+  const start = locked.records[0].end
+  await page.click('[data-op-focus="multiple-labels-' + start + '"]')
+  for (const label of ['meal', 'commute']) await page.click('[data-op-focus="label-' + label + '-' + start + '"]')
   await page.evaluate(at => {
     window.plannerTestTime = at
-    document.querySelector('.op-gap-labels button').click()
+    document.querySelector('[data-op-focus^="apply-labels-"]').click()
   }, locked.stops[owner])
   await page.waitForFunction(() => document.querySelector('.notice-container')?.textContent.includes('This plan day is locked'))
   await show(owner)
   assert.ok(await page.$('.op-record-gap'))
   assert.deepEqual(await timeline.labels(), [])
   assert.deepEqual((await timeline.read()).records, last.records)
+})
+
+test('multi-activity gap labels rank whole intervals and round-trip through pencil edits and desktop restarts', async t => {
+  const { page: first, vault, restart } = await openTestVault(t)
+  let page = first
+  const today = '2026-11-20', prior = '2026-11-19'
+  const stamp = (day, clock) => Date.parse(day + 'T' + clock + 'Z')
+  const clock = stamp(today, '10:00')
+  await openPlanner(page, vault, 'en', clock)
+  const state = quickLabelFixture(today, '08:45', '09:30')
+  state.records[0].kind = 'focus'
+  const history = (day, time, minutes, type, additionalTypes) => {
+    const start = stamp(day, time)
+    return { id: day + '-' + time, planDay: day, start, end: start + minutes * MINUTE, kind: 'other',
+      type, ...(additionalTypes ? { additionalTypes } : {}), planned: null, title: '', taskId: null }
+  }
+  const routine = { ...history(prior, '07:00', 60, 'wash-up', ['meal', 'commute']), title: 'Morning routine',
+    links: [{ path: 'Morning.md' }] }
+  state.records.push(routine, history(prior, '06:00', 20, 'commute'), history('2026-11-18', '06:00', 20, 'commute'),
+    history('2026-11-18', '07:00', 60, 'meal', ['commute']), history('2026-11-17', '07:00', 60, 'meal'))
+  for (let i = 4; i <= 7; i++) state.records.push(history(shiftDay(today, -i), '18:00', 30, 'walk'))
+  const ranked = ['Meal', 'Commute', 'Wash up']
+  await page.evaluate(loadQuickLabelFixture, state)
+  assert.deepEqual(await quickLabelTimeline(page).labels(), ranked)
+  for (const day of [prior, '2026-11-18']) state.records.push(history(day, '08:05', 10, 'commute'))
+  await page.evaluate(loadQuickLabelFixture, state)
+  assert.deepEqual(await quickLabelTimeline(page).labels(), ranked)
+  const focusFigures = async day => {
+    const snapshot = await quickLabelTimeline(page).read()
+    const { focus, pomodoros } = totals(recordsOn(snapshot, day))
+    const displayed = await page.$$eval('.op-legend, .op-wake-legend', els => els.map(el => el.textContent))
+    return { focus, pomodoros, displayed }
+  }
+  const before = await quickLabelTimeline(page).read()
+  const stats = await focusFigures(today)
+  assert.equal(stats.pomodoros, 2)
+  const gap = stamp(today, '08:45')
+  const key = name => '[data-op-focus="' + name + '"]'
+  const apply = key('apply-labels-' + gap)
+  await page.click(key('multiple-labels-' + gap))
+  assert.ok(await page.$(apply + ':disabled'))
+  for (const type of ['meal', 'wash-up', 'meal', 'commute', 'meal']) {
+    await page.click(key('label-' + type + '-' + gap))
+  }
+  assert.equal(await page.$('.op-record-form'), null)
+  if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
+    const row = await page.$('.op-record-gap')
+    await row.screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'multiple-gap-labels.png') })
+  }
+  await page.$eval(apply, button => { button.click(); button.click() })
+  await page.waitForSelector('.op-record-gap', { hidden: true })
+  const after = await quickLabelTimeline(page).read()
+  const added = after.records.at(-1)
+  assert.deepEqual(after.records.slice(0, -1), before.records)
+  assert.deepEqual(added, { id: added.id, kind: 'other', type: 'wash-up', additionalTypes: ['commute', 'meal'],
+    title: '', note: null, taskId: null, planned: null, planDay: today, start: gap, end: stamp(today, '09:30') })
+  assert.deepEqual(await focusFigures(today), stats)
+
+  const row = async (id, range, duration, activities) => {
+    const text = await page.$eval(key('timeline-record-' + id), el =>
+      ['.op-record-time', '.op-record-length', '.op-activity-name'].map(selector => el.querySelector(selector)?.textContent ?? ''))
+    assert.deepEqual(text, [range, duration, activities])
+  }
+  await row(added.id, '08:45–09:30', '45m', 'Wash up, Commute, Meal')
+  const meal = history(prior, '12:00', 30, 'meal')
+  const afternoon = history(prior, '14:00', 60, 'meal', ['walk'])
+  const priorFocus = { ...history(prior, '10:00', 25, null), kind: 'focus', title: 'Reading' }
+  after.records.push(meal, afternoon, priorFocus)
+  after.goalHoursByDay[prior] = 2
+  await page.evaluate(loadQuickLabelFixture, after)
+  const showPrior = () => page.evaluate(date => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(date), prior)
+  await showPrior()
+  const priorStats = await focusFigures(prior)
+  assert.equal(priorStats.pomodoros, 1)
+  const edit = async id => {
+    await page.click(key('record-' + id))
+    await waitForEditor(page)
+  }
+  const form = '.op-record-form'
+  const add = form + ' select[aria-label="Add activity"]'
+  const single = form + ' select[aria-label="Activity type"]'
+  const remove = name => page.click(form + ' button[aria-label="Remove ' + name + '"]')
+  const activities = () => page.$$eval(form + ' .op-record-activities button', els => els.map(el => el.getAttribute('aria-label')))
+  const save = async () => {
+    await page.click(form + ' .mod-cta')
+    await page.waitForSelector(form, { hidden: true })
+    assert.deepEqual(await focusFigures(prior), priorStats)
+  }
+  const relaunch = async () => {
+    page = await restart()
+    await page.waitForSelector('#startup-snapshot', { hidden: true })
+    await openPlanner(page, vault, 'en', clock)
+    await showPrior()
+  }
+  const checkRoutine = async () => {
+    await row(routine.id, '07:00–08:00', '1h', 'Wash up, Commute, Walk')
+    const persisted = (await quickLabelTimeline(page).read()).records.find(record => record.id === routine.id)
+    assert.deepEqual(persisted.links, routine.links)
+  }
+  await edit(routine.id)
+  assert.deepEqual(await activities(), ['Remove Wash up', 'Remove Meal', 'Remove Commute'])
+  const options = await page.$eval(add, el => [...el.options].map(option => option.value))
+  assert.ok(options.includes('walk'))
+  for (const id of ['other', 'sleep', 'wash-up', 'meal', 'commute']) assert.ok(!options.includes(id))
+  await page.select(add, 'walk')
+  await remove('Meal')
+  if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
+    const editor = await page.$(form)
+    await editor.screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'multiple-activity-editor.png') })
+  }
+  await save()
+  await checkRoutine()
+  await page.evaluate(() => app.workspace.detachLeavesOfType('open-pomodoro-plan'))
+  await page.waitForSelector('.op-view', { hidden: true })
+  await page.evaluate(() => app.plugins.plugins['open-pomodoro'].open())
+  await showPrior()
+  await checkRoutine()
+  await relaunch()
+  await checkRoutine()
+  await edit(routine.id)
+  assert.deepEqual(await activities(), ['Remove Wash up', 'Remove Commute', 'Remove Walk'])
+  assert.deepEqual(await page.$$eval(form + ' input[type="datetime-local"]', els => els.map(el => el.value)),
+    [prior + 'T07:00', prior + 'T08:00'])
+  assert.equal(await page.$eval(form + ' textarea', el => el.value), routine.title)
+  await remove('Walk')
+  await remove('Wash up')
+  await save()
+  await row(routine.id, '07:00–08:00', '1h', 'Commute')
+
+  await edit(afternoon.id)
+  await remove('Meal')
+  await remove('Walk')
+  await page.waitForSelector(single, { visible: true })
+  assert.equal(await page.$eval(single, el => el.value), 'other')
+  await save()
+  await row(afternoon.id, '14:00–15:00', '1h', '')
+
+  await row(meal.id, '12:00–12:30', '30m', 'Meal')
+  await edit(meal.id)
+  assert.equal(await page.$(add), null)
+  assert.equal(await page.$eval(single, el => el.value), 'meal')
+  await page.select(single, 'walk')
+  await save()
+  await relaunch()
+  await row(routine.id, '07:00–08:00', '1h', 'Commute')
+  await row(afternoon.id, '14:00–15:00', '1h', '')
+  await row(meal.id, '12:00–12:30', '30m', 'Walk')
+  const records = (await quickLabelTimeline(page).read()).records
+  for (const [id, type] of [[routine.id, 'commute'], [afternoon.id, 'other'], [meal.id, 'walk']]) {
+    const record = records.find(record => record.id === id)
+    assert.equal(record.type, type)
+    assert.equal(Object.hasOwn(record, 'additionalTypes'), false)
+  }
+  assert.deepEqual(await focusFigures(prior), priorStats)
+  await edit(routine.id)
+  assert.equal(await page.$(add), null)
+  assert.equal(await page.$eval(single, el => el.value), 'commute')
+  assert.equal(await page.$eval(form + ' textarea', el => el.value), routine.title)
 })

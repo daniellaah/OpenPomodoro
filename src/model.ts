@@ -87,6 +87,8 @@ export type TimeRecord = {
   kind: RecordKind
   /** What was done, from RECORD_TYPES; null when the words or the task say it. */
   type: string | null
+  /** Other-time activities following the first one in type, in selection order. */
+  additionalTypes?: string[]
   /** Named, folderless focus category. Older Other-time records can also have a display name. */
   activityName?: string
   title: string
@@ -127,7 +129,7 @@ export type Plan = {
 }
 
 export type TaskInput = Pick<Task, 'title' | 'note' | 'day' | 'estimate'>
-export type RecordInput = Pick<TimeRecord, 'kind' | 'type' | 'activityName' | 'title' | 'taskId' | 'start' | 'end' | 'folder' | 'note' | 'comment' | 'additionalTasks' | 'links'> & {
+export type RecordInput = Pick<TimeRecord, 'kind' | 'type' | 'additionalTypes' | 'activityName' | 'title' | 'taskId' | 'start' | 'end' | 'folder' | 'note' | 'comment' | 'additionalTasks' | 'links'> & {
   /** An explicit choice in the record editor. Range-only edits carry the stored note instead. */
   taskFile?: string | null
 }
@@ -157,7 +159,7 @@ export type Action =
   | { type: 'set-break'; minutes: number }
   /** `record` is apart from the action: a record has a `type` of its own. */
   | { type: 'add-record' | 'edit-record'; id: string; expected?: TimeRecord; record: RecordInput; gap?: SelectedGap }
-  | { type: 'label-gap'; id: string; label: string; gap: SelectedGap }
+  | { type: 'label-gap'; id: string; labels: readonly string[]; gap: SelectedGap }
   | { type: 'add-sleep'; id: string; day: string; start: number; end: number }
   | { type: 'delete-record'; id: string; expected?: TimeRecord }
   | { type: 'settings'; value: Partial<Settings> }
@@ -380,8 +382,16 @@ function isRecordLink(value: unknown): value is RecordLink {
   return 'url' in value ? !('path' in value) && typeof value.url === 'string' && !!webAddress(value.url) : isText(value.path)
 }
 
+// Stored types may outlive their catalog entry. Only newly chosen types need to be offered.
+function validAdditionalTypes(kind: unknown, first: unknown, rest: unknown): rest is string[] {
+  const activity = (id: unknown) => typeof id === 'string' && isType(id) && id !== 'other' && id !== 'sleep'
+  return kind === 'other' && activity(first) && Array.isArray(rest) && rest.length > 0
+    && rest.every(activity) && new Set([first, ...rest]).size === rest.length + 1
+}
+
 function isRecord(value: unknown): value is TimeRecord {
   return isObject(value) && isText(value.id) && (value.planDay === undefined || isDay(value.planDay)) && isKind(value.kind) && isType(value.type) && typeof value.title === 'string'
+    && (value.additionalTypes === undefined || validAdditionalTypes(value.kind, value.type, value.additionalTypes))
     && (value.activityName === undefined || (isText(value.activityName) && value.activityName.length <= NOTES_LIMIT))
     && (value.note == null || isText(value.note)) && (value.taskId === null || isText(value.taskId)) && isTime(value.start) && isTime(value.end) && value.end > value.start
     && (value.folder == null || isText(value.folder)) && (value.comment === undefined || typeof value.comment === 'string')
@@ -907,6 +917,14 @@ export function focusRecordDay(state: Plan, start: number, known?: TimeRecord): 
 function recordInput(state: Plan, id: string, value: RecordInput, now: number, gap?: SelectedGap): RecordInput & Pick<TimeRecord, 'note'> {
   if (!isKind(value.kind) || !isType(value.type)) throw new Error('Choose what kind of time this was.')
   const known = state.records.find(record => record.id === id)
+  const additionalTypes = value.kind === 'other' ? value.additionalTypes : undefined
+  if (additionalTypes) {
+    const existing = known?.kind === 'other' ? [known.type, ...(known.additionalTypes ?? [])] : []
+    if (!validAdditionalTypes(value.kind, value.type, additionalTypes)
+      || ![value.type, ...additionalTypes].every(id => isGapLabel(id) || existing.includes(id))) {
+      throw new Error('Choose what kind of time this was.')
+    }
+  }
   const { start, end } = recordRange(state, value, known, now, gap)
   const taskId = value.kind === 'focus' ? value.taskId : null
   const focus = value.kind === 'focus'
@@ -936,6 +954,7 @@ function recordInput(state: Plan, id: string, value: RecordInput, now: number, g
   if (links && !links.every(isRecordLink)) throw new Error('Choose a vault item or a web address.')
   const focusType = prior?.type ?? (oldFocus?.type === 'pomodoro' ? 'pomodoro' : null)
   return { note, ...(activityName ? { activityName } : {}), ...(links?.length ? { links } : {}), ...(folder !== undefined ? { folder } : {}), ...(focus && comment !== undefined ? { comment } : {}),
+    ...(additionalTypes ? { additionalTypes } : {}),
     ...(additionalTasks?.length ? { additionalTasks } : {}),
     kind: value.kind, type: focus ? focusType : value.kind === 'break' ? null : value.type, title, taskId, start, end }
 }
@@ -1133,9 +1152,10 @@ function applyAction(state: Plan, action: Action, now: number): Plan {
     case 'label-gap':
     case 'add-record': {
       if (state.records.some(record => record.id === action.id) || timer?.id === action.id) throw new Error('This record was already added.')
-      if (action.type === 'label-gap' && !isGapLabel(action.label)) throw new Error('Choose what kind of time this was.')
+      if (action.type === 'label-gap' && (!action.labels.length || !action.labels.every(isGapLabel))) throw new Error('Choose what kind of time this was.')
       const record: RecordInput = action.type === 'label-gap' ? {
-        kind: 'other', type: action.label, title: '', taskId: null, start: action.gap.start, end: action.gap.end,
+        kind: 'other', type: action.labels[0], ...(action.labels.length > 1 ? { additionalTypes: action.labels.slice(1) } : {}),
+        title: '', taskId: null, start: action.gap.start, end: action.gap.end,
       } : action.record
       const input = recordInput(state, action.id, record, now, action.gap)
       const day = action.type === 'label-gap' ? action.gap.day : recordDay(state, input)
@@ -1156,6 +1176,7 @@ function applyAction(state: Plan, action: Action, now: number): Plan {
       const next = { ...known, ...input, planDay }
       if (!input.activityName) delete next.activityName
       if (!input.links) delete next.links
+      if (!input.additionalTypes) delete next.additionalTypes
       if (!input.additionalTasks) delete next.additionalTasks
       if (next.kind !== 'focus') { delete next.folder; delete next.comment }
       return { ...state, records: state.records.map(record => record === known ? next : record) }

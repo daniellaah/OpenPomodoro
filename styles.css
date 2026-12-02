@@ -716,6 +716,7 @@
 .op-gap-description, .op-gap-labels, .op-gap-defaults { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .op-gap-description { justify-content: space-between; gap: 4px 10px; }
 .op-view .op-gap-labels button { min-height: 24px; height: auto; padding: 2px 7px; font-size: var(--font-ui-smaller); }
+.op-view .op-gap-labels button[aria-pressed="true"] { background: var(--interactive-accent); color: var(--text-on-accent); }
 .op-gap-row-actions { display: flex; align-items: center; gap: 3px; }
 .op-gap-row-actions button:disabled { opacity: .35; }
 .op-later-list li { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--op-border); }
@@ -1003,7 +1004,7 @@
 .op-task-entry input { width: 100%; }
 .op-task-entry > input:only-child { grid-column: 1 / -1; }
 .op-task-body > input[type="text"] { width: 100%; min-width: 0; }
-.op-record-links { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.op-record-activities, .op-record-links { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .op-record-link-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding-inline-start: 7px; background: var(--background-secondary); border-radius: 5px; }
 .op-record-link-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .op-view .op-record-link-chip button.clickable-icon { min-height: 24px; height: 24px; width: 24px; }
