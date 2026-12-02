@@ -28,10 +28,6 @@ jobs:
       - run: npm ci
       - run: npm run test:unit
       - run: npm run build
-      - name: Test Orca dispatch
-        run: |
-          python3 -B -m unittest discover -s .orca
-          node --test tests/layout/instance-gate.test.mjs
       - name: Check Obsidian community compatibility
         uses: obsidianmd/obsidian-workflows@8167caed39664214d82c86fdfa32e06d8d55f61d
         with:

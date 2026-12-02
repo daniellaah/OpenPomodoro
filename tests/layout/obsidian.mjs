@@ -4,28 +4,6 @@ import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import puppeteer from 'puppeteer-core'
 
-import { spawn } from 'node:child_process'
-import { once } from 'node:events'
-
-let instanceNumber = 0
-
-async function checkAdmission(instance) {
-  const gate = spawn(process.env.ORCA_PYTHON, [
-    '-B', process.env.ORCA_DESKTOP_GATE, process.env.ORCA_DESKTOP_ISSUE, String(instance),
-  ], { stdio: 'inherit' })
-  const [status] = await once(gate, 'exit')
-  if (status !== 0) throw new Error(`Desktop admission failed for instance ${instance}`)
-}
-
-export async function launchTestInstance(launch, check = process.env.ORCA_DESKTOP_GATE && checkAdmission) {
-  if (!check) return launch()
-  const instance = ++instanceNumber
-  await check(instance)
-  const browser = await launch()
-  console.log(`desktop instance ${instance}: launched`)
-  return browser
-}
-
 export async function openTestVault(t) {
   const defaults = {
     darwin: '/Applications/Obsidian.app/Contents/MacOS/Obsidian',
@@ -64,12 +42,12 @@ export async function openTestVault(t) {
   }
 
   async function launch() {
-    browser = await launchTestInstance(() => puppeteer.launch({
+    browser = await puppeteer.launch({
       executablePath, headless: false, pipe: true, ignoreDefaultArgs: true,
       args: ['--user-data-dir=' + profile, '--lang=en-US', '--disable-backgrounding-occluded-windows',
         '--disable-renderer-backgrounding', '--disable-background-timer-throttling'],
       defaultViewport: null, protocolTimeout: 15000,
-    }))
+    })
     const target = await browser.waitForTarget(target => target.type() === 'page' && target.url().startsWith('app://obsidian.md/'))
     const page = await target.page()
     await page.waitForFunction(() => window.app?.workspace?.layoutReady)

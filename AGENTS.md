@@ -1,37 +1,9 @@
-# OpenPomodoro 项目规则
+# OpenPomodoro development
 
-## 从群聊到合并
+Use Node.js 22.18 or later and install dependencies with `npm ci`. Run `npm run test:unit` and `npm run build`. For changes to desktop behavior, run `npm test` from a graphical session with Obsidian Desktop installed. The suite uses disposable vaults. Exercise the timer, planner and existing history when verifying upgrades.
 
-1. **项目经理**接收维护者在 Orca 群里的想法并跟踪到合并。产品行为有歧义时请**产品经理**写明用户场景、范围和可验证的验收条件；涉及产品取舍时问维护者。
-2. **开发**先查重，再建立或补充原 issue，把待审范围和验收条件写入标题、正文。**审查 bot**独立核对 issue，在同一 issue 用新评论记录结论、依据和验收项。格式见[派工说明](.orca/README.md#工单审核与入队)。
-3. **项目经理**核对当前版本的审核通过记录后，使用本机维护者账号添加 `agent-ready`。标签授权在独立工作区实现、测试、推送任务分支和开 PR，包括同一范围内的返工。范围或验收条件改变时，移除标签、更新 issue、重新审核并打标。四个角色共用 GitHub 账号，交接时在群里关联 issue、审核评论与负责人。
-4. **开发和 PR 审查**由同名 Orca bot 在项目群接单。Orca 原生计划先调用本机检查，bot 开工前再领取同一项授权。洛杉矶时间 00:00（含）到 07:00（不含），Mac 已唤醒且连续 15 分钟无键鼠输入时可启动。维护者在明确的工单说「现在跑」时，项目经理为该单登记 60 分钟启动许可。许可只改变启动时间；窗口结束或恢复用机后，已启动的任务继续运行。
-5. **开发 bot** 用自己的 Orca 会话在专用工作区执行，从工单审核通过的目标分支开始（默认 `origin/main`），在 `orca/issue-<编号>` 分支实现并测试，返工复用同一分支与 PR。PR 写明 `Closes #编号`、用户可见变化和升级影响。**审查 bot** 在自己的会话按 PR 最新提交独立给出 PASS、REWORK 或 BLOCKED，附核对依据；实现问题交开发，需求歧义交产品经理。
-6. **项目经理**只合并本群接手的 PR。合并前在 PR 汇集同一最新 head SHA 的三项证据：独立审查 PASS、本机通过该版本工单及实际改动所需的验证（见下文）、GitHub CI 的 `Unit tests and build` 成功。有新提交就重新验证；等待 CI 时跟进，阻塞时在群里说明。按已核验 SHA 匹配合并到工单审核通过的目标分支，复查 PR 和关联 issue 的状态并回群报告。打版本标签、发布和部署到日用 Vault 须由维护者另行授权。
+The required CI check is `Unit tests and build`. See the [development and regression commands](README.md#regression-tests) and [contribution guide](CONTRIBUTING.md).
 
-新工单可在独立审核前写入单独一行 `Verification: scoped`，并明确本次验收场景。执行器按整个 PR 的实际改动选择本机检查。仅改协作文件时检查完整差异并运行派工回归；纯逻辑或局部界面只在仓库明确列出对应检查时分组运行。未知改动、发布候选和要求完整验证的工单走全套。已有工单沿用已审核的验收，发布候选或明确要求全套时不要添加此行。独立审查核对实际 diff、已执行命令和当前提交的验证记录，仍需覆盖工单单独列出的场景。只有提交、工单范围、测试计划及基线一致才能复用凭据。受 Orca 调度的桌面套件在每次通过 `puppeteer.launch` 启动新 Obsidian 测试实例前复查空闲或本单许可，并按实例记录获准和启动的顺序。已开始的用例可以继续，包括同一进程内的弹窗。
+Work on a short-lived branch based on the intended PR target (normally `main`). Link the relevant issue and describe observable acceptance criteria. For a bug fix, add a regression case when practical.
 
-## 本地开发与部署
-
-- 普通交互式开发按当次指令提交或推送。仅要求本地提交时，完成提交即止；已验证的提交原样推送时可复用测试结果。
-- 修改插件后运行 `npm run build`，或运行已经包含构建的 `npm test`。需要在 Obsidian 验收时，可明确指定一个专用测试 Vault。独立 agent 工作区默认只构建和测试。
-- 群内每次合并后按[合并后的交付](docs/agent-workflow.md#合并后的交付)执行。项目经理在原群交开发运行已安装的交付命令，并跟进到群内回报。纯文档、协作规则或 CI 工作流变更到主工作区同步为止。部署或重载由开发按该节的授权、启动窗口和重试规则执行。
-
-## 四个角色如何交接
-
-**项目经理**先查原始反馈、已有决定和产品行为。预期明确的小修直接交开发建单并送独立审核。遇到查证后仍有多种合理答案、且会改变用户体验的取舍，先推进可以独立完成的部分，再一次性向维护者说明具体场景、推荐选项、理由以及另一个选项会带来什么变化。得到答复后让开发把决定写回原 issue 的验收条件，再按当前范围送审。
-
-**产品经理**把需求写成用户能观察到的例子。区分需要维护者决定的产品行为和团队可以验证的实现细节，给出兼容已有行为的默认建议。涉及多个合理设计且独立意见有助于取舍时，项目经理和产品经理各自根据维护者原话、已有约束和相同例子提出方案，形成意见前只共享这些背景。项目经理对照实际产品，向维护者归纳有实质差别的选项。
-
-**开发**修复已确认的缺陷时，在同一 PR 里优先用具体用例重现问题，验证修复前失败、修复后通过。已有测试能捕获该缺陷时复用它。无法稳定自动验证时，记录原因、可重复的人工步骤、预期和实测结果。纯文档或措辞调整可直接列出核对依据。
-
-**审查**对 PR 的最新提交分别记录阻塞问题和可选建议。能指出具体触发条件、用户影响和证据的正确性问题、数据损坏、授权越界或已约定验收项失败，判为 `REWORK`；注明如何重现或引用失败用例。仅有命名、风格或可选重构建议时可给 `PASS`。两个合理产品定义会导致不同结果且无法据现有证据裁定时，交项目经理协调产品经理。若该取舍妨碍验证，先在群里说明等待什么，待项目经理确认验收口径后再给结论；范围改变时须按新的 issue 内容重新审核和打标。复审先核实上轮问题，再检查修改引入的回归及新发现的实质缺陷。沿用项目的返工上限和同一提交的三项合并条件。
-
-<!-- obsidian-plugin-workflow -->
-Read and follow [the project group's workflow](docs/agent-workflow.md) before acting on assigned issues.
-Repository: `daniellaah/OpenPomodoro`. Plugin: `open-pomodoro`. Use Node 22.
-Local verification: `npm test`.
-Required PR checks: Unit tests and build.
-Upgrade acceptance: Exercise timer, planner and saved history in a disposable desktop vault with graphical layout tests.
-Dispatch and recovery: [.orca/README.md](.orca/README.md).
-<!-- /obsidian-plugin-workflow -->
+Before merging, obtain independent review and passing checks for the latest PR head. Record the tested commit, commands, results and any manual acceptance steps. Recheck after new commits. Describe the upgrade impact on existing vaults.
