@@ -1,4 +1,5 @@
 import { type App, Setting } from 'obsidian'
+import { isGapLabel } from './activity-types.ts'
 import { TaskPathPicker } from './task-path-picker.ts'
 import { t } from './locale.ts'
 import { NOTES_LIMIT, webAddress, specificTask, dailyPlan, recordDay, type Plan, type RecordInput, type RecordLink, type RecordKind, type RecordTask, type Task, type TimeRecord } from './model.ts'
@@ -33,7 +34,9 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
     primary.note = choice?.note ?? null
     if (!previous) primary.comment = undefined
   }
-  let otherType = record?.kind === 'other' ? record.type : 'other'
+  let otherType = record?.kind === 'other' && !record.additionalTypes ? record.type : 'other'
+  const activities = record?.kind === 'other' && record.type && record.additionalTypes
+    ? [record.type, ...record.additionalTypes] : []
   const label = (path: string) => path.split('/').at(-1)?.replace(/\.md$/i, '') || path
   const typeRow = new Setting(parent).setName(t('Type', '类型'))
   const header = typeRow.controlEl
@@ -79,6 +82,40 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   const task = new Setting(parent).setName(t('Task', '任务'))
   task.settingEl.addClass('op-record-task-field')
   const announce = () => parent.dispatchEvent(new Event('change', { bubbles: true }))
+  const multiple = activities.length ? header.createDiv({ cls: 'op-record-activities' }) : undefined
+  function renderActivities() {
+    if (!multiple) return
+    multiple.empty()
+    multiple.hidden = kind !== 'other' || !activities.length
+    if (multiple.hidden) return
+    for (const [index, id] of activities.entries()) {
+      const chip = multiple.createSpan({ cls: 'op-record-link-chip' })
+      chip.createSpan({ text: typeName(id) })
+      const remove = textButton(chip, '', () => {
+        activities.splice(index, 1)
+        if (!activities.length) otherType = types.value = 'other'
+        refresh()
+        announce()
+        const next = multiple.querySelectorAll('button')[index] ?? multiple.querySelector('select') ?? types
+        next.focus()
+      }, 'clickable-icon')
+      remove.setAttribute('aria-label', t('Remove ', '移除') + typeName(id))
+      drawIcon(remove, UI_ICONS.close)
+    }
+    const add = multiple.createEl('select', { attr: { 'aria-label': t('Add activity', '添加活动') } })
+    add.createEl('option', { value: '', text: t('Add activity', '添加活动') })
+    for (const entry of RECORD_TYPES) {
+      if (isGapLabel(entry.id) && !activities.includes(entry.id)) add.createEl('option', { value: entry.id, text: entry.name })
+    }
+    add.disabled = add.options.length < 2
+    add.onchange = () => {
+      if (!add.value) return
+      activities.push(add.value)
+      refresh()
+      announce()
+      multiple.querySelector('select')?.focus()
+    }
+  }
   const moduleError = header.createDiv({ cls: 'op-field-message', attr: { role: 'alert', id: crypto.randomUUID() } })
   const pickFolder = textButton(activity, '', () => {
     openModuleMenu(pickFolder, planDay(), selected?.id, planned => {
@@ -174,7 +211,8 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
     task.setName(additionalTasks.length ? t('Tasks', '任务') : t('Task note', '任务备注'))
     notes.settingEl.hidden = kind === 'focus'
     activity.dataset.kind = kind
-    activity.hidden = kind === 'break'
+    activity.hidden = kind === 'break' || (kind === 'other' && activities.length > 0)
+    renderActivities()
     task.settingEl.hidden = kind !== 'focus' || !selected
     types.hidden = kind !== 'other'
     pickFolder.hidden = kind !== 'focus'
@@ -208,7 +246,11 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
     },
     value(): Subject | undefined {
       const comment = memo.value.trim()
-      if (kind !== 'focus') return { kind, links, type: kind === 'break' ? null : otherType ?? (comment ? null : 'other'), title: comment, taskId: null }
+      if (kind !== 'focus') {
+        const type = activities[0] ?? otherType ?? (comment ? null : 'other')
+        return { kind, links, type: kind === 'break' ? null : type, title: comment, taskId: null,
+          ...(kind === 'other' && activities.length > 1 ? { additionalTypes: activities.slice(1) } : {}) }
+      }
       const taskId = selected?.id
       const keepOriginal = previous && previous.taskId === taskId && recordDay(currentState(), previous) === planDay()
       if (!keepOriginal && !dailyPlan(currentState(), planDay()).some(row => row.id === taskId)) {

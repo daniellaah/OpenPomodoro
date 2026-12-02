@@ -33,10 +33,13 @@ export function gapSuggestions(state: Plan, day: string) {
   const earliest = shiftDay(day, -14)
   const zone = state.settings.timeZone
   const history = state.records.flatMap(record => {
-    if (record.kind !== 'other' || !isGapLabel(record.type) || record.end <= record.start) return []
+    if (record.kind !== 'other' || record.end <= record.start) return []
     const owner = recordDay(state, record)
     if (owner < earliest || owner > day) return []
-    return [{ type: record.type, day: owner, start: record.start, ranges: clockRanges(record, zone) }]
+    const types = [record.type, ...(record.additionalTypes ?? [])].filter(isGapLabel)
+    if (!types.length) return []
+    const ranges = clockRanges(record, zone)
+    return types.map(type => ({ type, day: owner, start: record.start, ranges }))
   })
   return (gap: Range) => {
     if (gap.end - gap.start > MAX_RECORD_MS) return []
