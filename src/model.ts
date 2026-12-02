@@ -17,6 +17,7 @@ export const FOCUS_OPTIONS = [25, 30, 35, 40, 45, 50, 55, 60]
 export const BREAK_OPTIONS = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60]
 export const TITLE_LIMIT = 160
 export const NOTES_LIMIT = 500
+export const LATER_TEXT_LIMIT = 300
 
 export type Settings = {
   gapLabelDefaults?: string[]
@@ -138,6 +139,7 @@ export type Action =
   | { type: 'save-plan'; day: string; basis: string; rows: Task[]; asDefault?: boolean; historical?: boolean }
   | { type: 'save-default-plan'; day: string; basis: string; rows: Task[] }
   | { type: 'park'; id: string; text: string }
+  | { type: 'edit-park'; id: string; expected: string; text: string }
   | { type: 'park-state'; id: string; expected: LaterNote['state']; value: LaterNote['state'] }
   | ({ type: 'add-task'; id: string; folder?: string | null } & TaskInput)
   | ({ type: 'edit-task'; id: string } & TaskInput)
@@ -1007,8 +1009,17 @@ function applyAction(state: Plan, action: Action, now: number): Plan {
     }
     case 'park': {
       const text = action.text.trim()
-      if (!text || text.length > 300 || state.later.some(note => note.id === action.id)) throw new Error('Enter a thought of 1–300 characters.')
+      if (!text || text.length > LATER_TEXT_LIMIT || state.later.some(note => note.id === action.id)) throw new Error('Enter a thought of 1–300 characters.')
       return { ...state, later: [...state.later, { id: action.id, text, state: 'open' }] }
+    }
+    case 'edit-park': {
+      const current = state.later.find(note => note.id === action.id)
+      if (!current || current.state !== 'open' || current.text !== action.expected) throw new Error('This note has changed.')
+      if (action.text === current.text) return state
+      const text = action.text.trim()
+      if (!text) throw new Error('Enter a thought.')
+      if (current.text.length <= LATER_TEXT_LIMIT && text.length > LATER_TEXT_LIMIT) throw new Error('Enter a thought of 1–300 characters.')
+      return { ...state, later: state.later.map(note => note === current ? { ...note, text } : note) }
     }
     case 'park-state': {
       if (!state.later.some(note => note.id === action.id && note.state === action.expected)) throw new Error('This note has changed.')

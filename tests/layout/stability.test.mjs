@@ -723,6 +723,126 @@ test('timeline edits and Later deletions keep the scrolled pane in place', async
   assert.equal(await active(), 'later-dropped-40')
 })
 
+test('open Later notes can be edited in place after an upgrade', async t => {
+  const { page, vault } = await openTestVault(t)
+  const pluginDir = join(vault, '.obsidian', 'plugins', 'open-pomodoro')
+  const state = fixture('ready')
+  const long = [
+    'Plan the book club discussion for Saturday. Bring the paperback, the notes from last month,',
+    'and a few questions about the ending. Ask the group which chapter they want to revisit,',
+    'leave time for everyone to recommend a book, and write down the title we choose',
+    'so the library can set aside enough copies for our next meeting.',
+  ].join(' ')
+  assert.ok(long.length > 300)
+  state.later = [
+    { id: 'first', text: 'Buy mlik', state: 'open' },
+    { id: 'neighbor', text: 'Call dentist', state: 'open' },
+    { id: 'archived', text: 'Finished chapter 2', state: 'done' },
+    { id: 'long', text: long, state: 'open' },
+  ]
+  const toggle = '.op-later-toggle'
+  const input = '.op-later-editor textarea'
+  const key = id => '[data-op-focus="' + id + '"]'
+  const rows = () => page.$$eval('.op-later-list li > span:first-child', spans => spans.map(span => span.textContent))
+  const stored = async () => JSON.parse(await readFile(join(pluginDir, 'data.json'), 'utf8'))
+  const checkRows = async expected => {
+    assert.deepEqual(await rows(), expected.filter(row => row.state === 'open').map(row => row.text))
+    assert.deepEqual((await stored()).later, expected)
+  }
+  const edit = async (id, from, to) => {
+    await page.click(key('later-edit-' + id))
+    assert.equal(await page.$eval(input, el => el.value), from)
+    await page.keyboard.type(to)
+  }
+
+  // The upgrade run launches the previous build via OPENPOMODORO_ASSET_DIR.
+  await openPlanner(page, vault, 'en', now)
+  await page.evaluate(measure, state)
+  await page.evaluate(async state => {
+    const plugin = app.plugins.plugins['open-pomodoro']
+    await plugin.saveData(state)
+    await plugin.run({ type: 'start-break', id: 'existing-break' })
+  }, state)
+  await page.click(toggle)
+  await checkRows(state.later)
+  const before = await stored()
+  await page.evaluate(() => app.plugins.disablePlugin('open-pomodoro'))
+  for (const file of ['main.js', 'styles.css', 'manifest.json']) await copyFile(join('dist', file), join(pluginDir, file))
+  await openPlanner(page, vault, 'en', now)
+  await page.click(toggle)
+  await checkRows(state.later)
+  await edit('first', 'Buy mlik', 'Buy milk')
+  if (process.env.OPENPOMODORO_LATER_SCREENSHOT) {
+    await (await page.$('.op-later')).screenshot({ path: process.env.OPENPOMODORO_LATER_SCREENSHOT })
+  }
+  await page.click(key('later-save-first'))
+  await page.waitForSelector(input, { hidden: true })
+  const expected = state.later.map(row => row.id === 'first' ? { ...row, text: 'Buy milk' } : row)
+  await checkRows(expected)
+  await edit('first', 'Buy milk', 'Buy oat milk')
+  await page.click('.op-later-editor ::-p-aria(Cancel)')
+  await checkRows(expected)
+
+  await edit('first', 'Buy milk', 'Unsaved draft')
+  const ime = await page.createCDPSession()
+  await ime.send('Input.imeSetComposition', { text: '字', selectionStart: 1, selectionEnd: 1 })
+  await page.$eval(input, el => el.addEventListener('keydown', event => {
+    el.dataset.composingEscape = String(event.key === 'Escape' && event.isTrusted && event.isComposing)
+  }, { once: true }))
+  await page.keyboard.press('Escape')
+  assert.equal(await page.$eval(toggle, el => el.getAttribute('aria-expanded')), 'true')
+  assert.equal(await page.$eval(input, el => el.dataset.composingEscape), 'true')
+  // End any remaining preedit, then check the text typed before composition began.
+  await ime.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 })
+  assert.equal(await page.$eval(input, el => el.value), 'Unsaved draft')
+  await page.keyboard.press('Escape')
+  assert.equal(await page.$(input), null)
+  await checkRows(expected)
+  await ime.detach()
+  await page.evaluate(() => app.workspace.detachLeavesOfType('open-pomodoro-plan'))
+  await page.waitForSelector('.op-view', { hidden: true })
+  await page.evaluate(() => app.plugins.plugins['open-pomodoro'].open())
+  await page.click(toggle)
+  await checkRows(expected)
+  await openPlanner(page, vault, 'en', now)
+  await page.click(toggle)
+  await checkRows(expected)
+
+  await page.click(key('later-edit-long'))
+  assert.equal(await page.$eval(input, el => el.value), long)
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.type(' Revised.')
+  await page.click(key('later-save-long'))
+  await page.waitForSelector(input, { hidden: true })
+  expected[3] = { ...expected[3], text: long + ' Revised.' }
+  await checkRows(expected)
+
+  await edit('first', 'Buy milk', 'Stale draft')
+  await page.evaluate(() => app.plugins.plugins['open-pomodoro'].run({
+    type: 'edit-park', id: 'first', expected: 'Buy milk', text: 'Newer wording',
+  }))
+  await page.click(key('later-save-first'))
+  await page.waitForFunction(() => [...document.querySelectorAll('.notice')].some(el => el.textContent.includes('This note has changed.')))
+  await page.focus(input)
+  await page.keyboard.press('Escape')
+  expected[0] = { ...expected[0], text: 'Newer wording' }
+  await checkRows(expected)
+
+  await edit('first', 'Newer wording', 'Another stale draft')
+  // Queue a close immediately before the editor's save to exercise the race at dispatch.
+  await page.evaluate(async () => {
+    const plugin = app.plugins.plugins['open-pomodoro']
+    const closed = plugin.run({ type: 'park-state', id: 'first', expected: 'open', value: 'done' })
+    document.querySelector('[data-op-focus="later-save-first"]').click()
+    await closed
+    await plugin.store.dispatch()
+  })
+  expected[0] = { ...expected[0], state: 'done' }
+  await checkRows(expected)
+  assert.deepEqual(await stored(), { ...before, later: expected })
+  assert.equal(await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.timer.id), 'existing-break')
+})
+
 test('delayed Later writes preserve the selected text and window, or hand off keyboard focus', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'en', now)

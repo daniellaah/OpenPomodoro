@@ -15,7 +15,7 @@ import { renderFocusCurve } from './focus-curve.ts'
 import { addSleep, confirm, openPlanPicker, renderRecordForm } from './modals.ts'
 import {
   accountedSpans, availableFocusMinutes, BREAK_OPTIONS, EARLY_FINISH_MS, MAX_RECORD_MS, MINUTE, bestDay, suggestRecordRange, dayLocked, floorMinute, dayDeadline, dayGaps, phase,
-  categoryName, planModuleKey, otherTaskPrefix, TITLE_LIMIT, focusTypePrefix, isManualRecord, namedFocusLabel, recordsOn, shiftDay, sleepOn, specificTask, dailyPlan, planBasis, planProgress, suggestedModule, moduleStats, targetMet, totals, wallClock, activePlanDay,
+  categoryName, planModuleKey, otherTaskPrefix, TITLE_LIMIT, LATER_TEXT_LIMIT, focusTypePrefix, isManualRecord, namedFocusLabel, recordsOn, shiftDay, sleepOn, specificTask, dailyPlan, planBasis, planProgress, suggestedModule, moduleStats, targetMet, totals, wallClock, activePlanDay,
   type LaterNote, type TimeRecord, type DailyRecord, type Plan, type RecordKind, type RecordLink, type Task,
 } from './model.ts'
 import { CATEGORIES, GAP_ICONS, UI_ICONS, recordIcons, recordTitle, typeName } from './catalog.ts'
@@ -134,6 +134,7 @@ export class PlannerView extends ItemView implements HoverParent {
   private categoryPicker?: CategoryPicker
   private draft?: { day: string; basis: string; rows: Task[]; saving?: boolean }
   private laterText = ''
+  private laterEditor?: { id: string; element: HTMLElement }
   private undoNote?: LaterReceipt
   private pendingLater = new Map<string, LaterReceipt | null>()
   private deferredFocus?: { target: HTMLElement | SVGElement; selection: Kept['selection']; cancel: () => void }
@@ -446,6 +447,7 @@ export class PlannerView extends ItemView implements HoverParent {
     const page = root.createDiv({ cls: 'op-page' })
     this.renderToolbar(page, state, day, today)
     if (this.later) this.renderLater(page, state)
+    else this.laterEditor = undefined
     if (day === today) {
       const columns = page.createDiv({ cls: 'op-columns' })
       this.renderTasks(columns, state, day, today, now)
@@ -459,6 +461,7 @@ export class PlannerView extends ItemView implements HoverParent {
     root.onpointerdown = this.later ? event => {
       if ((event.target as Element).closest('.op-later,.op-later-toggle')) return
       this.later = false
+      this.laterEditor = undefined
       root.querySelector('.op-later')?.remove()
       root.querySelector('.op-later-toggle')?.setAttribute('aria-expanded', 'false')
     } : null
@@ -1169,13 +1172,63 @@ export class PlannerView extends ItemView implements HoverParent {
     this.contentEl.querySelector<HTMLInputElement>('[data-op-focus="later-add"]')?.focus()
   }
 
+  private editLater(note: LaterNote) {
+    const element = this.contentEl.doc.createElement('div')
+    element.className = 'op-later-editor'
+    this.laterEditor = { id: note.id, element }
+    const input = element.createEl('textarea', { attr: { rows: 2, 'aria-label': t('Edit Later note', '编辑稍后条目') } })
+    if (note.text.length <= LATER_TEXT_LIMIT) input.maxLength = LATER_TEXT_LIMIT
+    input.value = note.text
+    const editKey = 'later-edit-' + note.id
+    const close = () => {
+      this.laterEditor = undefined
+      this.render()
+    }
+    const save = textButton(element, t('Save', '保存'), () => this.runControlAction(save, async restoreFocus => {
+      if (!element.isConnected || save.disabled) return
+      input.readOnly = save.disabled = cancel.disabled = true
+      const saved = await this.plugin.act({ type: 'edit-park', id: note.id, expected: note.text, text: input.value })
+      if (this.laterEditor?.element !== element) return
+      if (saved) {
+        close()
+        restoreFocus(editKey)
+      } else {
+        input.readOnly = save.disabled = cancel.disabled = false
+        restoreFocus(save.dataset.opFocus!)
+      }
+    }), 'mod-cta')
+    save.dataset.opFocus = 'later-save-' + note.id
+    const cancel = textButton(element, t('Cancel', '取消'), () => {
+      close()
+      this.focusControl(editKey)?.focus({ preventScroll: true })
+    })
+    input.oninput = () => { save.disabled = !input.value.trim() }
+    element.onkeydown = event => {
+      if (event.key === 'Escape' && !event.isComposing) {
+        event.preventDefault()
+        event.stopPropagation()
+        cancel.click()
+      }
+    }
+    this.render()
+    input.focus({ preventScroll: true })
+    input.select()
+  }
+
   private noteList(parent: HTMLElement, state: Plan) {
     const notes = state.later.filter(note => note.state === 'open')
+    const editor = this.laterEditor
+    if (editor && !notes.some(note => note.id === editor.id)) this.laterEditor = undefined
     if (!notes.length) parent.createEl('p', { cls: 'op-hint', text: t('Nothing saved for later.', '稍后清单为空。') })
     const list = notes.length ? parent.createEl('ul', { cls: 'op-later-list' }) : undefined
     for (const [index, note] of notes.entries()) {
       const row = list!.createEl('li')
+      if (this.laterEditor?.id === note.id) {
+        row.appendChild(this.laterEditor.element)
+        continue
+      }
       row.createSpan({ text: note.text })
+      iconButton(row, UI_ICONS.edit, t('Edit Later note', '编辑稍后条目'), () => this.editLater(note)).dataset.opFocus = 'later-edit-' + note.id
       for (const value of ['done', 'dropped'] as const) {
         const neighbor = notes[index + 1] ?? notes[index - 1]
         const button = textButton(row, value === 'done' ? t('Done', '完成') : t('Delete', '删除'), () =>
@@ -1217,7 +1270,7 @@ export class PlannerView extends ItemView implements HoverParent {
     toggle.id ||= crypto.randomUUID()
     panel.setAttribute('aria-labelledby', toggle.id)
     const form = panel.createEl('form', { cls: 'op-later-form' })
-    const input = form.createEl('input', { attr: { type: 'text', maxlength: 300, placeholder: t('Save a thought for later', '记下稍后处理的想法'), 'aria-label': t('Later note', '稍后速记') } })
+    const input = form.createEl('input', { attr: { type: 'text', maxlength: LATER_TEXT_LIMIT, placeholder: t('Save a thought for later', '记下稍后处理的想法'), 'aria-label': t('Later note', '稍后速记') } })
     input.dataset.opFocus = 'later-add'
     input.value = this.laterText
     const add = form.createEl('button', { cls: 'mod-cta', text: t('Add', '添加'), attr: { type: 'submit' } })
@@ -1241,7 +1294,7 @@ export class PlannerView extends ItemView implements HoverParent {
     }
     const dismiss = () => { this.later = false; this.render(); this.focusControl('later')?.focus({ preventScroll: true }) }
     iconButton(form, UI_ICONS.close, t('Close Later', '关闭稍后'), dismiss)
-    panel.onkeydown = event => { if (event.key === 'Escape') dismiss() }
+    panel.onkeydown = event => { if (event.key === 'Escape' && !event.isComposing) dismiss() }
     this.noteList(panel, state)
   }
 

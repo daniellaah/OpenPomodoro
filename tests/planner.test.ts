@@ -836,6 +836,31 @@ test('Later notes are independent of modules; Undo cannot overwrite another chan
   assert.equal(reduce(state, { type: 'park-state', id: 'p', expected: 'done', value: 'open' }, start).later[0].state, 'open')
 })
 
+test('Later edits check the saved text and open state when each queued write runs', async () => {
+  const long = 'A'.repeat(320)
+  const store = PlanStore.restore({ ...emptyPlan(), later: [
+    { id: 'first', state: 'open', text: long }, { id: 'second', state: 'open', text: 'B' },
+  ] }, async () => {}, () => {}, () => start)
+  const edit = { type: 'edit-park', id: 'first', expected: long, text: long + ' corrected' } as const
+  const saved = store.dispatch(edit)
+  const stale = store.dispatch({ ...edit, text: 'stale' })
+  await saved
+  await assert.rejects(stale, /changed/)
+  const after = store.state
+  assert.deepEqual(after.later, [
+    { id: 'first', state: 'open', text: edit.text }, { id: 'second', state: 'open', text: 'B' },
+  ])
+  await assert.rejects(store.dispatch({ ...edit, expected: edit.text, text: '  ' }), /thought/)
+  await assert.rejects(store.dispatch({ ...edit, id: 'second', expected: 'B', text: long }), /300/)
+  await assert.rejects(store.dispatch({ ...edit, id: 'missing' }), /changed/)
+  assert.equal(store.state, after)
+  for (const value of ['done', 'dropped'] as const) {
+    await store.dispatch({ type: 'park-state', id: 'first', expected: 'open', value })
+    await assert.rejects(store.dispatch({ ...edit, expected: edit.text, text: 'stale' }), /changed/)
+    await store.dispatch({ type: 'park-state', id: 'first', expected: value, value: 'open' })
+  }
+})
+
 test('manual focus beyond the deadline remains visible in totals and best-day comparisons', () => {
   const record: RecordInput = { kind: 'focus', type: 'pomodoro', title: '', taskId: 'a', start: at('19:55'), end: at('20:05') }
   const limited = reduce(plan(), { type: 'set-stop', day, clock: '20:00' }, start)

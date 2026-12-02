@@ -719,6 +719,8 @@
 .op-gap-row-actions { display: flex; align-items: center; gap: 3px; }
 .op-gap-row-actions button:disabled { opacity: .35; }
 .op-later-list li { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--op-border); }
+.op-later-editor { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; width: 100%; }
+.op-later-editor textarea { flex: 0 0 100%; min-width: 0; resize: vertical; }
 .op-later-list .op-task-body { flex: 1; min-width: 0; }
 .op-toolbar > .op-later { display: grid; gap: 14px; justify-items: stretch; }
 .op-later > .op-later-list { margin: 0; }
