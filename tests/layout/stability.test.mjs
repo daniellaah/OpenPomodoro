@@ -1755,9 +1755,7 @@ test('planner controls and focus follow the view into a popout window', async t 
 
     await target.click('.op-add-record-link')
     await target.waitForSelector('.op-path-nav')
-    assert.equal(await target.$eval('.op-path-nav', nav =>
-      nav.nextElementSibling?.classList.contains('prompt-results')
-      && nav.nextElementSibling.nextElementSibling?.classList.contains('op-path-actions')), true)
+    assert.ok(await target.$('.op-path-nav + .op-path-limit + .prompt-results + .op-path-actions'))
     await target.keyboard.press('Escape')
     await target.waitForSelector('.op-path-nav', { hidden: true })
     await target.$eval('.op-record-form input', input => input.focus())
@@ -1841,6 +1839,54 @@ test('Coding task picker browses direct folders and finds nested problems by num
     return [timer.note, days[day].find(row => row.id === 'Coding').note]
   }, day)
   assert.deepEqual(selected, [file, null])
+})
+
+test('task link searches show a narrowing hint only above 100 file or folder matches', async t => {
+  const { page, vault } = await openTestVault(t)
+  await openPlanner(page, vault, 'en', now)
+  await page.evaluate(measure, fixture('ready'))
+  await page.click('[data-op-focus="select-Coding"]')
+  const link = '[data-op-focus="now-task"]'
+  for (const [kind, prefix, extension] of [['file', 'Note', '.md'], ['folder', 'Shelf', '']]) {
+    const paths = Array.from({ length: 101 }, (_, i) =>
+      `Coding/${prefix}-${i < 100 ? 'A' : 'B'}-${i < 10 ? 'X' : 'Y'}-${String(i + 1).padStart(3, '0')}${extension}`)
+    await page.evaluate(async ({ kind, paths }) => {
+      for (const path of paths) {
+        if (kind === 'folder') await app.vault.createFolder(path)
+        else await app.vault.create(path, '')
+      }
+    }, { kind, paths })
+    await page.click(link)
+    const search = async (query, expected, truncated = false) => {
+      await page.locator('.op-path-picker input').fill(query)
+      await page.waitForFunction((last, count) => {
+        const rows = document.querySelectorAll('.op-path-result')
+        return rows.length === count && (rows[count - 1]?.dataset.path ?? null) === last
+      }, {}, expected.at(-1) ?? null, expected.length)
+      assert.deepEqual(await page.$$eval('.op-path-result', rows => rows.map(row => row.dataset.path)), expected)
+      await page.waitForSelector(truncated ? '.op-path-limit:not(:empty)' : '.op-path-limit:empty')
+      assert.equal(await page.$eval('.op-path-limit', el => el.innerText),
+        truncated ? 'Showing the first 100 matches. Narrow your search to see more.' : '')
+    }
+    await search(prefix, paths.slice(0, 100), true)
+    if (kind === 'file' && process.env.OPENPOMODORO_EVIDENCE_DIR) {
+      const picker = await page.$('.op-path-picker .prompt')
+      await picker.screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'task-link-search-limit.png') })
+    }
+    await search(prefix + '-A', paths.slice(0, 100))
+    await search(prefix + '-A-X', paths.slice(0, 10))
+    await search('zzzz', [])
+    assert.equal(await page.$eval('.op-path-picker .prompt-results', el => el.textContent), 'No matching folders or files.')
+    await search(prefix, paths.slice(0, 100), true)
+    await page.keyboard.press('Enter')
+    if (kind === 'folder') {
+      await page.waitForSelector('.op-path-use', { visible: true })
+      assert.equal(await page.$eval('.op-path-limit', el => el.textContent), '')
+      await page.click('.op-path-use')
+    }
+    await page.waitForSelector('.op-path-picker', { hidden: true })
+    assert.ok((await page.$eval(link, el => el.getAttribute('aria-label'))).endsWith(paths[0]))
+  }
 })
 
 for (const lang of ['en', 'zh']) {
