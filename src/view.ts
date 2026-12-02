@@ -57,29 +57,29 @@ type FocusDetail = (RecordLink | { title: string }) & { comments: string[] }
 
 function focusDetails(record: Pick<TimeRecord, 'title' | 'note' | 'comment' | 'additionalTasks' | 'links'>, category: string) {
   const items: FocusDetail[] = []
-  const files = new Map<string, FocusDetail>()
-  const addFile = (path: string) => {
-    let item = files.get(path)
+  const byPath = new Map<string, FocusDetail>()
+  const addPath = (path: string) => {
+    let item = byPath.get(path)
     if (!item) {
       item = { path, comments: [] }
-      files.set(path, item)
+      byPath.set(path, item)
       items.push(item)
     }
     return item
   }
   for (const task of [record, ...(record.additionalTasks ?? [])]) {
     if (task.note) {
-      const file = addFile(task.note)
-      if (task.comment) file.comments.push(task.comment)
+      const item = addPath(task.note)
+      if (task.comment) item.comments.push(task.comment)
     } else if (task.comment || (task.title && task.title !== category)) {
       items.push({ title: task.title || category, comments: task.comment ? [task.comment] : [] })
     }
   }
   for (const link of record.links ?? []) {
-    if ('path' in link) addFile(link.path)
+    if ('path' in link) addPath(link.path)
     else items.push({ ...link, comments: [] })
   }
-  return { items, fileCount: files.size }
+  return items
 }
 
 function motionAllowed(element: HTMLElement) {
@@ -1553,10 +1553,12 @@ export class PlannerView extends ItemView implements HoverParent {
     const { folder } = record
     const legacyType = record.type && record.type !== 'pomodoro' ? typeName(record.type) : ''
     const category = folder ? displayCategory({ folder }) : record.activityName || legacyType || CATEGORIES.other.name
-    const { items, fileCount } = focusDetails(record, category)
+    const items = focusDetails(record, category)
     if (!items.length && !(folder && legacyType)) { recordCaption(parent, record.kind, category); return }
     const { caption, summary, body } = this.recordDisclosure(parent, record.id, record.kind, category)
     const labels = [caption.textContent ?? '']
+    const files = items.filter(item => 'path' in item && !this.app.vault.getFolderByPath(item.path))
+    const fileCount = files.length
     if (fileCount) {
       const count = t(fileCount + (fileCount === 1 ? ' linked file' : ' linked files'), fileCount + ' 个关联文件')
       summary.setAttribute('aria-label', caption.textContent + ' · ' + count)
@@ -1572,7 +1574,7 @@ export class PlannerView extends ItemView implements HoverParent {
           labels.push(detail.title)
         } else {
           this.showRecordLink(row, detail, 'linked-' + record.id + '-' + index)
-          if (fileCount === 1 && 'path' in detail) labels.push(row.textContent ?? '')
+          if (fileCount === 1 && detail === files[0]) labels.push(row.textContent ?? '')
         }
         for (const comment of detail.comments) row.createDiv({ cls: 'op-record-comment', text: comment })
         labels.push(...detail.comments)

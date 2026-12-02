@@ -2772,6 +2772,36 @@ test('Daily Plan discloses unique focus files without changing the records', asy
   assert.deepEqual(await stored(), before)
 })
 
+test('focus file counts exclude a linked folder and its README remains accessible', async t => {
+  const { page, vault } = await openTestVault(t)
+  const state = fixture('ready')
+  await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }])
+  const folder = 'Coding/Examples'
+  const first = 'Coding/First note.md', second = 'Coding/Second note.md'
+  const readme = folder + '/README.md'
+  await page.evaluate(async (folder, paths) => {
+    await app.vault.createFolder('Coding')
+    await app.vault.createFolder(folder)
+    for (const path of paths) await app.vault.create(path, '')
+  }, folder, [first, second, readme])
+  state.records = [{ ...state.records[0], folder: 'Coding', note: first,
+    additionalTasks: [{ title: 'Second note', note: second }], links: [{ path: first }, { path: folder }] }]
+  await writeFile(join(vault, '.obsidian/plugins/open-pomodoro/data.json'), JSON.stringify(state))
+  await openPlanner(page, vault, 'en', now)
+  const summary = '.op-record[data-kind="focus"] summary'
+  assert.equal(await page.$eval(summary, el => el.getAttribute('aria-label')), 'Focus · Coding · 2 linked files')
+  await page.hover('[data-op-focus="strip-record-record-0"]')
+  assert.match(await page.$eval('.op-curve-tooltip:not([hidden])', el => el.innerText), /2 linked files/)
+  await page.click(summary)
+  const details = '.op-record-expanded'
+  assert.deepEqual(await page.$$eval(details + ' a', links => links.map(link => link.textContent)), ['First note', 'Second note'])
+  const folderButton = details + ' button[aria-label="Open Coding/Examples"]'
+  assert.equal(await page.$eval(folderButton, button => button.innerText), 'Examples')
+  await page.click(folderButton)
+  await page.waitForFunction(path => app.workspace.getActiveFile()?.path === path, {}, readme)
+  assert.deepEqual(await page.evaluate(async () => (await app.plugins.plugins['open-pomodoro'].loadData()).records), state.records)
+})
+
 test('focus file details retain remarks and missing paths in a narrow pane', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'en', now)
