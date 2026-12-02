@@ -63,23 +63,29 @@ export async function openTestVault(t) {
     await copyFile(source, join(pluginDir, file))
   }
 
-  browser = await launchTestInstance(() => puppeteer.launch({
-    executablePath, headless: false, pipe: true, ignoreDefaultArgs: true,
-    args: ['--user-data-dir=' + profile, '--lang=en-US', '--disable-backgrounding-occluded-windows',
-      '--disable-renderer-backgrounding', '--disable-background-timer-throttling'],
-    defaultViewport: null, protocolTimeout: 15000,
-  }))
-  const target = await browser.waitForTarget(target => target.type() === 'page' && target.url().startsWith('app://obsidian.md/'))
-  const page = await target.page()
-  await page.waitForFunction(() => window.app?.workspace?.layoutReady)
-  await page.waitForFunction(vault => {
-    if (window.app.vault.adapter.getBasePath() !== vault) throw new Error('Unexpected test vault')
-    if (window.app.plugins.isEnabled()) return true
-    const trust = [...document.querySelectorAll('.modal button')].find(button => /trust author|信任/i.test(button.textContent))
-    trust?.click()
-    return false
-  }, { polling: 100 }, vault)
-  return { page, vault }
+  async function launch() {
+    browser = await launchTestInstance(() => puppeteer.launch({
+      executablePath, headless: false, pipe: true, ignoreDefaultArgs: true,
+      args: ['--user-data-dir=' + profile, '--lang=en-US', '--disable-backgrounding-occluded-windows',
+        '--disable-renderer-backgrounding', '--disable-background-timer-throttling'],
+      defaultViewport: null, protocolTimeout: 15000,
+    }))
+    const target = await browser.waitForTarget(target => target.type() === 'page' && target.url().startsWith('app://obsidian.md/'))
+    const page = await target.page()
+    await page.waitForFunction(() => window.app?.workspace?.layoutReady)
+    await page.waitForFunction(vault => {
+      if (window.app.vault.adapter.getBasePath() !== vault) throw new Error('Unexpected test vault')
+      if (window.app.plugins.isEnabled()) return true
+      const trust = [...document.querySelectorAll('.modal button')].find(button => /trust author|信任/i.test(button.textContent))
+      trust?.click()
+      return false
+    }, { polling: 100 }, vault)
+    return page
+  }
+  return { page: await launch(), vault, restart: async () => {
+    await browser.close()
+    return launch()
+  } }
 }
 
 export async function openPlanner(page, vault, language, now) {
