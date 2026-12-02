@@ -17,6 +17,7 @@ const errors: Record<string, string> = {
   'The plan changed. Reload the draft.': '计划已变化，请重新载入草稿。',
   'Choose unique modules and valid minute targets.': '请检查重复的模块目录和目标分钟。',
   'Enter a thought of 1–300 characters.': '请填写 1 至 300 字的想法。',
+  'Enter a thought.': '请填写稍后处理的想法。',
   'This note has changed.': '这条速记已更改。',
   'Enter a time as HH:MM.': '请按 HH:MM 填写时间。',
   'Choose what kind of time this was.': '请选择时间类别。',
