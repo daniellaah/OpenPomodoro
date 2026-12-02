@@ -1208,33 +1208,37 @@ test('the end time stays fully readable after selecting NOW in narrow and wide p
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'en', now)
   await page.evaluate(measure, fixture('ready'))
-  await page.click('.op-add-record')
-  await waitForEditor(page)
-  await page.click('.op-end-with-now button')
-  for (const width of [820, 360, 1512]) {
-    await page.setViewport({ width, height: 900 })
-    const layout = await page.$eval('.op-end-with-now', async controls => {
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-      const input = controls.querySelector('input')
-      // Ask Chromium for the width of the same native date/time editor without column constraints.
-      const probe = input.cloneNode()
-      probe.style.cssText = 'position: fixed; visibility: hidden; width: max-content; max-width: none;'
-      controls.append(probe)
-      const fullWidth = probe.getBoundingClientRect().width
-      probe.remove()
-      const end = input.getBoundingClientRect()
-      const button = controls.querySelector('button').getBoundingClientRect()
-      const form = controls.closest('.op-record-form').getBoundingClientRect()
-      return {
-        fullWidth, width: end.width, value: input.value,
-        fits: Math.min(end.left, button.left) >= form.left && Math.max(end.right, button.right) <= form.right,
-        adjacent: Math.abs(button.top - end.top) <= 1 && button.left >= end.right && button.left - end.right <= 12,
-      }
-    })
-    assert.equal(layout.value, day + 'T15:00')
-    assert.ok(layout.width >= layout.fullWidth - 1, `end time at ${width}px needs ${layout.fullWidth}px, has ${layout.width}px`)
-    assert.ok(layout.fits, 'time controls overflow the form at ' + width)
-    if (width === 1512) assert.ok(layout.adjacent)
+  for (const trigger of ['.op-add-record', '[data-op-focus="record-record-0"]']) {
+    await page.$eval(trigger, button => button.click())
+    await waitForEditor(page)
+    await page.click('.op-end-with-now button')
+    for (const width of [820, 360, 1512]) {
+      await page.setViewport({ width, height: 900 })
+      const layout = await page.$eval('.op-end-with-now', async controls => {
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        const input = controls.querySelector('input')
+        // Ask Chromium for the width of the same native date/time editor without column constraints.
+        const probe = input.cloneNode()
+        probe.style.cssText = 'position: fixed; visibility: hidden; width: max-content; max-width: none;'
+        controls.append(probe)
+        const fullWidth = probe.getBoundingClientRect().width
+        probe.remove()
+        const end = input.getBoundingClientRect()
+        const button = controls.querySelector('button').getBoundingClientRect()
+        const form = controls.closest('.op-record-form').getBoundingClientRect()
+        return {
+          fullWidth, width: end.width, value: input.value,
+          fits: Math.min(end.left, button.left) >= form.left && Math.max(end.right, button.right) <= form.right,
+          adjacent: Math.abs(button.top - end.top) <= 1 && button.left >= end.right && button.left - end.right <= 12,
+        }
+      })
+      assert.equal(layout.value, day + 'T15:00')
+      assert.ok(layout.width >= layout.fullWidth - 1, `end time at ${width}px needs ${layout.fullWidth}px, has ${layout.width}px`)
+      assert.ok(layout.fits, 'time controls overflow the form at ' + width)
+      if (width === 1512) assert.ok(layout.adjacent)
+    }
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('.op-record-form', { hidden: true })
   }
 })
 
@@ -2131,4 +2135,167 @@ test('settings recover after a failed load and keep timer locks and default plan
   await modal.type('.op-default-rows input[type="text"]', 'Settings test')
   await clickButton('Save default plan')
   await settings.waitForFunction(() => document.querySelector('.op-default-summary')?.textContent.includes('Settings test'))
+})
+
+test('Edit record Now keeps exact instants, pending edits and existing validation', async t => {
+  const { page, vault } = await openTestVault(t)
+  await page.emulateTimezone('UTC')
+  const clock = Date.parse('2026-01-02T07:10:47Z')
+  await openPlanner(page, vault, 'en', clock)
+  await page.setViewport({ width: 1200, height: 900 })
+  assert.equal(await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone), 'UTC')
+  const state = fixture('ready')
+  state.settings.timeZone = 'America/Los_Angeles'
+  state.tasks = state.tasks.map(task => ({ ...task, day: '2026-01-01' }))
+  state.days = { '2026-01-01': state.tasks }
+  const original = { ...state.records[0], id: 'fictional-now', type: 'pomodoro', planDay: '2026-01-01',
+    start: Date.parse('2026-01-02T06:40:15Z'), end: Date.parse('2026-01-02T06:55:30Z'),
+    comment: 'Fictional task note', additionalTasks: [{ title: 'Fictional second task', note: null, comment: 'Keep this note' }],
+    links: [{ url: 'https://example.org/fictional' }] }
+  state.records = [original]
+  const form = '.op-record-form'
+  const end = form + ' input[aria-label="End time"]'
+  const nowButton = form + ' button[aria-label="Set end time to now"]'
+  const load = () => page.evaluate(async state => {
+    for (const path of state.settings.moduleFolders) {
+      if (!app.vault.getFolderByPath(path)) await app.vault.createFolder(path)
+    }
+    await app.plugins.plugins['open-pomodoro'].store.replace(state)
+  }, state)
+  const snapshot = () => page.evaluate(() => structuredClone(app.plugins.plugins['open-pomodoro'].store.state))
+  const setClock = time => page.evaluate(time => { window.plannerTestTime = time }, time)
+  const open = async () => {
+    await page.$eval('.op-date-picker', picker => {
+      const record = app.plugins.plugins['open-pomodoro'].store.state.records.find(row => row.id === 'fictional-now')
+      picker.value = record.planDay
+      picker.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await page.$eval('[data-op-focus="record-fictional-now"]', button => button.click())
+    await waitForEditor(page)
+  }
+  const cancel = async () => {
+    await page.$eval(form + ' .modal-button-container', el => [...el.querySelectorAll('button')].find(b => b.textContent === 'Cancel').click())
+    await page.waitForSelector(form, { hidden: true })
+  }
+  const save = () => page.click(form + ' .mod-cta')
+  const message = () => page.$eval(end, el => el.closest('.setting-item').querySelector('[role="alert"]').textContent)
+  const values = () => page.$$eval(form + ' input[type="datetime-local"], ' + form + ' .op-form-time input', fields => fields.map(el => el.value))
+  const manualEnd = value => page.$eval(end, (el, value) => {
+    el.value = value
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+  }, value)
+
+  for (const seconds of [true, false]) {
+    state.records = [{ ...original,
+      start: Date.parse('2026-01-02T06:40:00Z') + (seconds ? 15_000 : 0),
+      end: Date.parse('2026-01-02T06:55:00Z') + (seconds ? 30_000 : 0) }]
+    await load()
+    const before = await snapshot()
+    await open()
+    const button = await page.$(nowButton)
+    assert.ok(button, 'Edit record exposes the same Now control as Add record')
+    assert.deepEqual(await button.evaluate(el => [el.textContent, el.title, el.tabIndex,
+      el.previousElementSibling?.getAttribute('aria-label')]), ['NOW', 'Set end time to now', 0, 'End time'])
+    // Tab from the final segment of the date picker; no programmatic button focus.
+    await page.focus(end)
+    for (let i = 0; i < 12 && !await button.evaluate(el => el === document.activeElement); i++) await page.keyboard.press('Tab')
+    assert.equal(await button.evaluate(el => el === document.activeElement), true)
+    await page.keyboard.press(seconds ? 'Enter' : 'Space')
+    assert.deepEqual(await values(), ['30', '2026-01-01T22:40', '2026-01-01T23:10'])
+    assert.equal(await message(), '')
+    assert.deepEqual(await snapshot(), before, 'Now is only a pending edit')
+    if (seconds && process.env.OPENPOMODORO_NOW_SCREENSHOT) {
+      await (await page.$(form)).screenshot({ path: process.env.OPENPOMODORO_NOW_SCREENSHOT })
+    }
+    const session = await page.createCDPSession()
+    try {
+      const { root } = await session.send('DOM.getDocument')
+      const { nodeId } = await session.send('DOM.querySelector', { nodeId: root.nodeId, selector: nowButton })
+      const { nodes } = await session.send('Accessibility.getPartialAXTree', { nodeId })
+      assert.ok(nodes.some(node => !node.ignored && node.role?.value === 'button' && node.name?.value === 'Set end time to now'))
+    } finally { await session.detach() }
+    await save()
+    await page.waitForSelector(form, { hidden: true })
+    const saved = await snapshot()
+    assert.deepEqual(saved.records, [{ ...before.records[0], end: clock }], 'all non-time fields and stored start are preserved')
+    assert.equal(saved.version, before.version)
+    await openPlanner(page, vault, 'en', clock)
+    assert.deepEqual((await snapshot()).records, saved.records, 'saved history reopens without a migration')
+  }
+
+  // A later manual edit uses the existing minute picker rules after Now.
+  await load()
+  await open()
+  await page.click(nowButton)
+  await manualEnd('2026-01-01T23:09')
+  await save()
+  await page.waitForSelector(form, { hidden: true })
+  assert.equal((await snapshot()).records[0].end, Date.parse('2026-01-02T07:09:00Z'))
+
+  const midnight = Date.parse('2026-01-02T08:10:00Z')
+  await setClock(midnight)
+  state.records = [{ ...original, start: Date.parse('2026-01-02T07:50:00Z'), end: Date.parse('2026-01-02T07:55:00Z') }]
+  await load()
+  const beforeMidnight = await snapshot()
+  await open()
+  await page.click(nowButton)
+  assert.deepEqual(await values(), ['20', '2026-01-01T23:50', '2026-01-02T00:10'])
+  await cancel()
+  assert.deepEqual(await snapshot(), beforeMidnight)
+  await open()
+  await page.click(nowButton)
+  await save()
+  await page.waitForSelector(form, { hidden: true })
+  assert.deepEqual((await snapshot()).records, [{ ...beforeMidnight.records[0], end: midnight }])
+
+  for (const invalid of [state.records[0].start, state.records[0].start - MINUTE]) {
+    await setClock(midnight)
+    await load()
+    const before = await snapshot()
+    await open()
+    await setClock(invalid)
+    await page.click(nowButton)
+    assert.equal(await message(), 'The end time must be after the start time.')
+    assert.equal(await page.$eval(end, el => el.getAttribute('aria-invalid')), 'true')
+    await save()
+    assert.ok(await page.$(form))
+    assert.deepEqual(await snapshot(), before)
+    const nowMessage = await message()
+    await manualEnd('2026-01-01T23:49')
+    assert.equal(await message(), nowMessage, 'manual invalid end has the same inline feedback')
+    await cancel()
+  }
+
+  await setClock(clock)
+  state.records = [original]
+  for (const running of [true, false]) {
+    state.timer = running ? { id: 'fictional-live', kind: 'focus', taskId: null, title: 'Fictional live task',
+      planned: 60, startedAt: clock - 5 * MINUTE } : null
+    state.records = running ? [original] : [original, { ...original, id: 'fictional-neighbor', kind: 'break', type: null,
+      taskId: null, start: clock - 5 * MINUTE, end: clock - MINUTE }]
+    await load()
+    const before = await snapshot()
+    await open()
+    await page.click(nowButton)
+    await save()
+    await page.waitForFunction(selector => document.querySelector(selector)?.getAttribute('aria-invalid') === 'true', {}, end)
+    const error = await message()
+    assert.match(error, running ? /overlaps the running timer/ : /overlaps the record/)
+    assert.deepEqual(await snapshot(), before, 'failed Save changes neither completed records nor the live timer')
+    await manualEnd('2026-01-01T23:10')
+    await save()
+    assert.equal(await message(), error)
+    await cancel()
+  }
+
+  // With no configured planner zone the same control uses the device zone.
+  state.timer = null
+  state.settings.timeZone = ''
+  state.records = [{ ...original, planDay: '2026-01-02' }]
+  state.days['2026-01-02'] = state.tasks.map(task => ({ ...task, day: '2026-01-02' }))
+  await load()
+  await open()
+  await page.click(nowButton)
+  assert.deepEqual(await values(), ['30', '2026-01-02T06:40', '2026-01-02T07:10'])
+  await cancel()
 })

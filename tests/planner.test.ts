@@ -1056,3 +1056,43 @@ test('Later restores only distinct notes with literal states and keeps a valid p
     assert.equal(store.state, current)
   }
 })
+
+test('editing an end to Now preserves exact seconds on minute-aligned and precise records', () => {
+  const now = Date.parse('2026-01-02T07:10:47Z')
+  for (const seconds of [0, 15]) {
+    const record = { id: 'fictional-focus', kind: 'focus', type: null, title: 'Write outline', taskId: 'a',
+      planned: 25, planDay: '2026-01-01', start: Date.parse('2026-01-02T06:40:00Z') + seconds * 1000,
+      end: Date.parse('2026-01-02T06:55:00Z') + seconds * 2000 } as const
+    const state = { ...plan(), records: [record] }
+    const saved = reduce(state, { type: 'edit-record', id: record.id, record: { ...record, end: now } }, now)
+    assert.deepEqual(saved.records[0], { ...record, note: null, folder: null, end: now })
+    assert.equal(localDateTime(saved.records[0].end, settings), '2026-01-01T23:10')
+    assert.deepEqual(readPlan(JSON.parse(JSON.stringify(saved))).records, saved.records)
+    const movedStart = Date.parse('2026-01-02T06:39:00Z')
+    const moved = reduce(state, { type: 'edit-record', id: record.id, record: { ...record, start: movedStart, end: now } }, now)
+    assert.equal(moved.records[0].start, movedStart)
+    assert.equal(moved.records[0].end, now)
+  }
+})
+
+test('Now end-only edits keep manual plan-day, lock and maximum-length rules across midnight', () => {
+  const start = Date.parse('2026-01-02T07:50:00Z')
+  const now = Date.parse('2026-01-02T08:10:00Z')
+  const record = { id: 'fictional-midnight', kind: 'focus', type: null, title: 'Write outline', taskId: 'a',
+    planned: 25, planDay: '2026-01-01', start, end: start + 5 * minute } as const
+  const state = { ...plan(), records: [record] }
+  const edit = (state: Plan, end: number, clock = now) => reduce(state, { type: 'edit-record', id: record.id, record: { ...record, end } }, clock)
+  const manual = parseLocalDateTime('2026-01-02T00:10', settings, record.end)
+  assert.deepEqual(edit(state, now), edit(state, manual))
+  assert.equal(edit(state, now).records[0].planDay, record.planDay)
+  const locked = { ...state, stops: { '2026-01-01': now - minute } }
+  for (const end of [now, manual]) assert.throws(() => edit(locked, end), /locked/)
+  const tooLong = start + 24 * 60 * minute + minute
+  for (const end of [tooLong, parseLocalDateTime('2026-01-02T23:51', settings, record.end)]) {
+    assert.throws(() => edit(state, end, tooLong), /at most 24 hours/)
+  }
+  const changed = { ...record, end: now }
+  assert.throws(() => reduce({ ...state, records: [changed] }, {
+    type: 'edit-record', id: record.id, expected: record, record: { ...record, end: now },
+  }, now), /changed/)
+})
