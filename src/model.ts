@@ -862,7 +862,8 @@ function recordRange(state: Plan, value: RecordInput, known: TimeRecord | undefi
   // A record continued from an exact endpoint can reach a full minute between minute ticks.
   const handoff = neighbors.some(r => r.end === value.start)
   const from = precise || handoff ? value.start : floorMinute(value.start)
-  const to = precise || handoff || neighbors.some(r => r.start === value.end) || value.end === state.timer?.startedAt ? value.end : floorMinute(value.end)
+  // Edited ends are already resolved: Now is exact, while typed times use minute precision.
+  const to = precise || known || handoff || neighbors.some(r => r.start === value.end) || value.end === state.timer?.startedAt ? value.end : floorMinute(value.end)
   if (!isTime(from) || !isTime(to) || to <= from) throw new Error('The end time must be after the start time.')
   let start = from, end = to
   for (const other of neighbors) {
