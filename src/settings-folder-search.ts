@@ -1,9 +1,10 @@
+import { type Keymap, Scope } from 'obsidian'
 import { t } from './locale.ts'
 
 const byPath = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
 /** Keep the search and its results in the settings window, including detached windows. */
-export function folderSearch(parent: HTMLElement, paths: () => string[], add: (path: string) => Promise<void>,
+export function folderSearch(keymap: Keymap, parent: HTMLElement, paths: () => string[], add: (path: string) => Promise<void>,
   label: (path: string) => string = path => path) {
   const box = parent.createDiv({ cls: 'op-folder-search' })
   const prompt = t('Search folders by name or path', '搜索目录名称或路径')
@@ -18,7 +19,16 @@ export function folderSearch(parent: HTMLElement, paths: () => string[], add: (p
   let active = -1
   let saving = false
   const normalize = (text: string) => text.normalize('NFKC').toLowerCase().replace(/[\s_-]+/g, ' ').trim()
+  let scope: Scope | undefined
+  const removal = new MutationObserver(() => { if (!input.isConnected) close() })
   const close = () => {
+    if (scope) {
+      keymap.popScope(scope)
+      scope = undefined
+      removal.disconnect()
+      input.win.removeEventListener('blur', close)
+      input.win.removeEventListener('pagehide', close)
+    }
     list.hidden = true
     message.empty()
     input.setAttribute('aria-expanded', 'false')
@@ -41,7 +51,21 @@ export function folderSearch(parent: HTMLElement, paths: () => string[], add: (p
     try { await add(path) } finally { saving = false }
   }
   const show = () => {
-    if (saving) return
+    if (saving || input.ownerDocument.activeElement !== input) return
+    if (!scope) {
+      // The host dispatches modal shortcuts before the input receives keydown.
+      // Inherit the active scope so its other shortcuts still work while searching.
+      scope = new Scope((keymap as Keymap & { scope?: Scope }).scope)
+      scope.register([], 'Escape', event => {
+        if (event.target !== input || event.isComposing) return
+        close()
+        return false
+      })
+      keymap.pushScope(scope)
+      removal.observe(input.ownerDocument, { childList: true, subtree: true })
+      input.win.addEventListener('blur', close)
+      input.win.addEventListener('pagehide', close)
+    }
     const query = normalize(input.value)
     const words = query.split(' ')
     const rank = (path: string) => {

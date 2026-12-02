@@ -31,7 +31,7 @@ function editDefaultPlan(plugin: OpenPomodoro) {
   body.createEl('p', { cls: 'setting-item-description', text: t('New plans inherit these modules, their order and their target minutes.', '新计划会沿用这些模块、排列顺序和目标分钟。') })
   const list = body.createDiv({ cls: 'op-default-rows' })
   const available = () => plugin.moduleFolders().filter(path => !rows.some(row => row.folder === path))
-  const search = folderSearch(body, available, async folder => {
+  const search = folderSearch(plugin.app.keymap, body, available, async folder => {
     if (!available().includes(folder)) return
     rows.push({ id: crypto.randomUUID(), day, folder, estimate: 25, title: '', note: null, completedAt: null })
     search.value = ''
