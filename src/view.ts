@@ -53,6 +53,35 @@ function recordCaption(parent: HTMLElement, kind: RecordKind, activity = '', not
   return caption
 }
 
+type FocusDetail = (RecordLink | { title: string }) & { comments: string[] }
+
+function focusDetails(record: Pick<TimeRecord, 'title' | 'note' | 'comment' | 'additionalTasks' | 'links'>, category: string) {
+  const items: FocusDetail[] = []
+  const byPath = new Map<string, FocusDetail>()
+  const addPath = (path: string) => {
+    let item = byPath.get(path)
+    if (!item) {
+      item = { path, comments: [] }
+      byPath.set(path, item)
+      items.push(item)
+    }
+    return item
+  }
+  for (const task of [record, ...(record.additionalTasks ?? [])]) {
+    if (task.note) {
+      const item = addPath(task.note)
+      if (task.comment) item.comments.push(task.comment)
+    } else if (task.comment || (task.title && task.title !== category)) {
+      items.push({ title: task.title || category, comments: task.comment ? [task.comment] : [] })
+    }
+  }
+  for (const link of record.links ?? []) {
+    if ('path' in link) addPath(link.path)
+    else items.push({ ...link, comments: [] })
+  }
+  return items
+}
+
 function motionAllowed(element: HTMLElement) {
   return !element.doc.body.classList.contains('mod-reduce-motion') && !element.win.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
@@ -1500,21 +1529,17 @@ export class PlannerView extends ItemView implements HoverParent {
     expandDetails(summary, body)
     const chevron = summary.createSpan({ cls: 'op-disclosure-chevron', attr: { 'aria-hidden': 'true' } })
     drawIcon(chevron, UI_ICONS.next)
-    return { caption, body }
+    return { caption, summary, body }
   }
 
-  private showRecordLinks(parent: HTMLElement, links: RecordLink[], id: string) {
-    const list = parent.createEl('ul', { cls: 'op-linked-items', attr: { 'aria-label': t('Linked items', '关联项目') } })
-    links.forEach((link, index) => {
-      const row = list.createEl('li')
-      if ('url' in link) {
-        row.createEl('a', { cls: 'op-file-link', text: link.url, attr: { href: link.url, target: '_blank', rel: 'noopener noreferrer' } })
-      } else {
-        const title = link.path.split('/').at(-1)?.replace(/\.md$/i, '') || link.path
-        if (this.app.vault.getAbstractFileByPath(link.path)) this.noteLink(row, link.path, 'linked-' + id + '-' + index, false, title)
-        else row.setText(title)
-      }
-    })
+  private showRecordLink(row: HTMLElement, link: RecordLink, key: string) {
+    if ('url' in link) {
+      row.createEl('a', { cls: 'op-file-link', text: link.url, attr: { href: link.url, target: '_blank', rel: 'noopener noreferrer' } })
+    } else {
+      const name = link.path.split('/').at(-1)?.replace(/\.md$/i, '') || link.path
+      if (this.app.vault.getAbstractFileByPath(link.path)) this.noteLink(row, link.path, key, false, name)
+      else row.createSpan({ text: displayFileTitle(name) })
+    }
   }
 
   private recordSubject(parent: HTMLElement,
@@ -1524,30 +1549,42 @@ export class PlannerView extends ItemView implements HoverParent {
       if (record.links?.length) {
         const { caption, body } = this.recordDisclosure(parent, record.id, record.kind, activity, record.title)
         parent.dataset.curveLabel = caption.textContent ?? ''
-        this.showRecordLinks(body, record.links, record.id)
+        const list = body.createEl('ul', { cls: 'op-linked-items', attr: { 'aria-label': t('Linked items', '关联项目') } })
+        record.links.forEach((link, index) => this.showRecordLink(list.createEl('li'), link, 'linked-' + record.id + '-' + index))
       } else recordCaption(parent, record.kind, activity, record.title)
       return
     }
-    const { folder, note } = record
+    const { folder } = record
     const legacyType = record.type && record.type !== 'pomodoro' ? typeName(record.type) : ''
     const category = folder ? displayCategory({ folder }) : record.activityName || legacyType || CATEGORIES.other.name
-    const tasks = [{ title: record.title || note?.split('/').at(-1)?.replace(/\.md$/i, '') || '', note, comment: record.comment },
-      ...(record.additionalTasks ?? [])].filter(task => task.comment || (task.title && (task.note || task.title !== category)))
-    if (!tasks.length && !record.links?.length && !(folder && legacyType)) { recordCaption(parent, record.kind, category); return }
-    const boundTitle = note ? tasks[0]?.title : ''
-    const { caption, body } = this.recordDisclosure(parent, record.id, record.kind, category, boundTitle)
+    const items = focusDetails(record, category)
+    if (!items.length && !(folder && legacyType)) { recordCaption(parent, record.kind, category); return }
+    const { caption, summary, body } = this.recordDisclosure(parent, record.id, record.kind, category)
+    const labels = [caption.textContent ?? '']
+    const files = items.filter(item => 'path' in item && !this.app.vault.getFolderByPath(item.path))
+    const fileCount = files.length
+    if (fileCount) {
+      const count = t(fileCount + (fileCount === 1 ? ' linked file' : ' linked files'), fileCount + ' 个关联文件')
+      summary.setAttribute('aria-label', caption.textContent + ' · ' + count)
+      if (fileCount > 1) labels.push(count)
+    }
     if (folder && legacyType) body.createDiv({ text: legacyType })
-    if (tasks.length) {
+    if (items.length) {
       const list = body.createEl('ul')
-      for (const [index, task] of tasks.entries()) {
-        const item = list.createEl('li')
-        if (task.note && this.app.vault.getAbstractFileByPath(task.note)) this.noteLink(item, task.note, 'record-note-' + record.id + '-' + index, false, task.title)
-        else item.createSpan({ text: task.title || category })
-        if (task.comment) item.createDiv({ cls: 'op-record-comment', text: task.comment })
+      for (const [index, detail] of items.entries()) {
+        const row = list.createEl('li')
+        if ('title' in detail) {
+          row.createSpan({ text: detail.title })
+          labels.push(detail.title)
+        } else {
+          this.showRecordLink(row, detail, 'linked-' + record.id + '-' + index)
+          if (fileCount === 1 && detail === files[0]) labels.push(row.textContent ?? '')
+        }
+        for (const comment of detail.comments) row.createDiv({ cls: 'op-record-comment', text: comment })
+        labels.push(...detail.comments)
       }
     }
-    if (record.links?.length) this.showRecordLinks(body, record.links, record.id)
-    parent.dataset.curveLabel = [caption.textContent, ...tasks.flatMap((task, index) => [index === 0 && boundTitle ? '' : task.title, task.comment])].filter(Boolean).join(' · ')
+    parent.dataset.curveLabel = labels.join(' · ')
   }
 
   private renderRecord(list: HTMLElement, state: Plan, record: DailyRecord, day: string, locked: boolean) {
