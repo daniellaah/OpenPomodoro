@@ -140,6 +140,7 @@ export class PlannerView extends ItemView implements HoverParent {
   private message = ''
   private hidden = new Set<string>()
   private expandedRecords = new Set<string>()
+  private timelineDetails = false
   private selectionDay = ''
   private resizeCurve?: () => void
   private moveFocusedRow?: (focus: string | undefined, step: number) => boolean
@@ -1284,34 +1285,36 @@ export class PlannerView extends ItemView implements HoverParent {
       heading.createSpan({ cls: 'op-hint', text: t('Deadline ', '截止 ') + clock + (locked ? t(' · Locked', ' · 已锁定') : '') })
     }
     const legend = panel.createDiv({ cls: 'op-legend' })
-    const entry = (cls: string, name: string, value: string, note?: string) => {
-      const item = legend.createSpan({ cls: 'op-legend-item ' + cls })
+    const entry = (parent: HTMLElement, cls: string, name: string, value?: string, note?: string) => {
+      const item = parent.createSpan({ cls: 'op-legend-item ' + cls })
       item.createSpan({ text: name })
-      item.createEl('strong', { text: value })
+      if (value !== undefined) item.createEl('strong', { text: value })
       if (note) item.createSpan({ text: note, cls: 'op-legend-note' })
       return item
     }
-    entry('op-legend-focus', t('Cumulative focus', '累计专注'), minutesText(sum.focus))
-    const shape = dayShape(state, day, now, records)
-    const labels = wakeLabels(shape, day, settings, now, locked)
-    if (sleep) entry('op-legend-sleep', t('Sleep', '睡眠'), labels.sleepText)
-    const wakeItem = legend.createSpan({ cls: sleep ? 'op-wake-legend' : 'op-wake-legend op-missing-sleep' })
-    wakeItem.createSpan({ text: t('Wake → first focus', '起床→首个专注') + ' ' })
-    const logSleep = () => addSleep(this.app, day, settings, (start, end) =>
-      this.plugin.run({ type: 'add-sleep', id: crypto.randomUUID(), day, start, end }))
-    const wakeValue = !sleep && !locked && day <= today
-      ? textButton(wakeItem, labels.value, logSleep, 'op-log-sleep') : wakeItem.createEl('strong', { text: !sleep && day > today ? labels.description : labels.value })
-    const awakeEnd = day === today ? now : sleepOn(state, shiftDay(day, 1))?.start
-    if (sleep && awakeEnd !== undefined && awakeEnd > sleep.end) {
-      const elapsed = awakeEnd - sleep.end
-      const focus = accountedSpans(state.records).reduce((sum, record) => record.kind === 'focus'
-        ? sum + Math.max(0, Math.min(awakeEnd, record.end) - Math.max(sleep.end, record.start)) : sum, 0)
-      legend.createSpan({ cls: 'op-hint', text: t('Awake time in focus ', '清醒时段专注占比 ') + Math.round(100 * focus / elapsed) + '%' })
+    const focusItem = legend.createSpan({ cls: 'op-legend-item op-legend-focus' })
+    focusItem.createEl('strong', { text: minutesText(sum.focus) })
+    focusItem.createSpan({ text: t('Cumulative focus', '累计专注') })
+    const goal = (day === today ? settings.goalHours : state.goalHoursByDay[day] ?? 0) * 60 * MINUTE
+    if (goal) {
+      entry(legend, 'op-legend-goal', t('Daily focus goal', '每日专注目标'), minutesText(goal), sum.focus >= goal ? t('· reached', '· 已达成') : day === today ? '· ' + minutesText(goal - sum.focus) + t(' left', ' 剩余') : undefined)
     }
     const best = day === today ? bestDay(state, day) : null
     const alignment = best ? bestAlignment(state, day, best.day) : null
+    if (best) entry(legend, 'op-legend-best', t('Personal best', '历史最佳'))
+
+    const details = panel.createDiv({ cls: 'op-timeline-details', attr: { id: 'op-timeline-details-' + crypto.randomUUID() } })
+    details.hidden = !this.timelineDetails
+    const disclosure = textButton(legend, t('Comparison and wake details', '对比与起床详情'), () => {
+      this.timelineDetails = !this.timelineDetails
+      details.hidden = !this.timelineDetails
+      disclosure.setAttribute('aria-expanded', String(this.timelineDetails))
+    }, 'op-timeline-disclosure')
+    disclosure.dataset.opFocus = 'timeline-details'
+    disclosure.setAttribute('aria-expanded', String(this.timelineDetails))
+    disclosure.setAttribute('aria-controls', details.id)
     if (best && alignment) {
-      const item = entry('op-legend-best', t('Personal best', '历史最佳'), minutesText(best.focus), '· ' + dayText(best.day))
+      const item = entry(details, 'op-best-details', t('Personal best', '历史最佳'), minutesText(best.focus), '· ' + dayText(best.day))
       const select = item.createEl('select', { attr: { 'aria-label': t('Align personal best', '历史最佳对齐方式') } })
       select.dataset.opFocus = 'best-alignment'
       select.createEl('option', { text: t('By clock', '按钟点'), value: 'clock' })
@@ -1320,13 +1323,24 @@ export class PlannerView extends ItemView implements HoverParent {
       select.onchange = () => { void this.plugin.run({ type: 'settings', value: { bestAlignment: select.value === 'wake' ? 'wake' : 'clock' } }) }
       if (!alignment.available) item.createSpan({ text: t('Log sleep on both days to align by wake time.', '填写两天的睡眠后可按起床对齐') })
     }
-    const goal = (day === today ? settings.goalHours : state.goalHoursByDay[day] ?? 0) * 60 * MINUTE
-    if (goal) {
-      entry('op-legend-goal', t('Daily focus goal', '每日专注目标'), minutesText(goal), sum.focus >= goal ? t('· reached', '· 已达成') : day === today ? '· ' + minutesText(goal - sum.focus) + t(' left', ' 剩余') : undefined)
+    const shape = dayShape(state, day, now, records)
+    const labels = wakeLabels(shape, day, settings, now, locked)
+    const wakeItem = details.createSpan({ cls: sleep ? 'op-wake-legend' : 'op-wake-legend op-missing-sleep' })
+    wakeItem.createSpan({ text: t('Wake → first focus', '起床→首个专注') + ' ' })
+    const logSleep = () => addSleep(this.app, day, settings, (start, end) =>
+      this.plugin.run({ type: 'add-sleep', id: crypto.randomUUID(), day, start, end }))
+    const wakeValue = !sleep && !locked && day <= today
+      ? textButton(wakeItem, labels.detailValue, logSleep, 'op-log-sleep') : wakeItem.createEl('strong', { text: !sleep && day > today ? labels.description : labels.detailValue })
+    const awakeEnd = day === today ? now : sleepOn(state, shiftDay(day, 1))?.start
+    if (sleep && awakeEnd !== undefined && awakeEnd > sleep.end) {
+      const elapsed = awakeEnd - sleep.end
+      const focus = accountedSpans(state.records).reduce((sum, record) => record.kind === 'focus'
+        ? sum + Math.max(0, Math.min(awakeEnd, record.end) - Math.max(sleep.end, record.start)) : sum, 0)
+      details.createSpan({ cls: 'op-hint', text: t('Awake time in focus ', '清醒时段专注占比 ') + Math.round(100 * focus / elapsed) + '%', attr: { 'data-op-awake-focus': '' } })
     }
     const curve = day <= today || records.length || shape.timer
       ? renderFocusCurve(panel.createDiv(), state, day, shape, goal, best?.day ?? null, alignment?.offset ?? 0, now,
-        current => { if (sleep) wakeValue.setText(current) })
+        current => { if (sleep) wakeValue.setText(current) }, details)
       : undefined
     if (curve) this.resizeCurve = () => curve.refresh(Date.now())
     if (!records.length && !sleep && day <= today && !shape.timer) panel.createDiv({ cls: 'op-hint', text: t('No records for this day.', '当天无记录。') })

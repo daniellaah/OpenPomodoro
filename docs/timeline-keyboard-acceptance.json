@@ -1,0 +1,56 @@
+{
+  "fixture": {
+    "day": "2026-11-28",
+    "timeZone": "UTC",
+    "sleep": "Previous day 23:00\u201306:30",
+    "focus": [
+      "08:00\u201308:25",
+      "09:00\u201309:35"
+    ],
+    "focusMinutes": 60,
+    "goalMinutes": 120,
+    "bestDay": "2026-11-27",
+    "bestFocus": "08:00\u201311:00"
+  },
+  "input": "System CGEvent key-down/key-up pairs targeted to the dedicated test PID",
+  "identityChecks": {
+    "eventPostingPermission": true,
+    "testProcessAndProfile": true,
+    "foregroundProcessViaNSWorkspace": true,
+    "nativeWindowTitleViaApplicationAX": true
+  },
+  "nativeAXDiagnostics": {
+    "systemFocusedApplicationReturnCode": -25204,
+    "systemFocusedUIElementReturnCode": -25204,
+    "applicationFocusedWindowReturnCode": 0,
+    "applicationWindowTitleReturnCode": 0
+  },
+  "keys": [
+    "Return",
+    "Tab",
+    "Space",
+    "Up",
+    "Return",
+    "Shift+Tab",
+    "Return"
+  ],
+  "initial": {
+    "alignment": "wake",
+    "expanded": "false"
+  },
+  "afterSelection": {
+    "alignment": "clock",
+    "savedAlignment": "clock",
+    "expanded": "true",
+    "bothFocusCurvesStartAt": "08:00"
+  },
+  "afterCollapse": {
+    "alignment": "clock",
+    "savedAlignment": "clock",
+    "expanded": "false",
+    "chartPathsPreserved": true
+  },
+  "trustedKeyEvents": 5,
+  "pointerEvents": 0,
+  "pass": true
+}

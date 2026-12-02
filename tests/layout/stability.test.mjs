@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
-import { writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { emptyPlan, MINUTE, moduleStats, recordsOn, shiftDay, totals } from '../../src/model.ts'
+import { emptyPlan, MINUTE, moduleStats, readPlan, recordsOn, shiftDay, totals } from '../../src/model.ts'
 import { recentLinks } from '../../src/recent-links.ts'
 import { openPlanner, openTestVault } from './obsidian.mjs'
 
@@ -160,6 +160,7 @@ for (const language of ['en', 'zh']) {
       record('focus', '09:44', '10:09'), record('break', '10:09', '10:14'), record('nap', '13:00', '13:30'),
     ]
     await page.evaluate(measure, state)
+    await page.click('.op-timeline-disclosure')
     const zh = language === 'zh'
     const times = zh ? ['入睡 00:21', '起床 07:17', '首个专注 09:44'] : ['Asleep 00:21', 'Wake 07:17', 'First focus 09:44']
     const durations = zh ? ['6小时56分', '2小时27分'] : ['6h 56m', '2h 27m']
@@ -196,7 +197,10 @@ for (const language of ['en', 'zh']) {
       assert.ok(sample.count > state.records.length) // Includes recorded gaps.
       if (viewport === 1024) assert.equal(sample.width, 720)
       if (sample.width >= 720) for (const label of [...times, ...durations]) assert.ok(sample.labels.includes(label), label)
-      for (const value of ['00:21–07:17', '07:17–09:44', ...durations]) assert.ok(sample.legend.includes(value), value)
+      assert.ok(!sample.legend.includes('00:21–07:17'))
+      assert.ok(!sample.legend.includes('07:17–09:44'))
+      assert.ok(!sample.legend.includes(durations[0]))
+      assert.match(await page.$eval('.op-wake-legend strong', el => el.textContent), new RegExp('^' + durations[1] + '$'))
       for (const value of ['07:17', '09:44', ...durations]) assert.ok(sample.summary.includes(value), value)
     }
     const meal = '.op-activity-segment[data-activity="meal"]'
@@ -224,6 +228,167 @@ for (const language of ['en', 'zh']) {
   })
 }
 
+// Issue #59 uses only fictional records, including the prior evening's sleep.
+function readabilityFixture() {
+  const state = fixture('ready')
+  const at = (date, time) => Date.parse(date + 'T' + time + ':00Z')
+  const previous = '2026-11-27'
+  const record = (id, kind, type, start, end) => ({
+    id, kind, type, start, end, title: 'Fictional ' + id, planned: null, taskId: null,
+  })
+  state.settings.goalHours = 2
+  state.goalHoursByDay[day] = 2
+  state.settings.bestAlignment = 'wake'
+  state.records = [
+    record('sleep', 'other', 'sleep', at(previous, '23:00'), at(day, '06:30')),
+    record('first', 'focus', null, at(day, '08:00'), at(day, '08:25')),
+    record('second', 'focus', null, at(day, '09:00'), at(day, '09:35')),
+    record('best-sleep', 'other', 'sleep', at(previous, '00:00'), at(previous, '05:30')),
+    record('best-focus', 'focus', null, at(previous, '08:00'), at(previous, '11:00')),
+  ]
+  return readPlan(state)
+}
+
+// Both persisted records and their interpreted timeline must survive reloading/upgrading.
+function timelineSnapshot() {
+  const state = app.plugins.plugins['open-pomodoro'].store.state
+  const chart = document.querySelector('.op-focus-curve')
+  return {
+    records: state.records,
+    focus: document.querySelector('.op-legend-focus strong').textContent,
+    ranges: [...document.querySelectorAll('.op-record')].map(row => ({
+      time: row.querySelector('.op-record-time').textContent,
+      kind: row.dataset.kind ?? 'gap',
+    })),
+    markers: [...chart.querySelectorAll('.op-time-mark, .op-span-arrow')].map(el => el.outerHTML),
+    today: chart.querySelector('.op-curve-line').getAttribute('d'),
+    best: chart.querySelector('.op-curve-best').getAttribute('d'),
+    summary: chart.getAttribute('aria-label'),
+  }
+}
+
+for (const language of ['en', 'zh']) {
+  test('timeline prioritizes focus, discloses details by keyboard and preserves the saved fixture · ' + language, async t => {
+    const { page, vault } = await openTestVault(t)
+    await page.setViewport({ width: 1024, height: 1300 })
+    const pluginDir = join(vault, '.obsidian', 'plugins', 'open-pomodoro')
+    const reopen = async assets => {
+      await page.evaluate(() => app.plugins.disablePlugin('open-pomodoro'))
+      if (assets) for (const file of ['main.js', 'styles.css', 'manifest.json']) await copyFile(join(assets, file), join(pluginDir, file))
+      await openPlanner(page, vault, language, now)
+      // Plugin reload creates a fresh tab; wait for the host to size it before comparing SVG coordinates.
+      await page.evaluate(() => { delete window.readabilityPane })
+      await page.waitForFunction(() => {
+        const width = document.querySelector('.op-focus-curve').getBoundingClientRect().width
+        if (window.readabilityPane?.width !== width) window.readabilityPane = { width, since: performance.now() }
+        return performance.now() - window.readabilityPane.since >= 150
+      }, { polling: 'raf' })
+      await page.evaluate(() => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.onResize())
+    }
+    const screenshot = async name => {
+      if (!process.env.OPENPOMODORO_EVIDENCE_DIR || language !== 'en') return
+      await mkdir(process.env.OPENPOMODORO_EVIDENCE_DIR, { recursive: true })
+      const timeline = await page.$('.op-timeline')
+      await timeline.evaluate(el => el.scrollIntoView({ block: 'start' }))
+      await timeline.screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, name + '.png') })
+    }
+    await openPlanner(page, vault, language, now)
+    if (process.env.OPENPOMODORO_BASELINE_ASSETS) await reopen(process.env.OPENPOMODORO_BASELINE_ASSETS)
+    const state = readabilityFixture()
+    await page.evaluate(measure, state)
+    await page.evaluate(state => app.plugins.plugins['open-pomodoro'].saveData(state), state)
+    const stored = await readFile(join(pluginDir, 'data.json'), 'utf8')
+    const baseline = await page.evaluate(timelineSnapshot)
+    if (process.env.OPENPOMODORO_BASELINE_ASSETS) await screenshot('timeline-readability-before')
+    await reopen(process.env.OPENPOMODORO_BASELINE_ASSETS ? join(process.cwd(), 'dist') : undefined)
+    assert.deepEqual(await page.evaluate(timelineSnapshot), baseline)
+    assert.equal(await readFile(join(pluginDir, 'data.json'), 'utf8'), stored, 'opening the fixture must not migrate or rewrite it')
+    const zh = language === 'zh'
+    assert.equal(baseline.focus, zh ? '1小时' : '1h')
+    assert.deepEqual(baseline.ranges.map(row => row.time), ['Previous day 23:00–06:30', '06:30–08:00', '08:00–08:25', '08:25–09:00', '09:00–09:35'].map(time => zh ? time.replace('Previous day', '前一日') : time))
+    const disclosure = '.op-timeline-disclosure'
+    assert.ok(await page.$(disclosure), 'one labeled disclosure must expose comparison and wake details')
+    const details = '.op-timeline-details'
+    const select = '[data-op-focus="best-alignment"]'
+    const visibility = () => page.evaluate(() => ({
+      collapsed: document.querySelector('.op-timeline-disclosure').getAttribute('aria-expanded') === 'false',
+      hidden: !document.querySelector('.op-timeline-details').checkVisibility(),
+      order: [...document.querySelector('.op-legend').children].map(el => el.className),
+      goal: document.querySelector('.op-legend-goal').innerText.replace(/\s+/g, ' '),
+      key: document.querySelector('.op-legend-best').innerText,
+      focusSize: parseFloat(getComputedStyle(document.querySelector('.op-legend-focus strong')).fontSize),
+      goalSize: parseFloat(getComputedStyle(document.querySelector('.op-legend-goal strong')).fontSize),
+    }))
+    const defaults = await visibility()
+    assert.ok(defaults.collapsed && defaults.hidden)
+    assert.equal(await page.$eval('.op-pace', el => el.checkVisibility()), false)
+    assert.deepEqual(defaults.order.slice(0, 3), ['op-legend-item op-legend-focus', 'op-legend-item op-legend-goal', 'op-legend-item op-legend-best'])
+    assert.equal(defaults.key, zh ? '历史最佳' : 'Personal best')
+    assert.match(defaults.goal, zh ? /2小时.*1小时 剩余/ : /2h.*1h left/)
+    assert.ok(defaults.focusSize > defaults.goalSize)
+    assert.equal(await page.$('.op-legend-sleep'), null)
+    assert.equal(await page.$eval(disclosure, el => el.getAttribute('aria-controls') === document.querySelector('.op-timeline-details').id), true)
+    const sleep = '.op-record[data-activity="sleep"] .op-record-time'
+    assert.match(await page.$eval(sleep, el => el.innerText), /23:00–06:30/)
+    await screenshot('timeline-readability-after')
+    await focusWindow(page)
+    await page.focus(disclosure)
+    await page.keyboard.press('Enter')
+    assert.equal(await page.$eval(details, el => el.checkVisibility()), true)
+    assert.match(await page.$eval('.op-best-details', el => el.innerText.replace(/\s+/g, ' ')), zh ? /3小时.*11月27日/ : /3h.*Nov 27/)
+    assert.equal(await page.$eval('.op-wake-legend strong', el => el.innerText), zh ? '1小时30分' : '1h 30m')
+    assert.match(await page.$eval('[data-op-awake-focus]', el => el.innerText), /12%/)
+    await page.keyboard.press('Tab')
+    assert.equal(await page.$eval(select, el => document.activeElement === el), true)
+    assert.equal(await page.$eval(select, el => el.getAttribute('aria-label')), zh ? '历史最佳对齐方式' : 'Align personal best')
+    // Native popup option selection requires a separate host-level keyboard acceptance record.
+    // CDP drives the saved value here after keyboard navigation reaches the control.
+    await page.select(select, 'clock')
+    await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.settings.bestAlignment === 'clock')
+    const bestStart = await page.$eval('.op-curve-best', path => path.getAttribute('d'))
+    assert.notEqual(bestStart, baseline.best, 'By clock must remove the one-hour wake offset')
+    const firstX = path => Number(path.replace(/^M/, '').split(' L')[0].split(',')[0])
+    assert.equal(Number(bestStart.split(' L')[1].split(',')[0]), firstX(baseline.today), 'both fictional focus series start at 08:00 in clock alignment')
+    const current = await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state)
+    const clockState = structuredClone(state)
+    clockState.settings.bestAlignment = 'clock'
+    assert.deepEqual(current, clockState, 'choosing alignment must change only that setting')
+    await screenshot('timeline-readability-details')
+    await page.focus(disclosure)
+    await page.keyboard.press('Space')
+    assert.ok((await visibility()).hidden)
+    assert.equal(await page.$eval('.op-curve-best', path => path.getAttribute('d')), bestStart)
+    assert.equal(await page.$eval('.op-curve-line', path => path.getAttribute('d')), baseline.today)
+    await page.keyboard.press('Tab')
+    assert.equal(await page.evaluate(() => document.activeElement.matches('.op-focus-curve')), true, 'collapsed details must leave the tab order')
+    await reopen()
+    assert.equal(await page.$eval(select, el => el.value), 'clock', 'alignment choice survives reopening')
+    if (process.env.OPENPOMODORO_EVIDENCE_DIR && language === 'en') await writeFile(join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'timeline-fixture-baseline.json'), JSON.stringify(baseline, null, 2) + '\n')
+
+    // Exercise the existing controls on 08:25–09:00; restore the same fixture between actions.
+    const gapStart = state.records[1].end
+    const action = side => '[data-op-focus="merge-' + side + '-' + gapStart + '"]'
+    for (const [side, id, boundary, expected] of [
+      ['previous', 'first', 'end', state.records[2].start],
+      ['next', 'second', 'start', state.records[1].end],
+    ]) {
+      await page.evaluate(measure, state)
+      await page.click(action(side))
+      await page.waitForFunction(({ id, boundary, expected }) => app.plugins.plugins['open-pomodoro'].store.state.records.find(record => record.id === id)[boundary] === expected, {}, { id, boundary, expected })
+      assert.equal(await page.evaluate(({ id, boundary }) => app.plugins.plugins['open-pomodoro'].store.state.records.find(record => record.id === id)[boundary], { id, boundary }), expected)
+    }
+    await page.evaluate(measure, state)
+    await page.click('[data-op-focus="gap-' + gapStart + '"]')
+    await waitForEditor(page)
+    assert.equal(await page.$eval('.op-form-time input', el => el.value), '35')
+    await page.click('.op-record-form .mod-cta')
+    await page.waitForSelector('.op-record-form', { hidden: true })
+    const added = await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.records.at(-1))
+    assert.deepEqual([added.start, added.end], [gapStart, state.records[2].start])
+    assert.equal(added.kind, 'other')
+  })
+}
+
 test('wake alignment moves the best curve, cursor and pace together and restores the saved choice', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'en', now)
@@ -234,6 +399,7 @@ test('wake alignment moves the best curve, cursor and pace together and restores
   const currentSleep = sleep(day, '07:00'), priorSleep = sleep(yesterday, '06:00')
   state.records = [currentSleep, priorSleep, { ...state.records[0], start: at(yesterday, '14:00'), end: at(yesterday, '15:00') }]
   await page.evaluate(measure, state)
+  await page.click('.op-timeline-disclosure')
   const select = '[data-op-focus="best-alignment"]'
   const sample = async () => {
     await page.$eval('.op-focus-curve', svg => svg.focus({ preventScroll: true }))
@@ -288,11 +454,11 @@ test('the interval advances until the first timer starts, with a combined marker
   assert.match(await legend(), /已 1小时14分 · 进行中/)
   state.timer = { kind: 'focus', id: 'live', planned: 25, taskId: null, title: '', startedAt: at('08:31') }
   await page.evaluate(measure, state)
-  assert.match(await legend(), /1小时14分（07:17–08:31）/)
+  assert.match(await legend(), /1小时14分$/)
   assert.ok(await page.$('.op-mark-first'))
   state.timer.startedAt = at('07:17')
   await page.evaluate(measure, state)
-  assert.match(await legend(), /0分钟（起床与首个专注均为 07:17）/)
+  assert.match(await legend(), /0分钟$/)
   assert.equal(await page.$('.op-mark-first, .op-arrow-focus'), null)
   const live = '.op-activity-segment[data-kind="focus"]'
   const width = await page.$eval(live, el => el.width.baseVal.value)
@@ -385,6 +551,7 @@ test('the missing sleep legend opens the selected day until its plan is locked',
   state.settings = { ...state.settings, timeZone: 'UTC' }
   state.stops[date] = stamp + 60 * MINUTE
   await page.evaluate(measure, state)
+  await page.click('.op-timeline-disclosure')
   await page.focus('.op-log-sleep')
   await page.keyboard.press('Enter')
   assert.equal(await page.$eval('.op-sleep-times input[readonly]', el => el.value), date)

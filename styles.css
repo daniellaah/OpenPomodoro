@@ -534,7 +534,9 @@
 .op-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin: 12px 0; color: var(--op-muted); font-size: 12px; line-height: 1.5; }
 .op-legend-item { display: inline-flex; align-items: baseline; gap: 5px; flex-wrap: wrap; }
 .op-legend-item::before { content: ''; width: 14px; align-self: center; }
-.op-legend-focus::before { width: 8px; height: 8px; border-radius: 50%; background: var(--op-red); }
+.op-legend-focus { color: var(--op-ink); }
+.op-legend-focus::before { width: 16px; border-top: 3px solid var(--op-red); }
+.op-legend-focus strong { font-size: 24px; line-height: 1.2; letter-spacing: -.03em; }
 .op-legend-best::before { border-top: 2px dashed var(--op-muted); }
 .op-legend-goal::before { border-top: 2px dotted var(--op-accent); }
 .op-legend-item strong { color: var(--op-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -572,7 +574,14 @@
 .op-curve-interval { fill: var(--op-selection); stroke: var(--op-accent); stroke-opacity: .5; pointer-events: none; }
 .op-focus-curve text { fill: var(--op-muted); font: 11px var(--font-interface); font-variant-numeric: tabular-nums; }
 .op-curve-grid { stroke: var(--op-border); }
-.op-legend-sleep::before { border-top: 3px solid var(--color-purple); }
+.op-timeline-details { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; margin-block: -2px 12px; padding: 10px 12px; border: 1px solid var(--op-border); border-radius: 8px; color: var(--op-muted); font-size: 12px; line-height: 1.5; }
+.op-timeline-details[hidden] { display: none; }
+.op-timeline-details .op-legend-item::before { display: none; }
+.op-view button.op-timeline-disclosure { margin-inline-start: auto; height: auto; padding: 4px 6px; background: transparent; box-shadow: none; color: var(--op-muted); font-size: 12px; }
+.op-timeline-disclosure::before { content: '›'; display: inline-block; margin-inline-end: 6px; }
+.op-timeline-disclosure[aria-expanded="true"]::before { transform: rotate(90deg); }
+.op-view button.op-timeline-disclosure:hover { color: var(--op-ink); background: var(--background-modifier-hover); }
+.op-view button.op-timeline-disclosure:focus-visible { outline: 2px solid var(--op-accent); outline-offset: 2px; }
 .op-wake-legend { display: grid; justify-items: start; line-height: 1.5; }
 .op-view .op-wake-legend button.op-log-sleep { padding: 0; height: auto; background: transparent; border: 0; box-shadow: none; color: var(--text-accent); font: inherit; }
 .op-sleep-shade { fill: var(--color-purple); opacity: .12; }

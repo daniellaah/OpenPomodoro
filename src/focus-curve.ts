@@ -15,7 +15,7 @@ type LinkedRow = Interval & { row: HTMLElement; label: string }
 /** Cumulative focus over the day: this day as a filled line, the best earlier day dashed, the goal dotted.
  *  An open interval ends at the live cursor. All positions use the selected planner day's bounds. */
 export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, shape: DayShape,
-  goal: number, best: string | null, bestOffset: number, initialStamp: number, setWakeLabel: (value: string) => void) {
+  goal: number, best: string | null, bestOffset: number, initialStamp: number, setWakeLabel: (value: string) => void, comparisonParent = parent) {
   const { settings } = state
   const { begin, focus } = shape
   let renderedAt = initialStamp
@@ -28,7 +28,7 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
     return Math.abs(diff) < MINUTE ? t('Level with best', '与历史最佳持平') : minutesText(Math.abs(diff)) + (diff > 0 ? t(' ahead of best', ' 领先历史最佳') : t(' behind best', ' 落后历史最佳'))
   }
   let now = initialTime
-  const pace = now !== null && best ? parent.createDiv({ cls: 'op-pace' }) : undefined
+  const pace = now !== null && best ? comparisonParent.createDiv({ cls: 'op-pace' }) : undefined
   const frame = parent.createDiv({ cls: 'op-curve-frame' })
   const svg = frame.createSvg('svg', { cls: 'op-focus-curve', attr: {
     role: 'slider', tabindex: '0', preserveAspectRatio: 'none', 'aria-valuemin': 0,
@@ -212,7 +212,7 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
     const right = width - 8
 
     const labels = wakeLabels(shape, day, settings, stamp, dayLocked(state, day, stamp))
-    setWakeLabel(labels.value)
+    setWakeLabel(labels.detailValue)
     const summary = [
       labels.sleepText ? t('Sleep ', '睡眠 ') + labels.sleepText : '',
       labels.description,
