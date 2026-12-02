@@ -2039,15 +2039,22 @@ test('module settings control plan choices and survive reload, rename and remova
   assert.equal(await page.evaluate(() => !!app.vault.getFileByPath('Design/Cache.md')), true)
 })
 
-test('folder search in detached settings supports long paths, empty results and keyboard selection', async t => {
+test('folder search dismisses results before inline settings or the separate settings window', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'zh', now)
+  const version = (await page.title()).match(/Obsidian (\d+)\.(\d+)\.\d+/)
+  assert.ok(version, 'expected the desktop runtime version in the window title')
+  const separate = Number(version[1]) > 1 || Number(version[2]) >= 13
+  if (separate) await page.evaluate(() => app.vault.setConfig('settingsPopoutWindow', true))
   const path = 'Job-Search/Interview-Prep/System-Design/' + 'Distributed-Systems-'.repeat(7) + 'Notes'
   await page.evaluate(async path => {
     await app.vault.createFolder(path)
     app.plugins.plugins['open-pomodoro'].openModuleSettings()
   }, path)
-  const settings = await moduleSettingsWindow(page)
+  let settings = await moduleSettingsWindow(page)
+  assert.equal(settings !== page, separate, 'expected the settings target for this runtime')
+  if (!separate) assert.ok(await settings.$('.modal.mod-settings .op-folder-search input'))
+  t.diagnostic(version[0] + (separate ? ' · separate settings window' : ' · inline settings dialog'))
   for (const width of [900, 700]) {
     await settings.setViewport({ width, height: 700 })
     const layout = await settings.$eval('.op-module-controls', controls => {
@@ -2066,12 +2073,28 @@ test('folder search in detached settings supports long paths, empty results and 
     assert.match(layout.description, /尚未配置任务模块/)
   }
   const search = '.op-folder-search input'
+  async function dismissResults(query) {
+    const input = await settings.waitForSelector(search, { visible: true })
+    const state = () => input.evaluate(el => ({
+      connected: el.isConnected, focused: el.ownerDocument.activeElement === el,
+      value: el.value, expanded: el.getAttribute('aria-expanded'),
+    }))
+    const expected = { connected: true, focused: true, value: query }
+    assert.deepEqual(await state(), { ...expected, expanded: 'true' })
+    await settings.keyboard.press('Escape')
+    assert.deepEqual(await state(), { ...expected, expanded: 'false' })
+    assert.equal(await settings.$eval('.op-folder-results', list => list.hidden), true)
+  }
+  await settings.type(search, 'Job-Search')
+  assert.ok(await settings.$('.op-folder-results [role="option"]'))
+  await dismissResults('Job-Search')
+  await settings.$eval(search, el => { el.value = '' })
   await settings.type(search, 'missing-folder')
   assert.equal(await settings.$$eval('.op-folder-results [role="option"]', options => options.length), 0)
   assert.match(await settings.$eval('.op-folder-search [role="status"]', el => el.textContent), /没有匹配/)
   await settings.keyboard.press('Enter')
-  await settings.keyboard.press('Escape')
-  assert.equal(await settings.$eval(search, el => el.getAttribute('aria-expanded')), 'false')
+  await dismissResults('missing-folder')
+  assert.equal(await settings.$eval('.op-folder-search [role="status"]', el => el.textContent), '')
   await settings.$eval(search, el => { el.value = '' })
   await settings.type(search, 'interview-prep/SYSTEM')
   assert.deepEqual(await settings.$$eval('.op-folder-results [role="option"]', options => options.map(el => el.textContent)),
@@ -2084,11 +2107,30 @@ test('folder search in detached settings supports long paths, empty results and 
   }))
   assert.ok(lines[1].length > 1, 'the long path wraps')
   assert.ok(lines.flat().every(offset => Math.abs(offset) < 1), 'each line starts at the left padding')
+  const longOption = await settings.$('::-p-aria([role="option"][name="' + path + '"])')
+  assert.ok(longOption, 'the full long path is the accessible option name')
+  assert.equal(await longOption.evaluate(el => el.title), path)
+  await dismissResults('interview-prep/SYSTEM')
+  await settings.keyboard.press('ArrowDown') // Reopen at the first result.
   await settings.keyboard.press('ArrowDown')
+  assert.equal(await settings.$eval('.op-folder-results [aria-selected="true"]', el => el.title), path)
   await settings.keyboard.press('Enter')
-  await page.waitForFunction(path => app.plugins.plugins['open-pomodoro'].store.state.settings.moduleFolders.includes(path), {}, path)
+  await page.waitForFunction(async path =>
+    (await app.plugins.plugins['open-pomodoro'].loadData())?.settings.moduleFolders.includes(path), {}, path)
+  await settings.waitForSelector('.op-module-entry', { visible: true })
   assert.equal(await settings.$$eval('.op-folder-results [role="option"]', (options, path) => options.some(el => el.textContent === path), path), false)
+  // Saving can rebuild the search field. Exercise a later Escape from the collapsed field.
+  await settings.click(search)
+  await dismissResults(await settings.$eval(search, el => el.value))
   await settings.keyboard.press('Escape')
+  if (!separate) {
+    await page.waitForSelector('.modal.mod-settings', { hidden: true })
+    assert.equal(await page.$('.modal.mod-settings'), null)
+    await page.evaluate(() => app.plugins.plugins['open-pomodoro'].openModuleSettings())
+    settings = await moduleSettingsWindow(page)
+  }
+  await settings.waitForSelector('.op-module-entry', { visible: true })
+  assert.equal(await settings.$eval('.op-module-entry .setting-item-name', el => el.title), path)
   assert.equal(await settings.$eval('.op-module-entry', row => {
     const name = row.querySelector('.setting-item-name')
     const remove = row.querySelector('.extra-setting-button').getBoundingClientRect()

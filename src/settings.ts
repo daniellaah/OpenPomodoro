@@ -136,7 +136,7 @@ export class SettingsTab extends PluginSettingTab {
   private addFolderSearch(setting: Setting) {
     setting.settingEl.addClass('op-module-setting')
     setting.controlEl.addClass('op-module-controls')
-    folderSearch(setting.controlEl, () => {
+    folderSearch(this.app.keymap, setting.controlEl, () => {
       const configured = new Set(this.plugin.store!.state.settings.moduleFolders)
       return this.app.vault.getAllFolders(true).map(folder => folder.path).filter(path => !configured.has(path))
     }, async path => {
