@@ -37,6 +37,7 @@ const GROUP_NAMES: Record<Group, () => string> = {
   browse: () => t('All', '全部'),
 }
 
+const SEARCH_LIMIT = 100
 let pickers = 0
 
 export class TaskPathPicker extends SuggestModal<Entry> {
@@ -44,6 +45,7 @@ export class TaskPathPicker extends SuggestModal<Entry> {
   private readonly opened: string
   private readonly excluded: Set<string>
   private readonly navigation: HTMLElement
+  private readonly limitNotice: HTMLElement
   private readonly collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
   private readonly groupId = 'op-path-group-' + ++pickers
 
@@ -55,7 +57,8 @@ export class TaskPathPicker extends SuggestModal<Entry> {
     this.excluded = new Set(options.excluded)
     this.containerEl.addClass('op-path-picker')
     this.navigation = this.modalEl.createDiv({ cls: 'op-path-nav' })
-    this.resultContainerEl.before(this.navigation)
+    this.limitNotice = this.modalEl.createDiv({ cls: 'op-path-limit', attr: { role: 'status' } })
+    this.resultContainerEl.before(this.navigation, this.limitNotice)
     this.setPlaceholder(t('Search by name, problem number or path', '搜任务名、题号或路径'))
     this.emptyStateText = t('No matching folders or files.', '没有匹配的目录或文件。')
     this.renderNavigation()
@@ -127,12 +130,13 @@ export class TaskPathPicker extends SuggestModal<Entry> {
 
   getSuggestions(query: string): Entry[] {
     const folder = this.current === '/' ? this.app.vault.getRoot() : this.app.vault.getFolderByPath(this.current)
+    const needle = query.trim()
+    if (!folder || !needle) this.limitNotice.empty()
     if (!folder) return []
     const compare = (a: TAbstractFile, b: TAbstractFile) =>
       Number(b instanceof TFolder) - Number(a instanceof TFolder) || this.collator.compare(a.path, b.path)
     // A selected folder stays browsable so its children can still be chosen independently.
     const available = (file: TAbstractFile) => file instanceof TFolder || !this.excluded.has(file.path)
-    const needle = query.trim()
     if (!needle) {
       const recent = this.recentEntries()
       const children = folder.children.filter(available).sort(compare)
@@ -152,7 +156,10 @@ export class TaskPathPicker extends SuggestModal<Entry> {
       else if (match) hits.push({ file, score: (name ? 100 : 0) + match.score })
     })
     hits.sort((a, b) => b.score - a.score || compare(a.file, b.file))
-    return hits.slice(0, 100).map(hit => ({ file: hit.file }))
+    this.limitNotice.setText(hits.length > SEARCH_LIMIT
+      ? t(`Showing the first ${SEARCH_LIMIT} matches. Narrow your search to see more.`, `仅显示前 ${SEARCH_LIMIT} 个匹配项。请缩小搜索范围以查看其他结果。`)
+      : '')
+    return hits.slice(0, SEARCH_LIMIT).map(hit => ({ file: hit.file }))
   }
 
   renderSuggestion({ file, group, first, detail }: Entry, el: HTMLElement) {

@@ -741,6 +741,7 @@
 .op-path-nav svg, .op-path-result svg { width: 15px; height: 15px; color: var(--text-muted); vertical-align: middle; }
 .op-path-nav .op-path-use { font-size: var(--font-ui-small); height: auto; padding: 3px 8px; }
 .op-path-picker .op-path-result { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+.op-path-limit:not(:empty) { padding: 6px 12px; color: var(--text-muted); font-size: var(--font-ui-small); }
 .op-path-actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 12px; border-top: 1px solid var(--background-modifier-border); }
 .op-path-actions:empty { display: none; }
 .op-path-actions button { max-width: 100%; font-size: var(--font-ui-small); overflow: hidden; text-overflow: ellipsis; }
