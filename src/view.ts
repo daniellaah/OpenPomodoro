@@ -149,9 +149,12 @@ function expandDetails(summary: HTMLElement, body: HTMLElement) {
   })
 }
 
-function recordAtPaneTop(pane: HTMLElement, bounds: DOMRect) {
+// Editors and prompts occupy their own list items between the saved records.
+const timelineItem = '.op-records > li'
+
+function timelineItemAtPaneTop(pane: HTMLElement, bounds: DOMRect) {
   const hit = pane.ownerDocument.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + 1)
-  return hit?.closest<HTMLElement>('.op-record')
+  return hit?.closest<HTMLElement>(timelineItem)
 }
 
 /** A wrapped list can grow by several screens while the pane keeps its old scrollTop. */
@@ -166,10 +169,10 @@ function preserveTimelinePosition(pane: HTMLElement, list: HTMLElement) {
     const bounds = pane.getBoundingClientRect()
     const active = pane.ownerDocument.activeElement
     const focus = active?.getBoundingClientRect()
-    const focusedRow = focus && focus.top < bounds.bottom && focus.bottom > bounds.top
-      ? active?.closest<HTMLElement>('.op-record') : null
-    const row = focusedRow && list.contains(focusedRow) ? focusedRow : recordAtPaneTop(pane, bounds)
-    anchor = row && list.contains(row) ? row : undefined
+    const focusedItem = focus && focus.top < bounds.bottom && focus.bottom > bounds.top
+      ? active?.closest<HTMLElement>(timelineItem) : null
+    const item = focusedItem && list.contains(focusedItem) ? focusedItem : timelineItemAtPaneTop(pane, bounds)
+    anchor = item && list.contains(item) ? item : undefined
     if (anchor) offset = anchor.getBoundingClientRect().top - bounds.top
   }
   const observer = new ResizeObserver(() => {
@@ -623,7 +626,7 @@ export class PlannerView extends ItemView implements HoverParent {
     const active = focused && root.contains(focused) ? focused : null
     const field = active?.instanceOf(HTMLInputElement) || active?.instanceOf(HTMLTextAreaElement) ? active : null
     const bounds = root.getBoundingClientRect()
-    const row = recordAtPaneTop(root, bounds)
+    const row = timelineItemAtPaneTop(root, bounds)
     const panes = scrollPanes.flatMap(selector => {
       const pane = root.querySelector(selector)
       return pane && (pane.scrollTop || pane.scrollLeft) ? [{ selector, top: pane.scrollTop, left: pane.scrollLeft }] : []

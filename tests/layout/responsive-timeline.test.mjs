@@ -308,6 +308,14 @@ test('an unbroken task title wraps beside a localized sub-minute duration', asyn
   await unchanged()
 })
 
+async function scrollToOffset(page, selector, offset) {
+  await page.$eval(selector, async (el, offset) => {
+    const pane = el.closest('.op-view')
+    pane.scrollTop += el.getBoundingClientRect().top - pane.getBoundingClientRect().top - offset
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  }, offset)
+}
+
 test('deeply scrolled timelines keep the visible record at its viewport offset across reflow', async t => {
   const extraRecords = [today, history].flatMap(day => Array.from({ length: 52 }, (_, i) => {
     const start = at(day, '07:00') + i * 2 * MINUTE
@@ -323,11 +331,7 @@ test('deeply scrolled timelines keep the visible record at its viewport offset a
       if (expanded) await press(page, entry + ' summary')
       // First scroll without keyboard focus in the list, then with the disclosure focused further down.
       const offset = expanded ? 120 : -4
-      await page.$eval(entry, async (el, offset) => {
-        const pane = el.closest('.op-view')
-        pane.scrollTop += el.getBoundingClientRect().top - pane.getBoundingClientRect().top - offset
-        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-      }, offset)
+      await scrollToOffset(page, entry, offset)
       for (const width of [360, 800]) {
         await resize(page, width)
         const state = await page.$eval(entry, el => ({
@@ -340,6 +344,30 @@ test('deeply scrolled timelines keep the visible record at its viewport offset a
         assert.equal(state.focused, expanded)
       }
     }
+    await press(page, entry + ' > button')
+    const form = '.op-record-form'
+    const start = form + ' input[aria-label="Start time"]'
+    await page.waitForSelector(start, { visible: true })
+    await page.focus(start)
+    const original = await page.$eval(start, el => el.value)
+    await scrollToOffset(page, form, 0)
+    const editorPosition = () => page.$eval(form, el => {
+      const pane = el.closest('.op-view').getBoundingClientRect()
+      const input = el.querySelector('input[aria-label="Start time"]')
+      const box = input.getBoundingClientRect()
+      return { offset: el.getBoundingClientRect().top - pane.top, focused: input === document.activeElement,
+        visible: box.top >= pane.top && box.bottom <= pane.bottom, value: input.value }
+    })
+    const before = await editorPosition()
+    assert.ok(Math.abs(before.offset) <= 1 && before.focused && before.visible, JSON.stringify(before))
+    for (const width of [360, 800]) {
+      await resize(page, width)
+      const after = await editorPosition()
+      assert.ok(Math.abs(after.offset - before.offset) <= 1 && after.focused && after.visible,
+        day + ' editor at ' + width + ' px: ' + JSON.stringify(after))
+      assert.equal(after.value, original)
+    }
+    await page.keyboard.press('Escape')
     await unchanged()
   }
 })
