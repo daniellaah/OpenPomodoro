@@ -307,3 +307,39 @@ test('an unbroken task title wraps beside a localized sub-minute duration', asyn
   }
   await unchanged()
 })
+
+test('deeply scrolled timelines keep the visible record at its viewport offset across reflow', async t => {
+  const extraRecords = [today, history].flatMap(day => Array.from({ length: 52 }, (_, i) => {
+    const start = at(day, '07:00') + i * 2 * MINUTE
+    return { id: day + '-entry-' + (i + 1), planDay: day, kind: 'focus', start, end: start + 2 * MINUTE,
+      type: null, planned: null, taskId: null, activityName: 'Writing', title, note }
+  }))
+  const { page, unchanged } = await fixture(t, { extraRecords })
+  for (const day of [today, history]) {
+    if (day === history) await page.click(key('previous-day'))
+    await resize(page, 800)
+    const entry = row(day, 'entry-26')
+    for (const expanded of [false, true]) {
+      if (expanded) await press(page, entry + ' summary')
+      // First scroll without keyboard focus in the list, then with the disclosure focused further down.
+      const offset = expanded ? 120 : -4
+      await page.$eval(entry, async (el, offset) => {
+        const pane = el.closest('.op-view')
+        pane.scrollTop += el.getBoundingClientRect().top - pane.getBoundingClientRect().top - offset
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      }, offset)
+      for (const width of [360, 800]) {
+        await resize(page, width)
+        const state = await page.$eval(entry, el => ({
+          offset: el.getBoundingClientRect().top - el.closest('.op-view').getBoundingClientRect().top,
+          focused: el.querySelector('summary') === document.activeElement,
+          open: el.querySelector('details').open,
+        }))
+        assert.ok(Math.abs(state.offset - offset) <= 1, day + ' at ' + width + ' px: ' + JSON.stringify(state))
+        assert.equal(state.open, expanded)
+        assert.equal(state.focused, expanded)
+      }
+    }
+    await unchanged()
+  }
+})

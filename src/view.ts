@@ -149,6 +149,50 @@ function expandDetails(summary: HTMLElement, body: HTMLElement) {
   })
 }
 
+function recordAtPaneTop(pane: HTMLElement, bounds: DOMRect) {
+  const hit = pane.ownerDocument.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + 1)
+  return hit?.closest<HTMLElement>('.op-record')
+}
+
+/** A wrapped list can grow by several screens while the pane keeps its old scrollTop. */
+function preserveTimelinePosition(pane: HTMLElement, list: HTMLElement) {
+  let width = list.getBoundingClientRect().width
+  let anchor: HTMLElement | undefined
+  let offset = 0
+
+  const remember = () => {
+    // A scroll event caused by reflow can arrive before ResizeObserver restores the old anchor.
+    if (list.getBoundingClientRect().width !== width) return
+    const bounds = pane.getBoundingClientRect()
+    const active = pane.ownerDocument.activeElement
+    const focus = active?.getBoundingClientRect()
+    const focusedRow = focus && focus.top < bounds.bottom && focus.bottom > bounds.top
+      ? active?.closest<HTMLElement>('.op-record') : null
+    const row = focusedRow && list.contains(focusedRow) ? focusedRow : recordAtPaneTop(pane, bounds)
+    anchor = row && list.contains(row) ? row : undefined
+    if (anchor) offset = anchor.getBoundingClientRect().top - bounds.top
+  }
+  const observer = new ResizeObserver(() => {
+    const nextWidth = list.getBoundingClientRect().width
+    if (!nextWidth) return
+    if (width !== nextWidth && anchor) {
+      pane.scrollTop += anchor.getBoundingClientRect().top - pane.getBoundingClientRect().top - offset
+    }
+    width = nextWidth
+    remember()
+  })
+  observer.observe(list)
+  pane.addEventListener('scroll', remember, { passive: true })
+  pane.addEventListener('focusin', remember)
+  pane.addEventListener('focusout', remember)
+  return () => {
+    observer.disconnect()
+    pane.removeEventListener('scroll', remember)
+    pane.removeEventListener('focusin', remember)
+    pane.removeEventListener('focusout', remember)
+  }
+}
+
 const scrollPanes = ['.op-later', '.op-history-modules']
 type Kept = {
   active: HTMLElement | SVGElement | null
@@ -218,6 +262,7 @@ export class PlannerView extends ItemView implements HoverParent {
   private selectionDay = ''
   private updateSummary?: (now: number) => void
   private resizeCurve?: () => void
+  private stopTimelineTracking?: () => void
   private ring?: SVGCircleElement
   private knob?: SVGCircleElement
   private clock?: HTMLElement
@@ -247,6 +292,7 @@ export class PlannerView extends ItemView implements HoverParent {
   onResize() { this.resizeCurve?.() }
   async onClose() {
     this.deferredFocus?.cancel()
+    this.stopTimelineTracking?.()
     this.planList.close()
     this.updateSummary = undefined
     this.resizeCurve = undefined
@@ -487,6 +533,8 @@ export class PlannerView extends ItemView implements HoverParent {
 
   render() {
     const root = this.contentEl
+    this.stopTimelineTracking?.()
+    this.stopTimelineTracking = undefined
     this.planList.reset()
     this.updateSummary = undefined
     this.resizeCurve = undefined
@@ -575,7 +623,7 @@ export class PlannerView extends ItemView implements HoverParent {
     const active = focused && root.contains(focused) ? focused : null
     const field = active?.instanceOf(HTMLInputElement) || active?.instanceOf(HTMLTextAreaElement) ? active : null
     const bounds = root.getBoundingClientRect()
-    const row = root.ownerDocument.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + 1)?.closest<HTMLElement>('.op-record')
+    const row = recordAtPaneTop(root, bounds)
     const panes = scrollPanes.flatMap(selector => {
       const pane = root.querySelector(selector)
       return pane && (pane.scrollTop || pane.scrollLeft) ? [{ selector, top: pane.scrollTop, left: pane.scrollLeft }] : []
@@ -1579,6 +1627,7 @@ export class PlannerView extends ItemView implements HoverParent {
       neighbor?.after(slot)
       slot.append(this.editor.element)
     }
+    this.stopTimelineTracking = preserveTimelinePosition(this.contentEl, list)
     if (day > today && !rows.length && !shape.timer) {
       panel.createEl('p', { cls: 'op-empty', text: t('Nothing is recorded on a day that has not begun.', '这一天还没有开始。') })
     }
