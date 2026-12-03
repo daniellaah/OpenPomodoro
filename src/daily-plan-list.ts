@@ -10,7 +10,8 @@ import { groupRows, moveRow, restoreRow, withTasks, type PlanTask } from './plan
 import { iconButton, minutesText, planTaskLabel, textButton, runUiAction } from './ui.ts'
 
 type Rows = (rows: Task[]) => Task[]
-type Receipt = { day: string; focusHours: Plan['focusHoursChanges']; days: Plan['days']; defaults: Plan['defaults']; records: Plan['records']; restore: Rows }
+type Removal = { restore: Rows; module?: Task }
+type Receipt = Removal & { day: string; focusHours: Plan['focusHoursChanges']; days: Plan['days']; defaults: Plan['defaults']; records: Plan['records'] }
 type TargetEdit = { day: string; id: string; value: string; basis: string; saving: boolean }
 
 function menuAt(button: HTMLElement, fill: (menu: Menu) => void) {
@@ -50,7 +51,9 @@ export class DailyPlanList {
     this.root.querySelector<HTMLElement>('[data-op-focus="' + CSS.escape(key) + '"]')?.focus({ preventScroll: true })
   }
 
-  private async save(state: Plan, day: string, rows: Task[], restore?: Rows, asDefault = false, addFolder?: string) {
+  private async save(state: Plan, day: string, rows: Task[], options: {
+    removal?: Removal; restoredModule?: Task; asDefault?: boolean; addFolder?: string
+  } = {}) {
     if (this.pending) return false
     this.pending = true
     const panel = this.root.querySelector<HTMLElement>('.op-tasks')
@@ -60,12 +63,13 @@ export class DailyPlanList {
       const hidden = day !== activePlanDay(state, Date.now()) ? [] : dailyPlan(state, day).filter(row => row.folder && !this.plugin.moduleFolders().includes(row.folder)
         && !rows.some(next => next.id === row.id))
       const basis = planBasis(state, day)
-      const ok = await this.plugin.act(asDefault
+      const ok = await this.plugin.act(options.asDefault
         ? { type: 'save-default-plan', day, rows, basis: JSON.stringify(defaultPlanOn(state, day)), fromPlan: basis }
-        : { type: 'save-plan', day, rows: [...rows, ...hidden], addFolder, basis, historical: true })
+        : { type: 'save-plan', day, rows: [...rows, ...hidden], basis, historical: true,
+          addFolder: options.addFolder, restoredModule: options.restoredModule })
       if (ok) {
         const { days, defaults, records } = this.plugin.store!.state
-        this.undo = restore && { day, days, defaults, records, focusHours: this.plugin.store!.state.focusHoursChanges, restore }
+        this.undo = options.removal && { ...options.removal, day, days, defaults, records, focusHours: this.plugin.store!.state.focusHoursChanges }
       }
       return ok
     } finally { this.pending = false; this.redraw() }
@@ -99,7 +103,7 @@ export class DailyPlanList {
         const add = (title: string) => {
           const row = { id: crypto.randomUUID(), folder, title, day, note: null, estimate: state.settings.focusMinutes, completedAt: null }
           this.expanded.add(day + '/' + row.id)
-          void this.save(state, day, [...rows, row], undefined, false, folder && all ? folder : undefined)
+          void this.save(state, day, [...rows, row], { addFolder: folder && all ? folder : undefined })
             .then(ok => { if (ok) this.focus('expand-' + row.id) })
         }
         if (folder === null) this.askName(t('Other module name', '其他模块名称'), add)
@@ -208,7 +212,7 @@ export class DailyPlanList {
     header.createEl('h2', { text: day === today ? t("Today's plan", '今日计划') : t('Daily plan', '每日计划') })
     if (editable && day === today) {
       const menu = iconButton(header, 'ellipsis', t('Plan options', '计划选项'), () => menuAt(menu, menu => {
-        menu.addItem(item => item.setTitle(t('Save as default plan', '保存为默认计划')).onClick(() => void this.save(state, day, rows, undefined, true)))
+        menu.addItem(item => item.setTitle(t('Save as default plan', '保存为默认计划')).onClick(() => void this.save(state, day, rows, { asDefault: true })))
       }))
       menu.dataset.opFocus = 'plan-menu'
     }
@@ -244,7 +248,7 @@ export class DailyPlanList {
       dots.setText('●'.repeat(actual?.pomodoros ?? 0))
       const amount = line.createDiv({ cls: 'op-plan-amount' })
       const replace = (rows: Task[], next: Task) => rows.map(item => item.id === row.id ? next : item)
-      const updateRow = (next: Task, restore?: Rows) => this.save(state, day, replace(rows, next), restore)
+      const updateRow = (next: Task, restore?: Rows) => this.save(state, day, replace(rows, next), { removal: restore && { restore } })
       const children = row.children ?? []
       this.target(amount, day, basis, row.id, name, row.estimate ?? 0, time,
         editable && !children.length ? estimate => updateRow({ ...row, estimate }) : undefined)
@@ -261,8 +265,9 @@ export class DailyPlanList {
             this.askName(t('Other module name', '其他模块名称'), title => void updateRow({ ...row, title }), name)))
           menu.addItem(item => item.setTitle(t('Remove module', '移除模块')).onClick(() => {
             const index = rows.filter(item => done(item) === done(row)).indexOf(row)
-            void this.save(state, day, rows.filter(item => item !== row), current => restoreRow(current, row, index, done))
-              .then(ok => { if (ok) this.focus('plan-undo') })
+            void this.save(state, day, rows.filter(item => item !== row), {
+              removal: { module: row, restore: current => restoreRow(current, row, index, done) },
+            }).then(ok => { if (ok) this.focus('plan-undo') })
           }))
         }))
         menu.dataset.opFocus = 'menu-' + row.id
@@ -323,7 +328,7 @@ export class DailyPlanList {
       const add = textButton(footer, t('+ Add module', '＋ 添加模块'), () => this.addModule(state, day, add), 'op-add-category')
       add.dataset.opFocus = 'plan-add'
       const undo = this.undo
-      if (undo) textButton(footer, t('Undo removal', '撤销移除'), () => void this.save(state, day, undo.restore(rows))).dataset.opFocus = 'plan-undo'
+      if (undo) textButton(footer, t('Undo removal', '撤销移除'), () => void this.save(state, day, undo.restore(rows), { restoredModule: undo.module })).dataset.opFocus = 'plan-undo'
     } else footer.createSpan({ cls: 'op-plan-locked', text: t('Read-only', '只读') })
   }
 }

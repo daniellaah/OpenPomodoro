@@ -165,7 +165,7 @@ test('inline targets, typed/file/folder tasks, persistent pointer and keyboard o
   assert.equal(await page.$(key('target-' + folder)), null)
 })
 
-test('Undo restores the taskless 1600-minute default on the next day', async t => {
+test('Undo restores the recorded day’s 1600-minute module after editing its default in Settings', async t => {
   const { page } = await fixture(t, [module('Writing', 0, [child('A', false, 800), child('B', false, 800)]), module('Reading', 25)])
   await menu(page, key('plan-menu'), 'Save as default plan')
   const tomorrow = '2026-12-03'
@@ -174,13 +174,51 @@ test('Undo restores the taskless 1600-minute default on the next day', async t =
     app.plugins.plugins['open-pomodoro'].tick()
   })
   await page.waitForSelector(key('target-Writing'))
+  await click(page, 'add-record')
+  await setKindField(page, 'Start time', tomorrow + 'T11:00')
+  await setKindField(page, 'End time', tomorrow + 'T11:25')
+  await menu(page, modulePicker, 'Writing')
+  await saveRecord(page)
+  const before = await read(page)
+  assert.equal(before.records[0].taskId, 'Writing')
+  assert.equal(before.days[tomorrow][0].estimate, 1600)
+  assert.equal(before.days[tomorrow][0].children, undefined)
+
+  await page.evaluate(() => app.plugins.plugins['open-pomodoro'].openModuleSettings())
+  await page.waitForFunction(() => app.setting.activeTab?.containerEl.querySelector('.op-default-summary'))
+  await page.evaluate(() => [...app.setting.activeTab.containerEl.querySelectorAll('button')].find(el => el.textContent === 'Edit default plan').click())
+  const target = '.op-default-rows input[aria-label="Target minutes · Writing"]'
+  await page.waitForFunction(selector => document.querySelector(selector) || app.setting.activeTab.containerEl.ownerDocument.querySelector(selector), {}, target)
+  await page.evaluate(selector => {
+    const input = document.querySelector(selector) ?? app.setting.activeTab.containerEl.ownerDocument.querySelector(selector)
+    input.value = '60'
+    input.dispatchEvent(new Event('input'))
+    input.closest('.modal-content').querySelector('.mod-cta').click()
+  }, target)
+  await page.waitForFunction(date => app.plugins.plugins['open-pomodoro'].store.state.defaults[date]?.[0].estimate === 60, {}, tomorrow)
+  await page.evaluate(() => app.setting.close())
+  assert.deepEqual((await read(page)).days[tomorrow], before.days[tomorrow])
+
   await remove(page, 'Writing', 'module')
   assert.deepEqual(await order(page), ['Reading'])
+  assert.deepEqual((await read(page)).records, before.records)
   await click(page, 'plan-undo')
   assert.deepEqual(await order(page), ['Writing', 'Reading'])
-  const restored = (await read(page)).days[tomorrow][0]
-  assert.equal(restored.estimate, 1600)
-  assert.equal(restored.children, undefined)
+  const restored = await read(page)
+  assert.deepEqual(restored.days[tomorrow], before.days[tomorrow])
+  assert.deepEqual(restored.records, before.records)
+  assert.equal(restored.defaults[tomorrow][0].estimate, 60)
+  assert.match(await page.$eval('.op-plan-module[data-sort-id="Writing"] .op-plan-amount', el => el.textContent), /25 \/ 1600/)
+
+  await click(page, 'target-Writing')
+  const input = key('minutes-Writing')
+  await page.$eval(input, el => { el.value = '1441'; el.dispatchEvent(new Event('input')) })
+  await page.keyboard.press('Enter')
+  assert.equal(await page.$eval(input, el => el.validity.rangeOverflow), true)
+  assert.equal((await read(page)).days[tomorrow][0].estimate, 1600)
+  await page.keyboard.press('Escape')
+  await setTarget(page, 'Writing', 1440)
+  assert.equal((await read(page)).days[tomorrow][0].estimate, 1440)
 })
 
 test('fresh plan handles first/last targets, automatic and manual completion, and done group boundaries', async t => {

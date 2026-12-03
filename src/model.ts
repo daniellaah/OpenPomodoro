@@ -157,7 +157,7 @@ type SelectedGap = { day: string; start: number; end: number }
 
 export type Action =
   | { type: 'set-focus-hours'; day: string; hours: FocusHours | null }
-  | { type: 'save-plan'; day: string; basis: string; rows: Task[]; asDefault?: boolean; historical?: boolean; addFolder?: string }
+  | { type: 'save-plan'; day: string; basis: string; rows: Task[]; asDefault?: boolean; historical?: boolean; addFolder?: string; restoredModule?: Task }
   | { type: 'save-default-plan'; day: string; basis: string; rows: Task[]; fromPlan?: string }
   | { type: 'park'; id: string; text: string }
   | { type: 'edit-park'; id: string; expected: string; text: string }
@@ -1224,12 +1224,12 @@ function applyAction(state: Plan, action: Action, now: number): Plan {
         throw new Error('Choose unique modules and valid minute targets.')
       if (action.rows.some(row => !row.folder && (!specificTask(row).trim() || specificTask(row).trim().length > TITLE_LIMIT)))
         throw new Error('Enter a specific task for each Other item.')
-      const defaults = defaultPlanOn(state, day)
-      const previousRows = templateOnly && action.fromPlan === undefined ? defaults : dailyPlan(state, day)
+      const previousRows = templateOnly && action.fromPlan === undefined ? defaultPlanOn(state, day) : dailyPlan(state, day)
       if (action.rows.some(row => {
         if (row.children?.length || row.estimate! <= 1440) return false
-        // Undo can reinsert a taskless module whose default kept the sum of several tasks.
-        const prior = previousRows.find(item => item.id === row.id) ?? defaults.find(item => item.id === row.id)
+        const prior = previousRows.find(item => item.id === row.id)
+        // Only Undo supplies the original row that the day's plan no longer contains.
+        if (!prior && !templateOnly && row === action.restoredModule && row.day === day) return false
         return prior?.estimate !== row.estimate
       }))
         throw new Error('Enter a whole target of 0 to 1,440 minutes.')

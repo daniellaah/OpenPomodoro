@@ -104,15 +104,47 @@ test('saving a task aggregate as default preserves next-day remove and undo with
   const [inherited] = dailyPlan(state, tomorrow)
   assert.equal(inherited.estimate, 1600)
   assert.equal(inherited.children, undefined)
-  const saveTomorrow = (rows: Task[]) => reduce(state, { type: 'save-plan', day: tomorrow, historical: true,
-    basis: planBasis(state, tomorrow), rows }, now + 24 * 60 * MINUTE)
+  const saveTomorrow = (rows: Task[], restoredModule?: Task) => reduce(state, { type: 'save-plan', day: tomorrow, historical: true,
+    basis: planBasis(state, tomorrow), rows, restoredModule }, now + 24 * 60 * MINUTE)
   state = saveTomorrow([])
   assert.deepEqual(dailyPlan(state, tomorrow), [])
   assert.throws(() => saveTomorrow([{ ...inherited, estimate: 1601 }]), /1,440 minutes/)
-  state = saveTomorrow([inherited])
+  state = saveTomorrow([inherited], inherited)
   assert.deepEqual(dailyPlan(state, tomorrow), [inherited])
   state = saveTomorrow([{ ...inherited, estimate: 1440 }])
   assert.throws(() => saveTomorrow([inherited]), /1,440 minutes/)
+})
+
+test('undo uses the saved module after a focus record freezes the day and Settings changes the default', () => {
+  let state = readPlan(fixture())
+  const [first, middle, last] = dailyPlan(state, day)
+  const writing = withTasks(middle, [child('A', false, 800), child('B', false, 800)])
+  state = save(state, [first, writing, last])
+  state = reduce(state, { type: 'save-default-plan', day, basis: JSON.stringify(defaultPlanOn(state, day)),
+    fromPlan: planBasis(state, day), rows: dailyPlan(state, day) }, now)
+  const date = '2026-12-03', noon = now + 24 * 60 * MINUTE
+  state = reduce(state, { type: 'add-record', id: 'morning-focus', record: { kind: 'focus', type: null,
+    title: '', taskId: writing.id, start: noon - 25 * MINUTE, end: noon } }, noon)
+  const original = state.days[date]
+  const removed = original[1]
+  assert.equal(removed.estimate, 1600)
+  assert.equal(removed.children, undefined)
+  const records = state.records
+  assert.equal(records.at(-1)?.taskId, removed.id)
+  const defaults = defaultPlanOn(state, date)
+  state = reduce(state, { type: 'save-default-plan', day: date, basis: JSON.stringify(defaults),
+    rows: defaults.map(row => row.id === removed.id ? { ...row, estimate: 60 } : row) }, noon)
+  const saveRows = (rows: Task[], restoredModule?: Task) => reduce(state, { type: 'save-plan', day: date,
+    basis: planBasis(state, date), historical: true, rows, restoredModule }, noon)
+  state = saveRows(original.filter(row => row.id !== removed.id))
+  assert.deepEqual(state.records, records)
+  assert.throws(() => saveRows(original), /1,440 minutes/)
+  const remaining = dailyPlan(state, date)
+  assert.throws(() => saveRows([...remaining, { ...removed, estimate: 1601 }], removed), /1,440 minutes/)
+  state = saveRows(restoreRow(remaining, removed, 1, () => false), removed)
+  assert.deepEqual(dailyPlan(state, date), original)
+  assert.deepEqual(state.records, records)
+  assert.equal(defaultPlanOn(state, date)[1].estimate, 60)
 })
 
 test('editing and clearing a task keeps record links, module time and the last removed assignment', () => {
