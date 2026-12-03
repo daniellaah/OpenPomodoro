@@ -938,8 +938,9 @@ export class PlannerView extends ItemView implements HoverParent {
     }
     const fruit = face.createDiv({ cls: 'op-fruit-body' })
     fruit.createEl('img', { cls: 'op-dial-fruit', attr: { src: tomatoArtwork, alt: closed ? t('Sleeping tomato', '休眠中的番茄') : '' } })
-    pill.createSpan({ cls: 'op-lamp', attr: { 'aria-hidden': 'true' } })
-    pill.createSpan({ text: drawTimerFace(fruit, appearance) })
+    const { icon, label } = drawTimerFace(fruit, appearance)
+    drawIcon(pill.createSpan({ cls: 'op-phase-icon', attr: { 'aria-hidden': 'true' } }), icon)
+    pill.createSpan({ text: label })
     if (closed) {
       card.addClass('op-now-closed')
       const trail = face.createSvg('svg', { cls: 'op-sleep-trail', attr: { viewBox: '0 0 264 264', 'aria-hidden': 'true' } })
