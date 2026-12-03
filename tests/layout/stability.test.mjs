@@ -144,6 +144,68 @@ for (const [index, language] of ['en', 'zh'].entries()) {
   })
 }
 
+test('stacking the timer card preserves its wide layout in every timer state', async t => {
+  const { page, vault } = await openTestVault(t)
+  await page.setViewport({ width: 1512, height: 900 })
+  const dataFile = join(vault, '.obsidian', 'plugins', 'open-pomodoro', 'data.json')
+  const saved = JSON.stringify(fixture('ready'))
+  await writeFile(dataFile, saved)
+  await openPlanner(page, vault, 'en', now)
+  for (const [stateName, face] of [
+    ['choose module', 'empty'], ['ready', 'ready'], ['focus', 'focus'], ['break', 'break'],
+    ['focus overtime', 'overtime'], ['waiting', 'waiting'], ['past deadline', 'closed'],
+  ]) {
+    const state = fixture(stateName)
+    if (face === 'empty') {
+      state.settings.moduleFolders = []
+      state.days[day] = state.tasks = []
+    } else if (face === 'waiting') {
+      state.focusHoursChanges = [{ from: day, hours: { start: '16:00', end: '22:00' }, timeZone: 'UTC' }]
+    }
+    await page.evaluate(measure, state)
+    let wide
+    for (const width of [1240, 1001, 1000, 601, 600, 441, 440, 360, 300, 260]) {
+      const layout = await page.$eval('.op-view', async (view, width) => {
+        // Size the planner's query container, accounting for host padding and scrollbar space.
+        view.style.width = width + 'px'
+        const box = selector => view.querySelector(selector).getBoundingClientRect()
+        view.style.width = width + (width - box('.op-page').width) + 'px'
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        const card = box('.op-now'), header = box('.op-now-header'), pill = box('.op-phase')
+        const title = box('.op-now-title'), dial = box('.op-dial'), actions = box('.op-now-actions')
+        return {
+          pane: box('.op-page').width, face: view.querySelector('.op-now').dataset.face,
+          stacked: card.bottom <= box('.op-tasks').top,
+          headerFits: title.top >= header.top && title.bottom <= header.bottom && title.right <= pill.left &&
+            pill.top >= header.top && pill.bottom <= header.bottom && pill.right <= header.right,
+          ordered: header.bottom <= dial.top && dial.bottom <= actions.top,
+          offset: (dial.left + dial.right - card.left - card.right) / 2,
+          height: card.height, dial: dial.width, room: box('.op-clock').width,
+          adjustmentsReachable: [...view.querySelectorAll('.op-duration')].every(button => {
+            const r = button.getBoundingClientRect()
+            return button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+          }),
+          buttons: view.querySelectorAll('.op-now-actions button').length,
+        }
+      }, width)
+      const context = stateName + ' at ' + width + 'px: ' + JSON.stringify(layout)
+      assert.equal(layout.pane, width, context)
+      assert.equal(layout.face, face, context)
+      assert.equal(layout.buttons === 0, face === 'closed', context)
+      assert.equal(layout.stacked, width <= 1000, context)
+      assert.ok(layout.headerFits && layout.ordered && Math.abs(layout.offset) <= 1, context)
+      assert.ok(layout.adjustmentsReachable, context)
+      wide ??= layout
+      if (layout.stacked) {
+        assert.equal(layout.dial, Math.min(wide.dial, layout.room), context)
+        // The compact card has four pixels less vertical padding at each edge.
+        assert.ok(layout.height >= wide.height - (wide.dial - layout.dial) - 8, context)
+      }
+    }
+    assert.equal(await readFile(dataFile, 'utf8'), saved, stateName + ' resize changed saved data')
+  }
+})
+
 for (const language of ['en', 'zh']) {
   test('wake intervals and the activity strip fit the timeline · ' + language, async t => {
     const { page, vault } = await openTestVault(t)
