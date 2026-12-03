@@ -1,24 +1,26 @@
 import type { OpenModuleMenu } from './record-fields.ts'
-import { CategoryPicker } from './module-picker.ts'
+import { DailyPlanList } from './daily-plan-list.ts'
 import { TaskPathPicker } from './task-path-picker.ts'
 import { carriedLink, recentLinks, type RecentLink } from './recent-links.ts'
-import { bindRowSort } from './row-sort.ts'
 import { dayText, longDay, locale, t } from './locale.ts'
+import { renderHistoryModules } from './history-modules.ts'
+import { renderHistoryWeek } from './history-week.ts'
 import { openHistoryCalendar } from './history-calendar.ts'
 import { type HoverParent, type HoverPopover, ItemView, Keymap, Menu, Notice, Scope, type TAbstractFile, TFile, TFolder, type WorkspaceLeaf } from 'obsidian'
 import type OpenPomodoro from './main.ts'
 import { timerFace, drawTimerFace } from './timer-face.ts'
 import tomatoArtwork from './tomato.svg'
-import { bestAlignment, dayShape } from './day-shape.ts'
+import { recordedPeriod } from './chart-range.ts'
+import { bestComparison, type BestComparison, dayShape } from './day-shape.ts'
 import { gapSuggestions } from './gap-suggestions.ts'
 import { wakeLabels } from './wake-labels.ts'
-import { renderMinutes } from './timeline-duration.ts'
+import { renderTodaySummary } from './today-summary.ts'
 import { renderFocusCurve } from './focus-curve.ts'
 import { addSleep, confirm, openPlanPicker, renderRecordForm } from './modals.ts'
 import {
-  accountedSpans, availableFocusMinutes, BREAK_OPTIONS, EARLY_FINISH_MS, MAX_RECORD_MS, MINUTE, bestDay, suggestRecordRange, dayLocked, floorMinute, dayDeadline, focusOpensAt, dayGaps, phase,
-  categoryName, planModuleKey, otherTaskPrefix, TITLE_LIMIT, LATER_TEXT_LIMIT, focusTypePrefix, isManualRecord, namedFocusLabel, recordsOn, shiftDay, sleepOn, specificTask, dailyPlan, planBasis, planProgress, suggestedModule, moduleStats, targetMet, totals, wallClock, activePlanDay,
-  recordLinkedItems, type LaterNote, type TimeRecord, type DailyRecord, type Plan, type RecordKind, type RecordLink, type Task,
+  accountedSpans, availableFocusMinutes, BREAK_OPTIONS, EARLY_FINISH_MS, MAX_RECORD_MS, MINUTE, suggestRecordRange, dayLocked, floorMinute, dayDeadline, focusOpensAt, dayGaps, phase,
+  categoryName, LATER_TEXT_LIMIT, isManualRecord, recordsOn, shiftDay, sleepOn, dailyPlan, planProgress, suggestedModule, moduleStats, totals, wallClock, activePlanDay, nearestRecordedDay, timerDay,
+  recordLinkedItems, type LaterNote, type Timer, type TimeRecord, type DailyRecord, type Plan, type RecordKind, type RecordLink, type Task,
 } from './model.ts'
 import { activityNames, CATEGORIES, GAP_ICONS, UI_ICONS, recordIcons, recordTitle, typeName } from './catalog.ts'
 import { clockText, dayClock, intervalRange, displayCategory, planTaskLabel, displayFileTitle, drawIcon, iconButton, inFlight, intervalText, minutesText, overText, runUiAction, textButton } from './ui.ts'
@@ -49,6 +51,15 @@ function recordCaption(parent: HTMLElement, kind: RecordKind, activity = '', not
     caption.createSpan({ cls: 'op-caption-note', text: note })
   }
   return caption
+}
+
+function focusCategory(folder?: string | null, activity?: string, legacyType = '') {
+  return folder ? displayCategory({ folder }) : activity || legacyType || CATEGORIES.other.name
+}
+
+function runningDuration(timer: Timer, now: number) {
+  const minutes = Math.max(0, Math.floor((now - timer.startedAt) / MINUTE))
+  return t(`Running · ${minutes} min`, `进行中 · ${minutes} 分钟`)
 }
 
 function linkedPathLabel(path: string, folder: boolean) {
@@ -148,9 +159,12 @@ type Kept = {
 }
 type GapRange = { start: number; end: number }
 
-function unrecordedTime(gaps: GapRange[]) {
-  const total = gaps.reduce((sum, gap) => sum + gap.end - gap.start, 0)
-  return intervalText(0, total)
+function gapDuration(gaps: GapRange[]) {
+  return gaps.reduce((sum, gap) => sum + gap.end - gap.start, 0)
+}
+
+function gapKey(day: string, gap: GapRange) {
+  return [day, gap.start, gap.end].join('/')
 }
 
 type MergeSide = 'previous' | 'next'
@@ -174,45 +188,48 @@ export class PlannerView extends ItemView implements HoverParent {
   private readonly plugin: OpenPomodoro
   /** The day on show; null follows today. */
   private day: string | null = null
+  private historyWeekEnd?: string
   private choice?: string
   /** What the user chose for the next focus on this task; null when they cleared it. Absent, the task carries over. */
-  private focusLink?: { taskId: string; file: TAbstractFile | null }
+  private focusLink?: { taskId: string; planTaskId?: string; file: TAbstractFile | null }
   private nextFocusMinutes?: number
   private nextDeadlineUpdate = Infinity
   private later = false
-  private categoryPicker?: CategoryPicker
-  private draft?: { day: string; basis: string; rows: Task[]; saving?: boolean }
+  private planList: DailyPlanList
+  private historicalPlan?: string
   private laterText = ''
   private laterEditor?: { id: string; element: HTMLElement }
   private undoNote?: LaterReceipt
   private pendingLater = new Map<string, LaterReceipt | null>()
   private deferredFocus?: { target: HTMLElement | SVGElement; selection: Kept['selection']; cancel: () => void }
+  private expandedGap?: string
   private gapSelection?: { key: string; types: string[] }
   private readonly pendingGapLabels = new Set<string>()
   private editor?: { day: string; key: string; start: number; element: HTMLElement; close: () => void }
-  private message = ''
   private hidden = new Set<string>()
   private expandedRecords = new Set<string>()
+  private chartRange: 'recorded' | 'full' = 'recorded'
   private timelineDetails = false
   private selectionDay = ''
+  private updateSummary?: (now: number) => void
   private resizeCurve?: () => void
-  private moveFocusedRow?: (focus: string | undefined, step: number) => boolean
-  private cancelRowSort?: () => void
   private ring?: SVGCircleElement
   private knob?: SVGCircleElement
   private clock?: HTMLElement
   private lastReading?: DialReading
   private stop?: HTMLButtonElement
+  private runningMarker?: HTMLElement
 
   constructor(leaf: WorkspaceLeaf, plugin: OpenPomodoro) {
     super(leaf)
     this.plugin = plugin
+    this.planList = new DailyPlanList(plugin, this.contentEl, () => this.render())
     this.scope = new Scope(this.app.scope)
     for (const key of ['ArrowUp', 'ArrowDown']) {
       this.scope.register([], key, event => {
         const target = this.contentEl.ownerDocument.activeElement
         if (!target?.matches('.op-grip') || !this.contentEl.contains(target)) return
-        const handled = this.moveFocusedRow?.((target as HTMLElement).dataset.opFocus, key === 'ArrowUp' ? -1 : 1)
+        const handled = this.planList.move((target as HTMLElement).dataset.opFocus, key === 'ArrowUp' ? -1 : 1)
         if (handled) { event.preventDefault(); return false }
       })
     }
@@ -225,43 +242,19 @@ export class PlannerView extends ItemView implements HoverParent {
   onResize() { this.resizeCurve?.() }
   async onClose() {
     this.deferredFocus?.cancel()
-    this.cancelRowSort?.()
+    this.planList.close()
+    this.updateSummary = undefined
     this.resizeCurve = undefined
-    this.categoryPicker?.close()
     this.contentEl.empty()
   }
 
   // --- Entry points the plugin's commands share ---------------------------------------------------------------------
 
-  private openDraft(state: Plan, day: string) {
-    this.draft = { day, basis: planBasis(state, day), rows: this.plugin.configuredPlan(state, day).map(row => ({ ...row })) }
-    this.message = ''
-    this.render()
-  }
-
-  addTask(anchor?: HTMLElement) {
+  addTask() {
     const state = this.plugin.store?.state
-    if (!state || this.draft?.saving) return
-    const day = this.draft?.day ?? activePlanDay(state, Date.now())
-    if (dayLocked(state, day, Date.now())) return
-    if (!this.draft) { this.day = null; this.openDraft(state, day) }
-    const draft = this.draft!
-    this.pickCategory(folder => {
-      if (this.draft !== draft || draft.saving || (folder !== null && draft.rows.some(row => row.folder === folder))) return
-      const id = crypto.randomUUID()
-      draft.rows.push({ id, folder, title: '', note: null, estimate: 25, day, completedAt: null })
-      this.render()
-      const detail = this.focusControl((folder ? 'minutes-' : 'detail-') + id)
-      detail?.focus({ preventScroll: true })
-      detail?.closest('tr')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-    }, anchor, draft.rows.map(row => row.folder))
-  }
-
-  private pickCategory(choose: (folder: string | null) => void, anchor?: HTMLElement, excluded: (string | null)[] = []) {
-    if (this.categoryPicker) { this.categoryPicker.inputEl.focus(); return }
-    const options = () => this.plugin.moduleFolders().filter(path => !excluded.includes(path))
-    this.categoryPicker = new CategoryPicker(this.app, options, path => { if (path === null || options().includes(path)) choose(path) }, () => { this.categoryPicker = undefined })
-    openPlanPicker(this.categoryPicker, anchor?.isConnected ? anchor : undefined)
+    if (!state) return
+    this.show(null)
+    this.planList.addModule(state, activePlanDay(state, Date.now()), this.focusControl('plan-add') ?? undefined)
   }
 
   /** The task the next focus links to: the user's choice, or else the one this module's latest focus today linked. */
@@ -298,7 +291,8 @@ export class PlannerView extends ItemView implements HoverParent {
       })
       openPlanPicker(picker, button)
     }, 'op-task-detail')
-    button.createSpan({ text: file ? displayFileTitle(file.name.replace(/\.md$/i, '')) : t('Link task', '关联任务') })
+    const planned = task.children?.find(child => child.id === this.focusLink?.planTaskId)
+    button.createSpan({ text: planned?.title ?? (file ? displayFileTitle(file.name.replace(/\.md$/i, '')) : t('Link task', '关联任务')) })
     if (carried) button.title = t('Carried over from this module’s latest focus today. Choose another task or unlink it.', '沿用本模块今天最近一次关联的任务，可改选或取消关联。')
     button.dataset.opFocus = 'now-task'
     button.setAttribute('aria-label', [t('Link task', '关联任务'), displayCategory(task), carried ? t('Continuing', '沿用') : '', file?.path].filter(Boolean).join(' · '))
@@ -344,9 +338,9 @@ export class PlannerView extends ItemView implements HoverParent {
       this.editor = undefined
       this.render()
       const focusKey = savedId ? 'record-' + savedId : trigger
-      const origin = this.focusControl(focusKey)
+      const origin = this.focusControl(focusKey) ?? (isGap ? this.focusControl('gap-actions-' + draft.start) : null)
       // Deletion can replace several adjacent rows with one gap, or leave no rows at all.
-      const next = origin ?? this.timelineControlAt(draft.start) ?? this.contentEl.querySelector<HTMLElement>('.op-add-record')
+      const next = origin ?? this.timelineControlAt(draft.start) ?? this.focusControl('add-record')
       next?.focus({ preventScroll: true })
     }
     const close = () => {
@@ -414,7 +408,7 @@ export class PlannerView extends ItemView implements HoverParent {
       return
     }
     const saved = await this.plugin.act({
-      type: 'start-focus', id: crypto.randomUUID(), taskId: task.id,
+      type: 'start-focus', id: crypto.randomUUID(), taskId: task.id, planTaskId: task.children?.find(child => child.id === this.focusLink?.planTaskId)?.id,
       note: this.selectionDay === today ? this.focusLinkFor(state, task, today).file?.path ?? null : null,
       minutes,
     })
@@ -460,6 +454,8 @@ export class PlannerView extends ItemView implements HoverParent {
 
   private show(day: string | null) {
     this.expandedRecords.clear()
+    this.expandedGap = undefined
+    this.gapSelection = undefined
     this.editor = undefined
     this.day = day
     this.render()
@@ -469,8 +465,8 @@ export class PlannerView extends ItemView implements HoverParent {
 
   render() {
     const root = this.contentEl
-    this.cancelRowSort?.()
-    this.cancelRowSort = undefined
+    this.planList.reset()
+    this.updateSummary = undefined
     this.resizeCurve = undefined
     this.nextDeadlineUpdate = Infinity
     const kept = this.remember()
@@ -478,6 +474,7 @@ export class PlannerView extends ItemView implements HoverParent {
     root.addClass('op-view')
     root.lang = locale
     if (!this.clock) this.lastReading = undefined
+    this.runningMarker = undefined
     this.ring = this.knob = this.clock = this.stop = undefined
 
     const state = this.plugin.store?.state
@@ -493,24 +490,31 @@ export class PlannerView extends ItemView implements HoverParent {
     const today = activePlanDay(state, now)
     if (this.day === today) this.day = null
     const day = this.day ?? today
+    if (day >= today) this.historyWeekEnd = undefined
     if (this.selectionDay !== today) { this.choice = undefined; this.focusLink = undefined; this.selectionDay = today }
     if (this.focusLink && (state.timer || this.chosen(state, today)?.id !== this.focusLink.taskId)) this.focusLink = undefined
     if (this.editor && (this.editor.day !== day || dayLocked(state, day, now))) this.editor = undefined
-    if (this.draft && (this.draft.day !== day || dayLocked(state, day, now))) this.draft = undefined
-    this.moveFocusedRow = undefined
-
     const page = root.createDiv({ cls: 'op-page' })
-    this.renderToolbar(page, state, day, today)
+    this.renderToolbar(page, state, day, today, now)
     if (this.later) this.renderLater(page, state)
     else this.laterEditor = undefined
     if (day === today) {
+      const best = bestComparison(state, day)
+      this.updateSummary = renderTodaySummary(page, state, day, best, now)
       const columns = page.createDiv({ cls: 'op-columns' })
       this.renderTasks(columns, state, day, today, now)
       this.renderNow(columns, state, now, today)
-      this.renderTimeline(page, state, day, today, now)
+      this.renderTimeline(page, state, day, today, now, best)
       this.renderNotices(page, state, day)
     } else {
-      if (this.draft) this.renderTasks(page, state, day, today, now)
+      if (this.historicalPlan === day || state.days[day]?.some(row => row.children?.length)) this.renderTasks(page, state, day, today, now)
+      else if (day < today && state.days[day]?.length && !dayLocked(state, day, now)) {
+        textButton(page, t('Show daily plan', '显示每日计划'), () => {
+          this.historicalPlan = day
+          this.render()
+          this.focusControl('plan-add')?.focus()
+        })
+      }
       this.renderHistory(page, state, day, today, now)
     }
     root.onpointerdown = this.later ? event => {
@@ -523,7 +527,7 @@ export class PlannerView extends ItemView implements HoverParent {
     root.tabIndex = -1
     root.onkeydown = event => {
       if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
-        || this.draft || this.editor || this.later || day !== today
+        || this.editor || this.later || day !== today
         || (event.target as Element).closest('button,input,select,textarea,a,summary,[contenteditable=true],[role=dialog],.op-focus-curve,.op-record')) return
       const selector = event.code === 'Space' ? '.op-dial-press' : event.key === 'ArrowLeft' ? '.op-shorter' : event.key === 'ArrowRight' ? '.op-longer' : ''
       const button = selector && root.querySelector<HTMLButtonElement>(selector)
@@ -627,11 +631,12 @@ export class PlannerView extends ItemView implements HoverParent {
     })
   }
 
-  private renderToolbar(page: HTMLElement, state: Plan, day: string, today: string) {
+  private renderToolbar(page: HTMLElement, state: Plan, day: string, today: string, now: number) {
     const bar = page.createDiv({ cls: 'op-toolbar' })
     const nav = bar.createDiv({ cls: 'op-date-nav' })
     iconButton(nav, UI_ICONS.previous, t('Previous day', '前一天'), () => this.show(shiftDay(day, -1))).dataset.opFocus = 'previous-day'
-    const date = textButton(nav, '', () => openHistoryCalendar(this.app, state, day, today, chosen => {
+    const dateGroup = day < today ? nav.createDiv({ cls: 'op-history-date' }) : nav
+    const date = textButton(dateGroup, '', () => openHistoryCalendar(this.app, state, day, today, chosen => {
       const current = this.plugin.store?.state
       if (chosen && current && chosen <= activePlanDay(current, Date.now())) this.show(chosen)
       this.focusControl('date')?.focus({ preventScroll: true })
@@ -642,6 +647,14 @@ export class PlannerView extends ItemView implements HoverParent {
     drawIcon(date.createSpan({ cls: 'op-button-icon' }), UI_ICONS.calendar)
     date.setAttribute('aria-label', t('Choose a day. Showing ', '选择日期 · 当前显示 ') + dayText(day, longDay))
     date.dataset.opFocus = 'date'
+    if (day < today) {
+      const status = dateGroup.createSpan({
+        cls: 'op-history-edit-status',
+        text: dayLocked(state, day, now) ? t('Closed · Read-only', '已截止 · 只读') : t('Open for edits', '可补录'),
+        attr: { id: crypto.randomUUID() },
+      })
+      date.setAttribute('aria-describedby', status.id)
+    }
     const forward = iconButton(nav, UI_ICONS.next, t('Next day', '后一天'), () => this.show(shiftDay(day, 1)))
     forward.disabled = day >= today
     forward.dataset.opFocus = 'next-day'
@@ -666,178 +679,13 @@ export class PlannerView extends ItemView implements HoverParent {
   }
 
   private renderTasks(columns: HTMLElement, state: Plan, day: string, today: string, now: number) {
-    const past = (day < today && this.draft?.day !== day) || dayLocked(state, day, now)
-    const saved = past ? dailyPlan(state, day) : this.plugin.configuredPlan(state, day)
-    const draft = !past ? this.draft : undefined
-    const available = new Set(this.plugin.moduleFolders())
-    const stale = draft && (draft.day !== day || draft.basis !== planBasis(state, day) || draft.rows.some(row => row.folder !== null && !available.has(row.folder)))
-    const rows = draft?.rows ?? saved
-    const records = recordsOn(state, day)
-    const stats = moduleStats(records)
-    const time = (row: Task) => stats.get(planModuleKey(row))?.time ?? 0
-    const met = (row: Task) => saved.some(original => original.id === row.id && targetMet(original, time(row)))
-    const pending = rows.filter(row => !met(row))
-    const ordered = [...pending, ...rows.filter(met)]
-    const panel = columns.createEl('section', { cls: 'op-panel op-tasks' })
-    panel.inert = !!draft?.saving
-    columns.toggleClass('op-other-day', past)
-    const table = panel.createEl('table', { cls: 'op-table', attr: { 'aria-label': t('Daily plan', '每日计划') } })
-    table.toggleClass('op-editing', !!draft)
-    const head = table.createEl('thead').createEl('tr')
-    for (const [label, cls] of [['#', 'op-order-head'], [t('Module', '模块'), ''], [t('Pomodoros', '番茄数'), 'op-pomodoros-head'],
-      [draft ? t('Target minutes', '目标分钟') : t('Completed / target', '已完成 / 目标'), 'op-spent-head']]) head.createEl('th', { text: label, cls, attr: { scope: 'col' } })
-    if (draft) {
-      const add = iconButton(head.createEl('th', { cls: 'op-menu-head' }), UI_ICONS.add, t('Add module', '添加模块'), () => this.addTask(add), 'op-add-category')
-      add.dataset.opFocus = 'plan-add'
-      add.disabled = !!stale
-    }
-    const body = table.createEl('tbody')
-    const saveButtons: HTMLButtonElement[] = []
-    const valid = () => rows.every(row => (row.folder || specificTask(row).trim()) && row.estimate !== null && Number.isInteger(row.estimate) && row.estimate >= 0 && row.estimate <= 1440)
-    const updateSaveButtons = () => {
-      const disabled = !!stale || !valid()
-      for (const button of saveButtons) button.disabled = disabled
-    }
-    const move = async (source: string, target: string) => {
-      if (source === target || !pending.some(row => row.id === source) || !pending.some(row => row.id === target)) return
-      const sorted = pending.slice()
-      const from = sorted.findIndex(row => row.id === source), to = sorted.findIndex(row => row.id === target)
-      sorted.splice(to, 0, sorted.splice(from, 1)[0])
-      let i = 0
-      const next = rows.map(row => met(row) ? row : sorted[i++])
-      if (draft) { draft.rows = next; this.message = t('Moved to position ', '已移至第 ') + (to + 1); this.render() }
-      else await this.plugin.act({ type: 'save-plan', day, rows: next, basis: planBasis(state, day) })
-    }
-    if (!stale && !past) this.moveFocusedRow = (key, step) => {
-      const index = pending.findIndex(row => 'grip-' + row.id === key)
-      if (index < 0 || !pending[index + step]) return false
-      void move(pending[index].id, pending[index + step].id)
-      return true
-    }
-    const timer = state.timer
-    const canSelect = !past && !draft && !timer && availableFocusMinutes(dayDeadline(state, day), now).length > 0
-    const selected = timer?.kind === 'focus' ? state.tasks.find(row => row.id === timer.taskId) : canSelect ? this.chosen(state, today) : undefined
-    const display = (row: Task, index: number) => {
-      const line = body.createEl('tr', { cls: 'op-task' })
-      line.toggleClass('op-task-current', !past && selected?.id === row.id)
-      line.toggleClass('op-task-done', met(row))
-      const order = line.createEl('td', { cls: 'op-order-cell' }).createSpan({ cls: 'op-order-slot' })
-      const sortable = !past && !met(row) && pending.length > 1 && !stale
-      if (!(draft && sortable)) {
-        const marker = order.createSpan({ cls: 'op-order-number' })
-        if (met(row)) { drawIcon(marker, UI_ICONS.complete); marker.setAttribute('role','img'); marker.ariaLabel = t('Time target met', '已达到时间目标') }
-        else marker.setText(String(index + 1))
-      }
-      if (sortable) {
-        const grip = iconButton(order, UI_ICONS.reorder, t('Reorder · ', '调整顺序 · ') + planTaskLabel(row), () => {}, 'op-grip')
-        line.dataset.sortId = row.id
-        grip.dataset.opFocus = 'grip-' + row.id
-        grip.setAttribute('aria-keyshortcuts', 'ArrowUp ArrowDown')
-        grip.onkeydown = event => {
-          const step = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0
-          if (step && !event.defaultPrevented && this.moveFocusedRow?.(grip.dataset.opFocus, step)) event.preventDefault()
-        }
-      }
-      const cell = line.createEl('td', { cls: 'op-task-body' })
-      const select = () => { this.choice = row.id; this.render() }
-      if (canSelect) {
-        const title = textButton(cell, planTaskLabel(row), select, 'op-task-title')
-        title.title = planTaskLabel(row)
-        title.dataset.opFocus = 'select-' + row.id
-        title.setAttribute('aria-pressed', String(selected?.id === row.id))
-        line.onclick = event => { if (!(event.target as Element).closest('button,a,input')) select() }
-      } else if (draft && row.folder === null) {
-        const input = cell.createEl('input', { type: 'text', placeholder: t('Specific task', '具体任务'),
-          attr: { 'aria-label': t('Other · specific task', '其他 · 具体任务'), maxlength: TITLE_LIMIT, required: '' } })
-        input.value = specificTask(row)
-        input.dataset.opFocus = 'detail-' + row.id
-        input.oninput = () => { row.title = input.value; row.note = null; updateSaveButtons() }
-      } else cell.createSpan({ cls: 'op-task-title', text: planTaskLabel(row), attr: { title: row.folder ?? planTaskLabel(row) } })
-      const count = stats.get(planModuleKey(row))?.pomodoros ?? 0
-      const poms = line.createEl('td', { cls: 'op-pomodoros' })
-      if (count) {
-        const amount = poms.createSpan({ cls: 'op-tomato-count' })
-        amount.createEl('img', { cls: 'op-tomato', attr: { src: tomatoArtwork, alt: t('Pomodoros', '番茄数') } })
-        amount.appendText(' × ' + count)
-      } else poms.setText('—')
-      const spent = line.createEl('td', { cls: 'op-spent' })
-      if (draft) {
-        const targetLabel = spent.createEl('label', { cls: 'op-plan-target' })
-        targetLabel.createSpan({ cls: 'op-metric-label', text: t('Target', '目标') })
-        const field = targetLabel.createEl('input', { cls: 'op-target-minutes', attr: { type: 'number', min: 0, max: 1440, step: 1, 'aria-label': t('Target minutes · ', '目标分钟 · ') + planTaskLabel(row) } })
-        targetLabel.createSpan({ cls: 'op-metric-label', text: t('min', '分钟') })
-        field.defaultValue = row.estimate?.toString() ?? ''
-        field.dataset.opFocus = 'minutes-' + row.id
-        field.oninput = () => {
-          row.estimate = field.value === '' ? null : field.valueAsNumber
-          field.setAttribute('aria-invalid', String(!field.validity.valid || row.estimate === null))
-          updateSaveButtons()
-          refreshTotal()
-        }
-        const remove = iconButton(line.createEl('td', { cls: 'op-menu-cell' }), UI_ICONS.remove, t('Remove · ', '移除 · ') + planTaskLabel(row), () => {
-          const neighbor = ordered[index + 1] ?? ordered[index - 1]
-          draft.rows = draft.rows.filter(item => item !== row)
-          this.render()
-          this.focusControl(neighbor ? 'remove-' + neighbor.id : 'plan-add')?.focus({ preventScroll: true })
-        }, 'op-danger')
-        remove.dataset.opFocus = 'remove-' + row.id
-        remove.disabled = !!stale
-      } else {
-        spent.createEl('strong', { text: minutesText(time(row)) })
-        const target = row.estimate ?? 0
-        spent.appendText(' / ' + (target > 0 ? target + t('m', '分') : t('No target', '未设目标')))
-        if (target > 0) spent.createDiv({ cls: 'op-target-track' }).createSpan().style.width = Math.min(100, time(row) / (target * MINUTE) * 100) + '%'
-      }
-    }
-    this.cancelRowSort = bindRowSort(body, this.contentEl, move)
-    ordered.forEach(display)
-    if (!rows.length) body.createEl('tr').createEl('td', { cls: 'op-empty', attr: { colspan: draft ? 5 : 4 }, text: t('No tasks planned.', '尚未安排任务。') })
-    const footer = panel.createDiv({ cls: 'op-table-footer' })
-    const total = footer.createSpan({ cls: 'op-plan-total' })
-    const refreshTotal = () => {
-      const { focus, target } = planProgress(rows, stats)
-      total.setText(t('Plan progress ', '计划进度 ') + minutesText(focus) + ' / ' + (target ? minutesText(target) : t('No target', '未设目标')))
-    }
-    refreshTotal()
-    const actions = footer.createDiv({ cls: 'op-plan-actions' })
-    if (draft) {
-      if (stale) textButton(actions, t('Plan changed · reload draft', '计划已变化 · 重新载入草稿'), () => this.openDraft(state, day))
-      const closeDraft = () => { this.draft = undefined; this.render() }
-      const cancel = () => { closeDraft(); this.focusControl('edit-plan')?.focus({ preventScroll: true }) }
-      textButton(actions, t('Cancel', '取消'), cancel)
-      panel.onkeydown = event => { if (event.key === 'Escape') { event.preventDefault(); cancel() } }
-      const save = (asDefault: boolean, button: HTMLButtonElement) => this.runControlAction(button, async restoreFocus => {
-        if (this.draft !== draft || draft.saving) return
-        draft.saving = true
-        panel.inert = true
-        try {
-          const saved = await this.plugin.act({ type: 'save-plan', day, basis: draft.basis, rows: draft.rows, asDefault, historical: day < today })
-          if (saved && this.draft === draft) {
-            closeDraft()
-            restoreFocus('edit-plan')
-          }
-        } finally {
-          draft.saving = false
-          if (this.draft === draft) {
-            this.render()
-            restoreFocus(button.dataset.opFocus!)
-          }
-        }
-      })
-      const savePlan = textButton(actions, t('Save plan', '保存计划'), () => save(false, savePlan), 'mod-cta')
-      savePlan.dataset.opFocus = 'save-plan'
-      saveButtons.push(savePlan)
-      if (day === today) {
-        const saveDefault = textButton(actions, t('Save as default plan', '保存为默认计划'), () => save(true, saveDefault))
-        saveDefault.dataset.opFocus = 'save-default-plan'
-        saveButtons.push(saveDefault)
-      }
-      updateSaveButtons()
-      panel.createSpan({ cls: 'op-sr-only', text: this.message, attr: { role: 'status' } })
-    } else if (!past) {
-      const edit = textButton(actions, t('Edit plan', '编辑计划'), () => this.openDraft(state, day))
-      edit.dataset.opFocus = 'edit-plan'
-    }
+    const canSelect = day === today && !state.timer && availableFocusMinutes(dayDeadline(state, day), now).length > 0
+    const selected = state.timer?.kind === 'focus' ? state.timer.taskId : canSelect ? this.chosen(state, day)?.id : undefined
+    this.planList.render(columns, state, day, today, selected ?? undefined, canSelect ? (id, child) => {
+      this.choice = id
+      this.focusLink = child ? { taskId: id, planTaskId: child.id, file: child.path ? this.app.vault.getAbstractFileByPath(child.path) : null } : undefined
+      this.render()
+    } : undefined)
   }
 
   private noteLink(parent: HTMLElement, path: string, key: string, iconOnly = false) {
@@ -1101,9 +949,10 @@ export class PlannerView extends ItemView implements HoverParent {
     }
     if (!rows.length) {
       menu.addItem(item => item.setTitle(t('No modules planned for this date.', '当天尚未安排模块。')).setIsLabel(true))
-      if (day <= today && !dayLocked(state, day, Date.now())) menu.addItem(item => item.setTitle(t('Edit plan', '编辑计划')).onClick(() => {
+      if (day <= today && !dayLocked(state, day, Date.now())) menu.addItem(item => item.setTitle(t('Add module', '添加模块')).onClick(() => {
         this.day = day === today ? null : day
-        if (this.draft?.day !== day) this.openDraft(this.plugin.store!.state, day)
+        this.historicalPlan = day
+        this.render()
         this.focusControl('plan-add')?.focus()
       }))
     }
@@ -1124,11 +973,16 @@ export class PlannerView extends ItemView implements HoverParent {
   /** The part of the card that moves with the clock. The plugin calls it every second and redraws on a new phase. */
   paintTimer(now: number) {
     if (now >= this.nextDeadlineUpdate) { this.render(); return }
+    this.updateSummary?.(now)
     this.resizeCurve?.()
     const state = this.plugin.store?.state
     if (!state || !this.clock) return
     const current = phase(state, now)
     if (current.name === 'idle') return
+    if (this.runningMarker) {
+      const label = runningDuration(current.timer, now)
+      if (this.runningMarker.textContent !== label) this.runningMarker.setText(label)
+    }
     const length = current.endsAt - current.timer.startedAt
     if (current.name === 'focus' || current.name === 'break') {
       this.paintClock(clockText(current.endsAt - now), 1 - (current.endsAt - now) / length, current.name, current.timer.planned)
@@ -1153,82 +1007,116 @@ export class PlannerView extends ItemView implements HoverParent {
     }
   }
 
+  private renderEmptyHistory(page: HTMLElement, state: Plan, day: string, today: string, now: number, saved: Task[]) {
+    const panel = page.createEl('section', { cls: 'op-panel op-empty-history' })
+    panel.createEl('h2', { text: saved.length ? t('Saved plan', '已保存计划') : t('No records for this day', '这一天没有记录') })
+    if (saved.length) {
+      panel.createEl('p', { cls: 'op-hint', text: t('No records yet.', '尚无记录。') })
+      const list = panel.createEl('ul')
+      for (const task of saved) {
+        const item = list.createEl('li', { text: planTaskLabel(task) })
+        if (task.estimate) item.createSpan({ text: t(' · Target ', ' · 目标 ') + minutesText(task.estimate * MINUTE) })
+      }
+      const goal = state.goalHoursByDay[day]
+      if (goal) panel.createEl('p', { text: t('Daily goal ', '每日目标 ') + minutesText(goal * 60 * MINUTE) })
+    }
+    const actions = panel.createDiv({ cls: 'op-empty-history-actions' })
+    const nearest = !saved.length && nearestRecordedDay(state, day, today)
+    if (nearest) {
+      textButton(actions, t('View nearest day with records', '查看最近有记录的一天'), () => {
+        this.show(nearest)
+        this.focusControl('date')?.focus()
+      }).dataset.opFocus = 'nearest-recorded-day'
+    }
+    // A timer can still be running on yesterday's plan after midnight.
+    if (state.timer && timerDay(state, state.timer) === day) {
+      this.renderTimeline(page, state, day, today, now)
+      return
+    }
+    const locked = dayLocked(state, day, now)
+    const cutoff = dayDeadline(state, day)
+    if (locked && cutoff !== null) panel.createEl('p', { cls: 'op-cutoff', text: t('Ended at ', '已截止 ') + dayClock(cutoff, day, state.settings) })
+    if (day < today && locked) panel.createEl('p', { text: t('Sleep not recorded', '未记录睡眠') })
+    if (day <= today && !locked) {
+      if (!this.editor) {
+        const add = textButton(actions, t('Add record', '补录记录'), () => this.addRecord())
+        add.dataset.opFocus = 'add-record'
+      }
+      textButton(actions, t('Log sleep', '填写睡眠'), () => this.logSleep(state, day)).dataset.opFocus = 'sleep-' + day
+      if (this.editor) panel.append(this.editor.element)
+    }
+  }
+
   private renderHistory(page: HTMLElement, state: Plan, day: string, today: string, now: number) {
+    const cutoff = dayDeadline(state, day)
+    if (day < today && cutoff !== null && cutoff > now) this.nextDeadlineUpdate = cutoff
     const records = recordsOn(state, day)
-    const stats = moduleStats(records)
+    if (day < today) {
+      const end = this.historyWeekEnd
+      this.historyWeekEnd = end && day <= end && end < today && day >= shiftDay(end, -6) ? end : day
+      renderHistoryWeek(page, state, day, this.historyWeekEnd, today, records, (chosen, rangeEnd) => {
+        this.historyWeekEnd = rangeEnd
+        this.show(chosen)
+      })
+    }
+    if (!records.length) {
+      const saved = state.days[day] ? dailyPlan(state, day) : []
+      this.renderEmptyHistory(page, state, day, today, now, saved)
+      return
+    }
     const sum = totals(records)
-    const saved = state.days[day] ? dailyPlan(state, day) : undefined
     const summary = page.createEl('section', { cls: 'op-panel op-history-summary', attr: { 'aria-label': t('Daily totals', '当日汇总') } })
-    const facts = summary.createEl('dl')
+    const past = day < today
+    if (past) {
+      summary.createEl('h2', { text: t('Focus time', '专注用时') })
+      const metrics = summary.createDiv({ cls: 'op-history-metrics' })
+      metrics.createEl('strong', { text: intervalText(0, sum.focus) })
+      metrics.createSpan({ text: sum.pomodoros + t(sum.pomodoros === 1 ? ' pomodoro' : ' pomodoros', ' 个番茄') })
+      const hours = state.goalHoursByDay[day]
+      if (hours) {
+        const goal = hours * 60 * MINUTE
+        metrics.createSpan({ text: t('Daily goal ', '每日目标 ') + minutesText(goal) })
+        if (sum.focus >= goal) {
+          const result = sum.focus === goal ? t('Goal reached', '已达成目标')
+            : t('Exceeded goal by ', '超出目标 ') + intervalText(0, sum.focus - goal)
+          summary.createDiv({ cls: 'op-history-result', text: result })
+        }
+      }
+    }
+    const facts = summary.createEl('dl', { cls: past ? 'op-history-secondary' : '' })
     const fact = (name: string, value: string) => {
       const item = facts.createDiv()
       item.createEl('dt', { text: name })
       return item.createEl('dd', { text: value })
     }
-    fact(t('Focus time', '专注用时'), minutesText(sum.focus))
-    fact(t('Pomodoros', '番茄数'), String(sum.pomodoros))
+    if (!past) {
+      fact(t('Focus time', '专注用时'), minutesText(sum.focus))
+      fact(t('Pomodoros', '番茄数'), String(sum.pomodoros))
+    }
     fact(t('Break time', '休息用时'), minutesText(sum.rest))
     const manual = accountedSpans(records).filter(isManualRecord)
     fact(t('Manual records', '手动记录'), minutesText(manual.reduce((total, row) => total + row.end - row.start, 0)))
-      .createEl('small', { text: String(manual.length) + t(' records', ' 条') })
+      .createEl('small', { text: manual.length + t(manual.length === 1 ? ' record' : ' records', ' 条') })
     const holes = dayGaps(state, day)
-    const gapTime = unrecordedTime(holes)
-    const missing = fact(t('Unrecorded', '未记录'), holes.length ? '' : records.length ? gapTime : '—')
+    const duration = gapDuration(holes)
+    const gapTime = duration > 0 && duration < MINUTE ? intervalText(0, duration) : minutesText(duration, t('', ' '))
+    const count = t(holes.length === 1 ? '1 gap' : holes.length + ' gaps', holes.length + ' 段')
+    const gapSummary = gapTime + ' · ' + count
+    const missing = fact(t('Gaps between records', '记录间空档'), holes.length ? '' : gapSummary)
     if (holes.length) {
       const details = missing.createEl('details')
       details.dataset.historyDay = day
-      const summary = details.createEl('summary', { text: gapTime })
+      const summary = details.createEl('summary', { text: gapSummary })
       const body = details.createDiv()
       expandDetails(summary, body)
       for (const gap of holes) textButton(body, intervalRange(gap.start, gap.end, day, state.settings), () => {
-        const link = page.querySelector<HTMLElement>('[data-op-focus="gap-' + gap.start + '"]')
+        const link = this.focusControl('timeline-gap-' + gap.start)
         link?.focus({ preventScroll: true })
         link?.scrollIntoView({ block: 'center' })
       })
     }
-    this.renderTimeline(page, state, day, today, now)
-    const breakdown = page.createEl('section', { cls: 'op-panel op-history-modules' })
-    breakdown.createEl('h2', { text: t('Module breakdown', '模块明细') })
-    breakdown.createEl('p', { cls: 'op-hint', text: (saved ? t('Targets are from the saved plan.', '目标取自当天保存的计划。') : t('No plan was saved for this date.', '这一天没有保存计划。')) })
-    const folders = new Set([...(saved ?? []).map(planModuleKey), ...stats.keys()])
-    if (!folders.size) return
-    const table = breakdown.createEl('table')
-    const head = table.createEl('thead').createEl('tr')
-    for (const label of [t('Module', '模块'), t('Focus time', '专注用时'), t('Target', '目标'), t('Difference', '差额'), t('Pomodoros', '番茄数')]) head.createEl('th', { text: label, attr: { scope: 'col' } })
-    const body = table.createEl('tbody')
-    const compact = breakdown.createEl('dl', { cls: 'op-history-list' })
-    const report = (parent: HTMLElement, label: string, time: number, target: number | undefined, count: number) => {
-      const row = parent.createEl('tr')
-      row.createEl('th', { text: label, attr: { scope: 'row' } })
-      const delta = time - (target ?? 0)
-      const difference = delta ? (delta > 0 ? '+' : '−') + minutesText(Math.abs(delta)) : t('On target', '已达标')
-      const comparison = target === undefined ? (saved ? t('Unplanned', '计划外') : '—') : difference
-      for (const text of [minutesText(time), target === undefined ? '—' : minutesText(target), comparison, String(count)]) {
-        row.createEl('td', { text })
-      }
-      const item = compact.createDiv()
-      item.createEl('dt', { text: label })
-      const minutes = Math.floor(time / MINUTE)
-      const progress = target === undefined ? String(minutes) : minutes + ' / ' + target / MINUTE
-      item.createEl('dd', { cls: 'op-history-progress', text: progress + t(' min', ' 分钟') })
-      const countText = count + t(count === 1 ? ' pomodoro' : ' pomodoros', ' 个番茄')
-      item.createEl('dd', { cls: 'op-history-detail', text: target === undefined && !saved ? countText : comparison + ' · ' + countText })
-    }
-    for (const folder of folders) {
-      const task = saved?.find(row => planModuleKey(row) === folder)
-      let label = namedFocusLabel(folder) ?? displayCategory({ folder })
-      if (folder?.startsWith(focusTypePrefix)) label = typeName(folder.slice(focusTypePrefix.length))
-      if (folder?.startsWith(otherTaskPrefix)) {
-        const detail = task ? specificTask(task) : records.find(row => row.taskId === folder.slice(otherTaskPrefix.length))?.title
-        label = [t('Other', '其他'), detail].filter(Boolean).join(' · ')
-      }
-      report(body, label, stats.get(folder)?.time ?? 0, task ? (task.estimate ?? 0) * MINUTE : undefined, stats.get(folder)?.pomodoros ?? 0)
-    }
-    const footer = table.createEl('tfoot')
-    if (saved) {
-      const progress = planProgress(saved, stats)
-      report(footer, t('Plan progress', '计划进度'), progress.focus, progress.target, progress.pomodoros)
-    } else report(footer, t('Total', '合计'), sum.focus, undefined, sum.pomodoros)
+    this.renderTimeline(page, state, day, today, now, null, holes)
+    renderHistoryModules(this.app, page, state, day, records, sum)
   }
 
   // --- Later --------------------------------------------------------------------------------------------------------
@@ -1384,7 +1272,7 @@ export class PlannerView extends ItemView implements HoverParent {
       const sum = totals(prior)
       const facts = [t('Yesterday', '昨天'), t('Plan progress ', '计划进度 ') + minutesText(progress.focus) + ' / ' + minutesText(progress.target),
         sum.pomodoros + t(' pomodoros', ' 个番茄'),
-        unrecordedTime(dayGaps(state, yesterday)) + t(' unrecorded', ' 未记录'),
+        intervalText(0, gapDuration(dayGaps(state, yesterday))) + t(' unrecorded', ' 未记录'),
         t('Later ', '稍后 ') + state.later.filter(note => note.state === 'open').length]
       notice('recap-' + yesterday, facts.join(' · '), t('Open day review', '查看昨日回顾'), () => this.show(yesterday))
     }
@@ -1392,10 +1280,14 @@ export class PlannerView extends ItemView implements HoverParent {
 
   // --- Timeline -----------------------------------------------------------------------------------------------------
 
-  private renderTimeline(page: HTMLElement, state: Plan, day: string, today: string, now: number) {
+  private logSleep(state: Plan, day: string) {
+    addSleep(this.app, day, state.settings, (start, end) =>
+      this.plugin.run({ type: 'add-sleep', id: crypto.randomUUID(), day, start, end }))
+  }
+
+  private renderTimeline(page: HTMLElement, state: Plan, day: string, today: string, now: number, best: BestComparison = null, allGaps = dayGaps(state, day)) {
     const { settings } = state
     const records = recordsOn(state, day)
-    const sum = totals(records)
     const panel = page.createEl('section', { cls: 'op-panel op-timeline', attr: { 'aria-label': t('Timeline', '时间线') } })
     const heading = panel.createDiv({ cls: 'op-timeline-heading' })
     heading.createEl('h2', { text: t('Timeline', '时间线') })
@@ -1404,21 +1296,34 @@ export class PlannerView extends ItemView implements HoverParent {
     const cutoff = dayDeadline(state, day)
     if (cutoff !== null) {
       const clock = dayClock(cutoff, day, settings)
-      heading.createSpan({ cls: 'op-cutoff', text: (day < today || locked ? t('Ended at ', '已截止 ') : t('Deadline ', '截止 ')) + clock })
+      heading.createSpan({ cls: 'op-cutoff', text: (locked ? t('Ended at ', '已截止 ') : t('Deadline ', '截止 ')) + clock })
     }
-    const best = day === today ? bestDay(state, day) : null
-    const alignment = best ? bestAlignment(state, day, best.day) : null
     const controls = heading.createDiv({ cls: 'op-timeline-controls' })
+    const shape = dayShape(state, day, now, records)
+    const period = day < today ? recordedPeriod(shape, records) : null
+    if (period) {
+      const group = controls.createDiv({ cls: 'op-chart-range', attr: { role: 'group', 'aria-label': t('Chart range', '图表范围') } })
+      for (const mode of ['recorded', 'full'] as const) {
+        const label = mode === 'recorded' ? t('Recorded period', '记录时段') : t('Full day', '全天')
+        const button = textButton(group, label, () => {
+          if (this.chartRange === mode) return
+          this.chartRange = mode
+          this.render()
+        })
+        button.dataset.opFocus = 'range-' + mode
+        button.setAttribute('aria-pressed', String(this.chartRange === mode))
+      }
+    }
     const hint = t('Log sleep on both days to align by wake time.', '填写两天的睡眠后可按起床对齐')
-    if (alignment) {
+    if (best) {
       const group = controls.createDiv({ cls: 'op-alignment', attr: { role: 'group', 'aria-label': t('Align personal best', '历史最佳对齐方式') } })
       for (const mode of ['clock', 'wake'] as const) {
         const wake = mode === 'wake'
         const button = textButton(group, wake ? t('By wake time', '按起床') : t('By clock', '按钟点'), () =>
           void this.plugin.act({ type: 'set-best-alignment', value: mode }))
         button.dataset.opFocus = 'align-' + mode
-        button.setAttribute('aria-pressed', String(wake === alignment.aligned))
-        if (wake && !alignment.available) {
+        button.setAttribute('aria-pressed', String(wake === best.aligned))
+        if (wake && !best.available) {
           button.disabled = true
           group.title = hint
           group.setAttribute('aria-description', hint)
@@ -1426,23 +1331,8 @@ export class PlannerView extends ItemView implements HoverParent {
       }
     }
 
-    const summary = panel.createEl('dl', { cls: 'op-focus-summary' })
-    const cell = (cls: string, label: string) => {
-      const item = summary.createDiv({ cls })
-      item.createEl('dt', { text: label })
-      return item.createEl('dd')
-    }
-    const minutes = Math.floor(sum.focus / MINUTE)
-    renderMinutes(cell('op-total', t('Cumulative focus', '累计专注')), minutes)
     const goalHours = day === today ? settings.goalHours : state.goalHoursByDay[day] ?? 0
     const goal = goalHours * 60 * MINUTE
-    if (goalHours) {
-      const value = cell('op-remaining', t('To ' + goalHours + 'h goal', '距目标 ' + goalHours + ' 小时'))
-      const remaining = goalHours * 60 - minutes
-      if (remaining > 0) renderMinutes(value, remaining)
-      else value.setText(t('Reached', '已达成'))
-    }
-    const pace = best ? cell('op-pace', t('Vs. best at this time', '比最佳同一时刻')) : undefined
     const details = panel.createDiv({ cls: 'op-timeline-details', attr: { id: 'op-timeline-details-' + crypto.randomUUID() } })
     details.hidden = !this.timelineDetails
     const disclosure = textButton(controls, t('More stats', '更多统计'), () => {
@@ -1453,21 +1343,22 @@ export class PlannerView extends ItemView implements HoverParent {
     disclosure.dataset.opFocus = 'timeline-details'
     disclosure.setAttribute('aria-expanded', String(this.timelineDetails))
     disclosure.setAttribute('aria-controls', details.id)
-    if (best && alignment) {
+    if (best) {
       const item = details.createDiv({ cls: 'op-best-details' })
       item.createSpan({ text: t('Personal best ', '历史最佳 ') })
       item.createEl('strong', { text: minutesText(best.focus) })
       item.createSpan({ text: ' · ' + dayText(best.day) })
-      if (!alignment.available) item.createDiv({ text: hint })
+      if (!best.available) item.createDiv({ text: hint })
     }
-    const shape = dayShape(state, day, now, records)
     const labels = wakeLabels(shape, day, settings, now, locked)
     const wakeItem = details.createSpan({ cls: sleep ? 'op-wake-legend' : 'op-wake-legend op-missing-sleep' })
     wakeItem.createSpan({ text: t('Wake → first focus', '起床→首个专注') + ' ' })
-    const logSleep = () => addSleep(this.app, day, settings, (start, end) =>
-      this.plugin.run({ type: 'add-sleep', id: crypto.randomUUID(), day, start, end }))
+    const logSleep = () => this.logSleep(state, day)
+    const missingHistorySleep = !sleep && day < today
+      ? (locked ? t('Sleep not recorded', '未记录睡眠') : t('Log sleep', '填写睡眠')) : undefined
+    const wakeText = missingHistorySleep ?? (!sleep && day > today ? labels.description : labels.detailValue)
     const wakeValue = !sleep && !locked && day <= today
-      ? textButton(wakeItem, labels.detailValue, logSleep, 'op-log-sleep') : wakeItem.createEl('strong', { text: !sleep && day > today ? labels.description : labels.detailValue })
+      ? textButton(wakeItem, wakeText, logSleep, 'op-log-sleep') : wakeItem.createEl('strong', { text: wakeText })
     const awakeEnd = day === today ? now : sleepOn(state, shiftDay(day, 1))?.start
     if (sleep && awakeEnd !== undefined && awakeEnd > sleep.end) {
       const elapsed = awakeEnd - sleep.end
@@ -1476,14 +1367,16 @@ export class PlannerView extends ItemView implements HoverParent {
       details.createSpan({ cls: 'op-hint', text: t('Awake time in focus ', '清醒时段专注占比 ') + Math.round(100 * focus / elapsed) + '%', attr: { 'data-op-awake-focus': '' } })
     }
     const curve = day <= today || records.length || shape.timer
-      ? renderFocusCurve(panel.createDiv(), state, day, shape, goal, best?.day ?? null, alignment?.offset ?? 0, now,
-        current => { if (sleep) wakeValue.setText(current) }, pace)
+      ? renderFocusCurve(panel.createDiv(), state, day, shape, day < today, this.chartRange === 'recorded' ? period : null, goal, best, now,
+        current => { if (sleep) wakeValue.setText(current) })
       : undefined
     if (curve) this.resizeCurve = () => curve.refresh(Date.now())
     if (!records.length && !sleep && day <= today && !shape.timer) panel.createDiv({ cls: 'op-hint', text: t('No records for this day.', '当天无记录。') })
-    else if (!sum.focus) panel.createDiv({ cls: 'op-hint', text: t('No completed focus for this day.', '这一天还没有已完成的专注记录。') })
+    else if (!shape.focus.length) panel.createDiv({ cls: 'op-hint', text: t('No completed focus for this day.', '这一天还没有已完成的专注记录。') })
 
+    const past = day < today
     const list = panel.createEl('ol', { cls: 'op-records' })
+    list.toggleClass('op-today-records', day === today)
     list.addEventListener('click', event => {
       const target = event.target as Element
       if (event.defaultPrevented || target.closest('summary, button, a, input, select, textarea')) return
@@ -1495,7 +1388,7 @@ export class PlannerView extends ItemView implements HoverParent {
       if (this.editor?.key === key) list.createEl('li').append(this.editor.element)
     }
     const linkRecord = (record: DailyRecord) => {
-      const row = this.renderRecord(list, state, record, day, locked)
+      const row = this.renderRecord(list, state, record, day, locked, past)
       const title = row.querySelector<HTMLElement>('.op-record-title')!
       curve?.linkRow(record, row, title.dataset.curveLabel ?? title.textContent ?? '')
       appendEditor(record.id)
@@ -1503,7 +1396,7 @@ export class PlannerView extends ItemView implements HoverParent {
     if (sleep) linkRecord({ ...sleep, source: sleep })
     else if (day <= today) {
       const slot = list.createEl('li', { cls: 'op-sleep-slot' })
-      const label = t('Last night’s sleep · Not filled in', '昨晚睡眠 · 待填写')
+      const label = missingHistorySleep ?? t('Last night’s sleep · Not filled in', '昨晚睡眠 · 待填写')
       if (locked) slot.setText(label)
       else {
         const button = textButton(slot, label, logSleep)
@@ -1511,9 +1404,8 @@ export class PlannerView extends ItemView implements HoverParent {
         button.dataset.opFocus = 'sleep-' + day
       }
     }
-    const allGaps = dayGaps(state, day)
-    const suggestions = !locked && allGaps.length ? gapSuggestions(state, day) : undefined
-    if (this.gapSelection && (locked || !allGaps.some(gap => this.gapSelection?.key === [day, gap.start, gap.end].join('/')))) {
+    if (this.expandedGap && (locked || !allGaps.some(gap => gapKey(day, gap) === this.expandedGap))) this.expandedGap = undefined
+    if (this.gapSelection && (locked || !allGaps.some(gap => this.gapSelection?.key === gapKey(day, gap)))) {
       this.gapSelection = undefined
     }
     const byStart = new Map(records.map(r => [r.source.start, r.source]))
@@ -1523,11 +1415,12 @@ export class PlannerView extends ItemView implements HoverParent {
     const rows = [...records.map(record => ({ record, start: record.start })), ...allGaps.map(gap => ({ gap, start: gap.start }))].sort((a, b) => a.start - b.start)
     for (const row of rows) {
       if ('gap' in row) {
-        const gapRow = this.renderGap(list, state, row.gap, byEnd.get(row.gap.start), byStart.get(row.gap.end), day, locked, suggestions?.(row.gap) ?? [])
+        const gapRow = this.renderGap(list, state, row.gap, byEnd.get(row.gap.start), byStart.get(row.gap.end), day, locked, past)
         curve?.linkRow(row.gap, gapRow, unrecorded)
         appendEditor('gap-' + row.start)
       } else if (row.record.id !== sleep?.id && row.record.end > row.record.start) linkRecord(row.record)
     }
+    if (day === today && shape.timer) this.renderRunningRecord(list, state, shape.timer, day, now)
     if (curve && shape.timer) {
       const timer = shape.timer
       const label = timer.kind === 'focus' ? t('Focus in progress', '专注进行中') : t('Break in progress', '休息进行中')
@@ -1607,7 +1500,7 @@ export class PlannerView extends ItemView implements HoverParent {
     }
     const { folder } = record
     const legacyType = record.type && record.type !== 'pomodoro' ? typeName(record.type) : ''
-    const category = folder ? displayCategory({ folder }) : record.activityName || legacyType || CATEGORIES.other.name
+    const category = focusCategory(folder, record.activityName, legacyType)
     const items = focusDetails(record, category)
     if (!items.length && !(folder && legacyType)) { recordCaption(parent, record.kind, category); return }
     const links = recordLinkedItems(record)
@@ -1653,10 +1546,26 @@ export class PlannerView extends ItemView implements HoverParent {
     parent.dataset.curveLabel = labels.join(' · ')
   }
 
-  private renderRecord(list: HTMLElement, state: Plan, record: DailyRecord, day: string, locked: boolean) {
+  private renderRunningRecord(list: HTMLElement, state: Plan, timer: Timer, day: string, now: number) {
+    const row = list.createEl('li', { cls: 'op-record op-timeline-row op-running-record', attr: { 'data-kind': timer.kind } })
+    const meta = row.createDiv({ cls: 'op-record-meta' })
+    meta.createSpan({ cls: 'op-record-time', text: dayClock(timer.startedAt, day, state.settings) + t('–now', '–现在') })
+    drawIcon(row.createSpan({ cls: 'op-record-icon', attr: { 'aria-hidden': 'true' } }), ...CATEGORIES[timer.kind].icons)
+    const title = row.createDiv({ cls: 'op-record-title' })
+    const category = timer.kind === 'focus' ? focusCategory(timer.folder, timer.activityName) : ''
+    recordCaption(title, timer.kind, category)
+    if (timer.kind === 'focus') {
+      const task = timer.planTask?.title ?? (timer.note || timer.title !== category ? timer.title : '')
+      if (task) title.createDiv({ cls: 'op-running-task', text: task })
+    }
+    this.runningMarker = row.createSpan({ cls: 'op-running-marker', text: runningDuration(timer, now) })
+  }
+
+  private renderRecord(list: HTMLElement, state: Plan, record: DailyRecord, day: string, locked: boolean, past: boolean) {
     const { settings } = state
     const row = list.createEl('li', { cls: 'op-record', attr: { 'data-kind': record.kind } })
     if (record.kind === 'other' && record.type) row.dataset.activity = record.type
+    row.toggleClass('op-timeline-row', this.day === null || (past && !(record.kind === 'other' && record.type === 'sleep')))
     row.dataset.opFocus = 'timeline-record-' + record.id
     const edit = () => this.openRecordEditor(this.plugin.store?.state ?? state, record.source, record.id, record.source)
     row.addEventListener('dblclick', event => { if (!locked && !(event.target as Element).closest('details, button')) edit() })
@@ -1711,10 +1620,12 @@ export class PlannerView extends ItemView implements HoverParent {
     const longOther = source.kind === 'other' && source.type !== 'sleep'
       && source.end - source.start >= this.plugin.longOtherMinutes * MINUTE
     const subject = longOther ? row.createDiv({ cls: 'op-long-other-subject' }) : row
-    this.recordSubject(subject.createDiv({ cls: 'op-record-title' }), source)
+    const subjectTitle = subject.createDiv({ cls: 'op-record-title' })
+    this.recordSubject(subjectTitle, source)
+    if (source.planTask) subjectTitle.createSpan({ cls: 'op-record-plan-task', text: source.planTask.title })
     if (longOther) {
       row.addClass('op-long-other')
-      subject.createSpan({ cls: 'op-long-other-tag', text: t('Long block', '长空档') })
+      subject.createSpan({ cls: 'op-long-other-tag', text: past ? t('Long activity', '较长活动') : t('Long block', '长空档') })
     }
     if (!locked) {
       const button = iconButton(row, UI_ICONS.edit, t('Edit record · ', '编辑记录 · ') + wallClock(record.start, settings) + ' · ' + recordTitle(record), edit)
@@ -1729,24 +1640,50 @@ export class PlannerView extends ItemView implements HoverParent {
     return range && this.plugin.act({ type: 'edit-record', id: adjacent.id, expected: adjacent, record: { ...adjacent, ...range }, gap: { day, ...gap } })
   }
 
-  private renderGap(list: HTMLElement, state: Plan, gap: GapRange, previous: TimeRecord | undefined, next: TimeRecord | undefined, day: string, locked: boolean, labels: string[]) {
+  private renderGap(list: HTMLElement, state: Plan, gap: GapRange, previous: TimeRecord | undefined, next: TimeRecord | undefined, day: string, locked: boolean, past: boolean) {
     const { settings } = state
+    const today = this.day === null
     const row = list.createEl('li', { cls: 'op-record op-record-gap' })
+    row.toggleClass('op-timeline-row', today || past)
     row.dataset.opFocus = 'timeline-gap-' + gap.start
     const meta = row.createSpan({ cls: 'op-record-meta' })
     const range = intervalRange(gap.start, gap.end, day, settings)
     meta.createSpan({ cls: 'op-record-time', text: range })
-    meta.createSpan({ cls: 'op-record-length', text: intervalText(gap.start, gap.end) })
     drawIcon(row.createSpan({ cls: 'op-record-icon', attr: { 'aria-hidden': 'true' } }), ...GAP_ICONS)
     const description = row.createDiv({ cls: 'op-gap-description' })
-    description.createSpan({ cls: 'op-record-title', text: t('Unrecorded', '未记录') })
-    if (locked) { row.tabIndex = -1; row.dataset.opFocus = 'gap-' + gap.start; return row }
-    const key = [day, gap.start, gap.end].join('/')
+    description.createSpan({ cls: 'op-record-title', text: past ? t('Gap between records', '记录间空档') : t('Unrecorded', '未记录') })
+    const duration = today ? description : meta
+    duration.createSpan({ cls: 'op-record-length', text: intervalText(gap.start, gap.end) })
+    row.tabIndex = -1
+    if (locked) return row
+    const key = gapKey(day, gap)
+    const expanded = this.expandedGap === key
+    const trigger = 'gap-actions-' + gap.start
+    const toggle = textButton(row, today ? t('Fill', '补录') : t('Actions', '操作'), () => {
+      this.expandedGap = expanded ? undefined : key
+      this.gapSelection = undefined
+      this.render()
+      this.focusControl(trigger)?.focus({ preventScroll: true })
+    })
+    toggle.dataset.opFocus = trigger
+    toggle.dataset.opStart = String(gap.start)
+    toggle.setAttribute('aria-label', (today ? t('Fill gap', '补录空档') : t('Gap actions', '空档操作')) + ' · ' + range)
+    toggle.setAttribute('aria-expanded', String(expanded))
+    if (!expanded) return row
+    const actionPanel = row.createDiv({ cls: 'op-gap-actions' })
+    row.onkeydown = event => {
+      if (event.key === 'Escape' && !event.isComposing) {
+        event.preventDefault()
+        event.stopPropagation()
+        toggle.click()
+      }
+    }
+    const labels = gapSuggestions(state, day)(gap)
     if (this.gapSelection?.key === key && (labels.length < 2 || this.gapSelection.types.some(type => !labels.includes(type)))) {
       this.gapSelection = undefined
     }
     if (labels.length) {
-      const choices = description.createDiv({ cls: 'op-gap-labels' })
+      const choices = actionPanel.createDiv({ cls: 'op-gap-labels' })
       const selection = this.gapSelection?.key === key ? this.gapSelection.types : undefined
       const save = (button: HTMLButtonElement, types: string[]) => this.runControlAction(button, async restoreFocus => {
         if (this.pendingGapLabels.has(key)) return
@@ -1795,7 +1732,7 @@ export class PlannerView extends ItemView implements HoverParent {
         toggle.setAttribute('aria-label', toggle.textContent + ' · ' + range)
       }
     }
-    const actions = row.createDiv({ cls: 'op-gap-row-actions' })
+    const actions = actionPanel.createDiv({ cls: 'op-gap-row-actions' })
     for (const side of ['previous', 'next'] as const) {
       const adjacent = side === 'previous' ? previous : next
       const button = iconButton(actions, side === 'previous' ? 'arrow-up' : 'arrow-down', mergeLabel(side, adjacent), () => inFlight(button, async () => {

@@ -116,14 +116,10 @@ test('focus headings, chart labels and disclosures survive a tracked rename and 
   assert.deepEqual(await page.$$eval(row('C') + ' li', els => els.map(el => el.innerText)), ['访谈记录', '起草第一节'])
   await toggle('C', false)
 
-  // Size the actual planner pane, accounting for desktop chrome and the scrollbar.
-  await page.$eval('.op-view', view => {
-    view.style.width = '360px'
-    view.style.width = (720 - view.querySelector('.op-page').getBoundingClientRect().width) + 'px'
-  })
+  await page.$eval('.op-view', view => { view.style.width = '360px' })
   const geometry = await page.$eval(row('W'), el => {
     const rect = selector => el.querySelector(selector).getBoundingClientRect()
-    const pane = el.closest('.op-page').getBoundingClientRect()
+    const pane = el.closest('.op-view').getBoundingClientRect()
     const boxes = ['summary', '.op-record-time', '.op-record-length', 'button'].map(rect)
     return { width: pane.width, fits: boxes.every(b => b.width > 0 && b.height > 0 && b.left >= pane.left && b.right <= pane.right),
       separate: boxes.every((a, i) => boxes.slice(i + 1).every(b => a.bottom <= b.top || b.bottom <= a.top || a.right <= b.left || b.right <= a.left)) }

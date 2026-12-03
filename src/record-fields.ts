@@ -2,7 +2,7 @@ import { type App, Setting } from 'obsidian'
 import { isGapLabel } from './activity-types.ts'
 import { TaskPathPicker } from './task-path-picker.ts'
 import { t } from './locale.ts'
-import { NOTES_LIMIT, webAddress, specificTask, dailyPlan, recordDay, recordLinkedItems, recordLinkValue, type Plan, type RecordInput, type RecordLink, type RecordKind, type RecordTask, type Task, type TimeRecord } from './model.ts'
+import { NOTES_LIMIT, webAddress, specificTask, focusModuleKey, planModuleKey, dailyPlan, recordDay, recordLinkedItems, recordLinkValue, type Plan, type RecordInput, type RecordLink, type RecordKind, type RecordTask, type Task, type TimeRecord } from './model.ts'
 import { CATEGORIES, RECORD_TYPES, UI_ICONS, recordIcons, typeName } from './catalog.ts'
 import { displayCategory, planTaskLabel, drawIcon, textButton } from './ui.ts'
 
@@ -25,6 +25,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
     title: specificTask(previous && row.folder ? { title: '', note: row.note } : row),
   })
   let selected = recordedDayChoice
+  let assignment = previous?.planTask
   const primary: RecordTask = { title: previous?.title ?? '', note: previous?.note ?? null, comment: previous?.comment }
   const additionalTasks = (previous?.additionalTasks ?? []).map(item => ({ ...item }))
   let links = [...(record?.links ?? [])]
@@ -39,6 +40,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
     const omitFile = previous && note && (excludedDefaults.has(note) ||
       (choice !== recordedDayChoice && note !== primary.note && linkedItems().has(note)))
     selectionDay = day
+    assignment = undefined
     selected = choice
     primary.title = omitFile ? '' : choice?.title ?? ''
     primary.note = omitFile ? null : note ?? null
@@ -89,6 +91,19 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   if (otherType && !Array.from(types.options).some(option => option.value === otherType)) types.createEl('option', { value: otherType, text: typeName(otherType) })
   types.value = otherType ?? 'other'
   types.onchange = () => { otherType = types.value; refresh() }
+  const taskChoice = new Setting(parent).setName(t('Task', '任务'))
+  const childSelect = taskChoice.controlEl.createEl('select', { cls: 'op-record-plan-choice', attr: { 'aria-label': t('Task', '任务') } })
+  const children = () => {
+    const rows = dailyPlan(currentState(), selectionDay)
+    const row = previous && selected === recordedDayChoice
+      ? rows.find(row => planModuleKey(row) === focusModuleKey(previous)) : rows.find(row => row.id === selected?.id)
+    return row?.children ?? []
+  }
+  childSelect.onchange = () => {
+    const child = children().find(task => task.id === childSelect.value)
+    assignment = child ? { id: child.id, title: child.title } : undefined
+    announce()
+  }
   const task = new Setting(parent).setName(t('Task', '任务'))
   task.settingEl.addClass('op-record-task-field')
   const announce = () => parent.dispatchEvent(new Event('change', { bubbles: true }))
@@ -230,6 +245,13 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   }, 'op-add-record-link')
 
   function refresh() {
+    taskChoice.settingEl.hidden = kind !== 'focus'
+    childSelect.empty()
+    childSelect.createEl('option', { value: '', text: t('No task', '无任务') })
+    for (const child of children()) childSelect.createEl('option', { value: child.id, text: child.title + (child.done ? t(' (done)', '（已完成）') : '') })
+    if (assignment && !children().some(child => child.id === assignment!.id))
+      childSelect.createEl('option', { value: assignment.id, text: assignment.title + t(' (removed)', '（已移除）') })
+    childSelect.value = assignment?.id ?? ''
     moduleError.empty()
     pickFolder.removeAttribute('aria-invalid')
     moduleError.hidden = kind !== 'focus'
@@ -286,7 +308,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
       }
       const taskFile = previous && selected && (selected !== recordedDayChoice || primary.note !== (previous.note ?? null)) ? primary.note : undefined
       return { kind, links, type: keepOriginal ? previous.type : null, title: primary.title, taskId: taskId ?? null,
-        taskFile, additionalTasks, comment: primary.comment }
+        planTask: assignment, taskFile, additionalTasks, comment: primary.comment }
     },
   }
 }
