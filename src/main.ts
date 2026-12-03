@@ -4,7 +4,7 @@ import { debounce, Notice, Plugin, type TAbstractFile, TFolder } from 'obsidian'
 import { DeviceTimerStorage } from './device-timer.ts'
 import { PlanStore } from './store.ts'
 import { dailyPlan, dayDeadline, focusOpensAt, wallClock, availableFocusMinutes, planBasis, advance, phase, activePlanDay, dayLocked, type Plan, type Action } from './model.ts'
-import { SettingsTab } from './settings.ts'
+import { LONG_OTHER_MINUTES, SettingsTab } from './settings.ts'
 import { clockText, drawIcon, overText } from './ui.ts'
 import { PlannerView, VIEW_TYPE } from './view.ts'
 
@@ -16,6 +16,7 @@ export default class OpenPomodoro extends Plugin {
   private statusText?: HTMLElement
   private statusIcon?: HTMLElement
   private phaseAnnouncement?: HTMLElement
+  longOtherMinutes = 30
   private shownDay = ''
   private shownPhase = ''
   private settling = false
@@ -64,7 +65,15 @@ export default class OpenPomodoro extends Plugin {
     this.tick()
   }
 
+  setLongOtherMinutes(minutes: number) {
+    this.app.saveLocalStorage('open-pomodoro:long-other-minutes', minutes)
+    this.longOtherMinutes = minutes
+    this.renderViews()
+  }
+
   async onload() {
+    const minutes: unknown = this.app.loadLocalStorage('open-pomodoro:long-other-minutes')
+    if (typeof minutes === 'number' && LONG_OTHER_MINUTES.includes(minutes)) this.longOtherMinutes = minutes
     await this.loadPlan(false)
     this.registerView(VIEW_TYPE, leaf => new PlannerView(leaf, this))
     this.registerHoverLinkSource(VIEW_TYPE, { display: 'OpenPomodoro', defaultMod: true })
