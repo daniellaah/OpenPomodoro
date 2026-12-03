@@ -3108,7 +3108,6 @@ test('Edit Record lists and removes each linked path once per session', async t 
 
   await t.test('restoring the plan date preserves the binding chosen in the draft', async () => {
     const priorDay = shiftDay(planDay, -1)
-    const days = { ...state.days, [priorDay]: state.tasks.map(task => ({ ...task, day: priorDay, note: null })) }
     const setDate = async (day, record) => {
       for (const [field, time] of [['Start time', record.start], ['End time', record.end]]) {
         await page.$eval(form + ' input[aria-label="' + field + '"]', (input, value) => {
@@ -3119,22 +3118,37 @@ test('Edit Record lists and removes each linked path once per session', async t 
     }
     const relinked = { ...shared, ...unlinkPrimary, additionalTasks: [{ ...shared.additionalTasks[0], note: null }],
       links: [{ path: note }, { path: main }] }
-    for (const [record, expected, relink] of [
-      [base, { ...base, ...unlinkPrimary, links: [{ path: main }] }, true],
-      [shared, shared, false],
-      [shared, relinked, true],
+    const linkMain = async () => {
+      await page.locator(pickLink).click()
+      await choose(folder)
+      await choose(main)
+    }
+    const clearMain = () => removePath(main)
+    const chooseAfterClearing = async path => {
+      await clearMain()
+      await page.locator(pickTask).click()
+      await choose(path)
+    }
+    const cleared = { ...base, ...unlinkPrimary }
+    for (const { record, expected, beforeMoving, onPriorDay, priorDefault = null, cancel } of [
+      { record: base, expected: cleared, beforeMoving: clearMain },
+      { record: base, expected: cleared, beforeMoving: clearMain, priorDefault: main, onPriorDay: () => checkForm(cleared) },
+      { record: base, expected: base, beforeMoving: clearMain, cancel: true },
+      { record: base, expected: base, beforeMoving: () => chooseAfterClearing(main) },
+      { record: base, expected: { ...base, note: other, title: 'Other Task' }, beforeMoving: () => chooseAfterClearing(other) },
+      { record: base, expected: { ...cleared, links: [{ path: main }] }, onPriorDay: linkMain },
+      { record: shared, expected: shared },
+      { record: shared, expected: relinked, onPriorDay: async () => { await clearMain(); await linkMain() } },
     ]) {
-      await page.evaluate(measure, { ...state, days, records: [record] })
+      const days = { ...state.days, [priorDay]: state.tasks.map(task => ({ ...task, day: priorDay, note: priorDefault })) }
+      await page.evaluate(seed => app.plugins.plugins['open-pomodoro'].saveData(seed), { ...state, days, records: [record] })
+      await openPlanner(page, vault, 'en', noon)
       await open()
+      await beforeMoving?.()
       await setDate(priorDay, record)
-      if (relink) {
-        if (record === shared) await removePath(main)
-        await page.locator(pickLink).click()
-        await choose(folder)
-        await choose(main)
-      }
+      await onPriorDay?.()
       await setDate(planDay, record)
-      await page.$eval(form + ' .mod-cta', button => button.click())
+      await page.$eval(form + (cancel ? ' ::-p-aria(Cancel)' : ' .mod-cta'), button => button.click())
       await page.waitForSelector(form, { hidden: true })
       await openPlanner(page, vault, 'en', noon)
       const saved = await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.records)

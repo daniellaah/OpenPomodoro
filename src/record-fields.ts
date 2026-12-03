@@ -15,7 +15,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   let kind = initialKind
   const previous = record?.kind === 'focus' ? record : undefined
   let selectionDay = planDay()
-  const original = previous && {
+  const recordedDayChoice = previous && {
     id: previous.taskId, folder: previous.folder ?? null, note: previous.note ?? null, title: previous.title,
     label: previous.folder ? displayCategory({ folder: previous.folder }) : previous.activityName ||
       (previous.type && previous.type !== 'pomodoro' ? typeName(previous.type) : displayCategory({ folder: null })),
@@ -24,20 +24,24 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
     id: row.id, folder: row.folder, label: planTaskLabel(row), note: row.note,
     title: specificTask(previous && row.folder ? { title: '', note: row.note } : row),
   })
-  let selected = original
+  let selected = recordedDayChoice
   const primary: RecordTask = { title: previous?.title ?? '', note: previous?.note ?? null, comment: previous?.comment }
   const additionalTasks = (previous?.additionalTasks ?? []).map(item => ({ ...item }))
   let links = [...(record?.links ?? [])]
-  function selectTask(day: string, choice: typeof original) {
+  // A date or module change must not automatically bind a path the user removed or linked separately.
+  const excludedDefaults = new Set<string>()
+  function selectTask(day: string, choice: typeof recordedDayChoice) {
+    if (selected && selected === recordedDayChoice) {
+      selected.note = primary.note
+      selected.title = primary.title
+    }
     const note = choice?.note
-    // On returning to the recorded day, keep legacy bindings but respect links added in this draft.
-    const alreadyLinked = previous && note && (choice === original
-      ? links.some(link => 'path' in link && link.path === note && !previous.links?.includes(link))
-      : note !== primary.note && linkedItems().has(note))
+    const omitFile = previous && note && (excludedDefaults.has(note) ||
+      (choice !== recordedDayChoice && note !== primary.note && linkedItems().has(note)))
     selectionDay = day
     selected = choice
-    primary.title = alreadyLinked ? '' : choice?.title ?? ''
-    primary.note = alreadyLinked ? null : note ?? null
+    primary.title = omitFile ? '' : choice?.title ?? ''
+    primary.note = omitFile ? null : note ?? null
     if (!previous) primary.comment = undefined
   }
   let otherType = record?.kind === 'other' && !record.additionalTypes ? record.type : 'other'
@@ -135,6 +139,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   })
   pickFolder.setAttribute('aria-describedby', moduleError.id)
   const setFile = (path: string) => {
+    excludedDefaults.delete(path)
     primary.note = path
     primary.title = label(path)
     refresh()
@@ -177,6 +182,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
     return items
   }
   function removeItem(value: string) {
+    excludedDefaults.add(value)
     if (previous && kind === 'focus') {
       if (selected && primary.note === value) {
         primary.note = null
@@ -202,7 +208,10 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   }
   const add = (link: RecordLink) => {
     const height = parent.offsetHeight
-    if (!linkedItems().has(linkValue(link))) links.push(link)
+    if (!linkedItems().has(linkValue(link))) {
+      links.push(link)
+      if ('path' in link) excludedDefaults.add(link.path)
+    }
     renderLinks(); announce(); addLink.focus({ preventScroll: true })
     revealGrowth(height, linked.settingEl)
   }
@@ -262,7 +271,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
       const planned = dailyPlan(currentState(), day).find(row => row.id === selected?.id)
       const restore = previous && day === recordDay(currentState(), previous)
         && (planned ? planned.id === previous.taskId : !selected || selected.id === previous.taskId)
-      selectTask(day, restore ? original : planned && moduleChoice(planned))
+      selectTask(day, restore ? recordedDayChoice : planned && moduleChoice(planned))
       refresh()
     },
     value(): Subject | undefined {
@@ -280,7 +289,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
         moduleError.setText(t('Choose a task from the plan for this date.', '请选择当天计划中的任务。'))
         return
       }
-      const taskFile = previous && selected && (selected !== original || primary.note !== original?.note) ? primary.note : undefined
+      const taskFile = previous && selected && (selected !== recordedDayChoice || primary.note !== (previous.note ?? null)) ? primary.note : undefined
       return { kind, links, type: keepOriginal ? previous.type : null, title: primary.title, taskId: taskId ?? null,
         taskFile, additionalTasks, comment: primary.comment }
     },
