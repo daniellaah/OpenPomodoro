@@ -103,9 +103,11 @@ const setKindField = async (page, name, value) => page.$eval('.op-record-form in
   (input, value) => { input.value = value; input.dispatchEvent(new Event('input', { bubbles: true })) }, value)
 const modulePicker = '.op-record-form button[aria-label^="Activity type ·"]'
 const taskPicker = '.op-record-plan-choice'
+// Opening and closing forms can both have zero height. A saved editor leaves the DOM.
+const recordFormClosed = page => page.waitForFunction(() => !document.querySelector('.op-record-form'))
 const saveRecord = async page => {
   await page.$eval('.op-record-form .mod-cta', el => el.click())
-  await page.waitForSelector('.op-record-form', { hidden: true })
+  await recordFormClosed(page)
 }
 
 test('inline targets, typed/file/folder tasks, persistent pointer and keyboard order, defaults and cutoff', async t => {
@@ -319,13 +321,14 @@ test('record editor assigns, clears, retains removed tasks, and follows vault re
   await edit(); await menu(page,modulePicker,'Research')
   assert.equal(await page.$eval(taskPicker, el => el.value), '')
   await page.$$eval('.op-record-form button', els => els.find(el => el.textContent === 'Cancel').click())
-  await page.waitForSelector('.op-record-form', { hidden: true })
+  await recordFormClosed(page)
   await remove(page,'B')
   await edit()
   assert.equal(await page.$eval(taskPicker, el => el.selectedOptions[0].textContent), 'B (removed)')
   await saveRecord(page)
   assert.deepEqual((await read(page)).records[0].planTask, { id: 'B', title: 'B' })
   await edit(); await page.select(taskPicker,'A'); await saveRecord(page)
+  assert.deepEqual((await read(page)).records[0].planTask, { id: 'A', title: 'A' })
   await edit()
   assert.deepEqual(await page.$$eval(taskPicker + ' option', els => els.map(el => el.textContent)), ['No task','A'])
   await page.locator('.op-record-form button[aria-label^="Choose task file"]').click()
@@ -411,7 +414,7 @@ test('version 8 disposable vault upgrades once, preserves both days and survives
       const value = await page.$eval(taskPicker, el => el.selectedOptions[0].textContent)
       assert.equal(value, r.id.endsWith('09:30') ? 'Chapter 3 outline.md' : 'No task')
       await page.$$eval('.op-record-form button', els => els.find(el => el.textContent === 'Cancel').click())
-      await page.waitForSelector('.op-record-form', { hidden: true })
+      await recordFormClosed(page)
     }
     await page.evaluate(earlier => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(earlier),earlier)
     await expand(page,'Writing')
