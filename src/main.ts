@@ -3,7 +3,7 @@ import { errorText, t } from './locale.ts'
 import { debounce, Notice, Plugin, type TAbstractFile, TFolder } from 'obsidian'
 import { DeviceTimerStorage } from './device-timer.ts'
 import { PlanStore } from './store.ts'
-import { dailyPlan, dayDeadline, focusOpensAt, wallClock, availableFocusMinutes, planBasis, advance, phase, activePlanDay, dayLocked, type Plan, type Action } from './model.ts'
+import { isObject, readStoredPlan, dailyPlan, dayDeadline, focusOpensAt, wallClock, availableFocusMinutes, planBasis, advance, phase, activePlanDay, dayLocked, type Plan, type Action } from './model.ts'
 import { LONG_OTHER_MINUTES, SettingsTab } from './settings.ts'
 import { clockText, drawIcon, overText } from './ui.ts'
 import { PlannerView, VIEW_TYPE } from './view.ts'
@@ -52,7 +52,16 @@ export default class OpenPomodoro extends Plugin {
         throw new Error('OpenPomodoro could not read data.json. Keep a copy before restoring it.')
       }
       this.loadError = ''
-      this.store = new PlanStore(await this.persistence.load(data, true), (next, previous) => this.persistence.save(next, previous), () => this.renderViews())
+      this.store = new PlanStore(await this.persistence.load(data, true), async (next, previous, action) => {
+        if (action?.type !== 'set-best-alignment') return this.persistence.save(next, previous)
+        // Changing the chart alignment must preserve the vault's original record and settings format.
+        await this.app.vault.adapter.process(path, text => {
+          const raw: unknown = JSON.parse(text)
+          if (!isObject(raw)) throw new Error('Could not read the saved plan.')
+          readStoredPlan(raw)
+          return JSON.stringify({ ...raw, settings: { ...(isObject(raw.settings) ? raw.settings : {}), bestAlignment: action.value } }, null, 2)
+        })
+      }, () => this.renderViews())
     } catch (error) {
       this.loadError = error instanceof Error ? errorText(error.message) : 'OpenPomodoro data could not be loaded.'
     }

@@ -249,7 +249,7 @@ for (const language of ['en', 'zh']) {
         if (Math.abs(sleepBand.right - wakeX) > 1) issues.push('sleep band ends away from the wake marker')
         return { width: bounds.width, labels: labels.map(label => label.text), issues,
           marks: chart.querySelectorAll('.op-mark-sleep, .op-mark-wake, .op-mark-first').length, arrows: chart.querySelectorAll('.op-span-arrow').length,
-          overflow: section.scrollWidth - section.clientWidth, legend: section.querySelector('.op-legend').innerText,
+          overflow: section.scrollWidth - section.clientWidth, summaryText: section.querySelector('.op-focus-summary').innerText,
           summary: chart.getAttribute('aria-label'), count: section.querySelectorAll('.op-activity-segment[tabindex="0"]').length }
       }, viewport)
       assert.deepEqual(sample.issues, [], language + ' ' + viewport)
@@ -258,10 +258,10 @@ for (const language of ['en', 'zh']) {
       assert.equal(sample.arrows, 2)
       assert.ok(sample.count > state.records.length) // Includes recorded gaps.
       if (viewport === 1024) assert.equal(sample.width, 720)
-      if (sample.width >= 720) for (const label of [...times, ...durations]) assert.ok(sample.labels.includes(label), label)
-      assert.ok(!sample.legend.includes('00:21–07:17'))
-      assert.ok(!sample.legend.includes('07:17–09:44'))
-      assert.ok(!sample.legend.includes(durations[0]))
+      if (sample.width >= 720) for (const label of [...times, '6h56m', '2h27m']) assert.ok(sample.labels.includes(label), label)
+      assert.ok(!sample.summaryText.includes('00:21–07:17'))
+      assert.ok(!sample.summaryText.includes('07:17–09:44'))
+      assert.ok(!sample.summaryText.includes(durations[0]))
       assert.match(await page.$eval('.op-wake-legend strong', el => el.textContent), new RegExp('^' + durations[1] + '$'))
       for (const value of ['07:17', '09:44', ...durations]) assert.ok(sample.summary.includes(value), value)
     }
@@ -317,7 +317,7 @@ function timelineSnapshot() {
   const chart = document.querySelector('.op-focus-curve')
   return {
     records: state.records,
-    focus: document.querySelector('.op-legend-focus strong').textContent,
+    focus: document.querySelector('.op-total dd, .op-legend-focus strong').textContent,
     ranges: [...document.querySelectorAll('.op-record')].map(row => ({
       time: row.querySelector('.op-record-time').textContent,
       kind: row.dataset.kind ?? 'gap',
@@ -334,6 +334,8 @@ for (const language of ['en', 'zh']) {
     const { page, vault } = await openTestVault(t)
     await page.setViewport({ width: 1024, height: 1300 })
     const pluginDir = join(vault, '.obsidian', 'plugins', 'open-pomodoro')
+    // A fixed plot width isolates data geometry from changes to the card padding during upgrade runs.
+    if (process.env.OPENPOMODORO_BASELINE_ASSETS) await page.addStyleTag({ content: '.op-curve-frame { max-width: 720px }' })
     const reopen = async assets => {
       await page.evaluate(() => app.plugins.disablePlugin('open-pomodoro'))
       if (assets) for (const file of ['main.js', 'styles.css', 'manifest.json']) await copyFile(join(assets, file), join(pluginDir, file))
@@ -371,24 +373,23 @@ for (const language of ['en', 'zh']) {
     const disclosure = '.op-timeline-disclosure'
     assert.ok(await page.$(disclosure), 'one labeled disclosure must expose comparison and wake details')
     const details = '.op-timeline-details'
-    const select = '[data-op-focus="best-alignment"]'
+    const clockButton = '[data-op-focus="align-clock"]'
     const visibility = () => page.evaluate(() => ({
       collapsed: document.querySelector('.op-timeline-disclosure').getAttribute('aria-expanded') === 'false',
       hidden: !document.querySelector('.op-timeline-details').checkVisibility(),
-      order: [...document.querySelector('.op-legend').children].map(el => el.className),
-      goal: document.querySelector('.op-legend-goal').innerText.replace(/\s+/g, ' '),
-      key: document.querySelector('.op-legend-best').innerText,
-      focusSize: parseFloat(getComputedStyle(document.querySelector('.op-legend-focus strong')).fontSize),
-      goalSize: parseFloat(getComputedStyle(document.querySelector('.op-legend-goal strong')).fontSize),
+      labels: [...document.querySelectorAll('.op-focus-summary dt')].map(el => el.textContent),
+      goal: document.querySelector('.op-remaining dd').textContent,
+      focusSize: parseFloat(getComputedStyle(document.querySelector('.op-total dd')).fontSize),
+      goalSize: parseFloat(getComputedStyle(document.querySelector('.op-remaining dd')).fontSize),
     }))
     const defaults = await visibility()
     assert.ok(defaults.collapsed && defaults.hidden)
-    assert.equal(await page.$eval('.op-pace', el => el.checkVisibility()), false)
-    assert.deepEqual(defaults.order.slice(0, 3), ['op-legend-item op-legend-focus', 'op-legend-item op-legend-goal', 'op-legend-item op-legend-best'])
-    assert.equal(defaults.key, zh ? '历史最佳' : 'Personal best')
-    assert.match(defaults.goal, zh ? /2小时.*1小时 剩余/ : /2h.*1h left/)
+    assert.equal(await page.$eval('.op-pace', el => el.checkVisibility()), true)
+    assert.deepEqual(defaults.labels, zh ? ['累计专注', '距目标 2 小时', '比最佳同一时刻'] : ['Cumulative focus', 'To 2h goal', 'Vs. best at this time'])
+    assert.equal(defaults.goal, zh ? '1小时' : '1h')
     assert.ok(defaults.focusSize > defaults.goalSize)
-    assert.equal(await page.$('.op-legend-sleep'), null)
+    assert.equal(await page.$('.op-legend'), null)
+    assert.equal(await page.$eval('[data-op-awake-focus]', el => el.checkVisibility()), false)
     assert.equal(await page.$eval(disclosure, el => el.getAttribute('aria-controls') === document.querySelector('.op-timeline-details').id), true)
     const sleep = '.op-record[data-activity="sleep"] .op-record-time'
     assert.match(await page.$eval(sleep, el => el.innerText), /23:00–06:30/)
@@ -400,12 +401,8 @@ for (const language of ['en', 'zh']) {
     assert.match(await page.$eval('.op-best-details', el => el.innerText.replace(/\s+/g, ' ')), zh ? /3小时.*11月27日/ : /3h.*Nov 27/)
     assert.equal(await page.$eval('.op-wake-legend strong', el => el.innerText), zh ? '1小时30分' : '1h 30m')
     assert.match(await page.$eval('[data-op-awake-focus]', el => el.innerText), /12%/)
-    await page.keyboard.press('Tab')
-    assert.equal(await page.$eval(select, el => document.activeElement === el), true)
-    assert.equal(await page.$eval(select, el => el.getAttribute('aria-label')), zh ? '历史最佳对齐方式' : 'Align personal best')
-    // Native popup option selection requires a separate host-level keyboard acceptance record.
-    // CDP drives the saved value here after keyboard navigation reaches the control.
-    await page.select(select, 'clock')
+    await page.focus(clockButton)
+    await page.keyboard.press('Space')
     await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.settings.bestAlignment === 'clock')
     const bestStart = await page.$eval('.op-curve-best', path => path.getAttribute('d'))
     assert.notEqual(bestStart, baseline.best, 'By clock must remove the one-hour wake offset')
@@ -424,7 +421,7 @@ for (const language of ['en', 'zh']) {
     await page.keyboard.press('Tab')
     assert.equal(await page.evaluate(() => document.activeElement.matches('.op-focus-curve')), true, 'collapsed details must leave the tab order')
     await reopen()
-    assert.equal(await page.$eval(select, el => el.value), 'clock', 'alignment choice survives reopening')
+    assert.equal(await page.$eval(clockButton, el => el.getAttribute('aria-pressed')), 'true', 'alignment choice survives reopening')
     if (process.env.OPENPOMODORO_EVIDENCE_DIR && language === 'en') await writeFile(join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'timeline-fixture-baseline.json'), JSON.stringify(baseline, null, 2) + '\n')
 
     // Exercise the existing controls on 08:25–09:00; restore the same fixture between actions.
@@ -451,8 +448,157 @@ for (const language of ['en', 'zh']) {
   })
 }
 
-test('wake alignment moves the best curve, cursor and pace together and restores the saved choice', async t => {
+test('Timeline shows whole-minute progress and historical goals without writing on view', async t => {
   const { page, vault } = await openTestVault(t)
+  const path = join(vault, '.obsidian', 'plugins', 'open-pomodoro', 'data.json')
+  const clock = Date.parse(day + 'T20:10:00Z')
+  const state = readabilityFixture()
+  const prior = shiftDay(day, -1)
+  state.settings.goalHours = 7
+  delete state.goalHoursByDay[day]
+  state.goalHoursByDay[prior] = 6
+  state.records = state.records.filter(r => r.id !== 'second')
+  const todayFocus = state.records.find(r => r.id === 'first')
+  todayFocus.start = state.records[0].end + 45 * MINUTE
+  todayFocus.end = todayFocus.start + 290.5 * MINUTE
+  const best = state.records.find(r => r.id === 'best-focus')
+  best.start = Date.parse(prior + 'T16:00:00Z')
+  best.end = best.start + 300 * MINUTE
+  state.settings.bestAlignment = 'clock'
+  state.focusHoursChanges = [{ from: day, hours: { start: '07:00', end: '21:00' }, timeZone: 'UTC' }]
+  const bytes = JSON.stringify(state, null, 2)
+  await writeFile(path, bytes)
+  const modified = async () => (await stat(path, { bigint: true })).mtimeNs
+  const before = await modified()
+  await openPlanner(page, vault, 'zh', clock)
+  const values = () => page.$$eval('.op-focus-summary dd', els => els.map(el => el.textContent))
+  const show = day => page.evaluate(day => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(day), day)
+  assert.deepEqual(await values(), ['4小时50分', '2小时10分', '+40分'])
+  assert.equal(await page.$eval('.op-cutoff', el => el.textContent), '截止 21:00')
+  assert.ok(await page.$('.op-pace .op-ahead'))
+  assert.deepEqual(await page.$$eval('.op-end-label', els => els.map(el => el.textContent)), ['目标 7h', '最佳 5h11/27'])
+  assert.ok(await page.$('.op-arrow-focus'))
+  assert.ok((await page.$$eval('.op-duration-label', els => els.map(el => el.textContent))).includes('45m'))
+
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate(theme => {
+      document.body.classList.remove('theme-light', 'theme-dark')
+      document.body.classList.add('theme-' + theme)
+    }, theme)
+    for (const width of [1024, 360]) {
+      await page.setViewport({ width, height: 900 })
+      const layout = await page.evaluate(async () => {
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.onResize()
+        const panel = document.querySelector('.op-timeline')
+        const box = selector => panel.querySelector(selector).getBoundingClientRect()
+        const chart = box('.op-focus-curve')
+        const labels = [...panel.querySelectorAll('.op-focus-curve text')].map(el => el.getBoundingClientRect())
+        return {
+          clipped: labels.some(b => b.left < chart.left - 1 || b.right > chart.right + 1),
+          overlap: labels.some((b, i) => labels.slice(i + 1).some(c => c.left < b.right && b.left < c.right && c.top < b.bottom && b.top < c.bottom)),
+          overflow: panel.scrollWidth - panel.clientWidth,
+          headingGap: box('.op-focus-summary').top - box('.op-timeline-heading').bottom,
+          plotGap: chart.top - box('.op-total dd').bottom,
+          unit: parseFloat(getComputedStyle(panel.querySelector('.op-total small')).fontSize),
+          markers: panel.querySelectorAll('.op-mark-label').length,
+        }
+      })
+      assert.deepEqual([layout.clipped, layout.overlap], [false, false], theme + ' at ' + width)
+      assert.ok(layout.overflow <= 1 && layout.headingGap >= 18 && layout.plotGap >= 26 && layout.unit < 20 && layout.markers === 4, JSON.stringify(layout))
+      if (process.env.OPENPOMODORO_EVIDENCE_DIR && (theme === 'light' && width === 1024 || theme === 'dark' && width === 360)) {
+        await mkdir(process.env.OPENPOMODORO_EVIDENCE_DIR, { recursive: true })
+        await page.$eval('.op-timeline', el => el.scrollIntoView({ block: 'start' }))
+        const clip = await page.evaluate(() => {
+          const panel = document.querySelector('.op-timeline').getBoundingClientRect()
+          const frame = document.querySelector('.op-curve-frame').getBoundingClientRect()
+          return { x: panel.x + scrollX, y: panel.y + scrollY, width: panel.width, height: frame.bottom - panel.top + 8 }
+        })
+        await page.screenshot({ clip, path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'timeline-summary-' + theme + '.png') })
+      }
+    }
+  }
+
+  await page.focus('.op-timeline-disclosure')
+  await page.keyboard.press('Enter')
+  assert.equal(await page.$eval('[data-op-awake-focus]', el => el.checkVisibility()), true)
+  await page.focus('.op-timeline-disclosure')
+  await page.keyboard.press('Enter')
+  await show(prior)
+  assert.deepEqual(await values(), ['5小时', '1小时'])
+  assert.equal(await page.$eval('.op-remaining dt', el => el.textContent), '距目标 6 小时')
+  assert.equal(await page.$('.op-cutoff'), null)
+  await show(null)
+  assert.equal(await readFile(path, 'utf8'), bytes)
+  assert.equal(await modified(), before)
+
+  state.settings.goalHours = 0
+  delete state.goalHoursByDay[prior]
+  await page.evaluate(measure, state)
+  assert.deepEqual(await values(), ['4小时50分', '+40分'])
+  assert.equal(await page.$('.op-curve-goal, .op-goal-label'), null)
+  await show(prior)
+  assert.deepEqual(await values(), ['5小时'])
+  assert.deepEqual(await page.$$eval('.op-focus-curve :is(.op-curve-goal, .op-goal-label, .op-best-label)', els => els.map(el => el.outerHTML)), [])
+  await show(null)
+  state.settings.goalHours = 5
+  await page.evaluate(measure, state)
+  assert.ok(await page.$eval('.op-goal-label', goal => {
+    const best = document.querySelector('.op-best-label').getBoundingClientRect()
+    const box = goal.getBoundingClientRect()
+    return box.bottom <= best.top || best.bottom <= box.top
+  }), 'labels stay separate when the goal equals the best total')
+  state.settings.goalHours = 4
+  await page.evaluate(measure, state)
+  assert.equal(await page.$eval('.op-remaining dd', el => el.textContent), '已达成')
+  await page.evaluate(measure, JSON.parse(bytes))
+  await page.focus('[data-op-focus="align-wake"]')
+  await page.keyboard.press('Space')
+  await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.settings.bestAlignment === 'wake')
+  const saved = JSON.parse(await readFile(path, 'utf8'))
+  const expected = JSON.parse(bytes)
+  expected.settings.bestAlignment = 'wake'
+  assert.deepEqual(saved, expected)
+})
+
+test('Timeline keeps same-day and overnight legacy cutoff tags through lock', async t => {
+  const { page, vault } = await openTestVault(t)
+  const prior = shiftDay(day, -1)
+  const sameDay = shiftDay(day, 1)
+  const stamp = (day, time) => Date.parse(day + 'T' + time + ':00Z')
+  const { focusHoursChanges, ...legacy } = readabilityFixture()
+  legacy.version = 7
+  legacy.stops = { [prior]: stamp(day, '01:00'), [sameDay]: stamp(sameDay, '22:30') }
+  const path = join(vault, '.obsidian', 'plugins', 'open-pomodoro', 'data.json')
+  const bytes = JSON.stringify(legacy)
+  await writeFile(path, bytes)
+  await openPlanner(page, vault, 'zh', stamp(day, '00:30'))
+  const tag = () => page.$eval('.op-cutoff', el => el.textContent)
+  const tick = stamp => page.evaluate(stamp => {
+    window.plannerTestTime = stamp
+    app.plugins.plugins['open-pomodoro'].tick()
+  }, stamp)
+  assert.equal(await tag(), '截止 次日 01:00')
+  await tick(stamp(day, '01:01'))
+  await page.click('[data-op-focus="previous-day"]')
+  assert.equal(await tag(), '已截止 次日 01:00')
+  await page.evaluate(() => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(null))
+  assert.equal(await page.$('.op-cutoff'), null)
+  await tick(stamp(sameDay, '20:00'))
+  assert.equal(await tag(), '截止 22:30')
+  await tick(stamp(sameDay, '22:31'))
+  assert.equal(await tag(), '已截止 22:30')
+  assert.equal(await readFile(path, 'utf8'), bytes)
+  await tick(stamp(day, '15:00'))
+  await page.click('[data-op-focus="align-clock"]')
+  await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.settings.bestAlignment === 'clock')
+  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), { ...legacy, settings: { ...legacy.settings, bestAlignment: 'clock' } })
+})
+
+test('wake alignment moves the best curve, cursor and pace together and restores the saved choice', async t => {
+  const desktop = await openTestVault(t)
+  const { vault } = desktop
+  let page = desktop.page
   await openPlanner(page, vault, 'en', now)
   const state = fixture('ready')
   const yesterday = '2026-11-27'
@@ -461,8 +607,9 @@ test('wake alignment moves the best curve, cursor and pace together and restores
   const currentSleep = sleep(day, '07:00'), priorSleep = sleep(yesterday, '06:00')
   state.records = [currentSleep, priorSleep, { ...state.records[0], start: at(yesterday, '14:00'), end: at(yesterday, '15:00') }]
   await page.evaluate(measure, state)
-  await page.click('.op-timeline-disclosure')
-  const select = '[data-op-focus="best-alignment"]'
+  await page.evaluate(state => app.plugins.plugins['open-pomodoro'].saveData(state), state)
+  const wakeButton = '[data-op-focus="align-wake"]'
+  const clockButton = '[data-op-focus="align-clock"]'
   const sample = async () => {
     await page.$eval('.op-focus-curve', svg => svg.focus({ preventScroll: true }))
     await page.keyboard.press('ArrowLeft')
@@ -474,29 +621,34 @@ test('wake alignment moves the best curve, cursor and pace together and restores
         return Math.round(1440 * (start - grid.x1.baseVal.value) / (grid.x2.baseVal.value - grid.x1.baseVal.value))
       })(),
       best: document.querySelector('.op-tip-best strong').textContent,
-      delta: document.querySelector('.op-tip-delta').textContent, pace: document.querySelector('.op-pace').textContent,
+      delta: document.querySelector('.op-tip-delta').textContent, pace: document.querySelector('.op-pace dd').textContent,
     }))
   }
   const clock = await sample()
   assert.equal(clock.best, '1h')
-  assert.equal(clock.delta, clock.pace)
-  await page.select(select, 'wake')
-  await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.settings.bestAlignment === 'wake' && document.querySelector('.op-pace').textContent === 'Level with best')
+  assert.equal(clock.delta, '1h behind best')
+  assert.equal(clock.pace, '−1h')
+  await page.click(wakeButton)
+  await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.settings.bestAlignment === 'wake' && document.querySelector('.op-pace dd').textContent === '0m')
+  page = await desktop.restart()
+  await openPlanner(page, vault, 'en', now)
+  assert.equal(await page.$eval(wakeButton, el => el.getAttribute('aria-pressed')), 'true')
   const wake = await sample()
   assert.equal(clock.startMinute, 14 * 60)
   assert.equal(wake.startMinute, 15 * 60)
   assert.equal(wake.best, '0m')
-  assert.equal(wake.delta, wake.pace)
+  assert.equal(wake.delta, 'Level with best')
+  assert.equal(wake.pace, '0m')
   state.settings.bestAlignment = 'wake'
   const all = state.records
-  state.records = all.filter(r => r.id !== yesterday)
+  state.records = all.filter(r => r !== currentSleep)
   await page.evaluate(measure, state)
-  assert.equal(await page.$eval(select, el => el.value === 'clock' && el.querySelector('[value="wake"]').disabled), true)
+  assert.equal(await page.$eval(clockButton, el => el.getAttribute('aria-pressed') === 'true' && el.nextElementSibling.disabled && !!el.parentElement.title), true)
   assert.deepEqual(await sample(), clock)
   assert.equal(await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.settings.bestAlignment), 'wake')
   state.records = all
   await page.evaluate(measure, state)
-  assert.equal(await page.$eval(select, el => el.value), 'wake')
+  assert.equal(await page.$eval(wakeButton, el => el.getAttribute('aria-pressed')), 'true')
   assert.deepEqual(await sample(), wake)
 })
 
@@ -2370,7 +2522,7 @@ test('daily focus hours in Settings preserve a legacy cutoff and reopen today on
     window.plannerTestTime = now
     app.plugins.plugins['open-pomodoro'].tick()
   }, stamp(date, time))
-  const heading = () => page.$eval('.op-timeline-heading', el => el.textContent)
+  const heading = () => page.$eval('.op-timeline-heading', el => el.querySelector('.op-cutoff')?.textContent ?? '')
   await assertSteadyRow()
   assert.deepEqual(await values(), ['', ''])
   assert.equal(await settings.$(controls + ' select'), null)
@@ -2401,14 +2553,14 @@ test('daily focus hours in Settings preserve a legacy cutoff and reopen today on
   await page.evaluate(() => app.plugins.plugins['open-pomodoro'].act({ type: 'end-break', id: 'test-break' }))
   await fill('08:00', '22:30')
   await tick(date, '22:31')
-  assert.match(await heading(), /22:30.*Locked/)
+  assert.match(await heading(), /Ended at 22:30/)
   await assertSteadyRow()
   assert.equal(await settings.$(controls + ' :disabled'), null)
   const card = () => page.$eval('.op-now', el => el.textContent)
   await fill('08:00', '21:00')
   await button('Save')
   await page.waitForFunction(() => document.querySelector('.op-now-title').textContent === 'Focus ended at 21:00')
-  assert.match(await heading(), /Deadline 21:00 · Locked/)
+  assert.match(await heading(), /Ended at 21:00/)
   await fill('08:00', '23:00')
   await button('Save')
   await page.waitForFunction(() => !document.querySelector('.op-now-closed'))
@@ -2419,7 +2571,7 @@ test('daily focus hours in Settings preserve a legacy cutoff and reopen today on
   await tick(date, '23:00')
   await page.waitForSelector('.op-now-closed')
   assert.match(await card(), /Focus ended at 23:00/)
-  assert.match(await heading(), /Deadline 23:00 · Locked/)
+  assert.match(await heading(), /Ended at 23:00/)
 
   await tick('2026-03-12', '09:00')
   assert.deepEqual(await values(), ['08:00', '23:00'])
@@ -2428,7 +2580,7 @@ test('daily focus hours in Settings preserve a legacy cutoff and reopen today on
   await button('Clear')
   await settings.waitForFunction(() => !document.querySelector('.op-focus-hours-controls input').value)
   assert.doesNotMatch(await card(), /Closed|Focus ended|Until/)
-  assert.doesNotMatch(await heading(), /Deadline|Locked/)
+  assert.doesNotMatch(await heading(), /Deadline|Ended at/)
   assert.equal(await page.$eval('.op-now-actions button', el => el.disabled), false)
   await page.$eval('.op-now-actions .op-solid', el => el.click())
   await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.timer?.kind === 'focus')
@@ -3473,7 +3625,7 @@ function loadQuickLabelFixture(state) {
 function quickLabelTimeline(page) {
   const buttons = '.op-gap-labels [data-op-focus^="label-"]'
   const read = () => page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state)
-  const figures = () => page.$$eval('.op-legend, .op-wake-legend', els => els.map(el => el.textContent))
+  const figures = () => page.$$eval('.op-focus-summary, .op-wake-legend', els => els.map(el => el.textContent))
   const labels = () => page.$$eval(buttons, els => els.map(el => el.textContent))
   const click = async (name, start, end, owner, gesture = 'click') => {
     const before = await read()
@@ -3722,7 +3874,7 @@ test('multi-activity gap labels rank whole intervals and round-trip through penc
   const focusFigures = async day => {
     const snapshot = await quickLabelTimeline(page).read()
     const { focus, pomodoros } = totals(recordsOn(snapshot, day))
-    const displayed = await page.$$eval('.op-legend, .op-wake-legend', els => els.map(el => el.textContent))
+    const displayed = await page.$$eval('.op-focus-summary, .op-wake-legend', els => els.map(el => el.textContent))
     return { focus, pomodoros, displayed }
   }
   const before = await quickLabelTimeline(page).read()
@@ -3767,7 +3919,10 @@ test('multi-activity gap labels rank whole intervals and round-trip through penc
   const priorStats = await focusFigures(prior)
   assert.equal(priorStats.pomodoros, 1)
   const edit = async id => {
-    await page.click(key('record-' + id))
+    const pencil = key('record-' + id)
+    // Obsidian's floating status bar can cover an otherwise visible pencil at the pane's bottom edge.
+    await page.$eval(pencil, el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
+    await page.locator(pencil).click()
     await waitForEditor(page)
   }
   const form = '.op-record-form'
@@ -3888,10 +4043,10 @@ test('long Other time highlighting follows recorded durations and a vault-local 
     await page.click(form + ' ::-p-aria(Cancel)')
     await page.waitForSelector(form, { hidden: true })
   }
-  const figures = () => page.$$eval('.op-legend-focus, .op-legend-goal', els => els.map(el => el.innerText))
+  const figures = () => page.$$eval('.op-total dd, .op-remaining dd', els => els.map(el => el.innerText))
   const originalFigures = await figures()
   assert.match(originalFigures[0], /50m/)
-  assert.match(originalFigures[1], /1h 10m left/)
+  assert.equal(originalFigures[1], '1h10m')
   assert.deepEqual(await highlights(), ['wash', 'commute'])
   assert.equal(await readFile(dataFile, 'utf8'), original)
   assert.equal(await modified(), originalTime)

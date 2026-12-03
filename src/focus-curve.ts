@@ -1,4 +1,5 @@
 import { dayClock, intervalRange, minutesText } from './ui.ts'
+import { renderMinutes, compactMinutes } from './timeline-duration.ts'
 import { t } from './locale.ts'
 import type { DayShape } from './day-shape.ts'
 import { dayLocked } from './model.ts'
@@ -15,7 +16,7 @@ type LinkedRow = Interval & { row: HTMLElement; label: string }
 /** Cumulative focus over the day: this day as a filled line, the best earlier day dashed, the goal dotted.
  *  An open interval ends at the live cursor. All positions use the selected planner day's bounds. */
 export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, shape: DayShape,
-  goal: number, best: string | null, bestOffset: number, initialStamp: number, setWakeLabel: (value: string) => void, comparisonParent = parent) {
+  goal: number, best: string | null, bestOffset: number, initialStamp: number, setWakeLabel: (value: string) => void, pace?: HTMLElement) {
   const { settings } = state
   const { begin, focus } = shape
   let renderedAt = initialStamp
@@ -28,7 +29,6 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
     return Math.abs(diff) < MINUTE ? t('Level with best', '与历史最佳持平') : minutesText(Math.abs(diff)) + (diff > 0 ? t(' ahead of best', ' 领先历史最佳') : t(' behind best', ' 落后历史最佳'))
   }
   let now = initialTime
-  const pace = now !== null && best ? comparisonParent.createDiv({ cls: 'op-pace' }) : undefined
   const frame = parent.createDiv({ cls: 'op-curve-frame' })
   const svg = frame.createSvg('svg', { cls: 'op-focus-curve', attr: {
     role: 'slider', tabindex: '0', preserveAspectRatio: 'none', 'aria-valuemin': 0,
@@ -207,7 +207,10 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
     now = time
     if (pace && now !== null) {
       const stamp = Math.min(now, end)
-      pace.setText(compared(at(focus, stamp) - at(earlier, stamp - bestOffset)))
+      const diff = at(focus, stamp) - at(earlier, stamp - bestOffset)
+      const minutes = Math.floor(Math.abs(diff) / MINUTE)
+      renderMinutes(pace, minutes, minutes ? (diff > 0 ? '+' : '−') : '')
+      pace.toggleClass('op-ahead', minutes > 0 && diff > 0)
     }
     const right = width - 8
 
@@ -219,10 +222,10 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
       t('Cumulative focus', '累计专注') + ' ' + Math.floor(total / MINUTE) + t(' minutes', ' 分钟'),
       focus.length ? t('First start ', '首次开始 ') + wallClock(focus[0].start, settings)
         + t(' · Last finish ', ' · 最近完成 ') + wallClock(focus[focus.length - 1].end, settings) : '',
-      goal ? t('Minutes to goal: ', '距目标还差（分钟）') + Math.ceil(Math.max(0, goal - total) / MINUTE) : '',
+      goal ? t('Minutes to goal: ', '距目标还差（分钟）') + Math.max(0, goal / MINUTE - Math.floor(total / MINUTE)) : '',
       now !== null ? t('As of ', '截至 ') + wallClock(now, settings) : '',
     ].filter(Boolean).join(' · ')
-    svg.setAttribute('viewBox', '0 0 ' + width + ' 202')
+    svg.setAttribute('viewBox', '0 -16 ' + width + ' 218')
     strip.setAttribute('viewBox', '0 0 ' + width + ' 8')
     svg.setAttribute('aria-label', summary)
     plot.replaceChildren()
@@ -284,6 +287,21 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
       plot.createSvg('circle', { attr: { cx: x(now), cy: bottom, r: 4 } })
     }
     drawAnnotations(plot, shape, labels.gap, now, value => dayClock(value, day, settings), x, width, bottom)
+    // Label the endpoints inside the plot. Keep a separate row for the date and
+    // move the blocks apart when the goal and the best curve end at similar heights.
+    const endpoints = []
+    if (goal) endpoints.push({ y: y(goal), lines: [t('Goal ', '目标 ') + compactMinutes(goal / MINUTE)], cls: 'op-goal-label' })
+    if (best) endpoints.push({ y: y(at(earlier, end - bestOffset)),
+      lines: [t('Best ', '最佳 ') + compactMinutes(Math.floor(bestTotal / MINUTE)), best.slice(5).replace('-', '/')], cls: 'op-best-label' })
+    let firstBaseline = top + 11
+    let spaceNeeded = endpoints.reduce((sum, label) => sum + label.lines.length * 14 + 3, 0)
+    for (const label of endpoints.sort((a, b) => a.y - b.y)) {
+      const base = Math.max(firstBaseline, Math.min(bottom + 14 - spaceNeeded, label.y - 4))
+      const text = plot.createSvg('text', { attr: { class: 'op-end-label ' + label.cls, x: right, y: base, 'text-anchor': 'end' } })
+      label.lines.forEach((line, i) => { text.createSvg('tspan', { attr: { x: right, dy: i ? 14 : 0 } }).textContent = line })
+      firstBaseline = base + label.lines.length * 14 + 3
+      spaceNeeded -= label.lines.length * 14 + 3
+    }
     for (const segment of segments) positionSegment(segment)
     if (pointVisible) show(cursor)
     else if (active) showRow(active)

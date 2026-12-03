@@ -178,6 +178,7 @@ export type Action =
   | { type: 'label-gap'; id: string; labels: readonly string[]; gap: SelectedGap }
   | { type: 'add-sleep'; id: string; day: string; start: number; end: number }
   | { type: 'delete-record'; id: string; expected?: TimeRecord }
+  | { type: 'set-best-alignment'; value: Settings['bestAlignment'] }
   | { type: 'settings'; value: Partial<Settings> }
 
 // --- Days and wall clocks -------------------------------------------------------------------------------------------
@@ -1089,7 +1090,7 @@ function restAfter(state: Plan, id: string, now: number): Plan {
 
 export function reduce(state: Plan, action: Action, now: number): Plan {
   const next = applyAction(state, action, now)
-  if (next === state) return state
+  if (next === state || action.type === 'set-best-alignment') return next
   const day = activePlanDay(next, now)
   const goal = next.settings.goalHours
   if (next.goalHoursByDay[day] === goal) return next
@@ -1302,6 +1303,8 @@ function applyAction(state: Plan, action: Action, now: number): Plan {
       requireOpenDay(state, recordDay(state, record), now)
       return { ...state, records: state.records.filter(r => r !== record) }
     }
+    case 'set-best-alignment':
+      return action.value === settings.bestAlignment ? state : { ...state, settings: { ...settings, bestAlignment: action.value } }
     case 'settings': {
       const value = readSettings({ ...settings, ...action.value })
       if (timer) {
