@@ -11,8 +11,14 @@ import { iconButton, minutesText, planTaskLabel, textButton, runUiAction } from 
 
 type Rows = (rows: Task[]) => Task[]
 type Removal = { restore: Rows; module?: Task }
-type Receipt = Removal & { day: string; focusHours: Plan['focusHoursChanges']; days: Plan['days']; defaults: Plan['defaults']; records: Plan['records'] }
+type Receipt = Removal & { day: string; focusHours: Plan['focusHoursChanges']; days: Plan['days']; defaults: Plan['defaults'] }
 type TargetEdit = { day: string; id: string; value: string; basis: string; saving: boolean }
+
+// Timer recording can rotate the same modules while a removal is still undoable.
+function sameModules(before: Task[] = [], after: Task[] = []) {
+  const saved = new Set(before)
+  return before.length === after.length && after.every(row => saved.has(row))
+}
 
 function menuAt(button: HTMLElement, fill: (menu: Menu) => void) {
   const menu = new Menu().setUseNativeMenu(false)
@@ -68,8 +74,8 @@ export class DailyPlanList {
         : { type: 'save-plan', day, rows: [...rows, ...hidden], basis, historical: true,
           addFolder: options.addFolder, restoredModule: options.restoredModule })
       if (ok) {
-        const { days, defaults, records } = this.plugin.store!.state
-        this.undo = options.removal && { ...options.removal, day, days, defaults, records, focusHours: this.plugin.store!.state.focusHoursChanges }
+        const { days, defaults } = this.plugin.store!.state
+        this.undo = options.removal && { ...options.removal, day, days, defaults, focusHours: this.plugin.store!.state.focusHoursChanges }
       }
       return ok
     } finally { this.pending = false; this.redraw() }
@@ -205,7 +211,8 @@ export class DailyPlanList {
     const rows = groupRows(saved, done)
     const basis = planBasis(state, day)
     if (this.edit && (!editable || this.edit.day !== day || this.edit.basis !== basis)) this.edit = undefined
-    if (this.undo && (this.undo.day !== day || this.undo.focusHours !== state.focusHoursChanges || this.undo.days !== state.days || this.undo.defaults !== state.defaults || this.undo.records !== state.records)) this.undo = undefined
+    if (this.undo && (this.undo.day !== day || this.undo.focusHours !== state.focusHoursChanges || this.undo.defaults !== state.defaults
+      || (this.undo.days !== state.days && !sameModules(this.undo.days[day], state.days[day])))) this.undo = undefined
     const panel = parent.createEl('section', { cls: 'op-panel op-tasks' })
     panel.inert = this.pending
     const header = panel.createDiv({ cls: 'op-plan-header' })

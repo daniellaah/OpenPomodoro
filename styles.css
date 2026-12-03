@@ -206,7 +206,7 @@
   justify-content: space-between;
   align-items: flex-start;
   gap: 8px;
-  min-block-size: max(72px, 4.8em);
+  min-block-size: max(104px, 6.5em);
 }
 .op-now-title {
   min-width: 0;
@@ -470,6 +470,12 @@
 .op-task-detail > span:first-child { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .op-task-detail svg, .op-note-link svg { width: 14px; height: 14px; }
 .op-view .op-note-link { display: inline-flex; gap: 4px; height: auto; padding: 2px; color: var(--op-muted); }
+.op-now-detail .op-now-choose { margin-inline: 0.5em; text-decoration: underline; }
+.op-now-detail form input { width: 100%; margin-block-start: 4px; }
+.op-next-links, .op-target-question { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.op-target-question { min-width: 0; border: 1px solid var(--op-border); }
+.op-target-question input { width: 5em; }
+.op-now:is([data-face="ready"], [data-face="limited"], [data-face="empty"], [data-face="done"]) .op-fruit-body { scale: .86; }
 .op-now-detail .op-note-link { margin-inline-start: 4px; vertical-align: middle; }
 .op-view input.op-target-minutes {
   width: 76px; max-width: 100%; height: 32px; border: 1px solid var(--op-border);
@@ -829,6 +835,7 @@
   .op-view input.op-target-minutes { width: 50px; }
   .op-columns > .op-now { padding: 16px; }
   .op-now-title { font-size: 17px; }
+  .op-now-header { min-block-size: max(112px, 7em); }
 
   .op-now-actions { justify-content: center; }
   .op-view button.op-now-button { flex: 1 1 auto; }
