@@ -1,4 +1,4 @@
-import { isObject, isTimer, readPlan, readStoredPlan, type Plan, type Timer } from './model.ts'
+import { isObject, isTimer, readPlan, readStoredPlan, restoreSystemFocusHours, type Plan, type Timer } from './model.ts'
 
 type DeviceState = {
   timer: Timer | null
@@ -33,7 +33,7 @@ export class DeviceTimerStorage {
     this.writeShared = writeShared
   }
 
-  async load(raw: unknown, migrateLegacy = false): Promise<Plan> {
+  async load(raw: unknown, migrateLegacy = false, now = Date.now()): Promise<Plan> {
     const shared = readStoredPlan(raw)
     const local = this.readLocal()
     if (local != null && !isDeviceState(local)) throw new Error('OpenPomodoro could not read the timer saved on this device.')
@@ -43,9 +43,10 @@ export class DeviceTimerStorage {
       if (completed || await digest(shared, isObject(raw) && raw.version === 7) === local.pending.sharedDigest) timer = local.pending.timer
     }
     if (timer && shared.records.some(record => record.id === timer!.id)) timer = null
-    const plan = readPlan({ ...shared, timer })
+    const restored = readPlan({ ...shared, timer })
+    const plan = restoreSystemFocusHours(restored, now)
     if (!local || local.pending || local.timer !== plan.timer) this.writeLocal({ timer: plan.timer })
-    if (migrateLegacy && shared.timer) await this.writeShared({ ...plan, timer: null })
+    if (migrateLegacy && (shared.timer || plan !== restored)) await this.writeShared({ ...plan, timer: null })
     return plan
   }
 

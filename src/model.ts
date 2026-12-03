@@ -302,7 +302,36 @@ export function focusHoursEffectiveDay(state: Plan, day: string, now: number) {
 
 function changeFocusHours(state: Plan, from: string, hours: FocusHours | null, timeZone: string): Plan {
   const history = state.focusHoursChanges.filter(change => change.from < from)
-  return { ...state, focusHoursChanges: [{ from, hours, timeZone }, ...history] }
+  // Keep the zone that assigned these dates, even when the planner follows the system.
+  const zone = timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone
+  return { ...state, focusHoursChanges: [{ from, hours, timeZone: zone }, ...history] }
+}
+
+/** On a zone change, retain the instants of closed days and follow the new clock from the first editable day. */
+function changeFocusHoursZone(state: Plan, now: number, zone: string): Plan {
+  const calendar = { ...state, settings: { ...state.settings, timeZone: zone } }
+  const from = focusHoursEffectiveDay(state, activePlanDay(calendar, now), now)
+  const current = hoursChangeOn(state, from)
+  let next = state
+  if (current?.hours && current.timeZone !== zone) {
+    next = changeFocusHours(state, from, current.hours, zone)
+  }
+  // Moving across the date line can put a previously scheduled Save or Clear ahead of the active date.
+  const scheduled = state.focusHoursChanges.filter(change => change.from > from)
+  if (!scheduled.length) return next
+  if (next === state && scheduled.every(change => !change.hours || change.timeZone === zone)) return state
+  return { ...next, focusHoursChanges: [
+    ...scheduled.map(change => ({ ...change, timeZone: zone })),
+    ...next.focusHoursChanges.filter(change => change.from <= from),
+  ] }
+}
+
+export function restoreSystemFocusHours(state: Plan, now: number): Plan {
+  if (state.settings.timeZone) return state
+  // A restored vault can be in a new system zone even if the renderer remained open.
+  formats.delete('')
+  if (!state.focusHoursChanges.length) return state
+  return changeFocusHoursZone(state, now, Intl.DateTimeFormat().resolvedOptions().timeZone)
 }
 
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/
@@ -1257,10 +1286,8 @@ function applyAction(state: Plan, action: Action, now: number): Plan {
         if (changed) throw new Error('End the running timer before changing when a day starts.')
       }
       if (value.timeZone !== settings.timeZone) {
-        // Preserve closed days in their original zone and use the new zone for open dates.
-        const from = focusHoursEffectiveDay(state, today, now)
-        const hours = focusHoursOn(state, from)
-        if (hours) return { ...changeFocusHours(state, from, hours, value.timeZone), settings: value }
+        const zone = value.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone
+        return { ...changeFocusHoursZone(state, now, zone), settings: value }
       }
       return { ...state, settings: value }
     }

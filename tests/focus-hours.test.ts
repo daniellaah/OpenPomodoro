@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import test, { type TestContext } from 'node:test'
+import { DeviceTimerStorage } from '../src/device-timer.ts'
 import {
   activePlanDay, advance, dayDeadline, dayLocked, emptyPlan, focusHoursEffectiveDay, focusHoursOn,
   focusOpensAt, FOCUS_OPTIONS, readPlan, reduce, type FocusHours, type Plan,
@@ -143,4 +144,46 @@ test('changing the planner time zone preserves past cutoff instants', () => {
   assert.equal(dayDeadline(moved, day), cutoff)
   assert.equal(focusOpensAt(moved, next), at(next, '07:00'))
   assert.equal(dayDeadline(moved, next), at(next, '21:30'))
+})
+
+async function saveInSystemZone(t: TestContext) {
+  const original = process.env.TZ
+  t.after(() => {
+    if (original === undefined) delete process.env.TZ
+    else process.env.TZ = original
+  })
+  process.env.TZ = 'UTC'
+  const plan = versionSeven()
+  plan.settings.timeZone = ''
+  const storage = new DeviceTimerStorage(() => null, () => {}, async () => {})
+  const loaded = await storage.load(plan, true, at(day, '07:00'))
+  return set(loaded, hours, at(day, '07:00'))
+}
+
+test('reloading a closed planner day in another system zone keeps its cutoff and refuses focus', async t => {
+  const saved = await saveInSystemZone(t)
+  const snapshot = JSON.stringify(set(saved, null, at(day, '22:31')))
+  const now = at(day, '22:40')
+  for (const zone of ['UTC', 'America/Los_Angeles']) {
+    process.env.TZ = zone
+    const storage = new DeviceTimerStorage(() => null, () => {}, async () => {})
+    const restored = await storage.load(JSON.parse(snapshot), true, now)
+    assert.equal(activePlanDay(restored, now), day)
+    assert.equal(dayDeadline(restored, day), cutoff)
+    assert.equal(dayLocked(restored, day, now), true)
+    assert.throws(() => start(restored, now), /Focus ended/)
+    assert.equal(dayDeadline(restored, next), null)
+  }
+})
+
+test('after a system zone move, later focus windows open and end on the local calendar date', async t => {
+  const saved = await saveInSystemZone(t)
+  process.env.TZ = 'America/Los_Angeles'
+  let disk = structuredClone(saved)
+  const storage = new DeviceTimerStorage(() => null, () => {}, async state => { disk = structuredClone(state) })
+  const moved = await storage.load(disk, true, at(day, '22:40'))
+  assert.equal(dayDeadline(moved, day), cutoff)
+  assert.equal(focusOpensAt(moved, next), at(next, '15:00'))
+  assert.equal(dayDeadline(moved, next), at('2026-03-12', '05:30'))
+  assert.equal(dayDeadline(readPlan(disk), next), at('2026-03-12', '05:30'))
 })
