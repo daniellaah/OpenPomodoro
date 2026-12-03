@@ -165,6 +165,24 @@ test('inline targets, typed/file/folder tasks, persistent pointer and keyboard o
   assert.equal(await page.$(key('target-' + folder)), null)
 })
 
+test('Undo restores the taskless 1600-minute default on the next day', async t => {
+  const { page } = await fixture(t, [module('Writing', 0, [child('A', false, 800), child('B', false, 800)]), module('Reading', 25)])
+  await menu(page, key('plan-menu'), 'Save as default plan')
+  const tomorrow = '2026-12-03'
+  await page.evaluate(() => {
+    window.plannerTestTime += 24 * 60 * 60 * 1000
+    app.plugins.plugins['open-pomodoro'].tick()
+  })
+  await page.waitForSelector(key('target-Writing'))
+  await remove(page, 'Writing', 'module')
+  assert.deepEqual(await order(page), ['Reading'])
+  await click(page, 'plan-undo')
+  assert.deepEqual(await order(page), ['Writing', 'Reading'])
+  const restored = (await read(page)).days[tomorrow][0]
+  assert.equal(restored.estimate, 1600)
+  assert.equal(restored.children, undefined)
+})
+
 test('fresh plan handles first/last targets, automatic and manual completion, and done group boundaries', async t => {
   const { page } = await fixture(t, [module('Research',30),module('Email',15)])
   const reply = await addChild(page, 'Email', 'Reply to review comments', 'other')

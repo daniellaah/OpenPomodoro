@@ -1224,9 +1224,14 @@ function applyAction(state: Plan, action: Action, now: number): Plan {
         throw new Error('Choose unique modules and valid minute targets.')
       if (action.rows.some(row => !row.folder && (!specificTask(row).trim() || specificTask(row).trim().length > TITLE_LIMIT)))
         throw new Error('Enter a specific task for each Other item.')
-      const previousRows = templateOnly ? defaultPlanOn(state, day) : dailyPlan(state, day)
-      if (action.rows.some(row => !row.children?.length && row.estimate! > 1440
-        && !previousRows.some(prior => prior.id === row.id && prior.estimate === row.estimate)))
+      const defaults = defaultPlanOn(state, day)
+      const previousRows = templateOnly && action.fromPlan === undefined ? defaults : dailyPlan(state, day)
+      if (action.rows.some(row => {
+        if (row.children?.length || row.estimate! <= 1440) return false
+        // Undo can reinsert a taskless module whose default kept the sum of several tasks.
+        const prior = previousRows.find(item => item.id === row.id) ?? defaults.find(item => item.id === row.id)
+        return prior?.estimate !== row.estimate
+      }))
         throw new Error('Enter a whole target of 0 to 1,440 minutes.')
       const rows = action.rows.map(row => ({ ...row, title: row.title.trim(), day, completedAt: null }))
       const catalog = new Map(state.tasks.map(task => [task.id, task]))

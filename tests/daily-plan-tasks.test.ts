@@ -94,6 +94,27 @@ test('targets, completion transitions, boundary moves and restoring a group ordi
   assert.equal(defaultPlanOn(restored, day)[0].estimate, 2880)
 })
 
+test('saving a task aggregate as default preserves next-day remove and undo without raising the manual limit', () => {
+  let state = readPlan(fixture())
+  const row = withTasks(dailyPlan(state, day)[0], [child('A', false, 800), child('B', false, 800)])
+  state = save(state, [row])
+  state = reduce(state, { type: 'save-default-plan', day, basis: JSON.stringify(defaultPlanOn(state, day)),
+    fromPlan: planBasis(state, day), rows: dailyPlan(state, day) }, now)
+  const tomorrow = '2026-12-03'
+  const [inherited] = dailyPlan(state, tomorrow)
+  assert.equal(inherited.estimate, 1600)
+  assert.equal(inherited.children, undefined)
+  const saveTomorrow = (rows: Task[]) => reduce(state, { type: 'save-plan', day: tomorrow, historical: true,
+    basis: planBasis(state, tomorrow), rows }, now + 24 * 60 * MINUTE)
+  state = saveTomorrow([])
+  assert.deepEqual(dailyPlan(state, tomorrow), [])
+  assert.throws(() => saveTomorrow([{ ...inherited, estimate: 1601 }]), /1,440 minutes/)
+  state = saveTomorrow([inherited])
+  assert.deepEqual(dailyPlan(state, tomorrow), [inherited])
+  state = saveTomorrow([{ ...inherited, estimate: 1440 }])
+  assert.throws(() => saveTomorrow([inherited]), /1,440 minutes/)
+})
+
 test('editing and clearing a task keeps record links, module time and the last removed assignment', () => {
   let state = readPlan(fixture())
   const edit = (record: TimeRecord, changes: Partial<TimeRecord>) => {
