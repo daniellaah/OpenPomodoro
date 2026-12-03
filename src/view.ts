@@ -1685,7 +1685,7 @@ export class PlannerView extends ItemView implements HoverParent {
     const title = row.createDiv({ cls: 'op-record-title' })
     const category = timer.kind === 'focus' ? focusCategory(timer.folder, timer.activityName) : ''
     recordCaption(title, timer.kind, category)
-    if (timer.kind === 'focus' && timer.title && timer.title !== category) {
+    if (timer.kind === 'focus' && timer.title && (timer.note || timer.title !== category)) {
       title.createDiv({ cls: 'op-running-task', text: timer.title })
     }
     this.runningMarker = row.createSpan({ cls: 'op-running-marker', text: runningDuration(timer, now) })

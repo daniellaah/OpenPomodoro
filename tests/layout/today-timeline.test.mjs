@@ -172,6 +172,32 @@ for (const action of ['Meal', 'multiple labels', 'merge previous', 'merge next',
   })
 }
 
+test('Starting focus shows a linked task even when it has the module’s name', async t => {
+  const { page, vault } = await openTestVault(t)
+  const plan = emptyPlan()
+  plan.settings.timeZone = 'UTC'
+  plan.settings.moduleFolders = ['Writing']
+  plan.days[day] = plan.tasks = [{ id: 'writing', folder: 'Writing', title: '', note: null, estimate: 25, completedAt: null, day }]
+  await page.evaluate(async () => {
+    await app.vault.createFolder('Writing')
+    await app.vault.create('Writing/Writing.md', '')
+  })
+  await openPlanner(page, vault, 'en', at('13:40'))
+  await page.evaluate(plan => app.plugins.plugins['open-pomodoro'].store.replace(plan), plan)
+  const start = async () => {
+    await page.locator(key('now-main')).click()
+    await page.waitForSelector('.op-running-record')
+  }
+  await start()
+  await checkRunning(page, '13:40–now', 'Focus · Writing', 0)
+  await page.locator(timerButton).click()
+  await page.locator('.modal .mod-warning').click()
+  await page.locator(key('now-task')).click()
+  await page.locator('.op-path-result[data-path="Writing/Writing.md"]').click()
+  await start()
+  await checkRunning(page, '13:40–now', 'Focus · Writing', 0, 'Writing')
+})
+
 test('Discard removes the running focus and its trailing gap', async t => {
   const { page, press, focusTotal, read } = await openFixture(t)
   assert.deepEqual(await page.$$eval('.op-now-actions button', els => els.map(el => el.textContent)), ['Discard'])
