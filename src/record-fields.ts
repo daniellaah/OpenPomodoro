@@ -15,7 +15,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   let kind = initialKind
   const previous = record?.kind === 'focus' ? record : undefined
   let selectionDay = planDay()
-  const original = previous && {
+  const recordedDayChoice = previous && {
     id: previous.taskId, folder: previous.folder ?? null, note: previous.note ?? null, title: previous.title,
     label: previous.folder ? displayCategory({ folder: previous.folder }) : previous.activityName ||
       (previous.type && previous.type !== 'pomodoro' ? typeName(previous.type) : displayCategory({ folder: null })),
@@ -24,14 +24,24 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
     id: row.id, folder: row.folder, label: planTaskLabel(row), note: row.note,
     title: specificTask(previous && row.folder ? { title: '', note: row.note } : row),
   })
-  let selected = original
+  let selected = recordedDayChoice
   const primary: RecordTask = { title: previous?.title ?? '', note: previous?.note ?? null, comment: previous?.comment }
   const additionalTasks = (previous?.additionalTasks ?? []).map(item => ({ ...item }))
-  function selectTask(day: string, choice: typeof original) {
+  let links = [...(record?.links ?? [])]
+  // A date or module change must not automatically bind a path the user removed or linked separately.
+  const excludedDefaults = new Set<string>()
+  function selectTask(day: string, choice: typeof recordedDayChoice) {
+    if (selected && selected === recordedDayChoice) {
+      selected.note = primary.note
+      selected.title = primary.title
+    }
+    const note = choice?.note
+    const omitFile = previous && note && (excludedDefaults.has(note) ||
+      (choice !== recordedDayChoice && note !== primary.note && linkedItems().has(note)))
     selectionDay = day
     selected = choice
-    primary.title = choice?.title ?? ''
-    primary.note = choice?.note ?? null
+    primary.title = omitFile ? '' : choice?.title ?? ''
+    primary.note = omitFile ? null : note ?? null
     if (!previous) primary.comment = undefined
   }
   let otherType = record?.kind === 'other' && !record.additionalTypes ? record.type : 'other'
@@ -128,16 +138,17 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
     })
   })
   pickFolder.setAttribute('aria-describedby', moduleError.id)
-  const setFile = (path: string | null) => {
+  const setFile = (path: string) => {
+    excludedDefaults.delete(path)
     primary.note = path
-    primary.title = path ? label(path) : ''
+    primary.title = label(path)
     refresh()
     announce()
     const next = chooseFile.hidden ? pickFolder : chooseFile
     next.focus({ preventScroll: true })
   }
   const chooseFile = textButton(header, '', () => {
-    if (selected?.folder) new TaskPathPicker(app, selected.folder, setFile).open()
+    if (selected?.folder) new TaskPathPicker(app, selected.folder, setFile, { excluded: [...linkedItems().keys()] }).open()
   })
   chooseFile.setAttribute('aria-haspopup', 'dialog')
   task.controlEl.addClass('op-record-task-list')
@@ -158,53 +169,55 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   memo.maxLength = NOTES_LIMIT
   memo.value = record && record.kind !== 'focus' ? record.title : ''
 
-  const links = [...(record?.links ?? [])]
   const linked = new Setting(parent).setName(t('Linked items', '关联项目'))
   const chips = linked.controlEl.createDiv({ cls: 'op-record-links' })
   const linkValue = (link: RecordLink) => 'path' in link ? link.path : link.url
-  const renderBinding = (name: string, value: string, caption: string, removeBinding: () => void) => {
-    const chip = chips.createDiv({ cls: 'op-record-link-chip' })
-    chip.createSpan({ text: name + ' · ' + caption, attr: { title: value } })
-    const remove = textButton(chip, '', removeBinding, 'clickable-icon')
-    remove.setAttribute('aria-label', [t('Remove', '移除'), name, value].join(' · '))
-    drawIcon(remove, UI_ICONS.close)
+  function linkedItems() {
+    const items = new Map<string, string>()
+    if (previous && kind === 'focus') {
+      if (selected && primary.note) items.set(primary.note, label(primary.note))
+      for (const task of additionalTasks) if (task.note) items.set(task.note, label(task.note))
+    }
+    for (const link of links) items.set(linkValue(link), 'path' in link ? label(link.path) : link.url)
+    return items
+  }
+  function removeItem(value: string) {
+    excludedDefaults.add(value)
+    if (previous && kind === 'focus') {
+      if (selected && primary.note === value) {
+        primary.note = null
+        primary.title = ''
+      }
+      for (const task of additionalTasks) if (task.note === value) task.note = null
+    }
+    links = links.filter(link => linkValue(link) !== value)
+    refresh()
+    announce()
+    addLink.focus({ preventScroll: true })
   }
   const renderLinks = () => {
     chips.empty()
-    if (previous && kind === 'focus') {
-      if (selected && primary.note) {
-        renderBinding(t('Task file', '任务文件'), primary.note, label(primary.note), () => setFile(null))
-      }
-      for (const [index, task] of additionalTasks.entries()) {
-        if (!task.note) continue
-        const name = t('Task ', '任务 ') + (index + 2) + ' · ' + task.title
-        renderBinding(name, task.note, label(task.note), () => {
-          task.note = null
-          refresh(); announce(); addLink.focus({ preventScroll: true })
-        })
-      }
-    }
-    const seen = new Set<string>()
-    for (const [index, link] of links.entries()) {
-      const value = linkValue(link)
-      const name = t('Link', '关联') + (seen.has(value) ? ' ' + (index + 1) : '')
-      seen.add(value)
-      renderBinding(name, value, 'path' in link ? label(link.path) : link.url, () => {
-        links.splice(index, 1)
-        renderLinks(); announce(); addLink.focus({ preventScroll: true })
-      })
+    for (const [value, caption] of linkedItems()) {
+      const chip = chips.createDiv({ cls: 'op-record-link-chip' })
+      chip.createSpan({ text: caption, attr: { title: value } })
+      const remove = textButton(chip, '', () => removeItem(value), 'clickable-icon')
+      remove.setAttribute('aria-label', t('Remove ', '移除') + value)
+      drawIcon(remove, UI_ICONS.close)
     }
     chips.hidden = !chips.childElementCount
   }
   const add = (link: RecordLink) => {
     const height = parent.offsetHeight
-    if (!links.some(item => linkValue(item) === linkValue(link))) links.push(link)
+    if (!linkedItems().has(linkValue(link))) {
+      links.push(link)
+      if ('path' in link) excludedDefaults.add(link.path)
+    }
     renderLinks(); announce(); addLink.focus({ preventScroll: true })
     revealGrowth(height, linked.settingEl)
   }
   const addLink = textButton(linked.controlEl, t('＋ Link an item or web address', '＋ 关联文件或网址'), () => {
     const picker = new TaskPathPicker(app, '/', path => add({ path }), {
-      excluded: links.flatMap(item => 'path' in item ? [item.path] : []),
+      excluded: [...linkedItems().keys()],
       folderAction: t('Link this folder', '关联此目录'),
       actions: query => {
         const url = webAddress(query)
@@ -258,7 +271,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
       const planned = dailyPlan(currentState(), day).find(row => row.id === selected?.id)
       const restore = previous && day === recordDay(currentState(), previous)
         && (planned ? planned.id === previous.taskId : !selected || selected.id === previous.taskId)
-      selectTask(day, restore ? original : planned && moduleChoice(planned))
+      selectTask(day, restore ? recordedDayChoice : planned && moduleChoice(planned))
       refresh()
     },
     value(): Subject | undefined {
@@ -276,7 +289,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
         moduleError.setText(t('Choose a task from the plan for this date.', '请选择当天计划中的任务。'))
         return
       }
-      const taskFile = previous && selected && (selected !== original || primary.note !== original?.note) ? primary.note : undefined
+      const taskFile = previous && selected && (selected !== recordedDayChoice || primary.note !== (previous.note ?? null)) ? primary.note : undefined
       return { kind, links, type: keepOriginal ? previous.type : null, title: primary.title, taskId: taskId ?? null,
         taskFile, additionalTasks, comment: primary.comment }
     },
