@@ -206,7 +206,7 @@
   justify-content: space-between;
   align-items: flex-start;
   gap: 8px;
-  min-block-size: max(72px, 4.8em);
+  min-block-size: max(104px, 6.5em);
 }
 .op-now-title {
   min-width: 0;
@@ -470,6 +470,12 @@
 .op-task-detail > span:first-child { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .op-task-detail svg, .op-note-link svg { width: 14px; height: 14px; }
 .op-view .op-note-link { display: inline-flex; gap: 4px; height: auto; padding: 2px; color: var(--op-muted); }
+.op-now-detail .op-now-choose { margin-inline: 0.5em; text-decoration: underline; }
+.op-now-detail form input { width: 100%; margin-block-start: 4px; }
+.op-next-links, .op-target-question { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.op-target-question { min-width: 0; border: 1px solid var(--op-border); }
+.op-target-question input { width: 5em; }
+.op-now:is([data-face="ready"], [data-face="limited"], [data-face="empty"], [data-face="done"]) .op-fruit-body { scale: .86; }
 .op-now-detail .op-note-link { margin-inline-start: 4px; vertical-align: middle; }
 .op-view input.op-target-minutes {
   width: 76px; max-width: 100%; height: 32px; border: 1px solid var(--op-border);
@@ -690,8 +696,7 @@
 .op-record-title { min-width: 0; overflow-wrap: anywhere; }
 .op-record-expandable { cursor: pointer; }
 .op-record-disclosure > summary { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; cursor: pointer; list-style: none; }
-.op-record[data-kind="focus"] .op-record-disclosure > summary { min-height: 26px; }
-.op-record-disclosure > summary:has(.op-record-link-count) { max-width: 100%; }
+.op-record[data-kind="focus"] .op-record-disclosure > summary { min-height: 26px; max-width: 100%; }
 .op-record-caption:has(+ .op-record-link-count) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .op-record-link-count { flex: none; color: var(--op-muted); font-size: var(--font-ui-small); font-variant-numeric: tabular-nums; }
 .op-record-disclosure > summary::-webkit-details-marker { display: none; }
@@ -829,6 +834,7 @@
   .op-view input.op-target-minutes { width: 50px; }
   .op-columns > .op-now { padding: 16px; }
   .op-now-title { font-size: 17px; }
+  .op-now-header { min-block-size: max(112px, 7em); }
 
   .op-now-actions { justify-content: center; }
   .op-view button.op-now-button { flex: 1 1 auto; }
@@ -887,6 +893,7 @@
 .op-timeline-row .op-time-kind:only-child,
 .op-timeline-row .op-caption-note,
 .op-timeline-row .op-gap-description .op-record-title { color: var(--op-ink); font-size: inherit; font-weight: 600; }
+.op-timeline-row[data-kind="focus"] .op-caption-note { color: var(--op-muted); font-weight: 400; }
 .op-timeline-row > button { grid-area: action; justify-self: end; }
 .op-timeline-row .op-gap-description { display: block; }
 .op-timeline-row .op-long-other-tag {

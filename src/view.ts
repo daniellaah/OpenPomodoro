@@ -1,4 +1,5 @@
 import type { OpenModuleMenu } from './record-fields.ts'
+import { groupRows, type PlanTask } from './plan-list.ts'
 import { DailyPlanList } from './daily-plan-list.ts'
 import { TaskPathPicker } from './task-path-picker.ts'
 import { carriedLink, recentLinks, type RecentLink } from './recent-links.ts'
@@ -20,7 +21,7 @@ import { addSleep, confirm, openPlanPicker, renderRecordForm } from './modals.ts
 import {
   accountedSpans, availableFocusMinutes, BREAK_OPTIONS, EARLY_FINISH_MS, MAX_RECORD_MS, MINUTE, suggestRecordRange, dayLocked, floorMinute, dayDeadline, focusOpensAt, dayGaps, phase,
   categoryName, LATER_TEXT_LIMIT, isManualRecord, recordsOn, shiftDay, sleepOn, dailyPlan, planProgress, suggestedModule, moduleStats, totals, wallClock, activePlanDay, nearestRecordedDay, timerDay,
-  recordLinkedItems, type LaterNote, type Timer, type TimeRecord, type DailyRecord, type Plan, type RecordKind, type RecordLink, type Task,
+  reachedTask, moduleDone, planModuleKey, recordLinkedItems, type LaterNote, type Timer, type TimeRecord, type DailyRecord, type Plan, type RecordKind, type RecordLink, type Task,
 } from './model.ts'
 import { activityNames, CATEGORIES, GAP_ICONS, UI_ICONS, recordIcons, recordTitle, typeName } from './catalog.ts'
 import { clockText, dayClock, intervalRange, displayCategory, planTaskLabel, displayFileTitle, drawIcon, iconButton, inFlight, intervalText, minutesText, overText, runUiAction, textButton } from './ui.ts'
@@ -62,7 +63,26 @@ function runningDuration(timer: Timer, now: number) {
   return t(`Running · ${minutes} min`, `进行中 · ${minutes} 分钟`)
 }
 
-type FocusDetail = (RecordLink | { title: string }) & { comments: string[] }
+function linkedPathLabel(path: string, folder: boolean) {
+  const name = path.split('/').at(-1)?.replace(/\.md$/i, '') || path
+  return folder ? name : displayFileTitle(name)
+}
+
+function focusHeading(record: Pick<TimeRecord, 'title' | 'folder' | 'note' | 'additionalTasks'>, category: string,
+  links: Map<string, RecordLink>, isFolder: (path: string) => boolean) {
+  if (record.additionalTasks?.length) return category
+  const title = record.title.trim()
+  const note = record.note ? linkedPathLabel(record.note, isFolder(record.note)) : ''
+  if (!record.folder && title && title !== category && title !== note) return title
+
+  const [only] = links.values()
+  if (links.size === 1 && 'path' in only && /\.md$/i.test(only.path) && !isFolder(only.path)) {
+    return linkedPathLabel(only.path, false)
+  }
+  return category
+}
+
+type FocusDetail = (RecordLink | { title: string; includeInChart: boolean }) & { tasks: Pick<TimeRecord, 'title' | 'comment'>[] }
 
 function focusDetails(record: Pick<TimeRecord, 'title' | 'note' | 'comment' | 'additionalTasks' | 'links'>, category: string) {
   const items: FocusDetail[] = []
@@ -70,7 +90,7 @@ function focusDetails(record: Pick<TimeRecord, 'title' | 'note' | 'comment' | 'a
   const addPath = (path: string) => {
     let item = byPath.get(path)
     if (!item) {
-      item = { path, comments: [] }
+      item = { path, tasks: [] }
       byPath.set(path, item)
       items.push(item)
     }
@@ -78,15 +98,18 @@ function focusDetails(record: Pick<TimeRecord, 'title' | 'note' | 'comment' | 'a
   }
   for (const task of [record, ...(record.additionalTasks ?? [])]) {
     if (task.note) {
-      const item = addPath(task.note)
-      if (task.comment) item.comments.push(task.comment)
-    } else if (task.comment || (task.title && task.title !== category)) {
-      items.push({ title: task.title || category, comments: task.comment ? [task.comment] : [] })
+      addPath(task.note).tasks.push(task)
+    } else {
+      const title = task.title || category
+      const includeInChart = !!task.comment || title !== category
+      if (includeInChart || (record.additionalTasks?.length && task.title)) {
+        items.push({ title, includeInChart, tasks: [task] })
+      }
     }
   }
   for (const link of record.links ?? []) {
     if ('path' in link) addPath(link.path)
-    else items.push({ ...link, comments: [] })
+    else items.push({ ...link, tasks: [] })
   }
   return items
 }
@@ -168,8 +191,12 @@ export class PlannerView extends ItemView implements HoverParent {
   private day: string | null = null
   private historyWeekEnd?: string
   private choice?: string
+  private childChoice?: string
+  private extraLinks?: { childId: string; files: TAbstractFile[] }
+  private focusThought = ''
+  private extension?: { recordId: string; value: string }
   /** What the user chose for the next focus on this task; null when they cleared it. Absent, the task carries over. */
-  private focusLink?: { taskId: string; planTaskId?: string; file: TAbstractFile | null }
+  private focusLink?: { taskId: string; file: TAbstractFile | null }
   private nextFocusMinutes?: number
   private nextDeadlineUpdate = Infinity
   private later = false
@@ -272,8 +299,7 @@ export class PlannerView extends ItemView implements HoverParent {
       })
       openPlanPicker(picker, button)
     }, 'op-task-detail')
-    const planned = task.children?.find(child => child.id === this.focusLink?.planTaskId)
-    button.createSpan({ text: planned?.title ?? (file ? displayFileTitle(file.name.replace(/\.md$/i, '')) : t('Link task', '关联任务')) })
+    button.createSpan({ text: file ? displayFileTitle(file.name.replace(/\.md$/i, '')) : t('Link task', '关联任务') })
     if (carried) button.title = t('Carried over from this module’s latest focus today. Choose another task or unlink it.', '沿用本模块今天最近一次关联的任务，可改选或取消关联。')
     button.dataset.opFocus = 'now-task'
     button.setAttribute('aria-label', [t('Link task', '关联任务'), displayCategory(task), carried ? t('Continuing', '沿用') : '', file?.path].filter(Boolean).join(' · '))
@@ -365,7 +391,24 @@ export class PlannerView extends ItemView implements HoverParent {
     return Array.from(controls).reverse().find(control => Number(control.dataset.opStart) <= time) ?? controls[0]
   }
 
-  /** Start a focus on the chosen task, or ask what it is for when there is none. */
+  private nextChild(row: Task) {
+    return row.children?.find(child => this.choice === row.id && child.id === this.childChoice) ?? row.children?.find(child => !child.done)
+  }
+
+  private selectNext(rowId: string, child?: PlanTask) {
+    this.choice = rowId
+    this.childChoice = child?.id
+    this.focusLink = this.extraLinks = undefined
+    this.render()
+  }
+
+  private linkedFiles(child: PlanTask) {
+    const file = child.path && this.app.vault.getAbstractFileByPath(child.path)
+    const extra = this.extraLinks?.childId === child.id ? this.extraLinks.files : []
+    return { note: file ? file.path : null, extra: extra.flatMap(item =>
+      item !== file && this.app.vault.getAbstractFileByPath(item.path) === item ? [{ path: item.path }] : []) }
+  }
+
   async startFocus() {
     const store = this.plugin.store
     if (!store) return
@@ -388,9 +431,11 @@ export class PlannerView extends ItemView implements HoverParent {
       this.showFocusMenu(state, today, true)
       return
     }
+    const child = this.nextChild(task)
+    const links = child && this.linkedFiles(child)
     const saved = await this.plugin.act({
-      type: 'start-focus', id: crypto.randomUUID(), taskId: task.id, planTaskId: task.children?.find(child => child.id === this.focusLink?.planTaskId)?.id,
-      note: this.selectionDay === today ? this.focusLinkFor(state, task, today).file?.path ?? null : null,
+      type: 'start-focus', id: crypto.randomUUID(), taskId: task.id, planTaskId: child?.id, links: links?.extra,
+      note: links ? links.note : this.focusLinkFor(state, task, today).file?.path ?? null,
       minutes,
     })
     if (saved) {
@@ -429,8 +474,7 @@ export class PlannerView extends ItemView implements HoverParent {
   }
 
   private chosen(state: Plan, today: string): Task | undefined {
-    const folders = new Set(this.plugin.moduleFolders())
-    return suggestedModule(state, today, this.choice, row => row.folder === null || folders.has(row.folder))
+    return suggestedModule(state, today, this.choice, row => this.plugin.moduleAvailable(row, state))
   }
 
   private show(day: string | null) {
@@ -472,7 +516,13 @@ export class PlannerView extends ItemView implements HoverParent {
     if (this.day === today) this.day = null
     const day = this.day ?? today
     if (day >= today) this.historyWeekEnd = undefined
-    if (this.selectionDay !== today) { this.choice = undefined; this.focusLink = undefined; this.selectionDay = today }
+    if (this.selectionDay !== today || state.timer?.kind === 'focus') {
+      this.choice = this.childChoice = undefined
+      this.focusLink = this.extraLinks = undefined
+      this.selectionDay = today
+    }
+    if (state.timer?.kind !== 'focus') this.focusThought = ''
+    if (this.extension?.recordId !== state.pendingTarget) this.extension = undefined
     if (this.focusLink && (state.timer || this.chosen(state, today)?.id !== this.focusLink.taskId)) this.focusLink = undefined
     if (this.editor && (this.editor.day !== day || dayLocked(state, day, now))) this.editor = undefined
     const page = root.createDiv({ cls: 'op-page' })
@@ -662,26 +712,22 @@ export class PlannerView extends ItemView implements HoverParent {
   private renderTasks(columns: HTMLElement, state: Plan, day: string, today: string, now: number) {
     const canSelect = day === today && !state.timer && availableFocusMinutes(dayDeadline(state, day), now).length > 0
     const selected = state.timer?.kind === 'focus' ? state.timer.taskId : canSelect ? this.chosen(state, day)?.id : undefined
-    this.planList.render(columns, state, day, today, selected ?? undefined, canSelect ? (id, child) => {
-      this.choice = id
-      this.focusLink = child ? { taskId: id, planTaskId: child.id, file: child.path ? this.app.vault.getAbstractFileByPath(child.path) : null } : undefined
-      this.render()
-    } : undefined)
+    this.planList.render(columns, state, day, today, selected ?? undefined, canSelect ? (id, child) => this.selectNext(id, child) : undefined)
   }
 
-  private noteLink(parent: HTMLElement, path: string, key: string, iconOnly = false, text?: string) {
+  private noteLink(parent: HTMLElement, path: string, key: string, iconOnly = false) {
     const folder = this.app.vault.getAbstractFileByPath(path) instanceof TFolder
-    const name = path.split('/').at(-1)?.replace(/\.md$/i, '') || path
+    const name = linkedPathLabel(path, folder)
     const label = t('Open ', '打开 ') + path
     let link: HTMLElement
-    if (text !== undefined && !folder) {
+    if (!iconOnly && !folder) {
       const href = 'obsidian://open?vault=' + encodeURIComponent(this.app.vault.getName()) + '&file=' + encodeURIComponent(path)
-      link = parent.createEl('a', { cls: 'op-file-link', text: text === name ? displayFileTitle(name) : text,
+      link = parent.createEl('a', { cls: 'op-file-link', text: name,
         attr: { href, 'aria-label': label } })
     } else {
       link = parent.createEl('button', { cls: 'op-note-link', attr: { type: 'button', 'aria-label': label } })
-      if (!text) drawIcon(link.createSpan({ cls: 'op-button-icon' }), folder ? UI_ICONS.folder : UI_ICONS.file)
-      if (!iconOnly) link.createSpan({ text: text || name })
+      if (iconOnly) drawIcon(link.createSpan({ cls: 'op-button-icon' }), folder ? UI_ICONS.folder : UI_ICONS.file)
+      else link.createSpan({ text: name })
     }
     link.dataset.opFocus = key
     const open = (event: MouseEvent) => {
@@ -729,7 +775,7 @@ export class PlannerView extends ItemView implements HoverParent {
     const waiting = current.name === 'idle' && opens !== null && now < opens
     const available = availableFocusMinutes(cutoff, now, opens)
     const rows = this.plugin.configuredPlan(state, today)
-    const done = current.name === 'idle' && rows.some(row => (row.estimate ?? 0) > 0) && this.choice === undefined && !this.chosen(state, today)
+    const done = current.name === 'idle' && rows.some(row => (row.estimate ?? 0) > 0) && !this.chosen(state, today)
     const closed = current.name === 'idle' && cutoff !== null && now >= cutoff
     if (waiting) this.nextDeadlineUpdate = opens
     else if (cutoff !== null && current.name === 'idle') {
@@ -738,7 +784,9 @@ export class PlannerView extends ItemView implements HoverParent {
     }
     const resting = current.name === 'break' || current.name === 'break-overtime'
     const task = current.name === 'focus' || current.name === 'overtime'
-      ? state.tasks.find(item => item.id === current.timer.taskId) : current.name === 'idle' && !closed && !waiting ? this.chosen(state, today) : undefined
+      ? state.tasks.find(item => item.id === current.timer.taskId) : !closed ? this.chosen(state, today) : undefined
+    const child = task && this.nextChild(task)
+    const nextLabel = task && [planTaskLabel(task), child?.title].filter(Boolean).join(' · ')
 
     const appearance = waiting ? 'waiting' : timerFace(current.name, closed, available.length, done, !!task)
     card.dataset.face = appearance
@@ -751,33 +799,47 @@ export class PlannerView extends ItemView implements HoverParent {
       title.createSpan({ text: t(`${current.timer.planned} min break`, `${current.timer.planned} 分钟休息`) })
     } else if (current.name === 'focus' || current.name === 'overtime') {
       title.createSpan({ text: current.timer.activityName || (task ? planTaskLabel(task) : t('Other', '其他')) })
-    } else if (waiting) {
-      title.createSpan({ text: t('Resting until ', '休眠至 ') + dayClock(opens, today, settings) })
     } else if (closed) {
       title.createSpan({ text: t('Focus ended at ', '今日专注截止于 ') + dayClock(cutoff, today, settings) })
+    } else if (waiting) {
+      title.createSpan({ text: t('Focus opens at ', '专注开始于 ') + dayClock(opens, today, settings) })
+    } else if (!available.length && cutoff !== null) {
+      title.createSpan({ text: t('No time for a session before ', '剩余时间不足，专注截止于 ') + dayClock(cutoff, today, settings) })
     } else {
-      const label = task ? planTaskLabel(task) : done ? t('Focused today', '今日专注') : t('Choose module', '选择模块')
-      const choose = title.createEl('button', { cls: 'op-now-choose', attr: { type: 'button', 'aria-haspopup': 'menu', 'aria-label': t('Switch module · ', '切换模块 · ') + label } })
-      choose.createSpan({ text: label, cls: task ? undefined : 'op-now-open' })
-      drawIcon(choose.createSpan({ cls: 'op-button-icon' }), UI_ICONS.expand)
-      choose.dataset.opFocus = 'now-choose'
-      choose.addEventListener('click', () => this.showFocusMenu(state, today))
+      title.createSpan({ text: nextLabel ? t('Next · ', '接下来 · ') + nextLabel : t('Nothing left in the plan', '计划中没有待专注的模块') })
     }
-    if (current.name === 'idle' && task?.folder) {
-      this.timerTaskButton(heading.createDiv({ cls: 'op-now-detail' }), state, task, task.folder, today)
-    } else if (task && (current.name === 'focus' || current.name === 'overtime')) {
-      const detail = current.timer.title
-      const subtitle = heading.createDiv({ cls: 'op-now-detail' })
-      if (detail && detail !== title.textContent && detail !== categoryName(task)) subtitle.createSpan({ text: detail })
-      const note = current.timer.note === undefined ? task.note : current.timer.note
-      if (note) this.noteLink(subtitle, note, 'now-note', true)
+    const detail = heading.createDiv({ cls: 'op-now-detail' })
+    if (resting || waiting) detail.createSpan({ text: nextLabel ? t('Up next · ', '接下来 · ') + nextLabel : t('Nothing left in the plan', '计划中没有待专注的模块') })
+    if (current.name === 'idle' && !closed && (waiting || available.length)) {
+      if (task && !waiting) {
+        const turn = state.turn
+        const left = (task.estimate ?? 0) * MINUTE - (moduleStats(recordsOn(state, today)).get(planModuleKey(task))?.time ?? 0)
+        const reason = this.choice === task.id ? t('For this session', '仅限本次专注')
+          : turn?.day === today && turn.holder === task.id && turn.elapsed === 0 && turn.rotatedFrom
+            ? t('Moved on after the 90-minute turn on ', '90 分钟轮换 · 上一模块：') + turn.rotatedFrom
+            : minutesText(Math.max(0, left)) + t(' left', '剩余')
+        detail.createSpan({ text: reason })
+      }
+      if (rows.length) {
+        const change = textButton(detail, t('Change', '更改'), () => this.showFocusMenu(state, today), 'op-now-choose')
+        change.dataset.opFocus = 'now-choose'
+        change.setAttribute('aria-haspopup', 'menu')
+      }
+      if (task && !waiting) {
+        if (child) this.renderPlannedLinks(detail, child)
+        else if (task.folder) this.timerTaskButton(detail, state, task, task.folder, today)
+      }
     }
-    else if (current.name === 'focus' || current.name === 'overtime') heading.createDiv({ cls: 'op-now-detail', text: current.timer.title })
-    else if (current.name === 'idle' && !task && !closed && !waiting && !done) {
-      heading.createEl('p', { cls: 'op-hint', text: t('Choose a module for this focus.', '选择本次专注的模块。') })
+    if (current.name === 'focus' || current.name === 'overtime') {
+      const timer = current.timer
+      const subtitle = timer.planTask?.title ?? timer.title
+      if (subtitle && subtitle !== title.textContent) detail.createSpan({ text: subtitle })
+      for (const [path, link] of recordLinkedItems(timer)) {
+        if ('path' in link) this.noteLink(detail, path, path === timer.note ? 'now-note' : 'now-link-' + path, false)
+      }
+      this.renderFocusLater(detail)
     }
-
-    if (cutoff !== null && state.stops[today] === undefined && !closed && appearance !== 'near') {
+    if (cutoff !== null && state.stops[today] === undefined && !closed && !waiting && appearance !== 'near') {
       heading.createEl('p', { cls: 'op-hint', text: t('Until ', '距截止 ') + dayClock(cutoff, today, settings) })
     }
 
@@ -814,7 +876,7 @@ export class PlannerView extends ItemView implements HoverParent {
     }
 
     // Before a focus starts and while a break runs, the dial's length moves five minutes at a time.
-    const options = current.name === 'idle' && !done && available.length ? available : current.name === 'break' ? BREAK_OPTIONS : null
+    const options = current.name === 'idle' && task && available.length ? available : current.name === 'break' ? BREAK_OPTIONS : null
     if (options) {
       const value = () => current.name === 'break' ? current.timer.planned : Math.min(this.nextFocusMinutes ?? settings.focusMinutes, options.at(-1)!)
       const change = (step: -1 | 1) => {
@@ -838,6 +900,8 @@ export class PlannerView extends ItemView implements HoverParent {
         longer.disabled = options.indexOf(value()) >= options.length - 1
         if (current.name !== 'idle') return
         const minutes = value()
+        const label = card.querySelector('.op-start-label')
+        if (label) label.setText(t(`Start ${minutes} min`, `开始 ${minutes} 分钟`))
         this.paintClock(clockText(minutes * MINUTE), minutes / 60, 'idle', minutes)
         if (this.knob) this.knob.style.transform = 'rotate(' + minutes * 6 + 'deg)'
       }
@@ -892,9 +956,16 @@ export class PlannerView extends ItemView implements HoverParent {
       this.stop = press(t('End break', '结束休息'), () => this.plugin.act({ type: 'end-break', id: timer.id }))
     } else {
       if (appearance === 'done') this.paintClock(minutesText([...moduleStats(recordsOn(state, today)).values()].reduce((sum, v) => sum + v.time, 0)), 1, 'done')
-      const start = press(done ? t('Choose module', '选择模块') : t('Start', '开始'), () => this.startFocus(), true)
-      start.disabled = !available.length
-      drawIcon(start.createSpan({ cls: 'op-leading-icon' }), UI_ICONS.start)
+      if (!waiting && available.length) {
+        if (task) {
+          const minutes = Math.min(this.nextFocusMinutes ?? settings.focusMinutes, available.at(-1)!)
+          const start = press('', () => this.startFocus(), true)
+          start.createSpan({ cls: 'op-start-label', text: t(`Start ${minutes} min`, `开始 ${minutes} 分钟`) })
+          drawIcon(start.createSpan({ cls: 'op-leading-icon' }), UI_ICONS.start)
+        } else {
+          press(t('Add module', '添加模块'), async () => this.addTask(), true)
+        }
+      }
       const rest = press(t('Break', '休息'), () => this.plugin.act({ type: 'start-break', id: crypto.randomUUID() }))
       drawIcon(rest.createSpan({ cls: 'op-leading-icon' }), ...CATEGORIES.break.icons)
     }
@@ -903,18 +974,92 @@ export class PlannerView extends ItemView implements HoverParent {
       const pressFace = face.createEl('button', { cls: 'op-dial-press', attr: { type: 'button', tabindex: '-1', 'aria-hidden': 'true' } })
       pressFace.onclick = () => primary.click()
     }
+    if ((resting || current.name === 'idle') && state.pendingTarget && !dayLocked(state, today, now)) this.renderTarget(card, state, today, state.pendingTarget)
     this.paintTimer(now)
+  }
+
+  private renderPlannedLinks(parent: HTMLElement, child: PlanTask) {
+    const { note, extra } = this.linkedFiles(child)
+    const links = parent.createDiv({ cls: 'op-next-links' })
+    if (note) this.noteLink(links, note, 'now-note')
+    for (const { path } of extra) this.noteLink(links, path, 'now-link-' + path)
+    const add = textButton(links, t('+ Link', '＋ 关联'), () => {
+      const picker = new TaskPathPicker(this.app, '/', path => {
+        const file = this.app.vault.getAbstractFileByPath(path)
+        if (!file) return
+        const files = this.extraLinks?.childId === child.id ? this.extraLinks.files : []
+        this.extraLinks = { childId: child.id, files: [...files, file] }
+        this.render()
+        this.focusControl('now-task')?.focus()
+      }, { excluded: [...(note ? [note] : []), ...extra.map(link => link.path)] })
+      openPlanPicker(picker, add)
+    })
+    add.dataset.opFocus = 'now-task'
+  }
+
+  private renderFocusLater(parent: HTMLElement) {
+    const form = parent.createEl('form')
+    const input = form.createEl('input', { type: 'text', attr: { maxlength: LATER_TEXT_LIMIT, placeholder: t('Save a thought for later', '记下稍后处理的想法'), 'aria-label': t('Later note', '稍后速记') } })
+    input.dataset.opFocus = 'focus-later'
+    input.value = this.focusThought
+    input.oninput = () => { this.focusThought = input.value }
+    form.onsubmit = async event => {
+      event.preventDefault()
+      if (input.disabled || !input.value.trim()) return
+      input.disabled = true
+      if (await this.plugin.act({ type: 'park', id: crypto.randomUUID(), text: input.value })) {
+        this.focusThought = ''
+        this.render()
+        this.focusControl('focus-later')?.focus({ preventScroll: true })
+      } else input.disabled = false
+    }
+  }
+
+  private renderTarget(card: HTMLElement, state: Plan, day: string, recordId: string) {
+    const target = reachedTask(state, recordId, day)
+    if (!target) return
+    const box = card.createEl('fieldset', { cls: 'op-target-question' })
+    box.createEl('legend', { text: t('Target reached · ', '已达目标 · ') + target.task.title })
+    const answer = (value: 'done' | 'extend' | 'later', minutes?: number) =>
+      this.plugin.act({ type: 'answer-target', recordId, answer: value, minutes })
+    textButton(box, t('Mark done', '标为完成'), () => void answer('done')).dataset.opFocus = 'now-done'
+    const amount = box.createEl('label', { text: t('Extend by ', '延长 ') })
+    const input = amount.createEl('input', { type: 'number', attr: { min: 1, max: 1440 - target.task.estimate, step: 1, required: '', 'aria-label': t('Extend by minutes', '延长分钟数') } })
+    amount.createSpan({ text: t(' min', ' 分钟') })
+    input.dataset.opFocus = 'now-extension'
+    input.value = this.extension?.value ?? '25'
+    input.oninput = () => { this.extension = { recordId, value: input.value } }
+    const extend = () => { if (input.reportValidity()) void answer('extend', input.valueAsNumber) }
+    input.onkeydown = event => { if (event.key === 'Enter') { event.preventDefault(); extend() } }
+    textButton(box, t('Extend', '延长'), extend).dataset.opFocus = 'now-extend'
+    textButton(box, t('Not now', '暂不处理'), () => void answer('later')).dataset.opFocus = 'now-later'
   }
 
   private showFocusMenu(state: Plan, today: string, start = false) {
     const anchor = this.contentEl.querySelector<HTMLElement>('.op-now-choose, .op-now-actions button') ?? this.contentEl
-    this.moduleMenu(anchor, today, this.chosen(state, today)?.id, task => {
-      const current = this.plugin.store!.state
-      if (activePlanDay(current, Date.now()) !== today || !this.plugin.configuredPlan(current, today).some(row => row.id === task.id)) return
-      this.choice = task.id
-      if (start) void this.startFocus()
-      else this.render()
-    })
+    const menu = new Menu().setUseNativeMenu(false)
+    const stats = moduleStats(recordsOn(state, today))
+    const done = (row: Task) => moduleDone(row, stats)
+    const rows = groupRows(this.plugin.configuredPlan(state, today), done)
+    const selected = this.chosen(state, today)
+    const add = (row: Task, child?: PlanTask) => {
+      const title = createFragment()
+      const label = child?.title ?? planTaskLabel(row)
+      title.createSpan({ cls: 'op-focus-menu-option', text: label })
+      if (child?.done ?? done(row)) title.createSpan({ text: t(' (done)', '（已完成）') })
+      menu.addItem(item => item.setSection('open-pomodoro-tasks').setTitle(title)
+        .setChecked(selected?.id === row.id && child?.id === this.nextChild(row)?.id).onClick(() => {
+          this.selectNext(row.id, child)
+          if (start) void this.startFocus()
+        }))
+    }
+    for (const row of rows) {
+      add(row)
+      for (const child of row.children ?? []) add(row, child)
+    }
+    if (!rows.length) { this.addTask(); return }
+    const { left, bottom } = anchor.getBoundingClientRect()
+    menu.showAtPosition({ x: left, y: bottom }, anchor.ownerDocument)
   }
 
   private moduleMenu: OpenModuleMenu = (anchor, day, selected, choose) => {
@@ -1466,9 +1611,8 @@ export class PlannerView extends ItemView implements HoverParent {
     if ('url' in link) {
       row.createEl('a', { cls: 'op-file-link', text: link.url, attr: { href: link.url, target: '_blank', rel: 'noopener noreferrer' } })
     } else {
-      const name = link.path.split('/').at(-1)?.replace(/\.md$/i, '') || link.path
-      if (this.app.vault.getAbstractFileByPath(link.path)) this.noteLink(row, link.path, key, false, name)
-      else row.createSpan({ text: displayFileTitle(name) })
+      if (this.app.vault.getAbstractFileByPath(link.path)) this.noteLink(row, link.path, key)
+      else row.createSpan({ text: linkedPathLabel(link.path, false) })
     }
   }
 
@@ -1489,32 +1633,44 @@ export class PlannerView extends ItemView implements HoverParent {
     const category = focusCategory(folder, record.activityName, legacyType)
     const items = focusDetails(record, category)
     if (!items.length && !(folder && legacyType)) { recordCaption(parent, record.kind, category); return }
-    const { caption, summary, body } = this.recordDisclosure(parent, record.id, record.kind, category)
-    const labels = [caption.textContent ?? '']
-    const itemCount = recordLinkedItems(record).size
+    const links = recordLinkedItems(record)
+    const heading = focusHeading(record, category, links, path => !!this.app.vault.getFolderByPath(path))
+    const { caption, summary, body } = this.recordDisclosure(parent, record.id, record.kind, heading, heading === category ? '' : category)
+    // The chart describes the module and its original file, task and remark details.
+    const labels = [CATEGORIES.focus.name + ' · ' + category]
+    const itemCount = links.size
     if (itemCount) {
       const unit = t(itemCount + (itemCount === 1 ? ' linked item' : ' linked items'), itemCount + ' 个关联项目')
       const count = summary.createSpan({ cls: 'op-record-link-count', text: String(itemCount), attr: { title: unit } })
       caption.after(count)
-      summary.setAttribute('aria-label', labels[0] + ' · ' + unit)
+      summary.setAttribute('aria-label', caption.textContent + ' · ' + unit)
     }
     const files = items.filter(item => 'path' in item && !this.app.vault.getFolderByPath(item.path))
     const fileCount = files.length
     if (fileCount > 1) labels.push(t(fileCount + ' linked files', fileCount + ' 个关联文件'))
     if (folder && legacyType) body.createDiv({ text: legacyType })
+    const singleTaskTitle = heading === category ? '' : heading
     if (items.length) {
       const list = body.createEl('ul')
       for (const [index, detail] of items.entries()) {
         const row = list.createEl('li')
+        let linkLabel = ''
         if ('title' in detail) {
           row.createSpan({ text: detail.title })
-          labels.push(detail.title)
+          if (detail.includeInChart) labels.push(detail.title)
         } else {
           this.showRecordLink(row, detail, 'linked-' + record.id + '-' + index)
-          if (fileCount === 1 && detail === files[0]) labels.push(row.textContent ?? '')
+          linkLabel = row.textContent ?? ''
+          if (fileCount === 1 && detail === files[0]) labels.push(linkLabel)
         }
-        for (const comment of detail.comments) row.createDiv({ cls: 'op-record-comment', text: comment })
-        labels.push(...detail.comments)
+        for (const task of detail.tasks) {
+          const title = record.additionalTasks?.length ? task.title.trim() : singleTaskTitle
+          if (title && 'path' in detail && title !== linkLabel) row.createDiv({ text: title })
+          if (task.comment) {
+            row.createDiv({ cls: 'op-record-comment', text: task.comment })
+            labels.push(task.comment)
+          }
+        }
       }
     }
     parent.dataset.curveLabel = labels.join(' · ')

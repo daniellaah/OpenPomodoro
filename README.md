@@ -30,7 +30,7 @@ Requires **Obsidian Desktop 1.9.10 or later**.
 
 1. **Pick a folder.** In **Settings → OpenPomodoro → Task modules**, select a vault folder such as **Writing**. For a standalone task, skip ahead and use **Other** in the plan.
 2. **Set a target.** Open **Daily Plan** from the timer ribbon icon or run **OpenPomodoro: Open daily plan** from the command palette. Choose **+ Add module**, select your folder or name an **Other** module, then click its target to change the minutes.
-3. **Start focusing.** Select the task and choose **Start**. The status bar shows the countdown while you work in other notes. When the timer rings, choose **Record & rest**. Your plan updates and the session appears on the timeline.
+3. **Start focusing.** Choose **Start 25 min** to focus on the first unfinished item in your plan. The status bar shows the countdown while you work in other notes. When the timer rings, choose **Record & rest**. Your plan updates and the session appears on the timeline.
 
 > [!NOTE]
 > A running timer resumes on the same device after a restart. Completed sessions and saved plans live in the vault. Use one device at a time for planning.
@@ -59,14 +59,21 @@ Today’s **Planned** time adds up the remaining targets of unfinished tasks and
 
 Drag a **Later** note onto a module or open the note’s menu and choose **Move to module…**. The new text task follows the module’s unfinished tasks and starts with the default session length. **Undo move** in the plan restores the note.
 
-Selecting a module overrides the suggested next module. After 90 minutes on one module, another unfinished module takes priority when available. A zero-minute target allows manual selection. Each focus record counts as one Pomodoro, including manual entries.
+**Start** uses the first unfinished module with a positive target and its first unfinished task. **Change** picks a module or task for one session, including completed work and zero-minute modules.
+
+A turn adds up the focus recorded by the timer while a module is first. When that total plus the planned length of the session just recorded would exceed 90 minutes, the plan moves the module behind the other eligible modules. Three 25-minute sessions use a turn. Breaks preserve it, and manual records still count toward the daily totals.
 
 </details>
 
 <details>
 <summary><strong>Focus sessions, breaks, and daily focus hours</strong></summary>
 
-Use **Link task** to associate a file or subfolder with a folder session. Once you have focused for 15 minutes, you can finish early and keep the elapsed time. At the bell, you can record overtime or take a break. By default, three consecutive Pomodoros earn a 15-minute break. A rest shorter than 10 minutes keeps the long break due.
+The timer shows the next module, task and session length. File and folder tasks link their item automatically. Use **+ Link** to include another item, or **Link task** for a folder session without a planned task. While focusing, type a thought in **Later** and press Enter to save it.
+
+![The timer previews the next planned task and its linked note before starting a 25-minute session.](docs/images/plan-driven-timer.png)
+
+When recording brings a task to its target, the break panel offers **Mark done**, **Extend** and **Not now**. Starting another focus session leaves the task as it is.
+Once you have focused for 15 minutes, you can finish early and keep the elapsed time. At the bell, you can record overtime or take a break. By default, three consecutive Pomodoros earn a 15-minute break. A rest shorter than 10 minutes keeps the long break due.
 
 Set **Daily focus hours** under **Settings → OpenPomodoro → Day**. Choose a start and a later end on the same calendar date, such as 08:00–22:30. The window repeats daily. Before it opens you can plan, log activities and take breaks. During the window, only focus sessions that fit before the end can start. Moving the start later leaves running timers alone. Moving the end earlier can settle a running timer. At the end the plan and its records become read-only. Saving or clearing the window takes effect today and on later days. Extending the window after it ends reopens today if the new end is still ahead. **Clear** reopens today without a time limit. Both keep existing records. If today has a per-day deadline saved in an older version, that deadline still applies.
 

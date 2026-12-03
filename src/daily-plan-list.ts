@@ -15,15 +15,21 @@ import { iconButton, minutesText, planTaskLabel, textButton, runUiAction } from 
 
 type Rows = (rows: Task[]) => Task[]
 type Removal = { restore: Rows; module?: Task; laterTransfer?: LaterTransfer & { taskId: string } }
-type Receipt = Removal & { day: string; focusHours: Plan['focusHoursChanges']; days: Plan['days']; defaults: Plan['defaults']; records: Plan['records'] }
+type Receipt = Removal & { day: string; focusHours: Plan['focusHoursChanges']; days: Plan['days']; defaults: Plan['defaults'] }
 type TargetEdit = { day: string; id: string; value: string; basis: string; saving: boolean }
 
 function canUndo(undo: Receipt, state: Plan, day: string, records: DailyRecord[]) {
   if (undo.day !== day || undo.focusHours !== state.focusHoursChanges || undo.defaults !== state.defaults) return false
   const move = undo.laterTransfer
-  if (!move) return undo.days === state.days && undo.records === state.records
+  if (!move) return undo.days === state.days || sameModules(undo.days[day], state.days[day])
   // Undo restores this day's rows. Keep the new task once it owns a focus record.
   return undo.days[day] === state.days[day] && !records.some(record => record.planTask?.id === move.taskId)
+}
+
+// Timer recording can rotate the same modules while a removal is still undoable.
+function sameModules(before: Task[] = [], after: Task[] = []) {
+  const saved = new Set(before)
+  return before.length === after.length && after.every(row => saved.has(row))
 }
 
 function menuAt(button: HTMLElement, fill: (menu: Menu) => void) {
@@ -84,8 +90,8 @@ export class DailyPlanList {
         : { type: 'save-plan', day, rows: [...rows, ...hidden], basis, historical: true,
           addFolder: options.addFolder, restoredModule: options.restoredModule, laterTransfer: options.laterTransfer })
       if (ok) {
-        const { days, defaults, records } = this.plugin.store!.state
-        this.undo = options.removal && { ...options.removal, day, days, defaults, records, focusHours: this.plugin.store!.state.focusHoursChanges }
+        const { days, defaults } = this.plugin.store!.state
+        this.undo = options.removal && { ...options.removal, day, days, defaults, focusHours: this.plugin.store!.state.focusHoursChanges }
       }
       return ok
     } finally { this.pending = false; this.redraw() }

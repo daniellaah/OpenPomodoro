@@ -3,7 +3,7 @@ import { errorText, t } from './locale.ts'
 import { debounce, Notice, Plugin, type TAbstractFile, TFolder } from 'obsidian'
 import { DeviceTimerStorage } from './device-timer.ts'
 import { PlanStore } from './store.ts'
-import { isObject, readStoredPlan, dailyPlan, dayDeadline, focusOpensAt, wallClock, availableFocusMinutes, planBasis, advance, phase, activePlanDay, dayLocked, type Plan, type Action } from './model.ts'
+import { isObject, readStoredPlan, dailyPlan, dayDeadline, focusOpensAt, wallClock, availableFocusMinutes, planBasis, advance, phase, activePlanDay, dayLocked, type Plan, type Task, type Action } from './model.ts'
 import { LONG_OTHER_MINUTES, SettingsTab } from './settings.ts'
 import { clockText, drawIcon, overText } from './ui.ts'
 import { PlannerView, VIEW_TYPE } from './view.ts'
@@ -27,9 +27,11 @@ export default class OpenPomodoro extends Plugin {
     return (this.store?.state.settings.moduleFolders ?? []).filter(path => this.app.vault.getFolderByPath(path))
   }
 
+  moduleAvailable = (row: Task, state: Plan) => !row.folder ||
+    (state.settings.moduleFolders.includes(row.folder) && !!this.app.vault.getFolderByPath(row.folder))
+
   configuredPlan(state: Plan, day: string) {
-    const folders = new Set(this.moduleFolders())
-    return dailyPlan(state, day).filter(row => row.folder === null || folders.has(row.folder))
+    return dailyPlan(state, day).filter(row => this.moduleAvailable(row, state))
   }
 
   openModuleSettings() {
@@ -61,7 +63,7 @@ export default class OpenPomodoro extends Plugin {
           readStoredPlan(raw)
           return JSON.stringify({ ...raw, settings: { ...(isObject(raw.settings) ? raw.settings : {}), bestAlignment: action.value } }, null, 2)
         })
-      }, () => this.renderViews())
+      }, () => this.renderViews(), Date.now, this.moduleAvailable)
     } catch (error) {
       this.loadError = error instanceof Error ? errorText(error.message) : 'OpenPomodoro data could not be loaded.'
     }
@@ -106,9 +108,6 @@ export default class OpenPomodoro extends Plugin {
     this.statusText = this.status.createSpan({ cls: 'op-status-time' })
     this.registerDomEvent(this.status, 'click', () => void this.open())
     this.registerDomEvent(window, 'focus', () => this.tick())
-    const refreshModule = (file: TAbstractFile) => {
-      if (file instanceof TFolder && this.store?.state.settings.moduleFolders.includes(file.path)) this.renderViews()
-    }
     // A linked task on the card, or a module folder itself, may be renamed or deleted without any stored path
     // changing. Moving or deleting a folder reports each file inside it, so the redraws are combined into one.
     const redraw = debounce(() => this.renderViews(), 50, true)
@@ -116,8 +115,14 @@ export default class OpenPomodoro extends Plugin {
     // The configured folders, not just those still present: a deleted folder has already left the vault.
     const inModule = (path: string) => (this.store?.state.settings.moduleFolders ?? [])
       .some(folder => folder === path || folder === '/' || path.startsWith(folder + '/'))
-    this.registerEvent(this.app.vault.on('delete', file => { if (this.store && inModule(file.path)) redraw() }))
-    this.registerEvent(this.app.vault.on('create', refreshModule))
+    const refreshPath = (file: TAbstractFile) => {
+      if (file instanceof TFolder && this.store?.state.settings.moduleFolders.includes(file.path)) {
+        void this.act({ type: 'refresh-module-availability' })
+        this.renderViews()
+      } else if (this.store && inModule(file.path)) redraw()
+    }
+    this.registerEvent(this.app.vault.on('delete', refreshPath))
+    this.registerEvent(this.app.vault.on('create', refreshPath))
     this.registerEvent(this.app.vault.on('rename', (file, from) => {
       const store = this.store
       if (!store) return
@@ -323,7 +328,7 @@ export default class OpenPomodoro extends Plugin {
     this.paintStatus(now)
     for (const view of this.views()) view.paintTimer(now)
 
-    if (!timer || this.settling || advance(state, now) === state) return
+    if ((!timer && !state.pendingTarget) || this.settling || advance(state, now, this.moduleAvailable) === state) return
     this.settling = true
     void this.store?.dispatch().then(() => {
       this.lastWriteError = ''
