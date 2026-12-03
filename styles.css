@@ -794,13 +794,6 @@
 .op-path-group:not(:first-child) { margin-top: 4px; border-top: 1px solid var(--background-modifier-border); padding-top: 10px; }
 
 @container op-planner (width > 1000px) {
-  .op-columns { align-items: stretch; }
-  .op-columns > .op-tasks {
-    display: flex;
-    flex-direction: column;
-    min-block-size: 360px;
-  }
-  .op-columns .op-table-footer { margin-block-start: auto; }
   .op-columns .op-table th.op-pomodoros-head { width: 12%; }
   .op-columns .op-table th.op-spent-head { width: 35%; }
   .op-columns .op-now:not(.op-day-card) { grid-template-rows: auto minmax(min-content, 1fr) auto; }
@@ -1352,3 +1345,36 @@
 /* Hidden controls must also leave the grid and flex layouts above. */
 :is(.op-view, .op-form, .op-settings) [hidden],
 .op-record-form .op-record-details > .setting-item[hidden] { display: none; }
+
+/* Dated plans grow with their contents, independently of the timer. */
+.op-plan-header, .op-module-line, .op-child-line { display: flex; align-items: center; gap: 5px; }
+.op-plan-header { justify-content: space-between; padding: 10px 14px; }
+.op-plan-header h2 { margin: 0; font-size: var(--font-ui-medium); }
+.op-plan-module { border-block-start: 1px solid var(--op-border); background: var(--op-surface); }
+.op-module-line, .op-child-line { min-height: 42px; padding: 4px 10px; }
+.op-plan-label { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.op-plan-label .op-task-title { max-width: 100%; height: auto; white-space: normal; text-align: start; overflow-wrap: anywhere; }
+.op-plan-dots { color: var(--op-accent); font-size: 9px; letter-spacing: 2px; }
+.op-plan-amount { flex: 0 0 auto; font-variant-numeric: tabular-nums; font-size: var(--font-ui-small); }
+.op-view button.op-inline-target { padding: 2px; background: transparent; border: none; box-shadow: none; color: var(--text-accent); }
+.op-child-list { margin-inline-start: 16px; }
+.op-child-line { background: var(--op-surface); }
+.op-child-line .op-plan-label { font-size: var(--font-ui-small); }
+.op-task-done .op-plan-label { color: var(--op-muted); }
+.op-plan-add-task { margin: 4px 12px 8px 30px; }
+.op-plan-module.op-lifted, .op-child-line.op-lifted { position: relative; z-index: 1; box-shadow: var(--op-lip); }
+.op-plan-amount .op-target-minutes { width: 5em; }
+.op-record-plan-task { display: block; color: var(--op-muted); font-size: var(--font-ui-small); }
+.op-record-plan-choice { max-width: 100%; }
+@container op-planner (max-width: 440px) {
+  .op-module-line, .op-child-line { padding-inline: 4px; gap: 2px; }
+  .op-view .op-tasks button.clickable-icon { min-width: 22px; width: 22px; padding: 2px; }
+  .op-child-list { margin-inline-start: 8px; }
+}
+
+.op-plan-header { min-height: 50px; }
+.op-module-line { min-height: 48px; }
+.op-view .op-plan-label button.op-task-title { height: auto; padding: 0; line-height: 1.4; }
+.op-view button.op-inline-target { height: auto; }
+.op-plan-over { color: var(--op-muted); font-size: var(--font-ui-smaller); }
+.op-plan-locked { display: flex; align-items: center; min-height: var(--input-height); color: var(--op-muted); }

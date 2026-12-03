@@ -736,11 +736,11 @@ test("Today's summary follows the running focus, saved records and editable esti
   await check(baseline, 80, '6h 10m left')
   assert.ok(await page.$('.op-toolbar + .op-today-summary + .op-columns'))
   assert.equal(await page.$('.op-timeline .op-focus-summary, .op-tasks .op-plan-total'), null)
-  const rows = await page.$$eval('.op-task', rows => rows.map(row => [
-    row.querySelector('.op-task-title').innerText, row.querySelector('.op-spent').innerText.trim(),
+  const rows = await page.$$eval('.op-module-line', rows => rows.map(row => [
+    row.querySelector('.op-task-title').innerText, row.querySelector('.op-plan-amount').textContent.trim(),
     row.querySelector('.op-target-track > span').style.width,
   ]))
-  assert.deepEqual(rows.sort(), [['Reading', '20m / 60m', '33.3333%'], ['Writing', '1h / 60m', '100%']])
+  assert.deepEqual(rows.sort(), [['Reading', '20 / 60 min', '33.3333%'], ['Writing', '60 / 60 min', '100%']])
   for (const cell of await page.$$('.op-focus-summary > div')) {
     const label = await cell.$eval('dt', term => term.textContent)
     const value = await cell.$eval('dd', element => element.textContent)
@@ -783,12 +783,12 @@ test("Today's summary follows the running focus, saved records and editable esti
     }
   }
   await page.$eval('.op-view', pane => pane.style.removeProperty('width'))
-  await click('edit-plan')
+  await click('target-Reading')
   const footer = () => page.$eval('.op-plan-total', el => el.innerText)
   assert.equal(await footer(), 'Planned 2h')
   await page.locator('[data-op-focus="minutes-Reading"]').fill('90')
   assert.equal(await footer(), 'Planned 2h 30m')
-  await page.locator('.op-tasks ::-p-aria(Cancel)').click()
+  await page.keyboard.press('Escape')
   await click('previous-day')
   assert.deepEqual(await page.$$eval('.op-history-metrics > *', els => els.map(el => el.innerText)),
     ['2h 8m', '2 pomodoros', 'Daily goal 2h'])
@@ -971,6 +971,8 @@ test('Timeline keeps same-day and overnight legacy cutoff tags through lock', as
   const bytes = JSON.stringify(legacy)
   await writeFile(path, bytes)
   await openPlanner(page, vault, 'zh', stamp(day, '00:30'))
+  const upgraded = await readFile(path, 'utf8')
+  assert.deepEqual(JSON.parse(upgraded), readPlan(legacy))
   const tag = () => page.$eval('.op-cutoff', el => el.textContent)
   const tick = stamp => page.evaluate(stamp => {
     window.plannerTestTime = stamp
@@ -986,11 +988,11 @@ test('Timeline keeps same-day and overnight legacy cutoff tags through lock', as
   assert.equal(await tag(), '截止 22:30')
   await tick(stamp(sameDay, '22:31'))
   assert.equal(await tag(), '已截止 22:30')
-  assert.equal(await readFile(path, 'utf8'), bytes)
+  assert.equal(await readFile(path, 'utf8'), upgraded)
   await tick(stamp(day, '15:00'))
   await page.click('[data-op-focus="align-clock"]')
   await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.settings.bestAlignment === 'clock')
-  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), { ...legacy, settings: { ...legacy.settings, bestAlignment: 'clock' } })
+  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), { ...JSON.parse(upgraded), settings: { ...JSON.parse(upgraded).settings, bestAlignment: 'clock' } })
 })
 
 test('wake alignment moves the best curve, cursor and pace together and restores the saved choice', async t => {
@@ -1167,7 +1169,9 @@ test('the missing sleep legend opens the selected day until its plan is locked',
     planned: null, title: '', taskId: null }]
   state.stops[date] = stamp + 60 * MINUTE
   await page.evaluate(measure, state)
-  await page.click('.op-timeline-disclosure')
+  await page.focus('.op-timeline-disclosure')
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('.op-log-sleep', { visible: true })
   await page.focus('.op-log-sleep')
   await page.keyboard.press('Enter')
   assert.equal(await page.$eval('.op-sleep-times input[readonly]', el => el.value), date)
@@ -1589,21 +1593,20 @@ test('pending plan, Later and time zone changes survive redraw, failure and retr
   const press = id => page.$eval(key(id), el => el.click())
   const activate = async id => { await page.focus(key(id)); await page.keyboard.press('Enter') }
   const focused = () => page.evaluate(() => document.activeElement.dataset.opFocus)
-  await press('edit-plan')
+  await activate('target-Reading')
   await page.$eval(key('minutes-Reading'), el => { el.value = '90'; el.dispatchEvent(new Event('input')) })
-  await activate('save-default-plan')
+  await page.keyboard.press('Enter')
   await redraw()
-  await press('save-plan')
   assert.equal(await calls(), 1)
   await finish('reject')
-  assert.equal(await page.$eval(key('minutes-Reading'), el => [el.value, el.closest('.op-tasks').inert].join()), '90,false')
-  assert.equal(await focused(), 'save-default-plan')
-  await activate('save-plan')
+  assert.equal(await page.$eval(key('minutes-Reading'), el => [el.value, el.disabled].join()), '90,false')
+  await page.focus(key('minutes-Reading'))
+  await page.keyboard.press('Enter')
   await press('later')
   await page.type(key('later-add'), 'keep typing')
   await redraw()
   await finish('save')
-  await page.waitForSelector(key('edit-plan'))
+  await page.waitForSelector(key('target-Reading'))
   assert.equal(await focused(), 'later-add')
   assert.equal(await page.$eval(key('later-add'), el => el.value), 'keep typing')
   assert.equal(await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.days['2026-11-28'].find(row => row.id === 'Reading').estimate), 90)
@@ -1860,13 +1863,11 @@ test('scoped menu and record styles preserve host, keyboard and accessibility be
     await page.waitForSelector('.op-focus-menu-option', { hidden: true })
   }
 
-  await page.click('[data-op-focus="edit-plan"]')
   await page.click('.op-add-category')
   const backdrop = await page.waitForSelector('.op-anchored .modal-bg')
   assert.equal(await backdrop.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)')
   await backdrop.click({ offset: { x: 5, y: 50 } })
   await page.waitForSelector('.op-plan-picker', { hidden: true })
-  await page.$eval('.op-plan-actions button', button => button.click())
 
   const summary = '.op-record-disclosure > summary'
   await page.focus(summary)
@@ -2100,7 +2101,7 @@ test('timeline selects real vault targets, saves remarks and renders historical 
   assert.deepEqual(await shownNotes(), ['第一稿'])
   await edit()
   await chooseKind('break')
-  assert.deepEqual(await page.$$eval(form + ' .setting-item[hidden] .setting-item-name', els => els.map(el => el.textContent)), ['任务备注'])
+  assert.deepEqual(await page.$$eval(form + ' .setting-item[hidden] .setting-item-name', els => els.map(el => el.textContent)), ['任务', '任务备注'])
   await page.$eval(save, button => button.click())
   await page.waitForFunction(() => !document.querySelector('.op-form'))
   assert.ok((await rowText()).includes('休息'))
@@ -3076,13 +3077,11 @@ test('module settings control plan choices and survive reload, rename and remova
     const plugin = app.plugins.plugins['open-pomodoro']
     await plugin.store.replace(await plugin.loadData())
   })
-  await page.click('[data-op-focus="edit-plan"]')
   await page.click('.op-add-category')
   await page.waitForSelector('.suggestion-item')
   assert.deepEqual(await page.$$eval('.suggestion-item', els => els.map(el => el.textContent)), ['System Design', 'Other'])
   await choose('System Design')
   assert.equal(await page.$('.op-tasks .op-task-detail'), null)
-  await page.click('.op-plan-actions .mod-cta')
   await page.waitForSelector('[data-op-focus="now-task"]')
   await page.click('[data-op-focus="now-task"]')
   await page.waitForSelector('.op-path-result')

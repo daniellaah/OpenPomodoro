@@ -1,0 +1,126 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+import { dailyPlan, defaultPlanOn, MINUTE, moduleDone, moduleStats, planBasis, readPlan, recordsOn, reduce, taskRecordedTimes, totals,
+  type Plan, type Task, type TimeRecord } from '../src/model.ts'
+import { groupRows, moveRow, restoreRow, withTasks } from '../src/plan-list.ts'
+
+const day = '2026-12-02', earlier = '2026-11-30'
+const now = Date.parse(day + 'T12:00Z')
+const fixture = () => JSON.parse(readFileSync(new URL('./fixtures/daily-plan-v8.json', import.meta.url), 'utf8'))
+const save = (state: Plan, rows: Task[], asDefault = false) =>
+  reduce(state, { type: 'save-plan', day, basis: planBasis(state, day), rows, asDefault }, now)
+const child = (id: string, done = false, estimate = 25) => ({ id, title: id, path: null, estimate, done })
+
+test('v8 fixture preserves both timelines across upgrade and two reloads, with exact session-file attribution', () => {
+  const legacy = fixture()
+  let state = readPlan(legacy)
+  for (let load = 0; load < 3; load++) {
+    for (const [date, expected] of [[day, ['Research','Writing','Email','Reading']], [earlier, ['Email','Writing']]] as const) {
+      const rows = dailyPlan(state, date)
+      assert.deepEqual(rows.map(row => row.id), expected)
+      const records = recordsOn(state, date)
+      assert.deepEqual(totals(records), { focus: (date === day ? 120 : 30) * MINUTE, pomodoros: date === day ? 5 : 1, other: 0, rest: 0 })
+      const writing = rows.find(row => row.id === 'Writing')!
+      const stats = moduleStats(records)
+      assert.equal(stats.get('Writing')?.time, (date === day ? 45 : 30) * MINUTE)
+      assert.equal(moduleDone(writing, stats), date === earlier)
+      assert.deepEqual(rows.filter(row => row !== writing).flatMap(row => row.children ?? []), [])
+      const tasks = writing.children!
+      assert.equal(tasks.length, 1)
+      const [task] = tasks
+      assert.equal(task.title, date === day ? 'Chapter 3 outline.md' : 'Draft the cover letter')
+      assert.equal(task.estimate, date === day ? 50 : 30)
+      const assigned = records.filter(record => record.planTask)
+      assert.deepEqual(assigned.map(record => [record.id, record.planTask]), date === day
+        ? [[day + '-09:30', { id: task.id, title: task.title }]] : [])
+      assert.equal(task.done, date === earlier)
+      const recorded = taskRecordedTimes(records).get('Writing')?.get(task.id) ?? 0
+      assert.equal(recorded / MINUTE, date === day ? 25 : 0)
+      if (!task.done) assert.equal(task.estimate - recorded / MINUTE, 25)
+    }
+    assert.deepEqual(state.records.map(({ planTask, ...record }) => record), legacy.records)
+    const reloaded = readPlan(JSON.parse(JSON.stringify(state)))
+    assert.deepEqual(reloaded, state)
+    state = reloaded
+  }
+  const next = save(state, dailyPlan(state, day), true)
+  assert.deepEqual(defaultPlanOn(next, day).map(row => [row.id, row.estimate, row.children]),
+    [['Research', 60, undefined], ['Writing', 50, undefined], ['Email', 30, undefined], ['Reading', 25, undefined]])
+})
+
+test('old primary and additional task files match individually, independently of web links or inferred paths', () => {
+  const old = fixture()
+  const path = 'Writing/Chapter 3 outline.md'
+  const record = old.records.at(-1)
+  record.additionalTasks = [{ title: 'Outline', note: path }]
+  assert.equal(readPlan(old).records.at(-1)?.planTask?.title, 'Chapter 3 outline.md')
+  delete record.additionalTasks
+  delete record.note
+  record.links = [{ url: 'https://example.com/' + path }, { path }]
+  assert.equal(readPlan(old).records.at(-1)?.planTask, undefined)
+})
+
+test('targets, completion transitions, boundary moves and restoring a group ordinal', () => {
+  let state = readPlan(fixture())
+  state = { ...state, records: [] }
+  const rows = dailyPlan(state, day)
+  const writing = withTasks(rows.find(row => row.id === 'Writing')!, [child('A'), child('B'), child('C', true)])
+  const research = { ...rows[0], estimate: 30 }, email = rows.find(row => row.id === 'Email')!
+  const done = (row: { done: boolean }) => row.done
+  const children = writing.children!
+  assert.deepEqual(moveRow(children, 'C', 'A', done), children)
+  assert.deepEqual(moveRow(children, 'B', 'C', done), children)
+  const mixed = [...children, child('D', true)]
+  assert.deepEqual(moveRow(mixed, 'D', 'A', done).map(c => c.id), ['A','B','D','C'])
+  assert.deepEqual(moveRow(mixed, 'A', 'D', done).map(c => c.id), ['B','A','C','D'])
+  assert.deepEqual(groupRows([...children, child('D')], done).map(c => c.id), ['A','B','D','C'])
+  state = save(state, [writing, research, email])
+  const finished = withTasks(writing, children.map(task => ({ ...task, done: true })))
+  state = save(state, [finished, research, email])
+  assert.deepEqual(state.days[day].map(row => row.id), ['Research','Email','Writing'])
+  const undo = restoreRow([child('C', true)], child('A'), 0, done)
+  state = save(state, [research, email, withTasks(writing, undo)])
+  assert.deepEqual(state.days[day].map(row => row.id), ['Research','Email','Writing'])
+  const zero = withTasks(email, [child('Reply', false, 0)])
+  assert.equal(zero.estimate, 0)
+  assert.equal(moduleDone(zero, new Map()), false)
+  assert.equal(moduleDone(withTasks(zero, [child('Reply', true, 0)]), new Map()), true)
+  assert.equal(moduleDone(withTasks(zero, []), new Map()), false)
+  assert.equal(withTasks(withTasks(email, [child('Reply', false, 20)]), []).estimate, 20)
+  const large = withTasks(writing, [child('A', false, 1440), child('B', false, 1440)])
+  const restored = readPlan(save(state, [large], true))
+  assert.equal(dailyPlan(restored, day)[0].estimate, 2880)
+  assert.equal(defaultPlanOn(restored, day)[0].estimate, 2880)
+})
+
+test('editing and clearing a task keeps record links, module time and the last removed assignment', () => {
+  let state = readPlan(fixture())
+  const edit = (record: TimeRecord, changes: Partial<TimeRecord>) => {
+    state = reduce(state, { type: 'edit-record', id: record.id, expected: record, record: { ...record, ...changes } }, now)
+    return state.records.find(item => item.id === record.id)!
+  }
+  const assigned = state.records.find(record => record.planTask)!
+  const originalTask = assigned.planTask!
+  let record = edit(assigned, { planTask: undefined })
+  assert.equal(record.planTask, undefined)
+  record = edit(record, { planTask: originalTask })
+  state = save(state, state.days[day].map(row => withTasks(row, [])))
+  record = edit(record, {})
+  assert.deepEqual(record.planTask, originalTask)
+  record = edit(record, { planTask: undefined })
+  assert.throws(() => edit(record, { planTask: originalTask }), /Choose a task/)
+  assert.deepEqual(record.links, assigned.links)
+  assert.equal(record.note, assigned.note)
+  assert.equal(moduleStats(recordsOn(state, day)).get('Writing')?.time, 45 * MINUTE)
+})
+
+test('a timer started on a planned task keeps its identity when settled after removal', () => {
+  let state = readPlan(fixture())
+  const module = state.days[day].find(row => row.id === 'Writing')!
+  const task = module.children![0]
+  state = reduce(state, { type: 'start-focus', id: 'session', taskId: module.id, planTaskId: task.id, minutes: 25 }, now)
+  state = save(state, state.days[day].map(row => row.id === module.id ? withTasks(row, []) : row))
+  state = reduce(state, { type: 'stop-focus', id: 'session', breakId: 'rest' }, now + 25 * MINUTE)
+  assert.deepEqual(state.records.at(-1)?.planTask, { id: task.id, title: task.title })
+})

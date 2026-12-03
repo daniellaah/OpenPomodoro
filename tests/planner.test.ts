@@ -766,7 +766,7 @@ test('explicitly saved defaults carry the plan forward while actuals stay on the
   state = reduce(state, { type: 'stop-focus', id: 'timer', breakId: 'rest' }, start + 25 * minute)
   assert.equal(suggestedModule(state, day)?.id, 'design')
   state = reduce(state, { type: 'end-break', id: 'rest' }, start + 26 * minute)
-  assert.equal(dailyPlan(state, day)[0].title, linked.title)
+  assert.equal(dailyPlan(state, day).find(row => row.id === linked.id)?.title, linked.title)
   const tomorrow = shiftDay(day, 1)
   assert.deepEqual(dailyPlan(state, tomorrow).map(row => [row.folder,row.title,row.estimate]), [['Coding','',25],['Design','',25]])
   assert.equal(moduleStats(recordsOn(state, tomorrow)).size, 0)
