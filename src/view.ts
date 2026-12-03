@@ -1657,7 +1657,15 @@ export class PlannerView extends ItemView implements HoverParent {
     }
     const icon = row.createSpan({ cls: 'op-record-icon', attr: { 'aria-hidden': 'true' } })
     drawIcon(icon, ...recordIcons(record))
-    this.recordSubject(row.createDiv({ cls: 'op-record-title' }), record.source)
+    const { source } = record
+    const longOther = source.kind === 'other' && source.type !== 'sleep'
+      && source.end - source.start >= this.plugin.longOtherMinutes * MINUTE
+    const subject = longOther ? row.createDiv({ cls: 'op-long-other-subject' }) : row
+    this.recordSubject(subject.createDiv({ cls: 'op-record-title' }), source)
+    if (longOther) {
+      row.addClass('op-long-other')
+      subject.createSpan({ cls: 'op-long-other-tag', text: t('Long block', '长空档') })
+    }
     if (!locked) {
       const button = iconButton(row, UI_ICONS.edit, t('Edit record · ', '编辑记录 · ') + wallClock(record.start, settings) + ' · ' + recordTitle(record), edit)
       button.dataset.opFocus = 'record-' + record.id

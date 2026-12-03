@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { emptyPlan, MINUTE, moduleStats, readPlan, recordsOn, shiftDay, totals } from '../../src/model.ts'
@@ -3750,4 +3750,151 @@ test('multi-activity gap labels rank whole intervals and round-trip through penc
   assert.equal(await page.$(add), null)
   assert.equal(await page.$eval(single, el => el.value), 'commute')
   assert.equal(await page.$eval(form + ' textarea', el => el.value), routine.title)
+})
+
+test('long Other time highlighting follows recorded durations and a vault-local display setting', async t => {
+  const { page: first, vault, restart } = await openTestVault(t)
+  let page = first
+  const state = emptyPlan()
+  state.settings.timeZone = 'UTC'
+  state.goalHoursByDay[day] = state.settings.goalHours = 2
+  const at = clock => Date.parse(day + 'T' + clock + 'Z')
+  const record = (id, kind, type, start, end, planned = null) => ({
+    id, kind, type, start: at(start), end: at(end), planDay: day, planned, taskId: null, title: '',
+  })
+  state.records = [
+    { ...record('sleep', 'other', 'sleep', '23:30', '07:00'), start: at('23:30') - 24 * 60 * MINUTE },
+    record('wash', 'other', 'wash-up', '07:00', '07:30'),
+    { ...record('focus', 'focus', null, '07:30', '08:20', 50), folder: 'Coding' },
+    record('timer-break', 'break', null, '08:20', '08:30', 10),
+    record('commute', 'other', 'commute', '08:30', '09:50'),
+    // This chip rounds up to 30 minutes and absorbs the millisecond before the next row.
+    record('errand', 'other', 'errand', '10:35', '11:04:59.999'),
+    record('long-timer-break', 'break', null, '11:05', '12:00', 55),
+    record('long-break', 'break', null, '12:00', '12:40'),
+    record('meal', 'other', 'meal', '12:40', '13:09'),
+  ]
+  const dataFile = join(vault, '.obsidian', 'plugins', 'open-pomodoro', 'data.json')
+  const original = JSON.stringify(state, null, 2)
+  await writeFile(dataFile, original)
+  const modified = async () => (await stat(dataFile, { bigint: true })).mtimeNs
+  const originalTime = await modified()
+  await openPlanner(page, vault, 'en', now)
+  const highlights = () => page.$$eval('.op-long-other', rows => rows.map(row => row.dataset.opFocus.replace('timeline-record-', '')))
+  const key = name => '[data-op-focus="' + name + '"]'
+  const form = '.op-record-form'
+  const openEdit = async id => { await page.click(key('record-' + id)); await waitForEditor(page) }
+  const cancel = async () => {
+    await page.click(form + ' ::-p-aria(Cancel)')
+    await page.waitForSelector(form, { hidden: true })
+  }
+  const figures = () => page.$$eval('.op-legend-focus, .op-legend-goal', els => els.map(el => el.innerText))
+  const originalFigures = await figures()
+  assert.match(originalFigures[0], /50m/)
+  assert.match(originalFigures[1], /1h 10m left/)
+  assert.deepEqual(await highlights(), ['wash', 'commute'])
+  assert.equal(await readFile(dataFile, 'utf8'), original)
+  assert.equal(await modified(), originalTime)
+
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate(theme => {
+      document.body.classList.remove('theme-light', 'theme-dark')
+      document.body.classList.add('theme-' + theme)
+    }, theme)
+    for (const width of [1024, 360]) {
+      await page.setViewport({ width, height: 900 })
+      const rows = await page.$$eval('.op-long-other', rows => rows.map(row => {
+        const tag = row.querySelector('.op-long-other-tag')
+        const chip = row.querySelector('.op-record-length')
+        const title = row.querySelector('.op-record-title')
+        const edit = row.querySelector('button')
+        const style = getComputedStyle(row)
+        const rect = el => el.getBoundingClientRect()
+        const pixels = document.createElement('canvas').getContext('2d')
+        const luminance = color => {
+          pixels.fillStyle = color
+          pixels.fillRect(0, 0, 1, 1)
+          const [r, g, b] = Array.from(pixels.getImageData(0, 0, 1, 1).data, x => {
+            const s = x / 255
+            return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+          })
+          return .2126 * r + .7152 * g + .0722 * b
+        }
+        const contrast = (a, b) => (Math.max(a, b) + .05) / (Math.min(a, b) + .05)
+        const fill = getComputedStyle(chip).backgroundColor
+        return {
+          tag: tag.innerText, bar: style.boxShadow.includes(fill) && style.boxShadow.includes('3px'),
+          tint: style.backgroundColor !== getComputedStyle(document.querySelector('.op-record-gap')).backgroundColor,
+          chipContrast: contrast(luminance(fill), luminance(getComputedStyle(chip).color)),
+          tagContrast: contrast(luminance(style.backgroundColor), luminance(getComputedStyle(tag).color)),
+          fits: rect(tag).right <= rect(edit).left && rect(edit).right <= rect(row).right &&
+            (rect(title).right <= rect(tag).left || rect(title).bottom <= rect(tag).top),
+        }
+      }))
+      for (const row of rows) {
+        assert.equal(row.tag, 'Long block')
+        assert.ok(row.bar && row.tint && row.fits, JSON.stringify(row))
+        assert.ok(row.chipContrast >= 4.5 && row.tagContrast >= 4.5, JSON.stringify(row))
+      }
+      if (width === 1024 && process.env.OPENPOMODORO_EVIDENCE_DIR) {
+        await (await page.$('.op-records')).screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'long-other-' + theme + '.png') })
+      }
+    }
+    await openEdit('commute')
+    await cancel()
+  }
+
+  const gap = key('timeline-gap-' + at('09:50'))
+  assert.equal(await page.$eval(gap + ' .op-record-length', el => el.innerText), '45m')
+  assert.equal(await page.$(gap + ' .op-long-other-tag'), null)
+  await page.click(gap + ' .op-gap-add')
+  await waitForEditor(page)
+  await cancel()
+  assert.equal(await readFile(dataFile, 'utf8'), original)
+
+  for (const [end, expected] of [['13:15', ['wash', 'commute', 'meal']], ['13:09', ['wash', 'commute']]]) {
+    await openEdit('meal')
+    await page.$eval(form + ' input[aria-label="End time"]', (input, value) => {
+      input.value = value
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    }, day + 'T' + end)
+    await page.click(form + ' .mod-cta')
+    await page.waitForSelector(form, { hidden: true })
+    assert.deepEqual(await highlights(), expected)
+    assert.deepEqual(await figures(), originalFigures)
+  }
+  const saved = await readFile(dataFile, 'utf8')
+  const savedTime = await modified()
+  const savedTotals = totals(recordsOn(readPlan(JSON.parse(saved)), day))
+  assert.equal(savedTotals.focus, 50 * MINUTE)
+  assert.equal(savedTotals.pomodoros, 1)
+  const threshold = async () => {
+    await page.evaluate(() => app.plugins.plugins['open-pomodoro'].openModuleSettings())
+    const settings = await moduleSettingsWindow(page)
+    return settings.waitForSelector('::-p-aria(Long Other time threshold)')
+  }
+  const select = await threshold()
+  assert.equal(await select.evaluate(el => el.value), '30')
+  await select.select('60')
+  assert.deepEqual(await highlights(), ['commute'])
+  await page.evaluate(() => app.setting.close())
+  await page.evaluate(() => app.workspace.detachLeavesOfType('open-pomodoro-plan'))
+  await page.waitForFunction(() => !app.workspace.getLeavesOfType('open-pomodoro-plan').length)
+  await page.evaluate(() => app.plugins.plugins['open-pomodoro'].open())
+  assert.deepEqual(await highlights(), ['commute'])
+  assert.equal(await readFile(dataFile, 'utf8'), saved)
+  page = await restart()
+  await page.waitForSelector('#startup-snapshot', { hidden: true })
+  await openPlanner(page, vault, 'en', now)
+  assert.deepEqual(await highlights(), ['commute'])
+  assert.deepEqual(await figures(), originalFigures)
+  assert.equal(await (await threshold()).evaluate(el => el.value), '60')
+  assert.equal(await readFile(dataFile, 'utf8'), saved)
+  assert.equal(await modified(), savedTime)
+
+  await page.evaluate(() => app.setting.close())
+  await quickLabelTimeline(page).click('meal', at('09:50'), at('10:35'), day)
+  assert.equal(await page.$(gap), null)
+  assert.deepEqual(await highlights(), ['commute'])
+  assert.deepEqual(await figures(), originalFigures)
 })

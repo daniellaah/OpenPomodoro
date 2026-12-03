@@ -9,6 +9,8 @@ import type OpenPomodoro from './main.ts'
 import { displayCategory, minutesText, runUiAction } from './ui.ts'
 import { BREAK_OPTIONS, FOCUS_OPTIONS, MINUTE, gapLabelDefaults, focusHoursOn, focusHoursEffectiveDay, validateFocusHours, focusTimeOnDate, estimatedFinish, isZone, localDateTime, wallClock, activePlanDay, shiftDay, dayLocked, type FocusHours, type Settings } from './model.ts'
 
+export const LONG_OTHER_MINUTES = [5, 10, 15, 20, 30, 45, 60, 90, 120]
+
 const numbered = (values: number[], unit: string) => Object.fromEntries(values.map(value => [String(value), value + ' ' + unit]))
 
 type SettingRow = { name: string; desc?: string; render: (setting: Setting) => void }
@@ -111,6 +113,12 @@ export class SettingsTab extends PluginSettingTab {
           setting => this.addFocusHoursSetting(setting)),
         numeric('goalHours', t('Daily focus goal', '每日专注目标'), t('Drawn on the timeline.', '目标显示在时间线上。'),
           { ...numbered(Array.from({ length: 12 }, (_, index) => index + 1), t('hours', '小时')), '0': t('None', '无') }),
+        row(t('Long Other time threshold', '其他时间高亮阈值'),
+          t('Highlight Other time records of at least this length on this device. Sleep is excluded.',
+            '在此设备上，高亮达到该时长的其他时间记录，睡眠除外。'), setting => {
+            setting.addDropdown(dropdown => dropdown.addOptions(numbered(LONG_OTHER_MINUTES, minutes))
+              .setValue(String(this.plugin.longOtherMinutes)).onChange(value => this.plugin.setLongOtherMinutes(Number(value))))
+          }),
         row(t('Default gap labels', '默认空档标签'),
           t('Fill unused timeline suggestions in this order. Choose an existing label to swap positions, or None to remove it.',
             '按此顺序补足时间线建议。选择已有标签可交换位置，选择「无」可移除。'), setting => this.addGapDefaults(setting)),
