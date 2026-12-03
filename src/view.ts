@@ -51,6 +51,24 @@ function recordCaption(parent: HTMLElement, kind: RecordKind, activity = '', not
   return caption
 }
 
+function fileLabel(path: string) {
+  return path.split('/').at(-1)?.replace(/\.md$/i, '') || path
+}
+
+function focusHeading(record: Pick<TimeRecord, 'title' | 'folder' | 'note' | 'additionalTasks'>, category: string,
+  links: Map<string, RecordLink>, isFolder: (path: string) => boolean) {
+  if (record.additionalTasks?.length) return category
+  const title = record.title.trim()
+  const note = record.note ? fileLabel(record.note) : ''
+  if (!record.folder && title && title !== category && title !== note && title !== displayFileTitle(note)) return title
+
+  const [only] = links.values()
+  if (links.size === 1 && 'path' in only && /\.md$/i.test(only.path) && !isFolder(only.path)) {
+    return displayFileTitle(fileLabel(only.path))
+  }
+  return category
+}
+
 type FocusDetail = (RecordLink | { title: string }) & { comments: string[] }
 
 function focusDetails(record: Pick<TimeRecord, 'title' | 'note' | 'comment' | 'additionalTasks' | 'links'>, category: string) {
@@ -820,7 +838,7 @@ export class PlannerView extends ItemView implements HoverParent {
 
   private noteLink(parent: HTMLElement, path: string, key: string, iconOnly = false, text?: string) {
     const folder = this.app.vault.getAbstractFileByPath(path) instanceof TFolder
-    const name = path.split('/').at(-1)?.replace(/\.md$/i, '') || path
+    const name = fileLabel(path)
     const label = t('Open ', '打开 ') + path
     let link: HTMLElement
     if (text !== undefined && !folder) {
@@ -1566,7 +1584,7 @@ export class PlannerView extends ItemView implements HoverParent {
     if ('url' in link) {
       row.createEl('a', { cls: 'op-file-link', text: link.url, attr: { href: link.url, target: '_blank', rel: 'noopener noreferrer' } })
     } else {
-      const name = link.path.split('/').at(-1)?.replace(/\.md$/i, '') || link.path
+      const name = fileLabel(link.path)
       if (this.app.vault.getAbstractFileByPath(link.path)) this.noteLink(row, link.path, key, false, name)
       else row.createSpan({ text: displayFileTitle(name) })
     }
@@ -1589,19 +1607,25 @@ export class PlannerView extends ItemView implements HoverParent {
     const category = folder ? displayCategory({ folder }) : record.activityName || legacyType || CATEGORIES.other.name
     const items = focusDetails(record, category)
     if (!items.length && !(folder && legacyType)) { recordCaption(parent, record.kind, category); return }
-    const { caption, summary, body } = this.recordDisclosure(parent, record.id, record.kind, category)
-    const labels = [caption.textContent ?? '']
-    const itemCount = recordLinkedItems(record).size
+    const links = recordLinkedItems(record)
+    const heading = focusHeading(record, category, links, path => !!this.app.vault.getFolderByPath(path))
+    const { caption, summary, body } = this.recordDisclosure(parent, record.id, record.kind, heading, heading === category ? '' : category)
+    // The chart describes the module and its original file, task and remark details.
+    const labels = [CATEGORIES.focus.name + ' · ' + category]
+    const itemCount = links.size
     if (itemCount) {
       const unit = t(itemCount + (itemCount === 1 ? ' linked item' : ' linked items'), itemCount + ' 个关联项目')
       const count = summary.createSpan({ cls: 'op-record-link-count', text: String(itemCount), attr: { title: unit } })
       caption.after(count)
-      summary.setAttribute('aria-label', labels[0] + ' · ' + unit)
+      summary.setAttribute('aria-label', caption.textContent + ' · ' + unit)
     }
     const files = items.filter(item => 'path' in item && !this.app.vault.getFolderByPath(item.path))
     const fileCount = files.length
     if (fileCount > 1) labels.push(t(fileCount + ' linked files', fileCount + ' 个关联文件'))
     if (folder && legacyType) body.createDiv({ text: legacyType })
+    if (record.note && heading !== category && heading !== displayFileTitle(fileLabel(record.note))) {
+      body.createDiv({ text: heading })
+    }
     if (items.length) {
       const list = body.createEl('ul')
       for (const [index, detail] of items.entries()) {

@@ -1,0 +1,218 @@
+import assert from 'node:assert/strict'
+import { readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { emptyPlan, MINUTE } from '../../src/model.ts'
+import { openPlanner, openTestVault } from './obsidian.mjs'
+
+const history = '2026-03-09', today = '2026-03-10'
+const now = Date.parse(today + 'T10:00Z')
+const url = 'https://example.com/guide'
+const longTitle = '整理访谈提纲'.repeat(10)
+const folder = '写作'
+const outline = { folder, title: '大纲', note: '写作/大纲.md' }
+const interview = { activityName: folder, title: '整理访谈提纲', note: '资料/访谈记录.md', links: [{ url }], comment: '先列问题清单' }
+const fixtures = {
+  A1: { folder, title: '整理访谈提纲', note: '写作/整理访谈提纲.md' },
+  A2: { folder, title: '起草第一节', note: '写作/起草第一节.md' },
+  B: interview,
+  C: { folder, title: '访谈记录', note: '写作/访谈记录.md', additionalTasks: [{ title: '起草第一节', note: null }] },
+  D: { ...outline, links: [{ path: '写作/素材' }] },
+  D2: { ...outline, links: [{ path: '写作/提纲.md' }, { url: 'https://example.com/ref' }] },
+  E: { ...outline, links: [{ url: 'https://example.com/ref' }] },
+  F: { folder, title: folder, links: [{ url }] },
+  G: { folder, title: folder }, H1: {}, H2: { activityName: '阅读', title: '阅读' },
+  L1: { title: '复盘上周计划' }, L2: { title: '周报', note: '工作/周报.md' },
+  M1: { folder, title: '草稿甲', note: '写作/草稿甲.md' },
+  M2: interview, M3: { folder, title: '旧稿', note: '写作/旧稿.md' },
+  M4: { activityName: folder, title: '整理访谈提纲', note: '资料/已删除.md' },
+  M5: { title: '草稿丙', note: '资料/草稿丙.md', taskId: 'draft' },
+  M6: { title: '草稿戊', note: '资料/草稿己.md' },
+  W: { activityName: folder, title: longTitle },
+  // A path can also be supplied exclusively via links, including a duplicated note or a folder.
+  linked: { links: [{ path: '写作/提纲.md' }, { path: '写作/提纲.md' }] },
+  legacyType: { type: 'legacy-focus' },
+  folderOnly: { links: [{ path: '写作/素材' }] },
+  formatted: { title: 'LeetCode_0001_Two_Sum', note: '资料/LeetCode_0001_Two_Sum.md' },
+}
+
+function focusRecord(id, date, index, fields) {
+  const start = Date.parse(date + 'T06:00Z') + index * 25 * MINUTE
+  return { id, kind: 'focus', type: null, title: '', taskId: null, planned: 25,
+    start, end: start + 25 * MINUTE, planDay: date, ...fields }
+}
+const key = name => '[data-op-focus="' + name + '"]'
+const row = id => key('timeline-record-' + id)
+const summary = id => key('record-summary-' + id)
+
+test('focus headings, chart labels and disclosures survive a tracked rename and reload', async t => {
+  const { page, vault } = await openTestVault(t)
+  await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }])
+  const data = join(vault, '.obsidian/plugins/open-pomodoro/data.json')
+  const state = emptyPlan()
+  Object.assign(state.settings, { timeZone: 'UTC', moduleFolders: [folder], notifications: false })
+  state.days[history] = [{ id: 'draft', day: history, folder: null, title: '', note: fixtures.M5.note, estimate: 25, completedAt: null }]
+  state.records = Object.entries(fixtures).map(([id, fields], index) => focusRecord(id, history, index, fields))
+  state.records.push(
+    { ...focusRecord('sleep', history, 0, { kind: 'other', type: 'sleep' }), start: Date.parse(history + 'T00:00Z'), end: Date.parse(history + 'T06:00Z') },
+    focusRecord('rest', history, 25, { kind: 'break' }),
+    focusRecord('meal', history, 26, { kind: 'other', type: 'meal' }),
+  )
+  const todayIds = ['A1', 'B', 'C', 'G', 'D', 'D2']
+  todayIds.forEach((id, index) => state.records.push(focusRecord('today-' + id, today, index, fixtures[id])))
+  await page.evaluate(async () => {
+    for (const folder of ['写作', '写作/素材', '工作', '资料']) await app.vault.createFolder(folder)
+    for (const path of ['写作/整理访谈提纲', '写作/起草第一节', '资料/访谈记录', '写作/访谈记录', '写作/大纲',
+      '写作/提纲', '工作/周报', '写作/草稿甲', '资料/草稿丙', '资料/草稿己', '资料/LeetCode_0001_Two_Sum']) {
+      await app.vault.create(path + '.md', '')
+    }
+  })
+  await writeFile(data, JSON.stringify(state))
+  await openPlanner(page, vault, 'zh', now)
+  const checkRow = async (id, primary, secondary, count) => {
+    const values = await page.$eval(row(id), el => ['.op-time-kind', '.op-activity-name', '.op-caption-note', '.op-record-link-count']
+      .map(selector => el.querySelector(selector)?.textContent ?? ''))
+    assert.deepEqual(values, ['专注', primary, secondary, String(count || '')], id)
+  }
+  const expected = {
+    A1: ['整理访谈提纲', folder, 1], A2: ['起草第一节', folder, 1], B: ['整理访谈提纲', folder, 2],
+    C: [folder, '', 1], D: [folder, '', 2], D2: [folder, '', 3], E: [folder, '', 2], F: [folder, '', 1],
+    G: [folder, '', 0], H1: ['其他', '', 0], H2: ['阅读', '', 0],
+    L1: ['复盘上周计划', '其他', 0], L2: ['周报', '其他', 1],
+    M1: ['草稿甲', folder, 1], M2: ['整理访谈提纲', folder, 2], M3: ['旧稿', folder, 1],
+    M4: ['整理访谈提纲', folder, 1], M5: ['草稿丙', '其他', 1], M6: ['草稿戊', '其他', 1],
+    W: [longTitle, folder, 0], legacyType: ['legacy-focus', '', 0], linked: ['提纲', '其他', 1], folderOnly: ['其他', '', 1], formatted: ['1 · Two Sum', '其他', 1],
+  }
+  const checkCharts = async prefix => {
+    for (const [id, text] of [['B', '访谈记录 · 先列问题清单'], ['C', '访谈记录 · 起草第一节'], ['D', '大纲'], ['D2', '2 个关联文件']]) {
+      const label = await page.$eval(key('strip-record-' + prefix + id), el => el.getAttribute('aria-label'))
+      assert.ok(label.includes(' · 专注 · 写作 · ' + text + ' · '), label)
+      assert.doesNotMatch(label, /个关联项目|素材|整理访谈提纲/)
+    }
+  }
+  for (const id of todayIds) await checkRow('today-' + id, ...expected[id])
+  await checkCharts('today-')
+  await page.click(key('previous-day'))
+  for (const [id, fields] of Object.entries(expected)) await checkRow(id, ...fields)
+  await checkCharts('')
+  for (const [id, caption] of [['rest', '休息'], ['meal', '其他 · 吃饭'], ['sleep', '其他 · 睡眠']]) {
+    assert.equal(await page.$eval(row(id) + ' .op-record-caption', el => el.textContent), caption)
+  }
+  assert.deepEqual(JSON.parse(await readFile(data, 'utf8')), state)
+
+  const toggle = async (id, open) => {
+    await page.focus(summary(id))
+    await page.keyboard.press(id === 'C' ? 'Space' : 'Enter')
+    assert.equal(await page.$eval(row(id) + ' details', el => el.open), open, id)
+  }
+  for (const [id, text] of [['M3', '旧稿'], ['M4', '已删除']]) {
+    await toggle(id, true)
+    assert.equal(await page.$eval(row(id) + ' li', el => el.innerText), text)
+    await page.keyboard.press('Tab')
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.opFocus), 'record-' + id)
+    await toggle(id, false)
+  }
+  await toggle('C', true)
+  assert.deepEqual(await page.$$eval(row('C') + ' li', els => els.map(el => el.innerText)), ['访谈记录', '起草第一节'])
+  await toggle('C', false)
+
+  // Size the actual planner pane, accounting for desktop chrome and the scrollbar.
+  await page.$eval('.op-view', view => {
+    view.style.width = '360px'
+    view.style.width = (720 - view.querySelector('.op-page').getBoundingClientRect().width) + 'px'
+  })
+  const geometry = await page.$eval(row('W'), el => {
+    const rect = selector => el.querySelector(selector).getBoundingClientRect()
+    const pane = el.closest('.op-page').getBoundingClientRect()
+    const boxes = ['summary', '.op-record-time', '.op-record-length', 'button'].map(rect)
+    return { width: pane.width, fits: boxes.every(b => b.width > 0 && b.height > 0 && b.left >= pane.left && b.right <= pane.right),
+      separate: boxes.every((a, i) => boxes.slice(i + 1).every(b => a.bottom <= b.top || b.bottom <= a.top || a.right <= b.left || b.right <= a.left)) }
+  })
+  assert.deepEqual(geometry, { width: 360, fits: true, separate: true })
+  const tabFromEdit = async (from, id) => {
+    await page.focus(key('record-' + from))
+    await page.keyboard.press('Tab')
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.opFocus), 'record-summary-' + id)
+  }
+  await tabFromEdit('M6', 'W')
+  const accessible = await page.mainFrame().accessibility.snapshot({ root: await page.$(summary('W')), interestingOnly: false })
+  assert.ok(accessible.name.includes(longTitle), accessible.name)
+  await page.keyboard.press('Enter')
+  assert.equal(await page.$eval(row('W') + ' li', el => el.innerText), longTitle)
+  await page.keyboard.press('Enter')
+  assert.equal(await page.$eval(row('W') + ' details', el => el.open), false)
+  if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
+    await (await page.$(row('W'))).screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'focus-heading-360.png') })
+    await page.$eval(row('A1'), el => el.scrollIntoView({ block: 'start' }))
+    const first = await (await page.$(row('A1'))).boundingBox()
+    const last = await (await page.$(row('B'))).boundingBox()
+    await page.screenshot({ clip: { ...first, height: last.y + last.height - first.y },
+      path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'focus-headings.png') })
+  }
+
+  const openNote = async (id, path) => {
+    await page.keyboard.press('Tab')
+    assert.equal(await page.evaluate(() => new URL(document.activeElement.href).searchParams.get('file')), path)
+    await page.keyboard.press('Enter')
+    await page.waitForFunction(path => app.workspace.getActiveFile()?.path === path, {}, path)
+    await page.evaluate(async () => {
+      const note = app.workspace.activeLeaf
+      await app.workspace.revealLeaf(app.workspace.getLeavesOfType('open-pomodoro-plan')[0])
+      note.detach()
+    })
+    await page.waitForSelector(summary(id), { visible: true })
+  }
+  await tabFromEdit('A2', 'B')
+  await page.keyboard.press('Enter')
+  const details = row('B') + ' .op-record-expanded'
+  const expanded = await page.$eval(details, el => el.innerText)
+  for (const text of [interview.title, '访谈记录', interview.comment, url]) assert.ok(expanded.includes(text), expanded)
+  await openNote('B', interview.note)
+  await toggle('B', false)
+  await toggle('B', true)
+  assert.equal(await page.$eval(details, el => el.innerText), expanded)
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Tab')
+  // Observe native keyboard activation without launching a browser outside the disposable test profile.
+  await page.$eval(details + ' a[target="_blank"]', el => el.addEventListener('click', event => {
+    event.preventDefault()
+    el.dataset.activated = String(event.isTrusted && event.detail === 0 && document.activeElement === el)
+  }, { once: true }))
+  await page.keyboard.press('Enter')
+  assert.deepEqual(await page.$eval(details + ' a[target="_blank"]', el => [el.href, el.dataset.activated]), [url, 'true'])
+
+  const rename = async (id, path) => {
+    await page.evaluate(async (oldPath, path) => app.fileManager.renameFile(app.vault.getAbstractFileByPath(oldPath), path), fixtures[id].note, path)
+    await page.waitForFunction((id, path) => app.plugins.plugins['open-pomodoro'].store.state.records.find(r => r.id === id)?.note === path, {}, id, path)
+  }
+  await rename('M1', '写作/草稿乙.md')
+  await rename('M2', '资料/访谈纪要.md')
+  await rename('M5', '资料/草稿丁.md')
+  const checkRenamed = async id => {
+    const [primary, category, count, name, path] = {
+      M1: ['草稿乙', folder, 1, '草稿乙', '写作/草稿乙.md'],
+      M1b: ['草稿乙', folder, 1, '草稿乙', '写作/草稿乙.md'],
+      M2: ['整理访谈提纲', folder, 2, '访谈纪要', '资料/访谈纪要.md'],
+      M5: ['草稿丁', '其他', 1, '草稿丁', '资料/草稿丁.md'],
+      M6: ['草稿戊', '其他', 1, '草稿己', '资料/草稿己.md'],
+    }[id]
+    await checkRow(id, primary, category, count)
+    await toggle(id, true)
+    assert.equal(await page.$eval(row(id) + ' li a', el => el.innerText), name)
+    await openNote(id, path)
+    await toggle(id, false)
+  }
+  for (const id of ['M1', 'M2', 'M5', 'M6']) await checkRenamed(id)
+
+  // Load one record first seen after its rename, separately from the one that observed the event.
+  await page.evaluate(() => app.plugins.disablePlugin('open-pomodoro'))
+  const saved = JSON.parse(await readFile(data, 'utf8'))
+  const tracked = saved.records.find(r => r.id === 'M1')
+  assert.deepEqual(tracked, { ...state.records.find(r => r.id === 'M1'), note: '写作/草稿乙.md' })
+  saved.records.push(focusRecord('M1b', history, Object.keys(fixtures).length, { ...fixtures.M1, note: tracked.note }))
+  await writeFile(data, JSON.stringify(saved))
+  await openPlanner(page, vault, 'zh', now)
+  await page.click(key('previous-day'))
+  for (const id of ['M1', 'M1b', 'M5']) await checkRenamed(id)
+  assert.deepEqual(JSON.parse(await readFile(data, 'utf8')), saved)
+})
