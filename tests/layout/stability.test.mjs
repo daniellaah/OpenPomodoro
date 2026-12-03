@@ -2870,7 +2870,7 @@ test('Edit focus attribution in the Daily Plan', async t => {
     await page.keyboard.press('Enter')
     await page.waitForSelector('.op-path-picker', { hidden: true })
   }
-  const unlink = () => activate(form + ' ::-p-aria(Unlink task file)')
+  const unlink = () => activate(form + ' .op-record-links button[aria-label^="Remove · Task file · "]')
   const open = async () => {
     await page.$eval('[data-op-focus="record-record-0"]', button => button.click())
     await waitForEditor(page)
@@ -2960,6 +2960,122 @@ test('Edit focus attribution in the Daily Plan', async t => {
     const saved = await page.evaluate(async () => (await app.plugins.plugins['open-pomodoro'].loadData()).records[0])
     assert.equal(saved.comment, comment)
     assert.deepEqual(saved.additionalTasks, record.additionalTasks)
+  }
+})
+
+test('Edit Record lists and removes each file binding independently', async t => {
+  const { page, vault } = await openTestVault(t)
+  const planDay = '2026-11-20'
+  const stamp = clock => Date.parse(planDay + 'T' + clock + ':00Z')
+  const noon = stamp('12:00')
+  const folder = 'Example'
+  const file = name => folder + '/' + name + '.md'
+  const main = file('Example Task'), other = file('Other Task'), review = file('Review Notes'), note = file('Note A')
+  const url = 'https://example.com/spec'
+  await openPlanner(page, vault, 'en', noon)
+  await page.evaluate(async (folder, paths) => {
+    await app.vault.createFolder(folder)
+    for (const path of paths) await app.vault.create(path, '')
+  }, folder, [main, other, review, note])
+  const state = emptyPlan()
+  state.settings = { ...state.settings, timeZone: 'UTC', moduleFolders: [folder], notifications: false }
+  state.tasks = [{ ...fixture('ready').tasks[0], day: planDay, id: folder, folder, title: '' }]
+  state.days[planDay] = state.tasks
+  const base = { id: 'example', kind: 'focus', type: 'pomodoro', taskId: folder, folder, planDay, planned: 25,
+    start: stamp('09:00'), end: stamp('09:25'), note: main, title: 'Example Task' }
+  const distinct = { ...base, links: [{ path: note }, { path: review }] }
+  const shared = { ...base, start: stamp('09:30'), end: stamp('09:55'), comment: 'Outline drafted',
+    links: [{ path: main }, { path: note }, { url }] }
+  const tasks = { ...base, start: stamp('10:00'), end: stamp('10:25'), comment: 'Main work', additionalTasks: [
+    { title: 'Review', note: review, comment: 'Checked figures' }, { title: 'Call', note: null, comment: 'Called vendor' },
+  ], links: [{ path: note }] }
+
+  const form = '.op-record-form'
+  const chip = form + ' .op-record-links .op-record-link-chip'
+  const open = async () => {
+    await page.$eval('[data-op-focus="record-example"]', button => button.click())
+    await waitForEditor(page)
+  }
+  const bindings = record => [
+    ...(record.note ? [['Task file', record.note]] : []),
+    ...(record.additionalTasks ?? []).flatMap((task, i) => task.note ? [['Task ' + (i + 2) + ' · ' + task.title, task.note]] : []),
+    ...record.links.map(link => ['Link', link.path ?? link.url]),
+  ]
+  const checkForm = async record => {
+    const expected = bindings(record)
+    assert.deepEqual(await page.$$eval(chip + ' button', els => els.map(el => el.ariaLabel)),
+      expected.map(([role, path]) => ['Remove', role, path].join(' · ')))
+    assert.deepEqual(await page.$$eval(chip + ' span[title]', els => els.map(el => el.innerText)),
+      expected.map(([role, path]) => role + ' · ' + (path === url ? url : path.split('/').at(-1).replace(/\.md$/, ''))))
+    assert.deepEqual(await page.$$eval(form + ' .op-task-comment-input', els => els.map(el => el.value)),
+      [record, ...(record.additionalTasks ?? [])].map(task => task.comment ?? ''))
+  }
+  const unlinkPrimary = { note: null, title: folder }
+  for (const [name, original, remove, changes, cancel] of [
+    ['clear distinct task file', distinct, [0], unlinkPrimary],
+    ['clear distinct link', distinct, [1], { links: [{ path: review }] }],
+    ['cancel clearing all', distinct, [0, 1, 2], {}, true],
+    ['clear shared task file', shared, [0], unlinkPrimary],
+    ['clear shared independent link', shared, [1], { links: shared.links.slice(1) }],
+    ['clear both shared bindings', shared, [0, 1], { ...unlinkPrimary, links: shared.links.slice(1) }],
+    ['choose after clearing', shared, [0], { note: other, title: 'Other Task' }],
+    ['cancel clearing shared bindings', shared, [0, 1], {}, true],
+    ['clear additional file', tasks, [1], { additionalTasks: [{ ...tasks.additionalTasks[0], note: null }, tasks.additionalTasks[1]] }],
+    ['cancel clearing additional file and link', tasks, [1, 2], {}, true],
+    ['save existing record unchanged', tasks, [], {}],
+    ['add independent file, folder and URL', distinct, [], { links: [...distinct.links, { path: main }, { path: folder }, { url }] }],
+  ]) {
+    await t.test(name, async () => {
+      await page.evaluate(async seed => {
+        await app.plugins.plugins['open-pomodoro'].saveData(seed)
+      }, { ...state, records: [original] })
+      await openPlanner(page, vault, 'en', noon)
+      await open()
+      await checkForm(original)
+      for (const index of remove) {
+        const [role, path] = bindings(original)[index]
+        await page.$eval(chip + ' button[aria-label="Remove · ' + role + ' · ' + path + '"]', button => button.click())
+      }
+      if (changes.note === other) {
+        await page.click(form + ' button[aria-label^="Choose task file"]')
+        await page.locator('.op-path-result[data-path="' + other + '"]').click()
+      }
+      if (name === 'add independent file, folder and URL') {
+        for (const target of [main, folder, url]) {
+          await page.locator(form + ' .op-add-record-link').click()
+          if (target === url) {
+            await page.locator('.op-path-picker input').fill(url)
+            await page.locator('.op-path-actions button').click()
+          } else {
+            await page.locator('.op-path-result[data-path="Example"]').click()
+            assert.equal(await page.$('.op-path-result[data-path="' + note + '"]'), null)
+            await page.locator(target === folder ? '.op-path-use' : '.op-path-result[data-path="' + main + '"]').click()
+          }
+          await page.waitForSelector('.op-path-picker', { hidden: true })
+        }
+      }
+      await page.$eval(form + (cancel ? ' ::-p-aria(Cancel)' : ' .mod-cta'), button => button.click())
+      await page.waitForSelector(form, { hidden: true })
+      await openPlanner(page, vault, 'en', noon)
+      const expected = { ...original, ...changes }
+      const saved = await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state)
+      assert.deepEqual(saved.records, [expected])
+      const rows = recordsOn(saved, planDay)
+      assert.equal(totals(rows).focus, 25 * MINUTE)
+      assert.deepEqual([...moduleStats(rows)], [[folder, { time: 25 * MINUTE, pomodoros: 1 }]])
+      assert.deepEqual(recentLinks(saved, planDay, folder, () => true).today.map(item => item.path), expected.note ? [expected.note] : [])
+      await page.click('.op-record summary')
+      const expanded = '.op-record details[open] .op-record-expanded'
+      assert.deepEqual(await page.$$eval(expanded + ' :is(a,button)', els => els.map(el =>
+        el.tagName === 'BUTTON' ? el.ariaLabel.replace(/^Open /, '') : new URL(el.href).searchParams.get('file') ?? el.href)),
+        [...new Set(bindings(expected).map(([, path]) => path))])
+      assert.deepEqual(await page.$$eval(expanded + ' .op-record-comment', els => els.map(el => el.innerText)),
+        [expected, ...(expected.additionalTasks ?? [])].flatMap(task => task.comment ? [task.comment] : []))
+      await open()
+      await checkForm(expected)
+      await page.$eval(form + ' ::-p-aria(Cancel)', button => button.click())
+      await page.waitForSelector(form, { hidden: true })
+    })
   }
 })
 
