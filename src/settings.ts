@@ -3,11 +3,11 @@ import { RECORD_TYPES } from './catalog.ts'
 import { folderSearch } from './settings-folder-search.ts'
 import { defaultPlanSetting } from './default-plan-settings.ts'
 import { describeSettingRow } from './modals.ts'
-import { errorText, t } from './locale.ts'
+import { t } from './locale.ts'
 import { type App, Notice, PluginSettingTab, requireApiVersion, Setting } from 'obsidian'
 import type OpenPomodoro from './main.ts'
-import { displayCategory, minutesText, runUiAction } from './ui.ts'
-import { BREAK_OPTIONS, FOCUS_OPTIONS, MINUTE, gapLabelDefaults, focusHoursOn, focusHoursEffectiveDay, validateFocusHours, focusTimeOnDate, estimatedFinish, isZone, localDateTime, wallClock, activePlanDay, shiftDay, dayLocked, type FocusHours, type Settings } from './model.ts'
+import { displayCategory, runUiAction } from './ui.ts'
+import { BREAK_OPTIONS, FOCUS_OPTIONS, gapLabelDefaults, focusHoursOn, focusHoursEffectiveDay, validateFocusHours, isZone, activePlanDay, type FocusHours, type Settings } from './model.ts'
 
 const numbered = (values: number[], unit: string) => Object.fromEntries(values.map(value => [String(value), value + ' ' + unit]))
 
@@ -278,7 +278,6 @@ export class SettingsTab extends PluginSettingTab {
     const actions = setting.controlEl.createDiv({ cls: 'op-focus-hours-actions' })
     const save = actions.createEl('button', { type: 'button', text: t('Save', '保存') })
     const clear = actions.createEl('button', { type: 'button', text: t('Clear', '清除') })
-    const status = setting.descEl.createDiv({ attr: { role: 'status' } })
     let shownDay = '', storedStart = '', storedEnd = ''
     const refresh = () => {
       const state = this.plugin.store!.state
@@ -294,33 +293,13 @@ export class SettingsTab extends PluginSettingTab {
       const future = from !== day
       clear.disabled = !future && !hours
       save.disabled = !start.value || !end.value || (!future && start.value === storedStart && end.value === storedEnd)
-      const messages: string[] = []
-      if (future) {
-        if (dayLocked(state, day, now)) messages.push(t('Today has ended.', '今天已结束。'))
-        else if (state.stops[day] !== undefined) messages.push(t('This planner day keeps its saved deadline.', '当前计划日保留原截止时间。'))
-        messages.push(from === shiftDay(day, 1) ? t('Changes apply from the next day.', '更改从次日起生效。')
-          : t(`Changes apply from ${from}.`, `更改从 ${from} 起生效。`))
-      }
-      if (start.value || end.value) {
+      if (!save.disabled) {
         try {
           validateFocusHours({ start: start.value, end: end.value })
-          if (!future) {
-            const opens = focusTimeOnDate(day, start.value, state.settings)
-            const cutoff = focusTimeOnDate(day, end.value, state.settings)
-            const finish = estimatedFinish(state, day, this.plugin.configuredPlan(state, day), state.timer ? now : Math.max(now, opens))
-            const date = localDateTime(finish, state.settings).slice(0, 10)
-            messages.push(t('Estimated finish with breaks ', '预计完成（含休息）') + (date === day ? '' : date + ' ') + wallClock(finish, state.settings))
-            const delta = Math.round((cutoff - finish) / MINUTE)
-            messages.push(delta === 0 ? t('On time', '预计准时完成')
-              : (delta > 0 ? t('Time to spare · ', '预计提前 ') : t('Over deadline · ', '预计超时 ')) + minutesText(Math.abs(delta) * MINUTE))
-            if (!save.disabled && state.timer && cutoff <= now) messages.push(t('Saving ends the current timer.', '保存后将结算当前计时。'))
-          }
-        } catch (error) {
+        } catch {
           save.disabled = true
-          messages.push(errorText((error as Error).message))
         }
       }
-      status.setText(messages.join(' · '))
     }
     const commit = async (hours: FocusHours | null) => {
       if (await this.plugin.act({ type: 'set-focus-hours', day: shownDay, hours })) shownDay = ''
