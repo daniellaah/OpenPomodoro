@@ -235,7 +235,11 @@ export default class OpenPomodoro extends Plugin {
       const previous = dailyPlan(state, action.day)
       for (const row of action.rows) {
         const prior = previous.find(task => task.folder === row.folder && task.id === row.id)
-        if (row.folder) verify(row.folder, prior?.note === row.note ? null : row.note)
+        if (row.folder && row.folder === action.addFolder && !this.app.vault.getFolderByPath(row.folder))
+          throw new Error(t('Choose an existing folder.', '请选择存在的目录。'))
+        if (row.folder && row.folder !== action.addFolder && (!prior || prior.note !== row.note || this.moduleFolders().includes(row.folder)))
+          verify(row.folder, prior?.note === row.note ? null : row.note)
+
       }
     }
     if (action.type === 'start-focus') {
@@ -255,7 +259,7 @@ export default class OpenPomodoro extends Plugin {
     const folder = this.moduleFor(file)
     if (!state || !folder) return
     const day = activePlanDay(state, Date.now())
-    const rows = this.configuredPlan(state, day)
+    const rows = dailyPlan(state, day)
     if (rows.some(row => row.folder === folder)) return
     const row = { id: crypto.randomUUID(), folder, note: null, title: '', day, estimate: 25, completedAt: null }
     if (await this.act({ type: 'save-plan', day, basis: planBasis(state, day),

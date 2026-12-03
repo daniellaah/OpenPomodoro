@@ -1,4 +1,4 @@
-/** Preview a reorder on the real table rows. Only the drop writes the plan. */
+/** Preview the drop within the handle's completion group. Only the drop writes the plan. */
 export function bindRowSort(body: HTMLElement, scroll: HTMLElement, move: (source: string, target: string) => Promise<void>) {
   const win = body.ownerDocument.defaultView!
   let cancel: (() => void) | undefined
@@ -14,8 +14,10 @@ export function bindRowSort(body: HTMLElement, scroll: HTMLElement, move: (sourc
     if (event.button !== 0 || !event.isPrimary || saving || cancel) return
     const target = event.target as Element
     const row = target.closest<HTMLElement>('[data-sort-id]')
-    if (!row || (target.closest('button,a,input,select,textarea') && !target.closest('.op-grip'))) return
-    const rows = Array.from(body.querySelectorAll<HTMLElement>('[data-sort-id]'))
+    if (!row || row.parentElement !== body || !target.closest('.op-grip')) return
+    const rows = Array.from(body.querySelectorAll<HTMLElement>(':scope > [data-sort-id]'))
+      .filter(item => item.dataset.done === row.dataset.done)
+    if (rows.length < 2) return
     const rects = rows.map(item => item.getBoundingClientRect())
     const from = rows.indexOf(row)
     const origin = rects[from]

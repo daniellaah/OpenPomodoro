@@ -29,7 +29,7 @@ Requires **Obsidian Desktop 1.9.10 or later**.
 ## Start your first Pomodoro
 
 1. **Pick a folder.** In **Settings → OpenPomodoro → Task modules**, select a vault folder such as **Writing**. For a standalone task, skip ahead and use **Other** in the plan.
-2. **Set a target.** Open **Daily Plan** from the timer ribbon icon or run **OpenPomodoro: Open daily plan** from the command palette. Choose **Edit plan → +**, select your folder or name an **Other** task, set its target minutes, and choose **Save plan**.
+2. **Set a target.** Open **Daily Plan** from the timer ribbon icon or run **OpenPomodoro: Open daily plan** from the command palette. Choose **+ Add module**, select your folder or name an **Other** module, then click its target to change the minutes.
 3. **Start focusing.** Select the task and choose **Start**. The status bar shows the countdown while you work in other notes. When the timer rings, choose **Record & rest**. Your plan updates and the session appears on the timeline.
 
 > [!NOTE]
@@ -47,11 +47,15 @@ Requires **Obsidian Desktop 1.9.10 or later**.
 <details>
 <summary><strong>Tasks, targets, and default plans</strong></summary>
 
-A new vault starts with an empty plan. Add folders under **Settings → OpenPomodoro → Task modules**. In the plan editor, add each folder you want to work on or add **Other** for a named task. You can add several **Other** tasks, each with its own target. Reorder rows using their drag handles or the arrow keys. Choose **Save plan** to apply today's changes or **Cancel** to discard them.
+A new vault starts with an empty plan. Add folders under **Settings → OpenPomodoro → Task modules**. Use **+ Add module** for a configured folder or a named **Other** module. **Browse all vault folders** also adds a newly chosen folder to your module list. Expand a module and choose **+ Add task** to enter text or pick a file or subfolder inside its folder. Each task starts with the default session length. Click a target and press Enter or leave the field to apply it. Escape cancels. A module with tasks shows their combined target. Removing its last task retains that total.
 
-Choose **Save as default plan** to reuse the rows, order, and targets on future days. You can also edit the template under **Settings → OpenPomodoro → Default plan**. Folder modules start each day with empty task details. **Other** rows keep their names. Save an empty default to clear the template.
+![An expanded Writing module with task targets in a narrow Daily Plan pane.](docs/images/daily-plan-tasks.png)
 
-The timer and record editors offer the plan's tasks in order. Selecting a row overrides the suggested next task. After 90 minutes on one module, another unfinished module takes priority when available. A zero-minute target allows manual selection. Each focus record counts as one Pomodoro, including manual entries. A check mark appears when recorded focus reaches the target.
+Check a task when its work is complete. Completed tasks move below open tasks. A module moves down when all its tasks are checked, or when a positive target is reached on a module without tasks. Drag a handle or focus it and use the arrow keys to reorder within either group. Each row menu offers removal. **Undo removal** restores the latest removal until another plan change.
+
+Choose **Save as default plan** from the plan header menu to reuse the modules, order and targets on future days. New days start without tasks. You can also edit the template under **Settings → OpenPomodoro → Default plan**. Save an empty default to clear the template.
+
+Selecting a module overrides the suggested next module. After 90 minutes on one module, another unfinished module takes priority when available. A zero-minute target allows manual selection. Each focus record counts as one Pomodoro, including manual entries.
 
 </details>
 
@@ -71,7 +75,7 @@ Set **Daily focus hours** under **Settings → OpenPomodoro → Day**. Choose a 
 
 To log an activity that just ended, open **Add record** at the bottom of the timeline and select **NOW** beside the end time. The duration updates immediately. Select **Save** to add the record.
 
-Use the date control to browse earlier days. Drag a record endpoint or edit its time fields. For **Focus**, choose a task from the plan for the record's start date. Expand a focus row to see tasks and remarks. You can attach links and record several tasks in one session. The session counts once. **Break** accepts a remark. **Other** covers activities such as sleep and wash-up.
+Use the date control to browse earlier days. Drag a record endpoint or edit its time fields. For **Focus**, choose a module and optionally one of its tasks for the record's plan day. **No task** keeps the time on the module. Removed assignments retain their last title. Expand a focus row to see tasks and remarks. You can attach links and record several tasks in one session. The session counts once. **Break** accepts a remark. **Other** covers activities such as sleep and wash-up.
 
 Timers store exact timestamps. The timeline displays ranges and durations at minute boundaries, with seconds shown for intervals shorter than one minute. Reports sum elapsed time before formatting and assign overlapping time to the earlier interval. When a manual edit crosses a neighboring endpoint by less than a minute, it snaps to that endpoint. Larger or contained conflicts need a manual correction. Ending a timer before a full minute clears it. Older timer sessions under a minute remain in storage and are excluded from the timeline, totals, and overlap checks.
 
@@ -90,6 +94,7 @@ Each record belongs to one plan day (`planDay`). Sleep belongs to its wake date 
 Back up `plugins/open-pomodoro/data.json` inside your vault's configuration directory before updating or uninstalling. It contains dated plans, default plans, settings, Later notes, and completed records. The active timer uses separate, vault-scoped storage on the current device.
 
 - **Upgrades.** Existing plans, records, and active timers migrate on load. Plan folders populate the module list. Dated tasks stay with their day. Unscheduled open tasks and additional open tasks in the same dated module move to Later. Older records use saved deadlines to determine their plan day. Existing dated deadlines keep their original cutoff, including overnight deadlines. A new focus window starts empty. If the active plan has a saved deadline, the first window you set applies from the next planner day.
+- **Two-level plans.** A saved folder row with a path or task text becomes a module with one task at the old target and completion state. Only records with that path as their primary or additional session file count toward the migrated task. Plain folders and named **Other** rows keep their targets without tasks. Existing links, module totals, counts and timeline intervals are preserved.
 - **Renames and removals.** Renaming a planned task updates its focus records and running timer for that day. Removing it preserves the last title, recorded time, and linked file. Renaming a vault file updates linked paths. Deleting the file keeps the recorded title visible.
 
 ## Install a development build

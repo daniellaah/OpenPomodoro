@@ -1,0 +1,229 @@
+{
+  "version": 8,
+  "focusHoursChanges": [],
+  "days": {
+    "2026-11-30": [
+      {
+        "id": "Writing",
+        "folder": "Writing",
+        "title": "Draft the cover letter",
+        "day": "2026-11-30",
+        "estimate": 30,
+        "note": null,
+        "completedAt": null
+      },
+      {
+        "id": "Email",
+        "folder": null,
+        "title": "Email",
+        "day": "2026-11-30",
+        "estimate": 20,
+        "note": null,
+        "completedAt": null
+      }
+    ],
+    "2026-12-02": [
+      {
+        "id": "Reading",
+        "folder": "Reading",
+        "title": "",
+        "day": "2026-12-02",
+        "estimate": 25,
+        "note": null,
+        "completedAt": null
+      },
+      {
+        "id": "Research",
+        "folder": "Research",
+        "title": "",
+        "day": "2026-12-02",
+        "estimate": 60,
+        "note": null,
+        "completedAt": null
+      },
+      {
+        "id": "Writing",
+        "folder": "Writing",
+        "title": "",
+        "day": "2026-12-02",
+        "estimate": 50,
+        "note": "Writing/Chapter 3 outline.md",
+        "completedAt": null
+      },
+      {
+        "id": "Email",
+        "folder": null,
+        "title": "Email",
+        "day": "2026-12-02",
+        "estimate": 30,
+        "note": null,
+        "completedAt": null
+      }
+    ]
+  },
+  "goalHoursByDay": {},
+  "stops": {},
+  "defaults": {
+    "2026-11-30": [
+      {
+        "id": "Writing",
+        "folder": "Writing",
+        "title": "",
+        "day": "2026-11-30",
+        "estimate": 30,
+        "note": null,
+        "completedAt": null
+      },
+      {
+        "id": "Email",
+        "folder": null,
+        "title": "Email",
+        "day": "2026-11-30",
+        "estimate": 20,
+        "note": null,
+        "completedAt": null
+      }
+    ]
+  },
+  "later": [],
+  "tasks": [
+    {
+      "id": "Reading",
+      "folder": "Reading",
+      "title": "",
+      "day": "2026-12-02",
+      "estimate": 25,
+      "note": null,
+      "completedAt": null
+    },
+    {
+      "id": "Research",
+      "folder": "Research",
+      "title": "",
+      "day": "2026-12-02",
+      "estimate": 60,
+      "note": null,
+      "completedAt": null
+    },
+    {
+      "id": "Writing",
+      "folder": "Writing",
+      "title": "",
+      "day": "2026-12-02",
+      "estimate": 50,
+      "note": "Writing/Chapter 3 outline.md",
+      "completedAt": null
+    },
+    {
+      "id": "Email",
+      "folder": null,
+      "title": "Email",
+      "day": "2026-12-02",
+      "estimate": 30,
+      "note": null,
+      "completedAt": null
+    }
+  ],
+  "records": [
+    {
+      "id": "2026-11-30-09:00",
+      "planDay": "2026-11-30",
+      "kind": "focus",
+      "type": null,
+      "taskId": "Writing",
+      "title": "Writing",
+      "folder": "Writing",
+      "note": null,
+      "start": 1796029200000,
+      "end": 1796031000000,
+      "planned": 25
+    },
+    {
+      "id": "2026-12-02-09:00",
+      "planDay": "2026-12-02",
+      "kind": "focus",
+      "type": null,
+      "taskId": "Reading",
+      "title": "Paper A",
+      "folder": "Reading",
+      "note": "Reading/Paper A.md",
+      "start": 1796202000000,
+      "end": 1796203500000,
+      "planned": 25
+    },
+    {
+      "id": "2026-12-02-09:30",
+      "planDay": "2026-12-02",
+      "kind": "focus",
+      "type": null,
+      "taskId": "Writing",
+      "title": "Chapter 3 outline",
+      "folder": "Writing",
+      "note": "Writing/Chapter 3 outline.md",
+      "start": 1796203800000,
+      "end": 1796205300000,
+      "planned": 25,
+      "links": [
+        {
+          "url": "https://example.com/style-guide"
+        }
+      ]
+    },
+    {
+      "id": "2026-12-02-10:00",
+      "planDay": "2026-12-02",
+      "kind": "focus",
+      "type": null,
+      "taskId": "Email",
+      "title": "Email",
+      "folder": null,
+      "note": null,
+      "start": 1796205600000,
+      "end": 1796207100000,
+      "planned": 25
+    },
+    {
+      "id": "2026-12-02-10:30",
+      "planDay": "2026-12-02",
+      "kind": "focus",
+      "type": null,
+      "taskId": "Research",
+      "title": "notes",
+      "folder": "Research",
+      "note": "Research/Sources/notes.md",
+      "start": 1796207400000,
+      "end": 1796208900000,
+      "planned": 25
+    },
+    {
+      "id": "2026-12-02-11:00",
+      "planDay": "2026-12-02",
+      "kind": "focus",
+      "type": null,
+      "taskId": "Writing",
+      "title": "Chapter 4 notes",
+      "folder": "Writing",
+      "note": "Writing/Chapter 4 notes.md",
+      "start": 1796209200000,
+      "end": 1796210400000,
+      "planned": 25
+    }
+  ],
+  "timer": null,
+  "settings": {
+    "moduleFolders": [
+      "Writing",
+      "Research",
+      "Reading"
+    ],
+    "focusMinutes": 25,
+    "shortBreak": 5,
+    "longBreak": 15,
+    "longBreakEvery": 3,
+    "dayStartHour": 4,
+    "goalHours": 6,
+    "timeZone": "UTC",
+    "bestAlignment": "clock",
+    "notifications": true
+  }
+}
