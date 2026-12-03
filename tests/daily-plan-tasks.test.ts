@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { dailyPlan, defaultPlanOn, MINUTE, moduleDone, moduleStats, planBasis, readPlan, recordsOn, reduce, taskRecordedTimes, totals,
+import { dailyPlan, dayDeadline, defaultPlanOn, focusOpensAt, focusWindowLeft, plannedTime, MINUTE, moduleDone, moduleStats, planBasis, readPlan, recordsOn, reduce, taskRecordedTimes, totals,
   type Plan, type Task, type TimeRecord } from '../src/model.ts'
 import { groupRows, moveRow, restoreRow, withTasks } from '../src/plan-list.ts'
 
@@ -176,4 +176,67 @@ test('a timer started on a planned task keeps its identity when settled after re
   state = save(state, state.days[day].map(row => row.id === module.id ? withTasks(row, []) : row))
   state = reduce(state, { type: 'stop-focus', id: 'session', breakId: 'rest' }, now + 25 * MINUTE)
   assert.deepEqual(state.records.at(-1)?.planTask, { id: task.id, title: task.title })
+})
+
+test('unassigned and excess focus never pay down another child; live focus becomes recorded exactly once', () => {
+  let state = readPlan(fixture())
+  const [module] = dailyPlan(state, day)
+  state = { ...state, records: [], timer: null }
+  state = save(state, [withTasks(module, [child('A', false, 10), child('B', false, 30), child('C', true, 20)])])
+  const amount = (time: number) => {
+    const records = recordsOn(state, day)
+    const timer = state.timer?.kind === 'focus' && state.timer.planDay === day ? state.timer : null
+    return plannedTime(dailyPlan(state, day), moduleStats(records), taskRecordedTimes(records), timer)(time) / MINUTE
+  }
+  const start = (id: string, time: number, planTaskId?: string) => {
+    state = reduce(state, { type: 'start-focus', id, taskId: module.id, planTaskId, minutes: 25 }, time)
+  }
+  const stop = (id: string, time: number) => {
+    state = reduce(state, { type: 'stop-focus', id, breakId: 'break-' + id }, time)
+  }
+  start('unassigned', now)
+  assert.equal(amount(now + 15 * MINUTE), 40)
+  stop('unassigned', now + 15 * MINUTE)
+  assert.equal(amount(now + 15 * MINUTE), 40)
+  start('assigned', now + 20 * MINUTE, 'A')
+  assert.equal(amount(now + 25 * MINUTE), 35)
+  assert.equal(amount(now + 35 * MINUTE), 30)
+  stop('assigned', now + 35 * MINUTE)
+  assert.equal(amount(now + 35 * MINUTE), 30)
+  start('discarded', now + 40 * MINUTE, 'B')
+  assert.equal(amount(now + 41 * MINUTE), 29)
+  state = reduce(state, { type: 'discard-focus', id: 'discarded' }, now + 41 * MINUTE)
+  assert.equal(amount(now + 41 * MINUTE), 30)
+})
+
+test('remaining clock minutes include the whole unopened window and exclude legacy deadlines', () => {
+  const state = readPlan(fixture())
+  state.focusHoursChanges = [{ from: earlier, hours: { start: '08:00', end: '22:00' }, timeZone: 'UTC' }]
+  const open = focusOpensAt(state, day)!, close = dayDeadline(state, day)!
+  const left = (now: number) => focusWindowLeft(focusOpensAt(state, day), dayDeadline(state, day), now)
+  assert.equal(left(open - 60 * MINUTE), 14 * 60 * MINUTE)
+  assert.equal(left(open), 14 * 60 * MINUTE)
+  assert.equal(left(open + 1), (14 * 60 - 1) * MINUTE)
+  assert.equal(left(close - 1), 0)
+  assert.equal(left(close), null)
+  state.stops[day] = close
+  assert.equal(left(open), null)
+  delete state.stops[day]
+  state.focusHoursChanges = []
+  assert.equal(left(open), null)
+})
+
+test('stale Later moves cannot remove an edited note or change the plan after cutoff', () => {
+  const state = readPlan(fixture())
+  const note = { id: 'later-printer', text: 'Call the printer', state: 'open' as const }
+  state.later = [note]
+  const rows = dailyPlan(state, day)
+  const moved = withTasks(rows[0], [child(note.text)])
+  const action = { type: 'save-plan' as const, day, basis: planBasis(state, day), rows: [moved, ...rows.slice(1)],
+    laterTransfer: { note, moduleId: moved.id } }
+  assert.throws(() => reduce({ ...state, later: [{ ...note, text: 'Edited' }] }, action, now), /note has changed/)
+  const cutoff = now + MINUTE
+  assert.throws(() => reduce({ ...state, stops: { [day]: cutoff } }, action, cutoff), /locked/)
+  assert.deepEqual(state.later, [note])
+  assert.deepEqual(dailyPlan(state, day), rows)
 })

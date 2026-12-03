@@ -5,14 +5,26 @@ import { openPlanPicker } from './modals.ts'
 import { TaskPathPicker } from './task-path-picker.ts'
 import { bindRowSort } from './row-sort.ts'
 import { t } from './locale.ts'
-import { taskRecordedTimes, activePlanDay, dailyPlan, defaultPlanOn, dayLocked, MINUTE, moduleDone, moduleStats, planBasis, planModuleKey, planProgress, recordsOn, TITLE_LIMIT, type Plan, type Task } from './model.ts'
+import {
+  activePlanDay, dailyPlan, dayDeadline, dayLocked, defaultPlanOn, focusOpensAt, focusWindowLeft, MINUTE, moduleDone,
+  moduleStats, planBasis, plannedTime, planModuleKey, planProgress, recordsOn, taskRecordedTimes, timerDay, TITLE_LIMIT,
+  type DailyRecord, type LaterNote, type LaterTransfer, type Plan, type Task,
+} from './model.ts'
 import { groupRows, moveRow, restoreRow, withTasks, type PlanTask } from './plan-list.ts'
 import { iconButton, minutesText, planTaskLabel, textButton, runUiAction } from './ui.ts'
 
 type Rows = (rows: Task[]) => Task[]
-type Removal = { restore: Rows; module?: Task }
+type Removal = { restore: Rows; module?: Task; laterTransfer?: LaterTransfer & { taskId: string } }
 type Receipt = Removal & { day: string; focusHours: Plan['focusHoursChanges']; days: Plan['days']; defaults: Plan['defaults'] }
 type TargetEdit = { day: string; id: string; value: string; basis: string; saving: boolean }
+
+function canUndo(undo: Receipt, state: Plan, day: string, records: DailyRecord[]) {
+  if (undo.day !== day || undo.focusHours !== state.focusHoursChanges || undo.defaults !== state.defaults) return false
+  const move = undo.laterTransfer
+  if (!move) return undo.days === state.days || sameModules(undo.days[day], state.days[day])
+  // Undo restores this day's rows. Keep the new task once it owns a focus record.
+  return undo.days[day] === state.days[day] && !records.some(record => record.planTask?.id === move.taskId)
+}
 
 // Timer recording can rotate the same modules while a removal is still undoable.
 function sameModules(before: Task[] = [], after: Task[] = []) {
@@ -35,13 +47,17 @@ export class DailyPlanList {
   private cancelSort: (() => void)[] = []
   private moves = new Map<string, (step: number) => void>()
   private pending = false
+  private cancelLaterDrag?: () => void
+  private paintBudget?: (now: number) => void
 
-  constructor(private plugin: OpenPomodoro, private root: HTMLElement, private redraw: () => void) {}
+  constructor(private plugin: OpenPomodoro, private root: HTMLElement, private redraw: () => void, private movedLater: () => void) {}
 
   reset() {
     for (const cancel of this.cancelSort) cancel()
     this.cancelSort = []
     this.moves.clear()
+    this.paintBudget = undefined
+    this.cancelLaterDrag?.()
   }
 
   close() { this.reset(); this.picker?.close() }
@@ -58,7 +74,7 @@ export class DailyPlanList {
   }
 
   private async save(state: Plan, day: string, rows: Task[], options: {
-    removal?: Removal; restoredModule?: Task; asDefault?: boolean; addFolder?: string
+    removal?: Removal; restoredModule?: Task; asDefault?: boolean; addFolder?: string; laterTransfer?: LaterTransfer
   } = {}) {
     if (this.pending) return false
     this.pending = true
@@ -72,13 +88,106 @@ export class DailyPlanList {
       const ok = await this.plugin.act(options.asDefault
         ? { type: 'save-default-plan', day, rows, basis: JSON.stringify(defaultPlanOn(state, day)), fromPlan: basis }
         : { type: 'save-plan', day, rows: [...rows, ...hidden], basis, historical: true,
-          addFolder: options.addFolder, restoredModule: options.restoredModule })
+          addFolder: options.addFolder, restoredModule: options.restoredModule, laterTransfer: options.laterTransfer })
       if (ok) {
         const { days, defaults } = this.plugin.store!.state
         this.undo = options.removal && { ...options.removal, day, days, defaults, focusHours: this.plugin.store!.state.focusHoursChanges }
       }
       return ok
     } finally { this.pending = false; this.redraw() }
+  }
+
+  paintClock(now: number) { this.paintBudget?.(now) }
+
+  laterItem(element: HTMLElement, state: Plan, day: string, rows: Task[], note: LaterNote) {
+    const editable = () => day === activePlanDay(state, Date.now()) && !dayLocked(state, day, Date.now())
+    const menuButton = iconButton(element, 'ellipsis', t('Later note options', '稍后条目选项'), () => menuAt(menuButton, menu => {
+      menu.addItem(item => item.setTitle(t('Move to module…', '移至模块…')).setDisabled(!editable() || !rows.length).onClick(() =>
+        menuAt(menuButton, choices => {
+          for (const row of rows) choices.addItem(item => item.setTitle(planTaskLabel(row)).onClick(() =>
+            void this.moveLater(state, day, note, row)))
+        })))
+    }))
+    menuButton.dataset.opFocus = 'later-menu-' + note.id
+    if (!editable() || !rows.length) return
+    element.addClass('op-later-movable')
+    element.onpointerdown = event => {
+      if (event.button !== 0 || !event.isPrimary || (event.target as Element).closest('button,input,textarea')) return
+      this.cancelLaterDrag?.()
+      const win = element.ownerDocument.defaultView!
+      const pointer = event.pointerId
+      let x = event.clientX, y = event.clientY, dragging = false, frame = 0
+      let target: HTMLElement | null = null
+      const highlight = () => {
+        const block = element.ownerDocument.elementFromPoint(x, y)?.closest<HTMLElement>('.op-plan-module')
+        const next = block && this.root.contains(block) && editable() ? block : null
+        if (next === target) return
+        target?.removeClass('op-drop-module')
+        target = next
+        target?.addClass('op-drop-module')
+      }
+      const scroll = () => {
+        frame = 0
+        const bounds = this.root.getBoundingClientRect()
+        const step = y < bounds.top + 32 ? -8 : y > bounds.bottom - 32 ? 8 : 0
+        const before = this.root.scrollTop
+        this.root.scrollTop += step
+        highlight()
+        if (this.root.scrollTop !== before) frame = win.requestAnimationFrame(scroll)
+      }
+      const move = (e: PointerEvent) => {
+        if (e.pointerId !== pointer) return
+        x = e.clientX; y = e.clientY
+        if (!dragging && Math.hypot(x - event.clientX, y - event.clientY) < 4) return
+        dragging = true
+        this.root.addClass('op-moving-later')
+        highlight()
+        if (!frame) frame = win.requestAnimationFrame(scroll)
+      }
+      const cancel = () => {
+        element.onpointermove = element.onpointerup = element.onpointercancel = element.onlostpointercapture = null
+        win.removeEventListener('blur', cancel)
+        win.removeEventListener('keydown', escape, true)
+        win.cancelAnimationFrame(frame)
+        if (element.hasPointerCapture(pointer)) element.releasePointerCapture(pointer)
+        this.root.removeClass('op-moving-later')
+        target?.removeClass('op-drop-module')
+        this.cancelLaterDrag = undefined
+      }
+      const escape = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancel() }
+      }
+      element.setPointerCapture(pointer)
+      element.onpointermove = move
+      element.onpointerup = e => {
+        if (e.pointerId !== pointer) return
+        x = e.clientX; y = e.clientY
+        if (dragging) highlight()
+        const row = dragging && rows.find(row => row.id === target?.dataset.sortId)
+        cancel()
+        if (row) void this.moveLater(state, day, note, row)
+      }
+      element.onpointercancel = element.onlostpointercapture = cancel
+      win.addEventListener('blur', cancel)
+      win.addEventListener('keydown', escape, true)
+      this.cancelLaterDrag = cancel
+    }
+  }
+
+  private async moveLater(state: Plan, day: string, note: LaterNote, row: Task) {
+    const rows = dailyPlan(state, day)
+    const child = { id: crypto.randomUUID(), title: note.text, path: null, estimate: state.settings.focusMinutes, done: false }
+    const next = withTasks(row, groupRows([...(row.children ?? []), child], task => task.done))
+    const transfer = { note, moduleId: row.id }
+    const ok = await this.save(state, day, rows.map(item => item.id === row.id ? next : item), {
+      laterTransfer: transfer, removal: { restore: () => rows, module: rows.find(item => item.id === row.id),
+        laterTransfer: { ...transfer, taskId: child.id, restoreAt: state.later.findIndex(item => item.id === note.id) } },
+    })
+    if (ok) {
+      this.expanded.add(day + '/' + row.id)
+      this.movedLater()
+      this.focus('plan-undo')
+    }
   }
 
   private askName(label: string, choose: (title: string) => void, initial = '') {
@@ -211,12 +320,31 @@ export class DailyPlanList {
     const rows = groupRows(saved, done)
     const basis = planBasis(state, day)
     if (this.edit && (!editable || this.edit.day !== day || this.edit.basis !== basis)) this.edit = undefined
-    if (this.undo && (this.undo.day !== day || this.undo.focusHours !== state.focusHoursChanges || this.undo.defaults !== state.defaults
-      || (this.undo.days !== state.days && !sameModules(this.undo.days[day], state.days[day])))) this.undo = undefined
+    if (this.undo && !canUndo(this.undo, state, day, records)) this.undo = undefined
     const panel = parent.createEl('section', { cls: 'op-panel op-tasks' })
     panel.inert = this.pending
     const header = panel.createDiv({ cls: 'op-plan-header' })
-    header.createEl('h2', { text: day === today ? t("Today's plan", '今日计划') : t('Daily plan', '每日计划') })
+    const heading = header.createDiv()
+    heading.createEl('h2', { text: day === today ? t("Today's plan", '今日计划') : t('Daily plan', '每日计划') })
+    const taskTimes = taskRecordedTimes(records)
+    if (day === today) {
+      const summary = heading.createDiv({ cls: 'op-plan-budget' })
+      const warning = heading.createDiv({ cls: 'op-plan-warning' })
+      const timer = state.timer?.kind === 'focus' && timerDay(state, state.timer) === day ? state.timer : null
+      const remaining = plannedTime(rows, stats, taskTimes, timer)
+      const open = focusOpensAt(state, day), end = dayDeadline(state, day)
+      this.paintBudget = now => {
+        const planned = Math.ceil(remaining(now) / MINUTE) * MINUTE
+        const left = focusWindowLeft(open, end, now)
+        let label = t('Planned ', '已计划 ') + minutesText(planned)
+        if (left !== null) label += ' · ' + minutesText(left) + t(' left in focus hours', ' 可用专注时间')
+        const over = left !== null && planned > left ? minutesText(planned - left) + t(' more than the time left today', ' 超出今日可用时间') : ''
+        if (summary.textContent !== label) summary.setText(label)
+        if (warning.textContent !== over) warning.setText(over)
+        warning.hidden = !over
+      }
+      this.paintBudget(Date.now())
+    }
     if (editable && day === today) {
       const menu = iconButton(header, 'ellipsis', t('Plan options', '计划选项'), () => menuAt(menu, menu => {
         menu.addItem(item => item.setTitle(t('Save as default plan', '保存为默认计划')).onClick(() => void this.save(state, day, rows, { asDefault: true })))
@@ -225,7 +353,6 @@ export class DailyPlanList {
     }
     const list = panel.createDiv({ cls: 'op-plan-modules', attr: { role: 'list', 'aria-label': t('Modules', '模块') } })
     const move = editable && this.sortable(list, rows, done, next => this.save(state, day, next))
-    const taskTimes = taskRecordedTimes(records)
     for (const row of rows) {
       const name = planTaskLabel(row), expandedKey = day + '/' + row.id
       const expanded = this.expanded.has(expandedKey)
@@ -335,7 +462,7 @@ export class DailyPlanList {
       const add = textButton(footer, t('+ Add module', '＋ 添加模块'), () => this.addModule(state, day, add), 'op-add-category')
       add.dataset.opFocus = 'plan-add'
       const undo = this.undo
-      if (undo) textButton(footer, t('Undo removal', '撤销移除'), () => void this.save(state, day, undo.restore(rows), { restoredModule: undo.module })).dataset.opFocus = 'plan-undo'
+      if (undo) textButton(footer, undo.laterTransfer ? t('Undo move', '撤销移动') : t('Undo removal', '撤销移除'), () => void this.save(state, day, undo.restore(rows), { restoredModule: undo.module, laterTransfer: undo.laterTransfer })).dataset.opFocus = 'plan-undo'
     } else footer.createSpan({ cls: 'op-plan-locked', text: t('Read-only', '只读') })
   }
 }

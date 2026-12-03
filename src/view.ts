@@ -228,7 +228,10 @@ export class PlannerView extends ItemView implements HoverParent {
   constructor(leaf: WorkspaceLeaf, plugin: OpenPomodoro) {
     super(leaf)
     this.plugin = plugin
-    this.planList = new DailyPlanList(plugin, this.contentEl, () => this.render())
+    this.planList = new DailyPlanList(plugin, this.contentEl, () => this.render(), () => {
+      this.later = false
+      this.render()
+    })
     this.scope = new Scope(this.app.scope)
     for (const key of ['ArrowUp', 'ArrowDown']) {
       this.scope.register([], key, event => {
@@ -1096,6 +1099,7 @@ export class PlannerView extends ItemView implements HoverParent {
   /** The part of the card that moves with the clock. The plugin calls it every second and redraws on a new phase. */
   paintTimer(now: number) {
     if (now >= this.nextDeadlineUpdate) { this.render(); return }
+    this.planList.paintClock(now)
     this.updateSummary?.(now)
     this.resizeCurve?.()
     const state = this.plugin.store?.state
@@ -1294,6 +1298,8 @@ export class PlannerView extends ItemView implements HoverParent {
   }
 
   private noteList(parent: HTMLElement, state: Plan) {
+    const day = this.day ?? activePlanDay(state, Date.now())
+    const modules = this.plugin.configuredPlan(state, day)
     const notes = state.later.filter(note => note.state === 'open')
     const editor = this.laterEditor
     if (editor && !notes.some(note => note.id === editor.id)) this.laterEditor = undefined
@@ -1306,6 +1312,7 @@ export class PlannerView extends ItemView implements HoverParent {
         continue
       }
       row.createSpan({ text: note.text })
+      this.planList.laterItem(row, state, day, modules, note)
       iconButton(row, UI_ICONS.edit, t('Edit Later note', '编辑稍后条目'), () => this.editLater(note)).dataset.opFocus = 'later-edit-' + note.id
       for (const value of ['done', 'dropped'] as const) {
         const neighbor = notes[index + 1] ?? notes[index - 1]

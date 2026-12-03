@@ -238,6 +238,9 @@ export default class OpenPomodoro extends Plugin {
       for (const row of action.rows) if (row.folder) verify(row.folder, null)
     } else if (action.type === 'save-plan') {
       const previous = dailyPlan(state, action.day)
+      const target = action.laterTransfer?.moduleId
+      if (target && !this.configuredPlan(state, action.day).some(row => row.id === target))
+        throw new Error(t('Choose a module from the plan for this date.', '请选择当天计划中的模块。'))
       for (const row of action.rows) {
         const prior = previous.find(task => task.folder === row.folder && task.id === row.id)
         if (row.folder && row.folder === action.addFolder && !this.app.vault.getFolderByPath(row.folder))

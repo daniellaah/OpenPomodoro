@@ -1403,6 +1403,12 @@
 /* Dated plans grow with their contents, independently of the timer. */
 .op-plan-header, .op-module-line, .op-child-line { display: flex; align-items: center; gap: 5px; }
 .op-plan-header { justify-content: space-between; padding: 10px 14px; }
+.op-plan-budget, .op-plan-warning { font-size: var(--font-ui-small); }
+.op-plan-budget { color: var(--op-muted); }
+.op-plan-warning { color: var(--text-warning); }
+.op-later-movable > span:first-child { cursor: grab; touch-action: none; user-select: none; }
+.op-moving-later .op-later { opacity: 0; pointer-events: none; }
+.op-plan-module.op-drop-module { outline: 2px solid var(--interactive-accent); outline-offset: -2px; }
 .op-plan-header h2 { margin: 0; font-size: var(--font-ui-medium); }
 .op-plan-module { border-block-start: 1px solid var(--op-border); background: var(--op-surface); }
 .op-module-line, .op-child-line { min-height: 42px; padding: 4px 10px; }
