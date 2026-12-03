@@ -162,7 +162,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   const linked = new Setting(parent).setName(t('Linked items', '关联项目'))
   const chips = linked.controlEl.createDiv({ cls: 'op-record-links' })
   const linkValue = (link: RecordLink) => 'path' in link ? link.path : link.url
-  const binding = (name: string, value: string, caption: string, removeBinding: () => void) => {
+  const renderBinding = (name: string, value: string, caption: string, removeBinding: () => void) => {
     const chip = chips.createDiv({ cls: 'op-record-link-chip' })
     chip.createSpan({ text: name + ' · ' + caption, attr: { title: value } })
     const remove = textButton(chip, '', removeBinding, 'clickable-icon')
@@ -173,21 +173,23 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
     chips.empty()
     if (previous && kind === 'focus') {
       if (selected && primary.note) {
-        binding(t('Task file', '任务文件'), primary.note, label(primary.note), () => setFile(null))
+        renderBinding(t('Task file', '任务文件'), primary.note, label(primary.note), () => setFile(null))
       }
       for (const [index, task] of additionalTasks.entries()) {
         if (!task.note) continue
         const name = t('Task ', '任务 ') + (index + 2) + ' · ' + task.title
-        binding(name, task.note, label(task.note), () => {
+        renderBinding(name, task.note, label(task.note), () => {
           task.note = null
           refresh(); announce(); addLink.focus({ preventScroll: true })
         })
       }
     }
+    const seen = new Set<string>()
     for (const [index, link] of links.entries()) {
       const value = linkValue(link)
-      const name = t('Link', '关联') + (links.some((other, i) => i !== index && linkValue(other) === value) ? ' ' + (index + 1) : '')
-      binding(name, value, 'path' in link ? label(link.path) : link.url, () => {
+      const name = t('Link', '关联') + (seen.has(value) ? ' ' + (index + 1) : '')
+      seen.add(value)
+      renderBinding(name, value, 'path' in link ? label(link.path) : link.url, () => {
         links.splice(index, 1)
         renderLinks(); announce(); addLink.focus({ preventScroll: true })
       })
