@@ -922,7 +922,8 @@ test('Past days summarize their saved goals independently of live progress', asy
       })
       await page.screenshot({ clip, path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'history-summary-' + width + '.png') })
     }
-    await page.focus('[data-op-focus="later"]')
+    // The seven-day comparison now precedes the selected day's summary in the tab order.
+    await page.focus('.op-week-days button:last-child')
     await page.keyboard.press('Tab')
     assert.ok(await page.evaluate(() => document.activeElement.matches('[data-history-day] summary')))
     await page.keyboard.press('Enter')
