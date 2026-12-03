@@ -1440,9 +1440,9 @@ test('timeline selects real vault targets, saves remarks and renders historical 
   const summary = disclosure + ' summary'
   const taskNames = () => page.$$eval(disclosure + ' li', els => els.map(el => el.firstElementChild.textContent))
   const shownNotes = () => page.$$eval(disclosure + ' li', els => els.map(el => el.querySelector('.op-record-comment')?.textContent ?? ''))
-  assert.equal(await page.$eval(summary, el => el.textContent), '专注 · Projects')
+  assert.equal(await page.$eval(summary, el => el.ariaLabel), '专注 · Projects · 1 个关联项目')
   assert.equal(await page.$eval(disclosure, el => el.open), false)
-  assert.equal(await page.$eval(disclosure, el => el.innerText.trim()), '专注 · Projects')
+  assert.equal(await page.$eval(summary + ' .op-record-link-count', el => el.innerText), '1')
   const recordRow = '.op-record:has(.op-record-disclosure)'
   await page.$eval(recordRow, el => el.scrollIntoView({ block: 'center' }))
   const titleBox = await (await page.$(recordRow + ' .op-record-title')).boundingBox()
@@ -2691,16 +2691,16 @@ test('Daily Plan discloses unique focus files without changing the records', asy
     focus('A', '09', { title: 'Stored task title', note: path('A'), comment: 'Draft outline',
       additionalTasks: [{ title: 'Second task', note: path('B') }],
       links: [{ path: path('A') }, { url: 'https://example.org/outline' }] }),
-    focus('B', '10', { note: path('C'), links: [{ path: path('D') }, { path: path('E') }] }),
+    focus('B', '10', { note: path('C'), links: [...'DEFG'].map(letter => ({ path: path(letter) })) }),
     focus('C', '11', { folder: 'Writing', title: 'Example outline', comment: 'First pass',
-      links: [{ url: 'https://example.org/reference' }] }),
+      links: [{ url: 'https://example.org/reference' }, { url: 'https://example.org/reference' }] }),
     focus('D', '14'),
     focus('E', '15', { note: path('F') }),
   ]
   await page.evaluate(async paths => {
     await app.vault.createFolder('Coding')
     for (const path of paths) await app.vault.create(path, '')
-  }, [...'ABCDEF'].map(path))
+  }, [...'ABCDEFG'].map(path))
   await writeFile(join(vault, '.obsidian/plugins/open-pomodoro/data.json'), JSON.stringify(state))
   await openPlanner(page, vault, 'en', Date.parse(day + 'T18:00:00Z'))
   const stored = () => page.evaluate(async () => (await app.plugins.plugins['open-pomodoro'].loadData()).records)
@@ -2712,10 +2712,12 @@ test('Daily Plan discloses unique focus files without changing the records', asy
     const boxes = await page.$$eval('.op-record[data-kind="focus"]', rows => rows.map(row => {
       const title = row.querySelector('.op-record-title')
       return { height: row.getBoundingClientRect().height, left: title.getBoundingClientRect().left,
-        title: title.innerText.trim(), controls: title.querySelectorAll('summary').length }
+        title: title.querySelector('.op-record-caption').innerText, count: title.querySelector('.op-record-link-count')?.innerText ?? '',
+        controls: title.querySelectorAll('summary').length }
     }))
     assert.deepEqual(boxes.map(box => box.title), ['Focus · Coding', 'Focus · Coding', 'Focus · Writing', 'Focus · Coding', 'Focus · Coding'])
     assert.deepEqual(boxes.map(box => box.controls), [1, 1, 1, 0, 1])
+    assert.deepEqual(boxes.map(box => box.count), ['3', '5', '1', '', '1'])
     for (const box of boxes) {
       assert.ok(Math.abs(box.height - boxes[3].height) <= 1, width + 'px row heights: ' + boxes.map(b => b.height))
       assert.ok(Math.abs(box.left - boxes[3].left) <= 1)
@@ -2747,15 +2749,17 @@ test('Daily Plan discloses unique focus files without changing the records', asy
     await page.waitForSelector(row('A') + ' summary', { visible: true })
   }
   await toggle('A', false)
-  assert.equal(await page.$eval(row('A') + ' .op-record-title', el => el.innerText.trim()), 'Focus · Coding')
+  assert.equal(await page.$eval(row('A') + ' summary', el => el.ariaLabel), 'Focus · Coding · 3 linked items')
   await toggle('B', true)
-  await checkFiles('B', 'CDE')
+  await checkFiles('B', 'CDEFG')
+  assert.equal(await page.$eval(row('B') + ' summary .op-record-link-count', el => el.innerText), '5')
   await toggle('C', true)
   assert.equal(await page.$eval(row('C') + ' li:has(.op-record-comment)', el => el.innerText), 'Example outline\nFirst pass')
-  assert.equal(await page.$eval(row('C') + ' a[target="_blank"]', el => el.href), 'https://example.org/reference')
+  assert.deepEqual(await page.$$eval(row('C') + ' a[target="_blank"]', els => els.map(el => el.href)),
+    ['https://example.org/reference', 'https://example.org/reference'])
   await toggle('E', true)
   await checkFiles('E', 'F')
-  for (const [id, count] of [['A', 2], ['B', 3]]) {
+  for (const [id, count] of [['A', 2], ['B', 5]]) {
     await page.hover('[data-op-focus="strip-record-' + id + '"]')
     assert.ok((await page.$eval('.op-curve-tooltip:not([hidden])', el => el.innerText)).includes(count + ' linked files'))
   }
@@ -2789,7 +2793,7 @@ test('focus file counts exclude a linked folder and its README remains accessibl
   await writeFile(join(vault, '.obsidian/plugins/open-pomodoro/data.json'), JSON.stringify(state))
   await openPlanner(page, vault, 'en', now)
   const summary = '.op-record[data-kind="focus"] summary'
-  assert.equal(await page.$eval(summary, el => el.getAttribute('aria-label')), 'Focus · Coding · 2 linked files')
+  assert.equal(await page.$eval(summary, el => el.getAttribute('aria-label')), 'Focus · Coding · 3 linked items')
   await page.hover('[data-op-focus="strip-record-record-0"]')
   assert.match(await page.$eval('.op-curve-tooltip:not([hidden])', el => el.innerText), /2 linked files/)
   await page.click(summary)
@@ -2802,17 +2806,71 @@ test('focus file counts exclude a linked folder and its README remains accessibl
   assert.deepEqual(await page.evaluate(async () => (await app.plugins.plugins['open-pomodoro'].loadData()).records), state.records)
 })
 
+test('focus summary follows saved linked items while the chart counts files', async t => {
+  const { page, vault } = await openTestVault(t)
+  const alpha = 'Projects/Alpha.md', beta = 'Projects/Beta.md', assets = 'Projects/Assets', url = 'https://example.com/spec'
+  await page.evaluate(async (alpha, beta, assets) => {
+    await app.vault.createFolder('Projects')
+    await app.vault.createFolder(assets)
+    for (const path of [alpha, beta]) await app.vault.create(path, '')
+  }, alpha, beta, assets)
+  const state = fixture('ready')
+  Object.assign(state.records[0], { folder: 'Coding', title: 'Alpha', note: alpha, comment: 'Draft outline',
+    links: [{ path: alpha }, { path: beta }, { path: assets }, { url }] })
+  await writeFile(join(vault, '.obsidian/plugins/open-pomodoro/data.json'), JSON.stringify(state))
+  await openPlanner(page, vault, 'en', now)
+  const summary = '[data-op-focus="record-summary-record-0"]'
+  const count = summary + ' .op-record-link-count'
+  for (const [index, path] of [url, assets, beta, alpha].entries()) {
+    const total = 4 - index
+    const label = 'Focus · Coding · ' + total + (total === 1 ? ' linked item' : ' linked items')
+    assert.ok(await page.$('::-p-aria(' + label + ')'))
+    assert.equal(await page.$eval(count, el => el.innerText), String(total))
+    if (index === 0) {
+      await page.click(summary)
+      assert.equal(await page.$eval(count, el => el.innerText), '4')
+      await page.click(summary)
+    }
+    await page.hover('[data-op-focus="strip-record-record-0"]')
+    const tooltip = await page.$eval('.op-curve-tooltip:not([hidden])', el => el.innerText)
+    if (total >= 2) assert.match(tooltip, /2 linked files/)
+    else assert.match(tooltip, /Alpha/)
+    assert.doesNotMatch(tooltip, /[34] linked files|linked items/)
+    await page.click('[data-op-focus="record-record-0"]')
+    await waitForEditor(page)
+    assert.equal(await page.$$eval('.op-record-links .op-record-link-chip', els => els.length), total)
+    await page.locator('.op-record-links button[aria-label="Remove ' + path + '"]').click()
+    await page.locator('.op-record-form .mod-cta').click()
+    await page.waitForSelector('.op-record-form', { hidden: true })
+  }
+  assert.equal(await page.$(count), null)
+  await page.click(summary)
+  assert.equal(await page.$eval('details[open] .op-record-comment', el => el.innerText), 'Draft outline')
+})
+
 test('focus file details retain remarks and missing paths in a narrow pane', async t => {
   const { page, vault } = await openTestVault(t)
-  await openPlanner(page, vault, 'en', now)
   await page.setViewport({ width: 360, height: 900 })
   const state = fixture('ready')
   const name = 'Long fictional filename '.repeat(7).trim()
   const note = 'Coding/' + name + '.md'
-  state.records = [{ ...state.records[0], folder: 'Coding', note, type: 'legacy-focus', comment: 'First remark',
+  state.records = [{ ...state.records[0], folder: 'Long fictional module '.repeat(8).trim(), note, type: 'legacy-focus', comment: 'First remark',
     additionalTasks: [{ title: 'Archived task', note, comment: 'Next remark' }],
-    links: Array.from({ length: 10 }, (_, i) => ({ path: 'Coding/Archived ' + i + '.md' })) }]
-  await page.evaluate(measure, state)
+    links: Array.from({ length: 11 }, (_, i) => ({ path: 'Coding/Archived ' + i + '.md' })) }]
+  for (const language of ['zh', 'en']) {
+    await openPlanner(page, vault, language, now)
+    await page.evaluate(measure, state)
+    const layout = await page.$eval('.op-record-disclosure summary', el => {
+      const count = el.querySelector('.op-record-link-count')
+      const title = el.closest('.op-record-title').getBoundingClientRect()
+      const box = el.getBoundingClientRect()
+      return { label: el.ariaLabel, count: count.innerText, height: box.height,
+        fits: box.left >= title.left - 1 && box.right <= title.right + 1 && count.scrollWidth <= count.clientWidth + 1 }
+    })
+    assert.ok(layout.label.endsWith(language === 'zh' ? '12 个关联项目' : '12 linked items'))
+    assert.equal(layout.count, '12')
+    assert.ok(layout.fits && layout.height <= 27, JSON.stringify(layout))
+  }
   await page.click('.op-record-disclosure summary')
   const list = '.op-record-expanded'
   assert.equal(await page.$eval(list + ' > div', el => el.innerText), 'legacy-focus')
@@ -2820,7 +2878,7 @@ test('focus file details retain remarks and missing paths in a narrow pane', asy
   assert.deepEqual(await page.$$eval(list + ' li:first-child .op-record-comment', els => els.map(el => el.innerText)),
     ['First remark', 'Next remark'])
   assert.equal(await page.$(list + ' :is(a,button)'), null)
-  assert.equal(await page.$$eval(list + ' li', els => els.length), 11)
+  assert.equal(await page.$$eval(list + ' li', els => els.length), 12)
   assert.ok(await page.$eval(list, el => el.scrollWidth <= el.clientWidth + 1))
 })
 
@@ -2891,7 +2949,7 @@ test('Edit focus attribution in the Daily Plan', async t => {
     const row = '[data-op-focus="timeline-record-record-0"]'
     assert.equal(await page.$eval(row + ' .op-record-time', el => el.textContent), '09:00–09:25')
     assert.equal(await page.$eval(row + ' summary .op-activity-name', el => el.textContent), expected.folder)
-    assert.equal(await page.$eval(row + ' summary', el => el.textContent), 'Focus · ' + expected.folder)
+    assert.equal(await page.$eval(row + ' summary .op-record-caption', el => el.textContent), 'Focus · ' + expected.folder)
     const primary = row + ' .op-record-expanded ul li:first-child'
     assert.equal(await page.$eval(primary, el => el.firstElementChild.textContent), expected.title)
     assert.equal(await page.$eval(primary, el => el.querySelector('.op-record-comment')?.textContent), expected.comment)
@@ -3084,8 +3142,9 @@ test('Edit Record lists and removes each linked path once per session', async t 
       }
       await page.$eval(form + (cancel ? ' ::-p-aria(Cancel)' : ' .mod-cta'), button => button.click())
       await page.waitForSelector(form, { hidden: true })
-      await openPlanner(page, vault, 'en', noon)
       const expected = { ...original, ...changes }
+      assert.equal(await page.$eval('.op-record summary .op-record-link-count', el => el.innerText), String(paths(expected).length))
+      await openPlanner(page, vault, 'en', noon)
       const saved = await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state)
       assert.deepEqual(saved.records, [expected])
       const rows = recordsOn(saved, planDay)

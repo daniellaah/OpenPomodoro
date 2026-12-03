@@ -79,6 +79,18 @@ export type RecordLink = { path: string } | { url: string }
 export type RecordKind = 'focus' | 'break' | 'other'
 export type RecordTask = { title: string; note: string | null; comment?: string }
 
+export const recordLinkValue = (link: RecordLink) => 'path' in link ? link.path : link.url
+
+export function recordLinkedItems(record: Pick<TimeRecord, 'note' | 'additionalTasks' | 'links'>) {
+  const items = new Map<string, RecordLink>()
+  if (record.note) items.set(record.note, { path: record.note })
+  for (const task of record.additionalTasks ?? []) {
+    if (task.note) items.set(task.note, { path: task.note })
+  }
+  for (const link of record.links ?? []) items.set(recordLinkValue(link), link)
+  return items
+}
+
 /** A completed interval. Timer and imported endpoints can include milliseconds. */
 export type TimeRecord = {
   /** Persisted owner. Legacy imports acquire it when loaded. */

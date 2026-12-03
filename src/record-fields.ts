@@ -2,7 +2,7 @@ import { type App, Setting } from 'obsidian'
 import { isGapLabel } from './activity-types.ts'
 import { TaskPathPicker } from './task-path-picker.ts'
 import { t } from './locale.ts'
-import { NOTES_LIMIT, webAddress, specificTask, dailyPlan, recordDay, type Plan, type RecordInput, type RecordLink, type RecordKind, type RecordTask, type Task, type TimeRecord } from './model.ts'
+import { NOTES_LIMIT, webAddress, specificTask, dailyPlan, recordDay, recordLinkedItems, recordLinkValue, type Plan, type RecordInput, type RecordLink, type RecordKind, type RecordTask, type Task, type TimeRecord } from './model.ts'
 import { CATEGORIES, RECORD_TYPES, UI_ICONS, recordIcons, typeName } from './catalog.ts'
 import { displayCategory, planTaskLabel, drawIcon, textButton } from './ui.ts'
 
@@ -171,15 +171,10 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
 
   const linked = new Setting(parent).setName(t('Linked items', '关联项目'))
   const chips = linked.controlEl.createDiv({ cls: 'op-record-links' })
-  const linkValue = (link: RecordLink) => 'path' in link ? link.path : link.url
   function linkedItems() {
-    const items = new Map<string, string>()
-    if (previous && kind === 'focus') {
-      if (selected && primary.note) items.set(primary.note, label(primary.note))
-      for (const task of additionalTasks) if (task.note) items.set(task.note, label(task.note))
-    }
-    for (const link of links) items.set(linkValue(link), 'path' in link ? label(link.path) : link.url)
-    return items
+    return previous && kind === 'focus'
+      ? recordLinkedItems({ note: selected && primary.note, additionalTasks, links })
+      : recordLinkedItems({ links })
   }
   function removeItem(value: string) {
     excludedDefaults.add(value)
@@ -190,16 +185,16 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
       }
       for (const task of additionalTasks) if (task.note === value) task.note = null
     }
-    links = links.filter(link => linkValue(link) !== value)
+    links = links.filter(link => recordLinkValue(link) !== value)
     refresh()
     announce()
     addLink.focus({ preventScroll: true })
   }
   const renderLinks = () => {
     chips.empty()
-    for (const [value, caption] of linkedItems()) {
+    for (const [value, link] of linkedItems()) {
       const chip = chips.createDiv({ cls: 'op-record-link-chip' })
-      chip.createSpan({ text: caption, attr: { title: value } })
+      chip.createSpan({ text: 'path' in link ? label(link.path) : link.url, attr: { title: value } })
       const remove = textButton(chip, '', () => removeItem(value), 'clickable-icon')
       remove.setAttribute('aria-label', t('Remove ', '移除') + value)
       drawIcon(remove, UI_ICONS.close)
@@ -208,7 +203,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   }
   const add = (link: RecordLink) => {
     const height = parent.offsetHeight
-    if (!linkedItems().has(linkValue(link))) {
+    if (!linkedItems().has(recordLinkValue(link))) {
       links.push(link)
       if ('path' in link) excludedDefaults.add(link.path)
     }
