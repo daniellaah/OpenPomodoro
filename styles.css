@@ -1069,10 +1069,18 @@
 .op-view .op-task-body .op-task-title { display: block; margin: 0; border: 0; padding: 0; line-height: 1.45; }
 
 .op-history-summary, .op-history-modules { padding: 18px 20px; }
+.op-view .op-history-summary h2 { font-size: 13px; font-weight: 500; color: var(--op-muted); }
+.op-history-metrics { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.op-history-metrics > * { white-space: nowrap; }
+.op-history-metrics strong { font-size: 24px; line-height: 1.3; }
+.op-history-result { margin-top: 6px; font-weight: 600; }
 .op-history-summary dl { display: flex; flex-wrap: wrap; gap: 20px; margin: 0; }
 .op-history-summary dl > div { flex: 1 1 110px; }
 .op-history-summary dt, .op-history-summary small { color: var(--op-muted); font-size: 12px; }
 .op-history-summary dd { margin: 4px 0 0; font-size: 18px; font-weight: 600; }
+.op-history-summary .op-history-secondary { gap: 10px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--op-border); }
+.op-history-summary .op-history-secondary > div { flex-basis: 72px; }
+.op-history-secondary dd { font-size: 14px; }
 .op-history-summary small, .op-history-summary details button { display: block; }
 .op-history-summary summary { cursor: pointer; }
 .op-history-modules { overflow-x: auto; }

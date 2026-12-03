@@ -1137,18 +1137,37 @@ export class PlannerView extends ItemView implements HoverParent {
     const sum = totals(records)
     const saved = state.days[day] ? dailyPlan(state, day) : undefined
     const summary = page.createEl('section', { cls: 'op-panel op-history-summary', attr: { 'aria-label': t('Daily totals', '当日汇总') } })
-    const facts = summary.createEl('dl')
+    const past = day < today
+    if (past) {
+      summary.createEl('h2', { text: t('Focus time', '专注用时') })
+      const metrics = summary.createDiv({ cls: 'op-history-metrics' })
+      metrics.createEl('strong', { text: intervalText(0, sum.focus) })
+      metrics.createSpan({ text: sum.pomodoros + t(sum.pomodoros === 1 ? ' pomodoro' : ' pomodoros', ' 个番茄') })
+      const hours = state.goalHoursByDay[day]
+      if (hours) {
+        const goal = hours * 60 * MINUTE
+        metrics.createSpan({ text: t('Daily goal ', '每日目标 ') + minutesText(goal) })
+        if (sum.focus >= goal) {
+          const result = sum.focus === goal ? t('Goal reached', '已达成目标')
+            : t('Exceeded goal by ', '超出目标 ') + intervalText(0, sum.focus - goal)
+          summary.createDiv({ cls: 'op-history-result', text: result })
+        }
+      }
+    }
+    const facts = summary.createEl('dl', { cls: past ? 'op-history-secondary' : '' })
     const fact = (name: string, value: string) => {
       const item = facts.createDiv()
       item.createEl('dt', { text: name })
       return item.createEl('dd', { text: value })
     }
-    fact(t('Focus time', '专注用时'), minutesText(sum.focus))
-    fact(t('Pomodoros', '番茄数'), String(sum.pomodoros))
+    if (!past) {
+      fact(t('Focus time', '专注用时'), minutesText(sum.focus))
+      fact(t('Pomodoros', '番茄数'), String(sum.pomodoros))
+    }
     fact(t('Break time', '休息用时'), minutesText(sum.rest))
     const manual = accountedSpans(records).filter(isManualRecord)
     fact(t('Manual records', '手动记录'), minutesText(manual.reduce((total, row) => total + row.end - row.start, 0)))
-      .createEl('small', { text: String(manual.length) + t(' records', ' 条') })
+      .createEl('small', { text: manual.length + t(manual.length === 1 ? ' record' : ' records', ' 条') })
     const holes = dayGaps(state, day)
     const gapTime = unrecordedTime(holes)
     const missing = fact(t('Unrecorded', '未记录'), holes.length ? '' : records.length ? gapTime : '—')
@@ -1404,23 +1423,26 @@ export class PlannerView extends ItemView implements HoverParent {
       }
     }
 
-    const summary = panel.createEl('dl', { cls: 'op-focus-summary' })
-    const cell = (cls: string, label: string) => {
-      const item = summary.createDiv({ cls })
-      item.createEl('dt', { text: label })
-      return item.createEl('dd')
-    }
-    const minutes = Math.floor(sum.focus / MINUTE)
-    renderMinutes(cell('op-total', t('Cumulative focus', '累计专注')), minutes)
     const goalHours = day === today ? settings.goalHours : state.goalHoursByDay[day] ?? 0
     const goal = goalHours * 60 * MINUTE
-    if (goalHours) {
-      const value = cell('op-remaining', t('To ' + goalHours + 'h goal', '距目标 ' + goalHours + ' 小时'))
-      const remaining = goalHours * 60 - minutes
-      if (remaining > 0) renderMinutes(value, remaining)
-      else value.setText(t('Reached', '已达成'))
+    let pace: HTMLElement | undefined
+    if (day >= today) {
+      const summary = panel.createEl('dl', { cls: 'op-focus-summary' })
+      const cell = (cls: string, label: string) => {
+        const item = summary.createDiv({ cls })
+        item.createEl('dt', { text: label })
+        return item.createEl('dd')
+      }
+      const minutes = Math.floor(sum.focus / MINUTE)
+      renderMinutes(cell('op-total', t('Cumulative focus', '累计专注')), minutes)
+      if (goalHours) {
+        const value = cell('op-remaining', t('To ' + goalHours + 'h goal', '距目标 ' + goalHours + ' 小时'))
+        const remaining = goalHours * 60 - minutes
+        if (remaining > 0) renderMinutes(value, remaining)
+        else value.setText(t('Reached', '已达成'))
+      }
+      if (best) pace = cell('op-pace', t('Vs. best at this time', '比最佳同一时刻'))
     }
-    const pace = best ? cell('op-pace', t('Vs. best at this time', '比最佳同一时刻')) : undefined
     const details = panel.createDiv({ cls: 'op-timeline-details', attr: { id: 'op-timeline-details-' + crypto.randomUUID() } })
     details.hidden = !this.timelineDetails
     const disclosure = textButton(controls, t('More stats', '更多统计'), () => {
