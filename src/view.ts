@@ -1498,7 +1498,13 @@ export class PlannerView extends ItemView implements HoverParent {
     else if (!shape.focus.length) panel.createDiv({ cls: 'op-hint', text: t('No completed focus for this day.', '这一天还没有已完成的专注记录。') })
 
     const past = day < today
-    const list = panel.createEl('ol', { cls: 'op-records' })
+    const frame = panel.createDiv({ cls: 'op-record-list' })
+    const grid = frame.createDiv({ cls: 'op-record-grid' })
+    const header = grid.createDiv({ cls: 'op-record-header', attr: { 'aria-hidden': 'true' } })
+    header.createSpan({ text: t('Time', '起止时间') })
+    header.createSpan({ text: t('Activity', '活动') })
+    header.createSpan({ text: t('Duration', '时长') })
+    const list = grid.createEl('ol', { cls: 'op-records' })
     list.toggleClass('op-today-records', day === today)
     list.addEventListener('click', event => {
       const target = event.target as Element
@@ -1671,8 +1677,7 @@ export class PlannerView extends ItemView implements HoverParent {
 
   private renderRunningRecord(list: HTMLElement, state: Plan, timer: Timer, day: string, now: number) {
     const row = list.createEl('li', { cls: 'op-record op-timeline-row op-running-record', attr: { 'data-kind': timer.kind } })
-    const meta = row.createDiv({ cls: 'op-record-meta' })
-    meta.createSpan({ cls: 'op-record-time', text: dayClock(timer.startedAt, day, state.settings) + t('–now', '–现在') })
+    row.createSpan({ cls: 'op-record-time', text: dayClock(timer.startedAt, day, state.settings) + t('–now', '–现在') })
     drawIcon(row.createSpan({ cls: 'op-record-icon', attr: { 'aria-hidden': 'true' } }), ...CATEGORIES[timer.kind].icons)
     const title = row.createDiv({ cls: 'op-record-title' })
     const category = timer.kind === 'focus' ? focusCategory(timer.folder, timer.activityName) : ''
@@ -1686,15 +1691,13 @@ export class PlannerView extends ItemView implements HoverParent {
 
   private renderRecord(list: HTMLElement, state: Plan, record: DailyRecord, day: string, locked: boolean, past: boolean) {
     const { settings } = state
-    const row = list.createEl('li', { cls: 'op-record', attr: { 'data-kind': record.kind } })
+    const row = list.createEl('li', { cls: 'op-record op-timeline-row', attr: { 'data-kind': record.kind } })
     if (record.kind === 'other' && record.type) row.dataset.activity = record.type
-    row.toggleClass('op-timeline-row', this.day === null || (past && !(record.kind === 'other' && record.type === 'sleep')))
     row.dataset.opFocus = 'timeline-record-' + record.id
     const edit = () => this.openRecordEditor(this.plugin.store?.state ?? state, record.source, record.id, record.source)
     row.addEventListener('dblclick', event => { if (!locked && !(event.target as Element).closest('details, button')) edit() })
-    const meta = row.createSpan({ cls: 'op-record-meta' })
-    const range = meta.createSpan({ cls: 'op-record-time' })
-    const duration = meta.createSpan({ cls: 'op-record-length', text: intervalText(record.start, record.end) })
+    const range = row.createSpan({ cls: 'op-record-time' })
+    const duration = row.createSpan({ cls: 'op-record-length', text: intervalText(record.start, record.end) })
     for (const side of ['start', 'end'] as const) {
       if (side === 'end') range.appendText('–')
       const edge = range.createSpan({ text: dayClock(record[side], day, settings, record.end - record.start < MINUTE) })
@@ -1766,17 +1769,14 @@ export class PlannerView extends ItemView implements HoverParent {
   private renderGap(list: HTMLElement, state: Plan, gap: GapRange, previous: TimeRecord | undefined, next: TimeRecord | undefined, day: string, locked: boolean, past: boolean) {
     const { settings } = state
     const today = this.day === null
-    const row = list.createEl('li', { cls: 'op-record op-record-gap' })
-    row.toggleClass('op-timeline-row', today || past)
+    const row = list.createEl('li', { cls: 'op-record op-timeline-row op-record-gap' })
     row.dataset.opFocus = 'timeline-gap-' + gap.start
-    const meta = row.createSpan({ cls: 'op-record-meta' })
     const range = intervalRange(gap.start, gap.end, day, settings)
-    meta.createSpan({ cls: 'op-record-time', text: range })
+    row.createSpan({ cls: 'op-record-time', text: range })
     drawIcon(row.createSpan({ cls: 'op-record-icon', attr: { 'aria-hidden': 'true' } }), ...GAP_ICONS)
     const description = row.createDiv({ cls: 'op-gap-description' })
     description.createSpan({ cls: 'op-record-title', text: past ? t('Gap between records', '记录间空档') : t('Unrecorded', '未记录') })
-    const duration = today ? description : meta
-    duration.createSpan({ cls: 'op-record-length', text: intervalText(gap.start, gap.end) })
+    row.createSpan({ cls: 'op-record-length', text: intervalText(gap.start, gap.end) })
     row.tabIndex = -1
     if (locked) return row
     const key = gapKey(day, gap)
