@@ -490,7 +490,7 @@ export class PlannerView extends ItemView implements HoverParent {
     this.moveFocusedRow = undefined
 
     const page = root.createDiv({ cls: 'op-page' })
-    this.renderToolbar(page, state, day, today)
+    this.renderToolbar(page, state, day, today, now)
     if (this.later) this.renderLater(page, state)
     else this.laterEditor = undefined
     if (day === today) {
@@ -619,11 +619,12 @@ export class PlannerView extends ItemView implements HoverParent {
     })
   }
 
-  private renderToolbar(page: HTMLElement, state: Plan, day: string, today: string) {
+  private renderToolbar(page: HTMLElement, state: Plan, day: string, today: string, now: number) {
     const bar = page.createDiv({ cls: 'op-toolbar' })
     const nav = bar.createDiv({ cls: 'op-date-nav' })
     iconButton(nav, UI_ICONS.previous, t('Previous day', '前一天'), () => this.show(shiftDay(day, -1))).dataset.opFocus = 'previous-day'
-    const date = textButton(nav, '', () => openHistoryCalendar(this.app, state, day, today, chosen => {
+    const dateGroup = day < today ? nav.createDiv({ cls: 'op-history-date' }) : nav
+    const date = textButton(dateGroup, '', () => openHistoryCalendar(this.app, state, day, today, chosen => {
       const current = this.plugin.store?.state
       if (chosen && current && chosen <= activePlanDay(current, Date.now())) this.show(chosen)
       this.focusControl('date')?.focus({ preventScroll: true })
@@ -634,6 +635,14 @@ export class PlannerView extends ItemView implements HoverParent {
     drawIcon(date.createSpan({ cls: 'op-button-icon' }), UI_ICONS.calendar)
     date.setAttribute('aria-label', t('Choose a day. Showing ', '选择日期 · 当前显示 ') + dayText(day, longDay))
     date.dataset.opFocus = 'date'
+    if (day < today) {
+      const status = dateGroup.createSpan({
+        cls: 'op-history-edit-status',
+        text: dayLocked(state, day, now) ? t('Closed · Read-only', '已截止 · 只读') : t('Open for edits', '可补录'),
+        attr: { id: crypto.randomUUID() },
+      })
+      date.setAttribute('aria-describedby', status.id)
+    }
     const forward = iconButton(nav, UI_ICONS.next, t('Next day', '后一天'), () => this.show(shiftDay(day, 1)))
     forward.disabled = day >= today
     forward.dataset.opFocus = 'next-day'
@@ -1177,6 +1186,7 @@ export class PlannerView extends ItemView implements HoverParent {
     const locked = dayLocked(state, day, now)
     const cutoff = dayDeadline(state, day)
     if (locked && cutoff !== null) panel.createEl('p', { cls: 'op-cutoff', text: t('Ended at ', '已截止 ') + dayClock(cutoff, day, state.settings) })
+    if (day < today && locked) panel.createEl('p', { text: t('Sleep not recorded', '未记录睡眠') })
     if (day <= today && !locked) {
       if (!this.editor) {
         const add = textButton(actions, t('Add record', '补录记录'), () => this.addRecord())
@@ -1188,6 +1198,8 @@ export class PlannerView extends ItemView implements HoverParent {
   }
 
   private renderHistory(page: HTMLElement, state: Plan, day: string, today: string, now: number) {
+    const cutoff = dayDeadline(state, day)
+    if (day < today && cutoff !== null && cutoff > now) this.nextDeadlineUpdate = cutoff
     const records = recordsOn(state, day)
     if (!records.length) {
       const saved = state.days[day] ? dailyPlan(state, day) : []
@@ -1426,7 +1438,7 @@ export class PlannerView extends ItemView implements HoverParent {
     const cutoff = dayDeadline(state, day)
     if (cutoff !== null) {
       const clock = dayClock(cutoff, day, settings)
-      heading.createSpan({ cls: 'op-cutoff', text: (day < today || locked ? t('Ended at ', '已截止 ') : t('Deadline ', '截止 ')) + clock })
+      heading.createSpan({ cls: 'op-cutoff', text: (locked ? t('Ended at ', '已截止 ') : t('Deadline ', '截止 ')) + clock })
     }
     const controls = heading.createDiv({ cls: 'op-timeline-controls' })
     const shape = dayShape(state, day, now, records)
@@ -1484,8 +1496,11 @@ export class PlannerView extends ItemView implements HoverParent {
     const wakeItem = details.createSpan({ cls: sleep ? 'op-wake-legend' : 'op-wake-legend op-missing-sleep' })
     wakeItem.createSpan({ text: t('Wake → first focus', '起床→首个专注') + ' ' })
     const logSleep = () => this.logSleep(state, day)
+    const missingHistorySleep = !sleep && day < today
+      ? (locked ? t('Sleep not recorded', '未记录睡眠') : t('Log sleep', '填写睡眠')) : undefined
+    const wakeText = missingHistorySleep ?? (!sleep && day > today ? labels.description : labels.detailValue)
     const wakeValue = !sleep && !locked && day <= today
-      ? textButton(wakeItem, labels.detailValue, logSleep, 'op-log-sleep') : wakeItem.createEl('strong', { text: !sleep && day > today ? labels.description : labels.detailValue })
+      ? textButton(wakeItem, wakeText, logSleep, 'op-log-sleep') : wakeItem.createEl('strong', { text: wakeText })
     const awakeEnd = day === today ? now : sleepOn(state, shiftDay(day, 1))?.start
     if (sleep && awakeEnd !== undefined && awakeEnd > sleep.end) {
       const elapsed = awakeEnd - sleep.end
@@ -1522,7 +1537,7 @@ export class PlannerView extends ItemView implements HoverParent {
     if (sleep) linkRecord({ ...sleep, source: sleep })
     else if (day <= today) {
       const slot = list.createEl('li', { cls: 'op-sleep-slot' })
-      const label = t('Last night’s sleep · Not filled in', '昨晚睡眠 · 待填写')
+      const label = missingHistorySleep ?? t('Last night’s sleep · Not filled in', '昨晚睡眠 · 待填写')
       if (locked) slot.setText(label)
       else {
         const button = textButton(slot, label, logSleep)

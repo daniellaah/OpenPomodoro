@@ -1178,7 +1178,7 @@ test('the missing sleep legend opens the selected day until its plan is locked',
     app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(date)
   }, { date, stamp })
   assert.equal(await page.$('.op-wake-legend :is(button, a, [tabindex])'), null)
-  assert.match(await page.$eval('.op-wake-legend', el => el.textContent), /昨晚睡眠 · 待填写 · 已锁定/)
+  assert.match(await page.$eval('.op-wake-legend', el => el.textContent), /未记录睡眠/)
   assert.match(await page.$eval('.op-focus-curve', el => el.getAttribute('aria-label')), /未记录睡眠，当天计划已锁定/)
   await page.click('.op-wake-legend')
   assert.equal(await page.$('.op-sleep-times'), null)
@@ -2860,6 +2860,99 @@ test('overnight deadline keeps a single plan visible, then locks its records and
   await page.evaluate(day => window.app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(day), day)
   assert.deepEqual(await ranges(), ['前一日 23:11–08:40', '23:55–次日 00:20'])
   assert.equal(await page.$('.op-add-record, .op-gap-row-actions, .op-scrub, [data-op-focus="record-overnight"]'), null)
+})
+
+test('a saved overnight plan accepts the last edit and exposes its read-only history at the cutoff', async t => {
+  const { page, vault } = await openTestVault(t)
+  const next = shiftDay(day, 1)
+  const previous = shiftDay(day, -1)
+  const cutoff = Date.parse(next + 'T02:00:00Z')
+  const { focusHoursChanges, ...state } = fixture('ready')
+  state.version = 7
+  state.stops = { [shiftDay(day, -2)]: cutoff - 3 * 86400000, [day]: cutoff }
+  const note = 'Sample.md'
+  const late = { id: 'overnight', kind: 'other', type: 'walk', title: 'Evening walk', links: [{ path: note }],
+    planned: null, taskId: null, start: Date.parse(next + 'T00:05:00Z'), end: Date.parse(next + 'T00:20:00Z') }
+  // Legacy rows without planDay inherit ownership from the saved overnight deadline.
+  state.records.push(late, { ...late, id: 'earlier', start: Date.parse(previous + 'T10:00:00Z'), end: Date.parse(previous + 'T10:30:00Z') })
+  const dataFile = join(vault, '.obsidian', 'plugins', 'open-pomodoro', 'data.json')
+  await writeFile(dataFile, JSON.stringify(state))
+  await writeFile(join(vault, note), 'A fictional linked note.')
+  await openPlanner(page, vault, 'zh', cutoff - 1)
+  const key = name => '[data-op-focus="' + name + '"]'
+  const date = key('date')
+  const status = '.op-history-edit-status'
+  const read = async () => JSON.parse(await readFile(dataFile, 'utf8'))
+  const assertStatus = async expected => {
+    assert.equal(await page.$eval(status, el => el.innerText), expected)
+    const button = await page.$(date)
+    const accessible = await page.accessibility.snapshot({ root: button })
+    assert.equal(accessible.description, expected)
+  }
+  assert.equal(await page.$(status), null)
+  assert.ok(await page.$(key('today') + ':disabled'))
+  const edit = async title => {
+    await page.click(key('record-overnight'))
+    await waitForEditor(page)
+    await page.locator('.op-record-notes textarea').fill(title)
+  }
+  await edit('Saved before cutoff')
+  await page.click('.op-record-form .mod-cta')
+  await page.waitForSelector('.op-record-form', { hidden: true })
+  const before = await read()
+  const saved = before.records.find(r => r.id === late.id)
+  assert.deepEqual([saved.title, saved.planDay], ['Saved before cutoff', day])
+  assert.deepEqual(before.stops, state.stops)
+
+  await edit('Attempt at cutoff')
+  // Submit the already-open form exactly at the boundary, before the next timer repaint.
+  const feedback = await page.$('.op-record-form .op-form-error')
+  await page.$eval('.op-record-form .mod-cta', (button, time) => {
+    window.plannerTestTime = time
+    button.click()
+  }, cutoff)
+  await page.waitForFunction(el => el.textContent === '当天计划已截止，记录已锁定。', {}, feedback)
+  assert.deepEqual(await read(), before)
+  await page.waitForSelector(key('sleep-' + next))
+  assert.equal(await page.$(status), null)
+
+  await page.click(key('previous-day'))
+  await assertStatus('已截止 · 只读')
+  assert.equal(await page.$eval('.op-sleep-slot', el => el.innerText), '未记录睡眠')
+  assert.equal(await page.$('.op-add-record, .op-scrub, .op-record-form, .op-log-sleep, .op-sleep-slot button, .op-gap-row-actions, [data-op-focus^="gap-actions-"], .op-record > button'), null)
+  await page.focus('[data-history-day] summary')
+  await page.keyboard.press('Enter')
+  await page.focus('[data-history-day] button')
+  await page.keyboard.press('Enter')
+  assert.ok(await page.evaluate(() => document.activeElement.matches('.op-record-gap')))
+  await page.click(key('strip-record-overnight'))
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.opFocus), 'timeline-record-overnight')
+  await page.click(key('record-summary-overnight'))
+  assert.ok(await page.waitForSelector(key('linked-overnight-0'), { visible: true }))
+  await page.focus(key('linked-overnight-0'))
+  await page.keyboard.press('Enter')
+  await page.waitForFunction(path => app.workspace.getActiveFile()?.path === path, {}, note)
+  await page.evaluate(() => app.plugins.plugins['open-pomodoro'].open())
+
+  await page.click(key('previous-day'))
+  await assertStatus('可补录')
+  assert.equal(await page.$eval('.op-sleep-slot button', el => el.innerText), '填写睡眠')
+  assert.ok(await page.$(key('record-earlier')))
+  assert.ok(await page.$('.op-add-record'))
+  await page.click('.op-sleep-slot button')
+  assert.equal(await page.$eval('.op-sleep-times input[readonly]', el => el.value), previous)
+  await page.keyboard.press('Escape')
+  await page.click(key('next-day'))
+  await assertStatus('已截止 · 只读')
+  assert.deepEqual(await read(), before)
+  if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
+    await openPlanner(page, vault, 'en', cutoff)
+    for (const [file, label] of [['read-only', 'Closed · Read-only'], ['editable', 'Open for edits']]) {
+      await page.click(key('previous-day'))
+      await assertStatus(label)
+      await (await page.$('.op-date-nav')).screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'history-' + file + '.png') })
+    }
+  }
 })
 
 async function moduleSettingsWindow(page) {
