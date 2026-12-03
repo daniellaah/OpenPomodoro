@@ -7,7 +7,7 @@ import { t } from './locale.ts'
 import { type App, Notice, PluginSettingTab, requireApiVersion, Setting } from 'obsidian'
 import type OpenPomodoro from './main.ts'
 import { displayCategory, runUiAction } from './ui.ts'
-import { BREAK_OPTIONS, FOCUS_OPTIONS, gapLabelDefaults, focusHoursOn, focusHoursEffectiveDay, validateFocusHours, isZone, activePlanDay, type FocusHours, type Settings } from './model.ts'
+import { BREAK_OPTIONS, FOCUS_OPTIONS, gapLabelDefaults, focusHoursOn, nextOpenFocusHoursDay, validateFocusHours, isZone, activePlanDay, type FocusHours, type Settings } from './model.ts'
 
 export const LONG_OTHER_MINUTES = [5, 10, 15, 20, 30, 45, 60, 90, 120]
 
@@ -291,7 +291,7 @@ export class SettingsTab extends PluginSettingTab {
       const state = this.plugin.store!.state
       const now = Date.now()
       const day = activePlanDay(state, now)
-      const from = focusHoursEffectiveDay(state, day, now)
+      const from = nextOpenFocusHoursDay(state, day, now)
       const hours = focusHoursOn(state, from)
       if (day !== shownDay || storedStart !== (hours?.start ?? '') || storedEnd !== (hours?.end ?? '')) {
         start.value = storedStart = hours?.start ?? ''

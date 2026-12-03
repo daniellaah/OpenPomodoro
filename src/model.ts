@@ -296,7 +296,7 @@ export function dayDeadline(state: Plan, day: string): number | null {
   return state.stops[day] ?? focusBoundary(state, day, 'end')
 }
 
-export function focusHoursEffectiveDay(state: Plan, day: string, now: number) {
+export function nextOpenFocusHoursDay(state: Plan, day: string, now: number) {
   let from = state.stops[day] === undefined ? day : shiftDay(day, 1)
   // After westward travel, dates ahead of the active day may already have reached their original cutoffs.
   // No time zone can have reached a local date beyond tomorrow's UTC date.
@@ -314,10 +314,27 @@ function changeFocusHours(state: Plan, from: string, hours: FocusHours | null, t
   return { ...state, focusHoursChanges: [{ from, hours, timeZone: zone }, ...history] }
 }
 
+function setDailyFocusHours(state: Plan, today: string, hours: FocusHours | null, now: number): Plan {
+  const zone = state.settings.timeZone
+  const firstOpen = nextOpenFocusHoursDay(state, today, now)
+  if (state.stops[today] !== undefined) return changeFocusHours(state, firstOpen, hours, zone)
+
+  let next = changeFocusHours(state, today, hours, zone)
+  // After westward travel, a later date can already be closed in its original zone.
+  // Restore only that date, leaving the new hours in effect on either side.
+  for (let date = shiftDay(today, 1); date < firstOpen; date = shiftDay(date, 1)) {
+    if (!dayLocked(state, date, now)) continue
+    const prior = hoursChangeOn(state, date)
+    next = changeFocusHours(next, date, prior?.hours ?? null, prior?.timeZone ?? zone)
+    next = changeFocusHours(next, shiftDay(date, 1), hours, zone)
+  }
+  return next
+}
+
 /** On a zone change, retain the instants of closed days and follow the new clock from the first editable day. */
 function changeFocusHoursZone(state: Plan, now: number, zone: string): Plan {
   const calendar = { ...state, settings: { ...state.settings, timeZone: zone } }
-  const from = focusHoursEffectiveDay(state, activePlanDay(calendar, now), now)
+  const from = nextOpenFocusHoursDay(state, activePlanDay(calendar, now), now)
   const current = hoursChangeOn(state, from)
   let next = state
   if (current?.hours && current.timeZone !== zone) {
@@ -1089,11 +1106,10 @@ function applyAction(state: Plan, action: Action, now: number): Plan {
   switch (action.type) {
     case 'set-focus-hours': {
       if (action.day !== today) throw new Error('Choose a valid plan date.')
-      const from = focusHoursEffectiveDay(state, today, now)
       if (action.hours) validateFocusHours(action.hours)
-      const next = changeFocusHours(state, from, action.hours, settings.timeZone)
+      const next = setDailyFocusHours(state, today, action.hours, now)
       const cutoff = dayDeadline(next, today)
-      if (from === today && timer && timerDay(state, timer) === today && cutoff !== null && cutoff <= now) {
+      if (state.stops[today] === undefined && timer && timerDay(state, timer) === today && cutoff !== null && cutoff <= now) {
         return settle(next, timer, timer.kind === 'focus' ? Math.min(now, deadline(timer)) : now)
       }
       return next

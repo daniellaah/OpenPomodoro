@@ -929,6 +929,10 @@ export class PlannerView extends ItemView implements HoverParent {
       heading.createEl('p', { cls: 'op-hint', text: t('Choose a module for this focus.', '选择本次专注的模块。') })
     }
 
+    if (cutoff !== null && state.stops[today] === undefined && !closed && appearance !== 'near') {
+      heading.createEl('p', { cls: 'op-hint', text: t('Until ', '距截止 ') + dayClock(cutoff, today, settings) })
+    }
+
     const dial = card.createDiv({ cls: 'op-clock' })
     const face = dial.createDiv({ cls: 'op-dial' })
     const art = face.createSvg('svg', { cls: 'op-dial-track', attr: { viewBox: '0 0 264 264', 'aria-hidden': 'true' } })
