@@ -4,6 +4,7 @@ import { TaskPathPicker } from './task-path-picker.ts'
 import { carriedLink, recentLinks, type RecentLink } from './recent-links.ts'
 import { bindRowSort } from './row-sort.ts'
 import { dayText, longDay, locale, t } from './locale.ts'
+import { renderHistoryModules } from './history-modules.ts'
 import { openHistoryCalendar } from './history-calendar.ts'
 import { type HoverParent, type HoverPopover, ItemView, Keymap, Menu, Notice, Scope, type TAbstractFile, TFile, TFolder, type WorkspaceLeaf } from 'obsidian'
 import type OpenPomodoro from './main.ts'
@@ -18,7 +19,7 @@ import { renderFocusCurve } from './focus-curve.ts'
 import { addSleep, confirm, openPlanPicker, renderRecordForm } from './modals.ts'
 import {
   accountedSpans, availableFocusMinutes, BREAK_OPTIONS, EARLY_FINISH_MS, MAX_RECORD_MS, MINUTE, bestDay, suggestRecordRange, dayLocked, floorMinute, dayDeadline, focusOpensAt, dayGaps, phase,
-  categoryName, planModuleKey, otherTaskPrefix, TITLE_LIMIT, LATER_TEXT_LIMIT, focusTypePrefix, isManualRecord, namedFocusLabel, recordsOn, shiftDay, sleepOn, specificTask, dailyPlan, planBasis, planProgress, suggestedModule, moduleStats, targetMet, totals, wallClock, activePlanDay,
+  categoryName, planModuleKey, TITLE_LIMIT, LATER_TEXT_LIMIT, isManualRecord, recordsOn, shiftDay, sleepOn, specificTask, dailyPlan, planBasis, planProgress, suggestedModule, moduleStats, targetMet, totals, wallClock, activePlanDay,
   recordLinkedItems, type LaterNote, type TimeRecord, type DailyRecord, type Plan, type RecordKind, type RecordLink, type Task,
 } from './model.ts'
 import { activityNames, CATEGORIES, GAP_ICONS, UI_ICONS, recordIcons, recordTitle, typeName } from './catalog.ts'
@@ -1141,9 +1142,7 @@ export class PlannerView extends ItemView implements HoverParent {
 
   private renderHistory(page: HTMLElement, state: Plan, day: string, today: string, now: number) {
     const records = recordsOn(state, day)
-    const stats = moduleStats(records)
     const sum = totals(records)
-    const saved = state.days[day] ? dailyPlan(state, day) : undefined
     const summary = page.createEl('section', { cls: 'op-panel op-history-summary', attr: { 'aria-label': t('Daily totals', '当日汇总') } })
     const past = day < today
     if (past) {
@@ -1195,48 +1194,7 @@ export class PlannerView extends ItemView implements HoverParent {
       })
     }
     this.renderTimeline(page, state, day, today, now, holes)
-    const breakdown = page.createEl('section', { cls: 'op-panel op-history-modules' })
-    breakdown.createEl('h2', { text: t('Module breakdown', '模块明细') })
-    breakdown.createEl('p', { cls: 'op-hint', text: (saved ? t('Targets are from the saved plan.', '目标取自当天保存的计划。') : t('No plan was saved for this date.', '这一天没有保存计划。')) })
-    const folders = new Set([...(saved ?? []).map(planModuleKey), ...stats.keys()])
-    if (!folders.size) return
-    const table = breakdown.createEl('table')
-    const head = table.createEl('thead').createEl('tr')
-    for (const label of [t('Module', '模块'), t('Focus time', '专注用时'), t('Target', '目标'), t('Difference', '差额'), t('Pomodoros', '番茄数')]) head.createEl('th', { text: label, attr: { scope: 'col' } })
-    const body = table.createEl('tbody')
-    const compact = breakdown.createEl('dl', { cls: 'op-history-list' })
-    const report = (parent: HTMLElement, label: string, time: number, target: number | undefined, count: number) => {
-      const row = parent.createEl('tr')
-      row.createEl('th', { text: label, attr: { scope: 'row' } })
-      const delta = time - (target ?? 0)
-      const difference = delta ? (delta > 0 ? '+' : '−') + minutesText(Math.abs(delta)) : t('On target', '已达标')
-      const comparison = target === undefined ? (saved ? t('Unplanned', '计划外') : '—') : difference
-      for (const text of [minutesText(time), target === undefined ? '—' : minutesText(target), comparison, String(count)]) {
-        row.createEl('td', { text })
-      }
-      const item = compact.createDiv()
-      item.createEl('dt', { text: label })
-      const minutes = Math.floor(time / MINUTE)
-      const progress = target === undefined ? String(minutes) : minutes + ' / ' + target / MINUTE
-      item.createEl('dd', { cls: 'op-history-progress', text: progress + t(' min', ' 分钟') })
-      const countText = count + t(count === 1 ? ' pomodoro' : ' pomodoros', ' 个番茄')
-      item.createEl('dd', { cls: 'op-history-detail', text: target === undefined && !saved ? countText : comparison + ' · ' + countText })
-    }
-    for (const folder of folders) {
-      const task = saved?.find(row => planModuleKey(row) === folder)
-      let label = namedFocusLabel(folder) ?? displayCategory({ folder })
-      if (folder?.startsWith(focusTypePrefix)) label = typeName(folder.slice(focusTypePrefix.length))
-      if (folder?.startsWith(otherTaskPrefix)) {
-        const detail = task ? specificTask(task) : records.find(row => row.taskId === folder.slice(otherTaskPrefix.length))?.title
-        label = [t('Other', '其他'), detail].filter(Boolean).join(' · ')
-      }
-      report(body, label, stats.get(folder)?.time ?? 0, task ? (task.estimate ?? 0) * MINUTE : undefined, stats.get(folder)?.pomodoros ?? 0)
-    }
-    const footer = table.createEl('tfoot')
-    if (saved) {
-      const progress = planProgress(saved, stats)
-      report(footer, t('Plan progress', '计划进度'), progress.focus, progress.target, progress.pomodoros)
-    } else report(footer, t('Total', '合计'), sum.focus, undefined, sum.pomodoros)
+    renderHistoryModules(this.app, page, state, day, records, sum)
   }
 
   // --- Later --------------------------------------------------------------------------------------------------------

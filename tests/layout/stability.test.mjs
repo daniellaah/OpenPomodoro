@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { copyFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { emptyPlan, MINUTE, moduleStats, readPlan, recordsOn, shiftDay, totals } from '../../src/model.ts'
+import { emptyPlan, MINUTE, moduleStats, planBasis, readPlan, recordsOn, shiftDay, totals } from '../../src/model.ts'
 import { recentLinks } from '../../src/recent-links.ts'
 import { openPlanner, openTestVault } from './obsidian.mjs'
 
@@ -594,6 +594,104 @@ test('Timeline shows whole-minute progress and historical goals without writing 
   const expected = JSON.parse(bytes)
   expected.settings.bestAlignment = 'wake'
   assert.deepEqual(saved, expected)
+})
+
+test('history module records reconcile with the saved plan in wide and narrow panes', async t => {
+  const { page, vault } = await openTestVault(t)
+  const state = emptyPlan()
+  const saved = '2026-11-27', edge = '2026-11-26', missing = '2026-11-25'
+  const task = (folder, estimate, date) => ({ id: 'task-' + folder, folder, estimate, day: date, title: '', note: null, completedAt: null })
+  const record = (date, time, minutes, folder, title) => {
+    const start = Date.parse(date + 'T' + time + 'Z')
+    return { id: date + time, planDay: date, start, end: start + minutes * MINUTE,
+      taskId: 'task-' + folder, kind: 'focus', title, type: null, planned: null, folder }
+  }
+  state.settings = { ...state.settings, timeZone: 'UTC', moduleFolders: ['写作', '阅读'], notifications: false }
+  state.days[saved] = [task('写作', 90, saved), task('阅读', 45, saved)]
+  state.days[edge] = [task('阅读', 30, edge)]
+  state.tasks = state.days[day] = [task('写作', 15, day)]
+  state.defaults[missing] = [task('例程', 40, missing)]
+  state.goalHoursByDay[saved] = 2
+  state.records = [
+    record(saved, '09:00', 25, '写作', '初稿'), record(saved, '10:00', 25, '写作', '修订'),
+    record(saved, '11:00', 25, '阅读', '读书'), record(missing, '08:00', 15, '旧模块', '笔记'),
+    record(edge, '08:00', 10.5, '散记', '摘录'), record(edge, '08:10', 5, '散记', '批注'),
+  ]
+  // A legacy record gets its folder from this day's saved task.
+  delete state.records[0].folder
+  const file = join(vault, '.obsidian', 'plugins', 'open-pomodoro', 'data.json')
+  const bytes = JSON.stringify(state)
+  await writeFile(file, bytes)
+  await openPlanner(page, vault, 'zh', now)
+  const show = async date => {
+    await page.locator('[data-op-focus="date"]').click()
+    await page.locator('.op-calendar [data-day="' + date + '"]').click()
+  }
+  const rows = () => page.$$eval('.op-history-modules :is(tbody, tfoot) tr', els =>
+    els.map(el => [...el.children].map(cell => cell.innerText)))
+  const expected = [
+    ['写作', '50 / 90 分钟', '−40 分钟', '2 个番茄'],
+    ['阅读', '25 / 45 分钟', '−20 分钟', '1 个番茄'],
+    ['模块计划合计', '75 / 135 分钟', '−60 分钟', '3 个番茄'],
+  ]
+  await show(saved)
+  const trigger = '.op-history-modules tbody tr:first-child button'
+  const details = () => page.$$eval('.op-module-records li', items => items.map(li => [...li.children].map(el => el.innerText)))
+  await page.setViewport({ width: 1400, height: 1000 })
+  for (const width of [1024, 360]) {
+    await page.$eval('.op-view', (view, width) => { view.style.width = width + 'px' }, width)
+    assert.deepEqual(await rows(), expected)
+    assert.match(await page.$eval('.op-history-metrics', el => el.innerText), /每日目标 2小时/)
+    assert.ok(await page.$eval('.op-history-modules', section => {
+      const bounds = section.getBoundingClientRect()
+      return [...section.querySelectorAll(':is(tbody, tfoot) :is(th, td)')].every(cell => {
+        const range = document.createRange()
+        range.selectNodeContents(cell)
+        const text = range.getBoundingClientRect()
+        return cell.checkVisibility() && text.width > 0 && text.left >= bounds.left && text.right <= bounds.right
+      })
+    }))
+    if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
+      const panel = await page.$('.op-history-modules')
+      await panel.screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'history-modules-' + width + '.png') })
+    }
+    await page.focus(trigger)
+    await page.keyboard.press('Enter')
+    assert.deepEqual(await details(), [['09:00–09:25', '25 分钟', '初稿'], ['10:00–10:25', '25 分钟', '修订']])
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), '返回模块')
+    if (width === 1024 && process.env.OPENPOMODORO_EVIDENCE_DIR) {
+      const modal = await page.$('.modal:has(.op-module-records)')
+      await modal.screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'history-module-records.png') })
+    }
+    await page.keyboard.press(width === 1024 ? 'Escape' : 'Space')
+    await page.waitForFunction(selector => document.activeElement.matches(selector), {}, trigger)
+  }
+  await show(edge)
+  assert.deepEqual(await rows(), [
+    ['阅读', '0 / 30 分钟', '暂无专注记录', '0 个番茄'],
+    ['散记', '15 分钟', '计划外', '2 个番茄'],
+    ['模块计划合计', '0 / 30 分钟', '−30 分钟', '0 个番茄'],
+  ])
+  await page.locator('.op-history-modules tbody button').click()
+  assert.deepEqual(await details(), [['08:00:00–08:10:30', '10 分钟 30 秒', '摘录'], ['08:10–08:15', '4 分钟 30 秒', '批注', '已扣除重叠用时']])
+  await page.keyboard.press('Escape')
+  await show(missing)
+  assert.deepEqual(await rows(), [['旧模块', '15 分钟', '未保存计划', '1 个番茄'], ['合计', '15 分钟', '未保存计划', '1 个番茄']])
+  assert.equal(await readFile(file, 'utf8'), bytes)
+
+  await page.locator('[data-op-focus="today"]').click()
+  const edit = { type: 'save-plan', day, basis: planBasis(state, day), rows: [task('新模块', 180, day)], asDefault: true }
+  await page.evaluate(async edit => {
+    const plugin = app.plugins.plugins['open-pomodoro']
+    await app.vault.createFolder('新模块')
+    await plugin.run({ type: 'settings', value: { moduleFolders: ['新模块'] } })
+    await plugin.run(edit)
+  }, edit)
+  await openPlanner(page, vault, 'zh', now)
+  await show(saved)
+  assert.deepEqual(await rows(), expected)
+  await page.locator(trigger).click()
+  assert.deepEqual(await details(), [['09:00–09:25', '25 分钟', '初稿'], ['10:00–10:25', '25 分钟', '修订']])
 })
 
 test('Past days summarize their saved goals independently of live progress', async t => {
@@ -4368,7 +4466,7 @@ test('history calendar browses recorded plan days and commits only the chosen da
   await focusedTrigger()
   assert.equal(await page.$eval('.op-history-metrics strong', el => el.textContent), '1h 15m')
   assert.ok(await page.$('.op-timeline [data-op-focus="record-overnight-focus"]'))
-  assert.match(await page.$eval('.op-history-modules tbody', el => el.textContent), /Coding1h 15m/)
+  assert.match(await page.$eval('.op-history-modules tbody', el => el.textContent), /Coding75 min/)
 
   await press('Enter')
   await press('ArrowLeft')
