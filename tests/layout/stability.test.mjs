@@ -698,26 +698,26 @@ test('Past days summarize their saved goals independently of live progress', asy
     await page.keyboard.press('Space')
   }
   assert.equal(await readFile(file, 'utf8'), bytes)
-  await page.click('[data-op-focus="today"]')
+  await page.locator('[data-op-focus="today"]').click()
   assert.ok(await page.evaluate(() => app.plugins.plugins['open-pomodoro'].act({ type: 'settings', value: { goalHours: 4 } })))
   for (const [date, snapshot] of snapshots) assert.deepEqual(await history(date), snapshot)
-  await page.click('[data-op-focus="today"]')
+  await page.locator('[data-op-focus="today"]').click()
   const tick = time => page.evaluate(stamp => {
     window.plannerTestTime = stamp
     app.plugins.plugins['open-pomodoro'].tick()
   }, at(today, time))
-  await page.click('[data-op-focus="now-main"]')
+  await page.locator('[data-op-focus="now-main"]').click()
   const live = '[data-op-focus^="strip-timer-"][data-kind="focus"]'
   await page.waitForSelector(live)
   await tick('10:10')
   assert.match(await page.$eval(live, el => el.getAttribute('aria-label')), /10:00–10:10/)
   await tick('10:25')
-  await page.click('[data-op-focus="now-main"]')
+  await page.locator('[data-op-focus="now-main"]').click()
   await page.waitForFunction(() => document.querySelector('.op-total dd')?.textContent === '25m')
   assert.equal(await page.$eval('.op-remaining dd', el => el.textContent), '3h35m')
   for (const [mode, pace] of [['wake', '0m'], ['clock', '−1h']]) {
     const button = '[data-op-focus="align-' + mode + '"]'
-    await page.click(button)
+    await page.locator(button).click()
     await page.waitForFunction(selector => document.querySelector(selector).getAttribute('aria-pressed') === 'true', {}, button)
     assert.equal(await page.$eval('.op-pace dd', el => el.textContent), pace)
   }
