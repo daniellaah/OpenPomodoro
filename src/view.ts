@@ -1168,7 +1168,7 @@ export class PlannerView extends ItemView implements HoverParent {
     const locked = dayLocked(state, day, now)
     const cutoff = dayDeadline(state, day)
     if (locked && cutoff !== null) panel.createEl('p', { cls: 'op-cutoff', text: t('Ended at ', '已截止 ') + dayClock(cutoff, day, state.settings) })
-    if (!locked) {
+    if (day <= today && !locked) {
       if (!this.editor) {
         const add = textButton(actions, t('Add record', '补录记录'), () => this.addRecord())
         add.dataset.opFocus = 'add-record'

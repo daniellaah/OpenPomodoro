@@ -156,3 +156,25 @@ test('the active plan day bounds history destinations through an overnight cutof
   assert.ok(await page.$(key('timeline-record-other-21')))
   assert.equal(await read(), original)
 })
+
+test('backfill disappears when a time zone change puts the selected day in the future', async t => {
+  const { page, vault } = await openTestVault(t)
+  await openPlanner(page, vault, 'en', at(20, '10:30'))
+  const changeZone = timeZone => page.evaluate(timeZone =>
+    app.plugins.plugins['open-pomodoro'].run({ type: 'settings', value: { timeZone } }), timeZone)
+  const backfill = () => page.$$eval(key('add-record') + ', ' + key('sleep-' + date(20)), buttons =>
+    buttons.map(button => button.textContent))
+
+  await changeZone('Pacific/Kiritimati')
+  assert.match(await text(page, '.op-date-long'), /March 21,/)
+  await show(page, 20)
+  assert.equal(await text(page, heading), 'No records for this day')
+  assert.deepEqual(await backfill(), ['Add record', 'Log sleep'])
+
+  await changeZone('Pacific/Pago_Pago')
+  assert.match(await text(page, '.op-date-long'), /March 20,/)
+  assert.equal(await text(page, heading), 'No records for this day')
+  assert.deepEqual(await backfill(), [])
+  await page.locator(key('today')).click()
+  assert.match(await text(page, '.op-date-long'), /March 19,/)
+})
