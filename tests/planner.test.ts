@@ -887,7 +887,7 @@ test('daily focus hours can extend the cutoff or be cleared', () => {
   assert.equal(estimatedFinish(state, day, [{ ...state.tasks[0], estimate: 100 }], start), at('11:05'))
 })
 
-test('the next module uses weekly allocation, rotates a 90-minute run and honors an explicit override', () => {
+test('the next module follows the plan regardless of weekly allocation or manual records', () => {
   const initial = plan()
   const a = { ...initial.tasks[0], folder: 'A', estimate: 150 }
   const b = { ...a, id: 'b', folder: 'B' }
@@ -897,13 +897,13 @@ test('the next module uses weekly allocation, rotates a 90-minute run and honors
   const yesterday = shiftDay(day, -1)
   state = reduce(state, { type: 'save-plan', day: yesterday, historical: true, basis: planBasis(state, yesterday), rows }, start)
   state = reduce(state, { type: 'add-record', id: 'yesterday', record }, start)
-  assert.equal(suggestedModule(state, day)?.id, 'b')
+  assert.equal(suggestedModule(state, day)?.id, 'a')
   const session = { ...record, start, end: start + 85 * minute }
   state = reduce(state, { type: 'add-record', id: 'first', record: session }, session.end)
   assert.equal(suggestedModule(state, day)?.id, 'a')
   state = reduce(state, { type: 'edit-record', id: 'first', record: { ...session, end: start + 90 * minute } }, start + 90 * minute)
-  assert.equal(suggestedModule(state, day)?.id, 'b')
-  assert.equal(suggestedModule(state, day, 'a')?.id, 'a')
+  assert.equal(suggestedModule(state, day)?.id, 'a')
+  assert.equal(suggestedModule(state, day, 'b')?.id, 'b')
   assert.equal(suggestedModule(state, day, null), undefined)
 })
 

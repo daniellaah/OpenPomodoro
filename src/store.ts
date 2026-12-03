@@ -1,4 +1,4 @@
-import { advance, readPlan, reduce, type Action, type Plan } from './model.ts'
+import { advance, readPlan, reduce, type Action, type Plan, type Task } from './model.ts'
 
 type SavePlan = (state: Plan, previous: Plan, action?: Action) => Promise<void>
 
@@ -9,8 +9,11 @@ export class PlanStore {
   private readonly save: SavePlan
   private readonly onUpdate: (state: Plan) => void
   private readonly clock: () => number
+  private readonly available?: (row: Task, state: Plan) => boolean
 
-  constructor(state: Plan, save: SavePlan, onUpdate: (state: Plan) => void, clock: () => number = Date.now) {
+  constructor(state: Plan, save: SavePlan, onUpdate: (state: Plan) => void, clock: () => number = Date.now,
+    available?: (row: Task, state: Plan) => boolean) {
+    this.available = available
     this.current = state
     this.save = save
     this.onUpdate = onUpdate
@@ -29,11 +32,11 @@ export class PlanStore {
   dispatch(action?: Action, validate?: (state: Plan) => void): Promise<void> {
     return this.queue(async () => {
       const now = this.clock()
-      const settled = advance(this.current, now)
+      const settled = advance(this.current, now, this.available)
       if (settled !== this.current) await this.publish(settled, true)
       if (action) {
         validate?.(settled)
-        const next = reduce(settled, action, now)
+        const next = reduce(settled, action, now, this.available)
         if (next !== settled) await this.publish(next, true, action)
       }
     })

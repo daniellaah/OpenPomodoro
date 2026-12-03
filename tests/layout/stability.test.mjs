@@ -18,7 +18,7 @@ const cases = [
   { name: 'past deadline', badge: ['Closed', '今日已截止'] },
   { name: 'limited', badge: ['Near cutoff', '临近截止'] },
   { name: 'near deadline', badge: ['Under 25 min', '不足一个番茄'] },
-  { name: 'targets met', action: ['Choose module', '选择模块'], badge: ['Targets met', '计划已达标'] },
+  { name: 'targets met', action: ['Add module', '添加模块'], badge: ['Targets met', '计划已达标'] },
 ]
 
 function fixture(name) {
@@ -141,7 +141,8 @@ for (const [index, language] of ['en', 'zh'].entries()) {
           assert.equal(result.hasTimer, name !== 'past deadline', name + ' timer')
           if (name === 'past deadline') assert.equal(result.cardText, result.closedHeading + result.badge)
           assert.equal(result.overtimeOptions, name === 'focus overtime', name + ' recording options')
-          if (name === 'near deadline' || name === 'ready') assert.equal(result.firstDisabled, name === 'near deadline', name + ' start button')
+          if (name === 'near deadline') assert.equal(result.firstAction, ['Break', '休息'][index])
+          if (name === 'ready') assert.equal(result.firstDisabled, false)
           assert.ok(result.sameRow, name + ' action buttons split across rows')
           assert.deepEqual(result.overflowing, [], name + ' action text overflow')
           baseline ??= result.bounds
@@ -725,7 +726,9 @@ test("Today's summary follows the running focus, saved records and editable esti
   })
   state.records = [record(prior, '10:00', 'Writing', 68), record(prior, '18:00', 'Reading', 60),
     ...['09:00', '10:00', '11:00', '12:00'].map((time, index) => record(today, time, index < 3 ? 'Writing' : 'Reading', 20))]
-  for (const folder of state.settings.moduleFolders) await mkdir(join(vault, folder))
+  await page.evaluate(async folders => {
+    for (const folder of folders) await app.vault.createFolder(folder)
+  }, state.settings.moduleFolders)
   const file = join(vault, '.obsidian', 'plugins', 'open-pomodoro', 'data.json')
   const bytes = JSON.stringify(state, null, 2)
   await writeFile(file, bytes)
@@ -2497,7 +2500,7 @@ test('planner controls and focus follow the view into a popout window', async t 
     await target.click('.op-now-choose')
     await target.waitForSelector('.op-focus-menu-option')
     assert.deepEqual(await target.$$eval('.op-focus-menu-option', rows => rows.map(row => row.textContent)),
-      ['Coding', 'Reading', 'Writing'])
+      ['Reading', 'Writing', 'Coding'])
     await target.$$eval('.menu-item', rows => rows.find(row => row.textContent === 'Reading').click())
 
     await target.click(edit)
@@ -2845,7 +2848,7 @@ test('the timer offers only saved tasks and starts the selected Other by ID', as
   await page.click('.op-now-choose')
   await page.waitForSelector('.op-focus-menu-option')
   assert.deepEqual(await page.$$eval('.op-focus-menu-option', els => els.map(el => el.textContent)),
-    state.tasks.map(task => task.folder || task.title))
+    [...state.tasks.slice(1), state.tasks[0]].map(task => task.folder || task.title))
   await page.$$eval('.menu-item', els => els.find(el => el.textContent === '整理简历').click())
   await page.click('.op-now-actions .op-solid')
   await page.waitForFunction(() => document.querySelector('.op-phase')?.textContent === '专注中')
@@ -3051,8 +3054,8 @@ test('daily focus hours in Settings preserve a legacy cutoff and reopen today on
   await tick(date, '01:00')
   assert.match(await heading(), /22:30/)
   await tick(date, '07:30')
-  assert.match(await page.$eval('.op-now-title', el => el.textContent), /Resting until 08:00/)
-  assert.deepEqual(await page.$$eval('.op-now-actions button', buttons => buttons.map(el => el.disabled)), [true, false])
+  assert.match(await page.$eval('.op-now-title', el => el.textContent), /Focus opens at 08:00/)
+  assert.deepEqual(await page.$$eval('.op-now-actions button', buttons => buttons.map(el => el.disabled)), [false])
   assert.ok(await page.$('.op-add-record'))
   await tick(date, '08:00')
   assert.equal(await page.$eval('.op-now-actions button', el => el.disabled), false)

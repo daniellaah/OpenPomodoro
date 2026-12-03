@@ -53,7 +53,7 @@ export class DeviceTimerStorage {
 
   async save(next: Plan, previous: Plan): Promise<void> {
     const timerChanged = next.timer !== previous.timer
-    const sharedChanged = (Object.keys(next) as (keyof Plan)[])
+    const sharedChanged = (Object.keys({ ...previous, ...next }) as (keyof Plan)[])
       .some(key => key !== 'timer' && next[key] !== previous[key])
     if (sharedChanged) {
       const shared = { ...next, timer: null }
