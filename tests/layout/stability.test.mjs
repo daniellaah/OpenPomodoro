@@ -559,8 +559,9 @@ test('Timeline shows whole-minute progress and historical goals without writing 
   await page.focus('.op-timeline-disclosure')
   await page.keyboard.press('Enter')
   await show(prior)
-  assert.deepEqual(await values(), ['5小时', '1小时'])
-  assert.equal(await page.$eval('.op-remaining dt', el => el.textContent), '距目标 6 小时')
+  const historyMetrics = () => page.$$eval('.op-history-metrics > *', els => els.map(el => el.textContent))
+  assert.deepEqual(await historyMetrics(), ['5小时', '1 个番茄', '每日目标 6小时'])
+  assert.deepEqual(await values(), [])
   assert.equal(await page.$('.op-cutoff'), null)
   await show(null)
   assert.equal(await readFile(path, 'utf8'), bytes)
@@ -572,7 +573,7 @@ test('Timeline shows whole-minute progress and historical goals without writing 
   assert.deepEqual(await values(), ['4小时50分', '+40分'])
   assert.equal(await page.$('.op-curve-goal, .op-goal-label'), null)
   await show(prior)
-  assert.deepEqual(await values(), ['5小时'])
+  assert.deepEqual(await historyMetrics(), ['5小时', '1 个番茄'])
   assert.deepEqual(await page.$$eval('.op-focus-curve :is(.op-curve-goal, .op-goal-label, .op-best-label)', els => els.map(el => el.outerHTML)), [])
   await show(null)
   state.settings.goalHours = 5
@@ -593,6 +594,133 @@ test('Timeline shows whole-minute progress and historical goals without writing 
   const expected = JSON.parse(bytes)
   expected.settings.bestAlignment = 'wake'
   assert.deepEqual(saved, expected)
+})
+
+test('Past days summarize their saved goals independently of live progress', async t => {
+  const { page, vault } = await openTestVault(t)
+  const today = '2026-11-20'
+  const at = (date, time) => Date.parse(date + 'T' + time + ':00Z')
+  const state = emptyPlan()
+  state.settings = { ...state.settings, timeZone: 'UTC', goalHours: 3, notifications: false }
+  state.tasks = [{ id: 'reading', day: today, title: 'Reading', folder: null, note: null, estimate: 60, completedAt: null }]
+  state.days[today] = state.tasks
+  const record = (date, time, minutes, kind = 'focus', type = null) => {
+    const start = at(date, time)
+    return { id: date + time, planDay: date, start, end: start + minutes * MINUTE, kind, type,
+      planned: kind === 'other' ? null : minutes, title: '', taskId: null }
+  }
+  const below = '2026-11-17', exact = '2026-11-18', over = '2026-11-19', missing = '2026-11-16'
+  state.goalHoursByDay = { [below]: 2, [exact]: 2, [over]: 2 }
+  state.records = [record(missing, '09:00', 35),
+    record(below, '09:00', 25), record(below, '09:25', 5, 'break'), record(below, '09:40', 25),
+    record(below, '10:05', 10, 'other', 'walk'), record(below, '10:15', 25),
+    record(exact, '09:00', 120), record(over, '09:00', 135),
+    record(over, '00:00', 360, 'other', 'sleep'), record(today, '00:00', 420, 'other', 'sleep')]
+  const file = join(vault, '.obsidian', 'plugins', 'open-pomodoro', 'data.json')
+  const bytes = JSON.stringify(state, null, 2)
+  await writeFile(file, bytes)
+  await openPlanner(page, vault, 'en', at(today, '10:00'))
+  const show = date => page.$eval('.op-date-picker', (picker, date) => {
+    picker.value = date
+    picker.dispatchEvent(new Event('change'))
+  }, date)
+  const history = async date => {
+    await show(date)
+    return page.evaluate(() => ({
+      metrics: [...document.querySelectorAll('.op-history-metrics > *')].map(el => el.innerText),
+      result: document.querySelector('.op-history-result')?.innerText ?? null,
+      goal: document.querySelector('.op-goal-label')?.textContent ?? null,
+      line: document.querySelector('.op-curve-goal')?.getAttribute('y1') ?? null,
+    }))
+  }
+  const snapshots = []
+  for (const [date, focus, count, result] of [
+    [below, '1h 15m', 3, null], [exact, '2h', 1, 'Goal reached'],
+    [over, '2h 15m', 1, 'Exceeded goal by 15m'], [missing, '35m', 1, null],
+  ]) {
+    const snapshot = await history(date)
+    snapshots.push([date, snapshot])
+    const known = [focus, count === 1 ? '1 pomodoro' : '3 pomodoros']
+    assert.deepEqual(snapshot.metrics, date === missing ? known : [...known, 'Daily goal 2h'])
+    assert.equal(snapshot.result, result)
+    assert.equal(snapshot.goal, date === missing ? null : 'Goal 2h')
+    assert.equal(snapshot.line === null, date === missing)
+    assert.equal(await page.$('.op-timeline .op-focus-summary'), null)
+    if (result) {
+      const root = await page.$('.op-history-summary')
+      const tree = await page.accessibility.snapshot({ root, interestingOnly: false })
+      assert.ok(JSON.stringify(tree).includes('"name":"' + result + '"'), result + ' in the accessibility tree')
+    }
+  }
+  await show(below)
+  await page.setViewport({ width: 1400, height: 1000 })
+  for (const width of [1024, 360]) {
+    await page.$eval('.op-view', (pane, width) => { pane.style.width = width + 'px'; pane.scrollTop = 0 }, width)
+    const layout = await page.evaluate(async () => {
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.onResize()
+      const pane = document.querySelector('.op-view').getBoundingClientRect()
+      const summary = document.querySelector('.op-history-summary')
+      const above = document.createRange()
+      above.setStartBefore(summary)
+      above.setEndBefore(document.querySelector('.op-focus-curve'))
+      const bounds = summary.getBoundingClientRect()
+      return {
+        width: pane.width, totals: above.toString().split('1h 15m').length - 1,
+        timelineNext: summary.nextElementSibling.matches('.op-timeline'),
+        readable: [...summary.querySelector('.op-history-metrics').children].every(el => {
+          const range = document.createRange()
+          range.selectNodeContents(el)
+          const text = range.getBoundingClientRect()
+          return el.checkVisibility() && text.width > 0 && text.left >= bounds.left && text.right <= bounds.right &&
+            text.left >= pane.left && text.right <= pane.right && el.scrollWidth <= el.clientWidth + 1
+        }),
+      }
+    })
+    assert.deepEqual(layout, { width, totals: 1, timelineNext: true, readable: true })
+    if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
+      const clip = await page.evaluate(() => {
+        const top = document.querySelector('.op-toolbar').getBoundingClientRect()
+        const bottom = document.querySelector('.op-curve-frame').getBoundingClientRect().bottom
+        return { x: top.left, y: top.top, width: top.width, height: bottom - top.top }
+      })
+      await page.screenshot({ clip, path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'history-summary-' + width + '.png') })
+    }
+    await page.focus('[data-op-focus="later"]')
+    await page.keyboard.press('Tab')
+    assert.ok(await page.evaluate(() => document.activeElement.matches('[data-history-day] summary')))
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Tab')
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), '09:30–09:40')
+    await page.keyboard.press('Enter')
+    assert.equal(await page.evaluate(() => document.activeElement.closest('.op-record-gap')?.querySelector('.op-record-time').textContent), '09:30–09:40')
+    await page.focus('[data-history-day] summary')
+    await page.keyboard.press('Space')
+  }
+  assert.equal(await readFile(file, 'utf8'), bytes)
+  await page.click('[data-op-focus="today"]')
+  assert.ok(await page.evaluate(() => app.plugins.plugins['open-pomodoro'].act({ type: 'settings', value: { goalHours: 4 } })))
+  for (const [date, snapshot] of snapshots) assert.deepEqual(await history(date), snapshot)
+  await page.click('[data-op-focus="today"]')
+  const tick = time => page.evaluate(stamp => {
+    window.plannerTestTime = stamp
+    app.plugins.plugins['open-pomodoro'].tick()
+  }, at(today, time))
+  await page.click('[data-op-focus="now-main"]')
+  const live = '[data-op-focus^="strip-timer-"][data-kind="focus"]'
+  await page.waitForSelector(live)
+  await tick('10:10')
+  assert.match(await page.$eval(live, el => el.getAttribute('aria-label')), /10:00–10:10/)
+  await tick('10:25')
+  await page.click('[data-op-focus="now-main"]')
+  await page.waitForFunction(() => document.querySelector('.op-total dd')?.textContent === '25m')
+  assert.equal(await page.$eval('.op-remaining dd', el => el.textContent), '3h35m')
+  for (const [mode, pace] of [['wake', '0m'], ['clock', '−1h']]) {
+    const button = '[data-op-focus="align-' + mode + '"]'
+    await page.click(button)
+    await page.waitForFunction(selector => document.querySelector(selector).getAttribute('aria-pressed') === 'true', {}, button)
+    assert.equal(await page.$eval('.op-pace dd', el => el.textContent), pace)
+  }
 })
 
 test('Timeline keeps same-day and overnight legacy cutoff tags through lock', async t => {
