@@ -162,7 +162,7 @@ type SelectedGap = { day: string; start: number; end: number }
 
 export type Action =
   | { type: 'set-focus-hours'; day: string; hours: FocusHours | null }
-  | { type: 'save-plan'; day: string; basis: string; rows: Task[]; asDefault?: boolean; historical?: boolean; addFolder?: string; restoredModule?: Task; laterTransfer?: LaterTransfer }
+  | { type: 'save-plan'; day: string; basis: string; rows: Task[]; asDefault?: boolean; historical?: boolean; addFolder?: string; addedTaskModule?: string; restoredModule?: Task; laterTransfer?: LaterTransfer }
   | { type: 'save-default-plan'; day: string; basis: string; rows: Task[]; fromPlan?: string }
   | { type: 'park'; id: string; text: string }
   | { type: 'edit-park'; id: string; expected: string; text: string }

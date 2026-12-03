@@ -1,9 +1,10 @@
 import { CATEGORIES } from './catalog.ts'
 import { errorText, t } from './locale.ts'
-import { debounce, Notice, Plugin, type TAbstractFile, TFolder } from 'obsidian'
+import { debounce, type Modal, Notice, Plugin, type TAbstractFile, TFolder } from 'obsidian'
 import { DeviceTimerStorage } from './device-timer.ts'
+import { promptRecordTasks } from './modals.ts'
 import { PlanStore } from './store.ts'
-import { isObject, readStoredPlan, dailyPlan, dayDeadline, focusOpensAt, wallClock, availableFocusMinutes, planBasis, advance, phase, activePlanDay, dayLocked, type Plan, type Task, type Action } from './model.ts'
+import { isObject, readStoredPlan, dailyPlan, dayDeadline, focusOpensAt, wallClock, availableFocusMinutes, planBasis, advance, phase, activePlanDay, dayLocked, suggestedModule, recordDay, roundTasks, type Plan, type Task, type Action } from './model.ts'
 import { LONG_OTHER_MINUTES, SettingsTab } from './settings.ts'
 import { clockText, drawIcon, overText } from './ui.ts'
 import { PlannerView, VIEW_TYPE } from './view.ts'
@@ -22,6 +23,7 @@ export default class OpenPomodoro extends Plugin {
   private settling = false
   private lastWriteError = ''
   private opening?: Promise<void>
+  private taskPrompt?: { modal: Modal; day: string }
 
   moduleFolders() {
     return (this.store?.state.settings.moduleFolders ?? []).filter(path => this.app.vault.getFolderByPath(path))
@@ -63,11 +65,26 @@ export default class OpenPomodoro extends Plugin {
           readStoredPlan(raw)
           return JSON.stringify({ ...raw, settings: { ...(isObject(raw.settings) ? raw.settings : {}), bestAlignment: action.value } }, null, 2)
         })
-      }, () => this.renderViews(), Date.now, this.moduleAvailable)
+      }, (state, previous, action) => this.planUpdated(state, previous, action), Date.now, this.moduleAvailable)
     } catch (error) {
       this.loadError = error instanceof Error ? errorText(error.message) : 'OpenPomodoro data could not be loaded.'
     }
 
+  }
+
+  private planUpdated(state: Plan, previous: Plan, action?: Action) {
+    this.renderViews()
+    const timer = previous.timer
+    if (timer?.kind !== 'focus' || state.timer?.kind !== 'break') return
+    if (action?.type !== 'stop-focus' && action?.type !== 'add-overtime' && action?.type !== 'start-break') return
+    const record = state.records.find(item => item.id === timer.id)
+    if (!record) return
+    const day = recordDay(state, record)
+    if (dayLocked(state, day, Date.now())) return
+    this.taskPrompt?.modal.close()
+    const modal = promptRecordTasks(this.app, record, roundTasks(state, record, Date.now()), planTasks =>
+      this.run({ type: 'edit-record', id: record.id, expected: record, record: { ...record, planTasks } }))
+    this.taskPrompt = modal ? { modal, day } : undefined
   }
 
   async retryLoad() {
@@ -86,6 +103,7 @@ export default class OpenPomodoro extends Plugin {
     const minutes: unknown = this.app.loadLocalStorage('open-pomodoro:long-other-minutes')
     if (typeof minutes === 'number' && LONG_OTHER_MINUTES.includes(minutes)) this.longOtherMinutes = minutes
     await this.loadPlan(false)
+    this.register(() => this.taskPrompt?.modal.close())
     this.registerView(VIEW_TYPE, leaf => new PlannerView(leaf, this))
     this.registerHoverLinkSource(VIEW_TYPE, { display: 'OpenPomodoro', defaultMod: true })
     this.settingsTab = new SettingsTab(this.app, this)
@@ -162,7 +180,8 @@ export default class OpenPomodoro extends Plugin {
       const now = Date.now()
       const day = activePlanDay(state, now)
       const cutoff = dayDeadline(state, day)
-      return focus ? availableFocusMinutes(cutoff, now, focusOpensAt(state, day)).length > 0 : now < (cutoff ?? Infinity)
+      return focus ? availableFocusMinutes(cutoff, now, focusOpensAt(state, day)).length > 0 &&
+        !!suggestedModule(state, day, row => this.moduleAvailable(row, state)) : now < (cutoff ?? Infinity)
     }
     const inView = (use: (view: PlannerView) => void) => void this.open().then(() => {
       const view = this.view()
@@ -247,7 +266,12 @@ export default class OpenPomodoro extends Plugin {
           throw new Error(t('Choose an existing folder.', '请选择存在的目录。'))
         if (row.folder && row.folder !== action.addFolder && (!prior || prior.note !== row.note || this.moduleFolders().includes(row.folder)))
           verify(row.folder, prior?.note === row.note ? null : row.note)
-
+        if (row.id === action.addedTaskModule) {
+          const existing = new Set(prior?.children?.map(task => task.id))
+          for (const task of row.children ?? []) {
+            if (task.path && !existing.has(task.id)) verify(row.folder, task.path)
+          }
+        }
       }
     }
     if (action.type === 'start-focus') {
@@ -311,6 +335,10 @@ export default class OpenPomodoro extends Plugin {
     const now = Date.now()
     const state = this.store?.state
     if (!state) return
+    if (this.taskPrompt && (!this.taskPrompt.modal.containerEl.isConnected || dayLocked(state, this.taskPrompt.day, now))) {
+      if (this.taskPrompt.modal.containerEl.isConnected) this.taskPrompt.modal.close()
+      this.taskPrompt = undefined
+    }
     const current = phase(state, now)
     const timer = state.timer
     const key = current.name + ':' + (timer?.id ?? '') + (dayLocked(state, activePlanDay(state, now), now) ? ':locked' : '')
@@ -328,7 +356,7 @@ export default class OpenPomodoro extends Plugin {
     this.paintStatus(now)
     for (const view of this.views()) view.paintTimer(now)
 
-    if ((!timer && !state.pendingTarget) || this.settling || advance(state, now, this.moduleAvailable) === state) return
+    if (!timer || this.settling || advance(state, now, this.moduleAvailable) === state) return
     this.settling = true
     void this.store?.dispatch().then(() => {
       this.lastWriteError = ''

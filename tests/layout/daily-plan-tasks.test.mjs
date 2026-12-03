@@ -10,10 +10,10 @@ const key = id => '[data-op-focus="' + id + '"]'
 const outline = 'Writing/Chapter 3 outline.md'
 const child = (id, done = false, estimate = 25, path = null) => ({ id, title: id, path, estimate, done })
 const module = (id, estimate, children = []) => ({ id, title: id === 'Email' ? id : '', folder: id === 'Email' ? null : id,
-  note: null, day, completedAt: null, estimate: children.length ? children.reduce((sum, c) => sum + c.estimate, 0) : estimate, children })
+  note: null, day, completedAt: null, estimate, children })
 const record = (id, module, minutes, planTask) => ({ id, kind: 'focus', type: null, planDay: day, taskId: module.id, folder: module.folder,
   title: module.id, note: null, planned: null, start: now - 3 * 60 * MINUTE, end: now - (180 - minutes) * MINUTE,
-  ...(planTask ? { planTask: { id: planTask.id, title: planTask.title } } : {}) })
+  ...(planTask ? { planTasks: [{ id: planTask.id, title: planTask.title }] } : {}) })
 const read = page => page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state)
 const rows = async page => (await read(page)).days[day]
 const settled = page => page.waitForFunction(() => !document.querySelector('.op-tasks')?.inert)
@@ -29,17 +29,17 @@ const expand = async (page, id) => {
   await page.$eval(key('expand-' + id), button => { if (button.getAttribute('aria-expanded') === 'false') button.click() })
   await page.waitForSelector(key('expand-' + id) + '[aria-expanded=true]')
 }
-async function fixture(t, modules, records = []) {
+async function fixture(t, modules, records = [], folders = ['Writing','Research','Reading']) {
   const { page, vault } = await openTestVault(t)
   page.setDefaultTimeout(6000)
   const state = emptyPlan()
-  Object.assign(state.settings, { moduleFolders: ['Writing','Research','Reading'], timeZone: 'UTC' })
+  Object.assign(state.settings, { moduleFolders: folders, timeZone: 'UTC' })
   state.tasks = state.days[day] = modules
   state.records = records
-  await page.evaluate(async paths => {
-    for (const path of ['Writing','Writing/Sources','Research','Reading']) await app.vault.createFolder(path)
+  await page.evaluate(async (paths, folders) => {
+    for (const path of new Set(['Writing','Writing/Sources','Research','Reading', ...folders])) await app.vault.createFolder(path)
     for (const path of paths) await app.vault.create(path, '')
-  }, [outline])
+  }, [outline], folders)
   await writeFile(join(vault, '.obsidian/plugins/open-pomodoro/data.json'), JSON.stringify(state))
   await openPlanner(page, vault, 'en', now)
   await page.evaluate(() => { if (app.setting.activeTab?.containerEl.isConnected) app.setting.close() })
@@ -62,12 +62,15 @@ async function setTarget(page, id, value, end = 'Enter') {
   await page.waitForSelector(key('target-' + id))
   await settled(page)
 }
-async function addModule(page, name) {
+async function addModule(page, name, minutes = 25) {
   await click(page, 'plan-add')
   await page.waitForSelector('.prompt-input', {visible:true}); await page.type('.prompt-input', name)
   await page.keyboard.press('Enter')
+  await page.waitForSelector('.op-module-budget', { visible: true })
+  if (name === 'Other') await page.type('input[aria-label="Other module name"]', 'Email')
+  await page.locator('.op-module-budget input[type=number]').fill(String(minutes))
+  await page.keyboard.press('Enter')
   await page.waitForSelector('.op-plan-picker', { hidden: true })
-  if (name === 'Other') { await page.type('input[aria-label="Other module name"]', 'Email'); await page.keyboard.press('Enter') }
   const title = name === 'Other' ? 'Email' : name
   await page.waitForFunction(title => [...document.querySelectorAll('.op-module-line .op-plan-label')].some(el => el.textContent === title), {}, title)
   return (await rows(page)).find(row => (row.folder ?? row.title) === title).id
@@ -83,6 +86,7 @@ async function addChild(page, moduleId, name, kind) {
   } else {
     await page.locator('.op-path-result[data-path="' + name + '"]').click()
     if (kind === 'folder') await page.locator('.op-path-use').click()
+    await page.locator('.op-batch-submit').click()
   }
   await page.waitForFunction((id, n, day) => app.plugins.plugins['open-pomodoro'].store.state.days[day].find(row => row.id === id).children?.length === n + 1, {}, moduleId, before, day)
   return (await rows(page)).find(row => row.id === moduleId).children.find(child => child.path === name || child.title === name).id
@@ -98,7 +102,7 @@ async function drag(page, from, to) {
 }
 const order = page => page.$$eval('.op-plan-module', els => els.map(el => el.dataset.sortId))
 const childOrder = page => page.$$eval('.op-child-line', els => els.map(el => el.dataset.sortId))
-const remove = (page, id, kind = 'task') => menu(page, key('menu-' + id), 'Remove ' + kind)
+const remove = (page, id, kind = 'task') => kind === 'task' ? click(page, 'remove-' + id) : menu(page, key('menu-' + id), 'Remove module')
 const setKindField = async (page, name, value) => page.$eval('.op-record-form input[aria-label="' + name + '"]',
   (input, value) => { input.value = value; input.dispatchEvent(new Event('input', { bubbles: true })) }, value)
 const modulePicker = '.op-record-form button[aria-label^="Activity type ·"]'
@@ -110,21 +114,139 @@ const saveRecord = async page => {
   await recordFormClosed(page)
 }
 
+test('folder batches keep selection order across searches, commit once, and leave the module budget intact', async t => {
+  const { page } = await fixture(t, [], [], ['Coding', 'Project-Deep-Dive'])
+  const coding = await addModule(page, 'Coding', 250)
+  await budget(page, '4h 10m')
+  const deep = await addModule(page, 'Project-Deep-Dive', 180)
+  await budget(page, '7h 10m')
+  const names = ['0039 Combination Sum', '0040 Combination Sum II', '0057 Insert Interval',
+    ...Array.from({ length: 7 }, (_, i) => 'Extra ' + (i + 1) + ' with a long filename to review')]
+  const paths = names.map(name => 'Coding/' + name + '.md')
+  await page.evaluate(async paths => { for (const path of paths) await app.vault.create(path, '') }, paths)
+  const result = path => '.op-path-result[data-path="' + path + '"]'
+  const search = async (query, path) => {
+    await page.locator('.op-batch-picker .prompt-input').fill(query)
+    await page.waitForSelector(result(path), { visible: true })
+  }
+  await click(page, 'expand-' + coding)
+  assert.equal(await page.$eval(key('expand-' + coding), el => el.getAttribute('aria-expanded')), 'false')
+  await click(page, 'add-task-' + coding)
+  await search('Sum', paths[0])
+  for (const path of paths.slice(0, 2)) await page.locator(result(path)).click()
+  await search('Interval', paths[2])
+  assert.equal(await page.$eval('.op-batch-footer summary', el => el.textContent), '2 selected')
+  await page.focus('.op-batch-picker .prompt-input'); await page.keyboard.press('Enter')
+  await search('Sum', paths[1])
+  for (const path of paths.slice(0, 2)) assert.equal(await page.$eval(result(path) + ' [role=checkbox]', el => el.ariaChecked), 'true')
+  assert.equal(await page.$eval('.op-batch-footer details', el => el.open), false)
+  await page.locator('.op-batch-footer summary').click()
+  await page.locator('.op-batch-footer button[aria-label="Remove · ' + paths[0] + '"]').click()
+  assert.equal(await page.$eval(result(paths[0]) + ' [role=checkbox]', el => el.ariaChecked), 'false')
+  await page.keyboard.press('Escape')
+  assert.deepEqual((await rows(page))[0].children ?? [], [])
+  await page.setViewport({ width: 530, height: 900 })
+  await page.$eval('.op-view', el => { el.style.width = '360px' })
+  await click(page, 'add-task-' + coding)
+  const ordered = [paths[2], paths[0], paths[1], ...paths.slice(3).reverse()]
+  for (const path of ordered) {
+    await search(path, path)
+    await page.focus('.op-batch-picker .prompt-input')
+    await page.keyboard.press('Enter')
+  }
+  assert.deepEqual((await rows(page))[0].children ?? [], [])
+  assert.equal(await page.$eval('.op-batch-submit', el => el.textContent), 'Add to Coding (10)')
+  const modifier = process.platform === 'darwin' ? 'Meta' : 'Control'
+  await page.keyboard.down(modifier); await page.keyboard.press('Enter'); await page.keyboard.up(modifier)
+  await page.waitForSelector('.op-batch-picker', { hidden: true })
+  await settled(page)
+  const tasks = (await rows(page))[0].children
+  assert.deepEqual(tasks.map(task => task.path), ordered)
+  assert.equal(await page.$eval(key('remove-' + tasks[0].id), el => el.ariaLabel), 'Remove task · ' + tasks[0].title)
+  await click(page, 'remove-' + tasks[0].id)
+  await click(page, 'plan-undo')
+  assert.deepEqual((await rows(page))[0].children.map(task => task.path), ordered)
+  await click(page, 'add-task-' + coding)
+  await search('Interval', paths[2])
+  assert.match(await page.$eval(result(paths[2]), el => el.textContent), /Already in plan/)
+  await page.keyboard.press('Enter')
+  assert.equal(await page.$eval('.op-batch-submit', el => el.disabled), true)
+  await page.keyboard.press('Escape')
+  await budget(page, '7h 10m')
+  await click(page, 'expand-' + deep)
+  await click(page, 'add-task-' + deep)
+  await page.locator('.op-batch-picker .prompt-input').fill('Outline next steps')
+  await page.locator('.op-path-actions button').click()
+  await page.waitForFunction((day, deep) => app.plugins.plugins['open-pomodoro'].store.state.days[day]
+    .find(row => row.id === deep).children?.length === 1, {}, day, deep)
+  await click(page, 'now-main')
+  await page.waitForSelector('.op-now[data-face="focus"]')
+  const { timer } = await read(page)
+  assert.equal(timer.taskId, coding)
+  assert.equal(timer.planTask, undefined)
+})
+
+test('an open batch follows renamed notes and discards removed, moved or concurrently planned selections', async t => {
+  const { page } = await fixture(t, [module('Writing', 90, [child('already-planned', false, 25, outline)])])
+  const names = ['draft', 'gone', 'outside', 'synced', 'keep'].map(stem => 'Writing/' + stem + '.md')
+  const [draft, gone, outside, synced, keep] = names
+  await page.evaluate(async paths => { for (const path of paths) await app.vault.create(path, '') }, names)
+  await click(page, 'add-task-Writing')
+  const result = path => '.op-path-result[data-path="' + path + '"]'
+  for (const path of names) await page.locator(result(path)).click()
+
+  await page.evaluate(async ({ outline, draft, gone, outside, synced, day }) => {
+    const rename = (from, to) => app.fileManager.renameFile(app.vault.getFileByPath(from), to)
+    await rename(outline, 'Writing/existing-renamed.md')
+    await rename(draft, 'Writing/draft-renamed.md')
+    await rename(outside, 'Research/outside.md')
+    await app.vault.delete(app.vault.getFileByPath(gone))
+    await app.vault.create(gone, '')
+    const plugin = app.plugins.plugins['open-pomodoro']
+    const state = structuredClone(plugin.store.state)
+    state.days[day][0].estimate = 120
+    state.days[day][0].children.push({ id: 'from-sync', title: 'Synced task', path: synced, done: false })
+    await plugin.store.replace(state)
+  }, { outline, draft, gone, outside, synced, day })
+  await page.waitForFunction(() => document.querySelector('.op-batch-footer summary')?.textContent === '2 selected')
+  const renamed = 'Writing/draft-renamed.md'
+  for (const path of ['Writing/existing-renamed.md', synced]) {
+    assert.match(await page.$eval(result(path), el => el.textContent), /Already in plan/)
+  }
+  assert.equal(await page.$eval(result(gone) + ' [role=checkbox]', el => el.ariaChecked), 'false')
+  await page.locator(result(renamed)).click()
+  assert.equal(await page.$eval('.op-batch-footer summary', el => el.textContent), '1 selected')
+  await page.locator(result(renamed)).click()
+  await page.locator('.op-batch-submit').click()
+  await settled(page)
+  const [writing] = await rows(page)
+  assert.equal(writing.estimate, 120)
+  assert.deepEqual(writing.children.map(task => task.path), ['Writing/existing-renamed.md', synced, keep, renamed])
+  assert.equal(writing.children[1].id, 'from-sync')
+})
+
+test('daily budget includes dated modules whose folders are no longer available', async t => {
+  const { page } = await fixture(t, [module('Reading', 30), module('Absent folder', 60)])
+  await budget(page, '1h 30m')
+  assert.deepEqual(await order(page), ['Reading'])
+  await setTarget(page, 'Reading', 45)
+  await budget(page, '1h 45m')
+  assert.deepEqual((await rows(page)).map(row => row.estimate), [45, 60])
+})
+
 test('inline targets, typed/file/folder tasks, persistent pointer and keyboard order, defaults and cutoff', async t => {
   const { page, vault } = await fixture(t, [])
-  const writing = await addModule(page, 'Writing')
+  const writing = await addModule(page, 'Writing', 90)
   const research = await addModule(page, 'Research')
   const email = await addModule(page, 'Other')
   const file = await addChild(page, writing, outline, 'file')
   const text = await addChild(page, writing, 'Draft the cover letter', 'text')
-  await setTarget(page, text, 15, 'blur')
   const folder = await addChild(page, writing, 'Writing/Sources', 'folder')
-  await setTarget(page, folder, 50)
   const target = async () => (await rows(page)).find(row => row.id === writing).estimate
   assert.equal(await target(), 90)
-  await setTarget(page, folder, 40, 'Escape')
+  await setTarget(page, writing, 40, 'Escape')
   assert.equal(await target(), 90)
-  await setTarget(page, folder, 20)
+  await setTarget(page, writing, 60, 'blur')
   assert.equal(await target(), 60)
   await drag(page, text, file)
   await page.focus(key('grip-' + research)); await page.keyboard.press('ArrowUp')
@@ -164,32 +286,29 @@ test('inline targets, typed/file/folder tasks, persistent pointer and keyboard o
   }, day)
   assert.equal(await page.$(key('plan-add')), null)
   assert.equal(await page.$eval(key('done-' + text), el => el.disabled), true)
-  assert.equal(await page.$(key('target-' + folder)), null)
+  assert.equal(await page.$(key('target-' + writing)), null)
 })
 
-test('a running focus row shows the chosen text task and keeps its attribution when recorded', async t => {
+test('running focus and elapsed time belong to the module before attribution', async t => {
   const title = 'Chapter 3 draft'
-  const { page } = await fixture(t, [module('Writing', 0, [child(title)])])
-  await expand(page, 'Writing')
-  await click(page, 'select-' + title)
+  const { page } = await fixture(t, [module('Writing', 60, [child(title)])])
   await click(page, 'now-main')
   await page.waitForSelector('.op-running-record')
   assert.equal(await page.$eval('.op-running-record .op-record-caption', el => el.textContent), 'Focus · Writing')
-  assert.equal(await page.$eval('.op-running-record .op-running-task', el => el.textContent), title)
   await page.evaluate(() => {
     window.plannerTestTime += 15 * 60000
     app.plugins.plugins['open-pomodoro'].tick()
   })
   assert.equal(await page.$eval('.op-running-marker', el => el.textContent), 'Running · 15 min')
   await page.locator('.op-now-actions button:first-child').click()
-  await page.waitForSelector('.op-running-record[data-kind=break]')
+  await page.waitForSelector('.op-round-tasks')
   const [record] = (await read(page)).records
-  assert.equal(record.taskId, 'Writing')
-  assert.deepEqual(record.planTask, { id: title, title })
+  assert.deepEqual([record.taskId, record.planTasks ?? [], record.end - record.start], ['Writing', [], 15 * MINUTE])
+  assert.equal(await page.$eval('.op-round-tasks input', el => el.value), title)
 })
 
 test('Undo restores the recorded day’s 1600-minute module after editing its default in Settings', async t => {
-  const { page } = await fixture(t, [module('Writing', 0, [child('A', false, 800), child('B', false, 800)]), module('Reading', 25)])
+  const { page } = await fixture(t, [module('Writing', 1600, [child('A', false, 800), child('B', false, 800)]), module('Reading', 25)])
   await menu(page, key('plan-menu'), 'Save as default plan')
   const tomorrow = '2026-12-03'
   await page.evaluate(() => {
@@ -247,13 +366,12 @@ test('Undo restores the recorded day’s 1600-minute module after editing its de
 test('fresh plan handles first/last targets, automatic and manual completion, and done group boundaries', async t => {
   const { page } = await fixture(t, [module('Research',30),module('Email',15)])
   const reply = await addChild(page, 'Email', 'Reply to review comments', 'other')
-  assert.equal((await rows(page))[1].estimate, 25)
-  await setTarget(page, reply, 0)
-  assert.deepEqual(await page.$$eval('.op-plan-module[data-sort-id="Email"] .op-plan-amount', els => els.map(el => el.textContent)), ['0 / No target','0 / No target'])
+  assert.equal((await rows(page))[1].estimate, 15)
+  assert.deepEqual(await page.$$eval('.op-plan-module[data-sort-id="Email"] .op-plan-amount', els => els.map(el => el.textContent)), ['0 / 15 min'])
   await click(page, 'done-' + reply)
   assert.equal(await page.$eval('.op-plan-module[data-sort-id="Email"] .op-module-line', el => el.classList.contains('op-task-done')), true)
   await click(page, 'done-' + reply)
-  await setTarget(page, reply, 20)
+  await setTarget(page, 'Email', 20)
   await remove(page, reply)
   assert.deepEqual((await rows(page)).map(row => [row.id,row.estimate]), [['Research',30],['Email',20]])
   for (const [id, minutes, hour] of [['Email',20,9],['Research',30,10]]) {
@@ -267,7 +385,7 @@ test('fresh plan handles first/last targets, automatic and manual completion, an
 })
 
 test('drag/keyboard boundaries and Undo restore the original group position and recorded time', async t => {
-  const writing = module('Writing',0,[child('A'),child('B'),child('C',true)])
+  const writing = module('Writing',75,[child('A'),child('B'),child('C',true)])
   const reading = module('Reading',25)
   const evidence = record('focus-A', writing, 25, writing.children[0])
   const readRecord = { ...record('focus-reading',reading,25), start: now - 60*MINUTE, end: now - 35*MINUTE }
@@ -286,7 +404,7 @@ test('drag/keyboard boundaries and Undo restore the original group position and 
   await click(page, 'plan-undo')
   assert.deepEqual(await order(page), ['Research',email,'Writing','Reading'])
   assert.deepEqual(await childOrder(page), ['A','C'])
-  assert.match(await page.$eval('.op-child-line[data-sort-id=A] .op-plan-amount', el => el.textContent), /25 \/ 25/)
+  assert.match(await page.$eval('.op-plan-module[data-sort-id=Writing] .op-plan-amount', el => el.textContent), /25 \/ 75/)
   await remove(page, 'C')
   await setTarget(page,'Research',40)
   assert.equal(await page.$(key('plan-undo')), null)
@@ -298,39 +416,48 @@ test('drag/keyboard boundaries and Undo restore the original group position and 
 })
 
 
-test('record editor assigns, clears, retains removed tasks, and follows vault renames and deletions', async t => {
-  const writing = module('Writing',0,[child('A',false,25,outline),child('B',true)])
-  const { page } = await fixture(t,[writing,module('Research',30)])
+test('record editor links multiple tasks, clears or retains removed tasks, and follows vault renames', async t => {
+  const writing = module('Writing', 50, [child('A', false, 25, outline), child('B', true)])
+  const { page } = await fixture(t, [writing, module('Research', 30)])
+  const choose = async id => {
+    await page.focus(taskPicker + ' input[value="' + id + '"]')
+    await page.keyboard.press('Space')
+  }
+  const labels = () => page.$$eval(taskPicker + ' label', els => els.map(el => el.textContent))
   await expand(page, 'Writing')
   await click(page, 'add-record')
   await page.waitForFunction(() => !document.querySelector('.op-record-form')?.inert)
   await setKindField(page, 'Start time', day + 'T11:00')
   await setKindField(page, 'End time', day + 'T11:25')
   await menu(page, modulePicker, 'Writing')
-  assert.deepEqual(await page.$$eval(taskPicker + ' option', els => els.map(el => el.textContent)), ['No task','A','B (done)'])
-  await page.select(taskPicker,'A')
+  assert.deepEqual(await labels(), ['A', 'B (done)'])
+  await choose('A')
+  await choose('B')
   await saveRecord(page)
   const [added] = (await read(page)).records
   const edit = () => click(page, 'record-' + added.id)
-  assert.equal(added.planTask.id,'A')
-  assert.match(await page.$eval('.op-child-line[data-sort-id=A] .op-plan-amount', el => el.textContent), /25 \/ 25/)
-  await edit(); await page.select(taskPicker,''); await saveRecord(page)
-  assert.match(await page.$eval('.op-child-line[data-sort-id=A] .op-plan-amount', el => el.textContent), /^0 \/ 25/)
+  assert.deepEqual(added.planTasks.map(task => task.id), ['A','B'])
   assert.match(await page.$eval('.op-plan-module[data-sort-id=Writing] .op-module-line .op-plan-amount', el => el.textContent), /25 \/ 50/)
-  await edit(); await page.select(taskPicker,'B'); await saveRecord(page)
-  await edit(); await menu(page,modulePicker,'Research')
-  assert.equal(await page.$eval(taskPicker, el => el.value), '')
+  await edit()
+  await choose('A')
+  await saveRecord(page)
+  await edit()
+  await menu(page, modulePicker, 'Research')
+  assert.equal(await page.$(taskPicker + ' :checked'), null)
   await page.$$eval('.op-record-form button', els => els.find(el => el.textContent === 'Cancel').click())
   await recordFormClosed(page)
-  await remove(page,'B')
+  await remove(page, 'B')
   await edit()
-  assert.equal(await page.$eval(taskPicker, el => el.selectedOptions[0].textContent), 'B (removed)')
+  assert.deepEqual(await labels(), ['A', 'B (removed)'])
+  assert.equal(await page.$eval(taskPicker + ' :checked', el => el.value), 'B')
   await saveRecord(page)
-  assert.deepEqual((await read(page)).records[0].planTask, { id: 'B', title: 'B' })
-  await edit(); await page.select(taskPicker,'A'); await saveRecord(page)
-  assert.deepEqual((await read(page)).records[0].planTask, { id: 'A', title: 'A' })
+  assert.deepEqual((await read(page)).records[0].planTasks, [{ id: 'B', title: 'B' }])
   await edit()
-  assert.deepEqual(await page.$$eval(taskPicker + ' option', els => els.map(el => el.textContent)), ['No task','A'])
+  await choose('B')
+  await saveRecord(page)
+  assert.deepEqual((await read(page)).records[0].planTasks ?? [], [])
+  await edit()
+  await choose('A')
   await page.locator('.op-record-form button[aria-label^="Choose task file"]').click()
   await page.locator('.op-path-result[data-path="' + outline + '"]').click()
   await saveRecord(page)
@@ -338,9 +465,9 @@ test('record editor assigns, clears, retains removed tasks, and follows vault re
   await page.waitForFunction(() => document.querySelector('.op-child-line .op-plan-label').textContent === 'Renamed outline.md')
   await page.evaluate(async () => app.vault.delete(app.vault.getFileByPath('Writing/Renamed outline.md')))
   const after = (await read(page)).records[0]
-  assert.equal(after.planTask.title,'Renamed outline.md')
+  assert.equal(after.planTasks[0].title,'Renamed outline.md')
   assert.equal(after.note,'Writing/Renamed outline.md')
-  assert.match(await page.$eval('.op-child-line', el => el.textContent), /Renamed outline.md.*25 \/ 25/)
+  assert.match(await page.$eval('.op-child-line', el => el.textContent), /Renamed outline.md/)
   assert.equal(after.end - after.start, 25*MINUTE)
   await page.evaluate(async (earlier, day) => {
     const plugin = app.plugins.plugins['open-pomodoro']
@@ -353,9 +480,9 @@ test('record editor assigns, clears, retains removed tasks, and follows vault re
     app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(earlier)
   }, earlier, day)
   await click(page,'record-prior')
-  assert.deepEqual(await page.$$eval(taskPicker + ' option', els => els.map(el => el.textContent)), ['No task','Previous task'])
-  await page.select(taskPicker,'previous'); await saveRecord(page)
-  assert.equal((await read(page)).records.find(r => r.id === 'prior').planTask.id,'previous')
+  assert.deepEqual(await labels(), ['Previous task'])
+  await choose('previous'); await saveRecord(page)
+  assert.equal((await read(page)).records.find(r => r.id === 'prior').planTasks[0].id,'previous')
 })
 
 async function timelineSnapshot(page, selected) {
@@ -408,24 +535,24 @@ test('version 8 disposable vault upgrades once, preserves both days and survives
     t.diagnostic('Checking upgraded planner on load ' + load)
     assert.deepEqual(await order(page), ['Research','Writing','Email','Reading'])
     await expand(page,'Writing')
-    assert.match(await page.$eval('.op-plan-module[data-sort-id=Writing]', el => el.textContent), /45 \/ 50 min.*Chapter 3 outline.md25 \/ 50 min/)
+    assert.match(await page.$eval('.op-plan-module[data-sort-id=Writing]', el => el.textContent), /45 \/ 50 min.*Chapter 3 outline.md/)
     for (const r of fixture.records.filter(r => r.planDay === day)) {
       await page.$eval(key('record-' + r.id), button => button.click())
-      const value = await page.$eval(taskPicker, el => el.selectedOptions[0].textContent)
-      assert.equal(value, r.id.endsWith('09:30') ? 'Chapter 3 outline.md' : 'No task')
+      const linked = await page.$$eval(taskPicker + ' input:checked', els => els.map(el => el.parentElement.textContent))
+      assert.deepEqual(linked, [])
       await page.$$eval('.op-record-form button', els => els.find(el => el.textContent === 'Cancel').click())
       await recordFormClosed(page)
     }
     await page.evaluate(earlier => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(earlier),earlier)
     await expand(page,'Writing')
     assert.deepEqual(await order(page), ['Email','Writing'])
-    assert.match(await page.$eval('.op-plan-module[data-sort-id=Writing]', el => el.textContent), /30 \/ 30 min.*Draft the cover letter0 \/ 30 min/)
+    assert.match(await page.$eval('.op-plan-module[data-sort-id=Writing]', el => el.textContent), /30 \/ 30 min.*Draft the cover letter/)
     assert.equal(await page.$eval('.op-child-line input[type=checkbox]', el => el.checked), true)
     assert.equal((await page.$$('.op-record[data-kind=focus]')).length, 1)
     const data = await readFile(join(dir,'data.json'),'utf8')
     disk ??= data
     assert.equal(data, disk)
-    assert.deepEqual(JSON.parse(data).records.map(({planTask,...record}) => record), fixture.records)
+    assert.deepEqual(JSON.parse(data).records.map(({planTasks,...record}) => record), fixture.records)
     await page.evaluate(() => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(null))
     assert.equal((await page.$$('.op-record[data-kind=focus]')).length, 5)
     if (baseline) {
@@ -522,7 +649,7 @@ const run = (page, action) => page.evaluate(action => app.plugins.plugins['open-
 async function checkPrior(page, seed, legacy = false) {
   const state = await read(page)
   const prior = state.records.filter(r => r.planDay === earlier)
-  assert.deepEqual(legacy ? prior.map(({ planTask, ...r }) => r) : prior, seed.records)
+  assert.deepEqual(legacy ? prior.map(({ planTasks, ...r }) => r) : prior, seed.records)
   if (!legacy) assert.deepEqual(state.days[earlier], seed.days[earlier])
   assert.equal(state.days['2026-12-01'], undefined)
   await page.evaluate(earlier => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(earlier), earlier)
@@ -530,10 +657,11 @@ async function checkPrior(page, seed, legacy = false) {
   assert.match(await page.$eval('.op-history-metrics', el => el.textContent), legacy ? /^20m1 pomodoro/ : /^2h 5m3 pomodoros/)
   if (legacy) {
     await expand(page, 'Writing')
-    assert.match(await page.$eval('.op-child-line', el => el.textContent), /Chapter 3 outline.md20 \/ 50 min/)
+    assert.match(await page.$eval('.op-child-line', el => el.textContent), /Chapter 3 outline.md/)
     const [writing, email] = state.days[earlier]
     assert.deepEqual([writing.folder, writing.estimate, email.title, email.estimate], ['Writing', 50, 'Email', 30])
-    assert.deepEqual(writing.children, [{ id: state.records[0].planTask.id, path: outline, title: 'Chapter 3 outline.md', done: false, estimate: 50 }])
+    assert.equal(state.records[0].planTasks, undefined)
+    assert.deepEqual(writing.children, [{ id: 'legacy-Writing', path: outline, title: 'Chapter 3 outline.md', done: false, estimate: 50 }])
   }
   await page.evaluate(() => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(null))
 }
@@ -573,43 +701,42 @@ test('today starts from defaults, updates its budget live, and moves Later by dr
   const editor = 'Reply to editor comments', figures = 'Fix figure captions', talk = 'Outline the talk'
   const research = 'Research', sources = 'Sources', reading = 'Reading', email = 'Reply to review comments'
   await run(page, { type: 'save-plan', day, basis: planBasis(await read(page), day), rows: [
-    module('Writing', 0, [child(editor, false, 40), child(figures, false, 30), child(talk, false, 15)]),
-    module('Email', 0, [child(email, false, 20)]),
-    module(research, 0, [child(sources, false, 25, 'Research/Sources')]), module(reading, 45),
+    module('Writing', 85, [child(editor, false, 40), child(figures, false, 30), child(talk, false, 15)]),
+    module('Email', 20, [child(email, false, 20)]),
+    module(research, 25, [child(sources, false, 25, 'Research/Sources')]), module(reading, 45),
   ] })
   for (const id of ['Writing', 'Email']) await expand(page, id)
   await click(page, 'done-' + talk)
   await clockTime(page, '08:01')
-  await budget(page, '2h 40m · 13h 59m left in focus hours')
+  await budget(page, '2h 55m · 13h 59m left in focus hours')
   await clockTime(page, '10:15')
   const log = async (id, taskId, planTaskId, title, start, end) => run(page, { type: 'add-record', id,
-    record: { kind: 'focus', taskId, planTask: planTaskId ? { id: planTaskId, title } : undefined, type: null, title: '', start: at(start), end: at(end) } })
+    record: { kind: 'focus', taskId, planTasks: planTaskId ? [{ id: planTaskId, title }] : undefined, type: null, title: '', start: at(start), end: at(end) } })
   await log('editor', 'Writing', editor, 'Reply to editor comments', '08:00', '08:10')
   await click(page, 'done-' + editor)
   await log('sources-1', research, sources, 'Sources', '09:00', '09:25')
   await log('sources-2', research, sources, 'Sources', '09:25', '09:50')
   await log('reading', reading, null, '', '10:00', '10:15')
-  await budget(page, '1h 20m · 11h 45m left in focus hours')
-  await click(page, 'select-' + reading)
+  await budget(page, '2h 55m · Remaining 2h 5m · 11h 45m left in focus hours')
   await click(page, 'now-main')
   await page.waitForSelector('.op-running-record')
   await clockTime(page, '10:25')
-  await budget(page, '1h 10m · 11h 35m left in focus hours')
+  await budget(page, '2h 55m · Remaining 1h 55m · 11h 35m left in focus hours')
   await page.locator('.op-now-actions button:first-child').click()
   await page.locator('.op-form .mod-warning').click()
-  await budget(page, '1h 20m · 11h 35m left in focus hours')
+  await budget(page, '2h 55m · Remaining 2h 5m · 11h 35m left in focus hours')
   assert.equal((await read(page)).records.length, 7)
   await clockTime(page, '21:30')
-  await budget(page, '1h 20m · 30m left in focus hours', '50m more than the time left today')
+  await budget(page, '2h 55m · Remaining 2h 5m · 30m left in focus hours', '1h 35m more than the time left today')
   if (process.env.OPENPOMODORO_BUDGET_SCREENSHOT) await (await page.$('.op-plan-header')).screenshot({ path: process.env.OPENPOMODORO_BUDGET_SCREENSHOT })
   await click(page, 'done-' + figures)
-  await budget(page, '50m · 30m left in focus hours', '20m more than the time left today')
+  await budget(page, '2h 55m · Remaining 50m · 30m left in focus hours', '20m more than the time left today')
   await click(page, 'done-' + email)
-  await budget(page, '30m · 30m left in focus hours')
+  await budget(page, '2h 55m · Remaining 30m · 30m left in focus hours')
   await clockTime(page, '21:31')
-  await budget(page, '30m · 29m left in focus hours', '1m more than the time left today')
+  await budget(page, '2h 55m · Remaining 30m · 29m left in focus hours', '1m more than the time left today')
   await run(page, { type: 'set-focus-hours', day, hours: null })
-  await budget(page, '30m')
+  await budget(page, '2h 55m · Remaining 30m')
   await run(page, { type: 'set-focus-hours', day, hours })
   const before = await read(page)
   await page.setViewport({ width: 1280, height: 1400 })
@@ -638,14 +765,14 @@ test('today starts from defaults, updates its budget live, and moves Later by dr
     await page.waitForSelector(key('plan-undo'), { timeout: 5000 })
     const moved = await read(page)
     const [task] = moved.days[day].find(row => row.id === reading).children
-    assert.deepEqual(task, { id: task.id, title: printer.text, estimate: 25, path: null, done: false })
+    assert.deepEqual(task, { id: task.id, title: printer.text, path: null, done: false })
     assert.deepEqual(moved.later, [])
     await click(page, 'plan-undo')
     assert.deepEqual((await read(page)).days[day], before.days[day])
     assert.deepEqual((await read(page)).later, [printer])
   }
   await clockTime(page, '22:00')
-  await budget(page, '30m')
+  await budget(page, '2h 55m · Remaining 30m')
   await checkPrior(page, seed)
 })
 
@@ -671,7 +798,7 @@ test('Undo move restores Later after an overtime break settles automatically', a
   assert.deepEqual(settled.days, moved.days)
   assert.deepEqual(settled.records.map(r => [r.id, r.kind, r.start, r.end]), [['midday-break', 'break', at('12:00'), at('12:20')]])
   const nextTitle = () => page.$eval('.op-now-title', title => title.textContent)
-  assert.equal(await nextTitle(), 'Next · Reading · ' + printer.text)
+  assert.equal(await nextTitle(), 'Next · Reading')
   assert.ok(await page.$(key('plan-undo')), 'Undo move should still be available after the break is recorded')
   await click(page, 'plan-undo')
   const restored = await read(page)

@@ -1850,7 +1850,9 @@ test('scoped menu and record styles preserve host, keyboard and accessibility be
       document.body.classList.remove('theme-dark', 'theme-light')
       document.body.classList.add('theme-' + theme)
     }, theme)
-    await page.click('.op-now-choose')
+    await page.click('[data-op-focus="record-linked-0"]')
+    await waitForEditor(page)
+    await page.click('.op-record-form button[aria-haspopup="menu"]')
     const item = await page.waitForSelector('.menu-item.mod-checked .op-focus-menu-option')
     const styles = await item.evaluate(option => {
       const item = option.closest('.menu-item')
@@ -1878,6 +1880,9 @@ test('scoped menu and record styles preserve host, keyboard and accessibility be
     await page.waitForSelector('.menu-item.selected .op-focus-menu-option')
     await page.keyboard.press('Escape')
     await page.waitForSelector('.op-focus-menu-option', { hidden: true })
+    await page.$eval('.op-record-form input', input => input.focus())
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('.op-record-form', { hidden: true })
   }
 
   await page.click('.op-add-category')
@@ -2115,7 +2120,7 @@ test('timeline selects real vault targets, saves remarks and renders historical 
   assert.deepEqual(await shownNotes(), ['第一稿'])
   await edit()
   await chooseKind('break')
-  assert.deepEqual(await page.$$eval(form + ' .setting-item[hidden] .setting-item-name', els => els.map(el => el.textContent)), ['任务', '任务备注'])
+  assert.deepEqual(await page.$$eval(form + ' .setting-item[hidden] .setting-item-name', els => els.map(el => el.textContent)), ['计划任务', '任务备注'])
   await page.$eval(save, button => button.click())
   await page.waitForFunction(() => !document.querySelector('.op-form'))
   assert.ok((await rowText()).includes('休息'))
@@ -2496,18 +2501,18 @@ test('planner controls and focus follow the view into a popout window', async t 
     await target.waitForFunction(before => document.querySelector('.op-clock-reading')?.textContent !== before, {}, before)
     assert.equal(await target.$$eval(clock, rows => rows.length === 1 && rows[0].ownerDocument === document), true)
 
-    await target.click('.op-now-choose')
-    await target.waitForSelector('.op-focus-menu-option')
-    assert.deepEqual(await target.$$eval('.op-focus-menu-option', rows => rows.map(row => row.textContent)),
-      ['Reading', 'Writing', 'Coding'])
-    await target.$$eval('.menu-item', rows => rows.find(row => row.textContent === 'Reading').click())
-
     await target.click(edit)
     await waitForEditor(target)
+    await target.$eval('.op-record-form button[aria-label^="Activity type"]', button => button.click())
+    await target.waitForSelector('.op-focus-menu-option')
+    assert.deepEqual(await target.$$eval('.op-focus-menu-option', rows => rows.map(row => row.textContent)),
+      ['Coding', 'Reading', 'Writing'])
+    await target.$eval('.menu-item.mod-checked', item => item.click())
+    await target.waitForSelector('.op-focus-menu-option', { hidden: true })
     assert.equal(await target.$eval('.op-record-form', form =>
       form.closest('li').previousElementSibling.contains(form.ownerDocument.querySelector('[data-op-focus="record-record-0"]'))), true)
 
-    await target.click('.op-add-record-link')
+    await target.$eval('.op-add-record-link', button => button.click())
     await target.waitForSelector('.op-path-nav')
     assert.ok(await target.$('.op-path-nav + .op-path-limit + .prompt-results + .op-path-actions'))
     await target.keyboard.press('Escape')
@@ -2556,13 +2561,13 @@ test('Coding task picker browses direct folders and finds nested problems by num
     for (let i = 0; i < 110; i++) await vault.create(root + '/Patterns/Pattern ' + i + '.md', '')
   }, { root, problems, leetcode, file })
   const state = fixture('ready')
+  state.tasks[0].estimate = 250
   state.settings.moduleFolders[0] = root
   state.tasks[0].folder = root
   state.tasks[0].title = ''
   state.tasks = [...state.tasks, { ...state.tasks[0], id: 'old-coding', day: null, folder: 'Attachments/Coding' }]
   await page.evaluate(measure, state)
-  assert.equal(await page.$eval('[data-op-focus="select-Coding"]', el => el.textContent), 'Coding')
-  await page.click('[data-op-focus="select-Coding"]')
+  assert.equal(await page.$eval('.op-plan-module[data-sort-id="Coding"] .op-task-title', el => el.textContent), 'Coding')
   await page.click('[data-op-focus="now-task"]')
   const row = path => '.op-path-result[data-path="' + path + '"]'
   const paths = () => page.$$eval('.op-path-result', els => els.map(el => el.dataset.path))
@@ -2598,8 +2603,9 @@ test('Coding task picker browses direct folders and finds nested problems by num
 test('task link searches show a narrowing hint only above 100 file or folder matches', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'en', now)
-  await page.evaluate(measure, fixture('ready'))
-  await page.click('[data-op-focus="select-Coding"]')
+  const state = fixture('ready')
+  state.tasks[0].estimate = 250
+  await page.evaluate(measure, state)
   const link = '[data-op-focus="now-task"]'
   for (const [kind, prefix, extension] of [['file', 'Note', '.md'], ['folder', 'Shelf', '']]) {
     const paths = Array.from({ length: 101 }, (_, i) =>
@@ -2649,6 +2655,7 @@ for (const lang of ['en', 'zh']) {
     await page.setViewport({ width: 360, height: 900 })
     await openPlanner(page, vault, lang, now)
     const state = fixture('ready')
+    state.tasks[0].estimate = 250
     const path = 'Coding/LeetCode_0056_Merge_Intervals.md'
     await page.evaluate(async path => {
       await app.vault.createFolder('Coding')
@@ -2656,7 +2663,6 @@ for (const lang of ['en', 'zh']) {
     }, path)
     Object.assign(state.records[0], { planDay: day, folder: 'Coding', note: path })
     await page.evaluate(measure, state)
-    await page.click('[data-op-focus="select-Coding"]')
     const button = '[data-op-focus="now-task"]'
     const snapshot = async () => {
       await page.mouse.move(0, 0)
@@ -2715,10 +2721,6 @@ for (const lang of ['en', 'zh']) {
     assert.equal(manual.title, '')
     assert.equal(manual.name, [link, 'Coding', path].join(' · '))
 
-    // Selecting the module again after switching away restores the automatic choice.
-    await page.click('[data-op-focus="select-Reading"]')
-    await page.click('[data-op-focus="select-Coding"]')
-    assert.equal(await page.$eval(button, el => el.getAttribute('aria-label')), carried.name)
     const startAndCheck = async expected => {
       await page.click('.op-now-actions .op-solid')
       await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.timer?.kind === 'focus')
@@ -2726,7 +2728,6 @@ for (const lang of ['en', 'zh']) {
     }
     await startAndCheck(path)
     await page.evaluate(measure, state)
-    await page.click('[data-op-focus="select-Coding"]')
     await page.click(button)
     await page.click('.op-path-actions button')
     await page.waitForSelector('.op-path-picker', { hidden: true })
@@ -2748,10 +2749,10 @@ test('a folder module carries over today’s latest task and lists recent tasks 
     id, planDay, kind: 'focus', type: null, title: '', taskId: 'Coding', folder: root, note, planned: 25, start, end: start + 25 * MINUTE,
   })
   const state = fixture('ready')
+  state.tasks[0].estimate = 250
   state.records.push(focus('a1', a, now - 100 * MINUTE), focus('a2', a, now - 60 * MINUTE),
     focus('old', old, now - 26 * 60 * MINUTE, '2026-11-27'))
   await page.evaluate(measure, state)
-  await page.click('[data-op-focus="select-Coding"]')
   const button = '[data-op-focus="now-task"]'
   const label = () => page.$eval(button, el => el.textContent)
   assert.equal(await label(), 'A')
@@ -2801,7 +2802,6 @@ test('a folder module carries over today’s latest task and lists recent tasks 
   await page.waitForSelector('.modal .mod-warning')
   await page.click('.modal .mod-warning')
   await page.waitForFunction(() => !app.plugins.plugins['open-pomodoro'].store.state.timer)
-  await page.click('[data-op-focus="select-Coding"]')
   assert.equal(await label(), 'B')
   const rename = (from, to) => page.evaluate(async (from, to) => {
     await app.fileManager.renameFile(app.vault.getAbstractFileByPath(from), to)
@@ -2814,7 +2814,6 @@ test('a folder module carries over today’s latest task and lists recent tasks 
 
   state.records.push(focus('b1', b, now - 30 * MINUTE))
   await page.evaluate(measure, state)
-  await page.click('[data-op-focus="select-Coding"]')
   assert.equal(await label(), 'B')
   await page.click(button)
   await page.waitForSelector('.op-path-group')
@@ -2832,23 +2831,19 @@ test('a folder module carries over today’s latest task and lists recent tasks 
   await page.keyboard.press('Escape')
 
   // Deleting a module folder itself drops it from the card once the folder has left the vault.
-  assert.ok(await page.$('[data-op-focus="select-Reading"]'))
+  assert.ok(await page.$('.op-plan-module[data-sort-id="Reading"]'))
   await page.evaluate(async () => { await app.vault.delete(app.vault.getFolderByPath('Reading'), true) })
-  await page.waitForSelector('[data-op-focus="select-Reading"]', { hidden: true })
+  await page.waitForSelector('.op-plan-module[data-sort-id="Reading"]', { hidden: true })
 })
 
-test('the timer offers only saved tasks and starts the selected Other by ID', async t => {
+test('Start takes the first runnable module including named Other modules', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'zh', now)
   const state = fixture('ready')
-  state.settings.moduleFolders.push('System Design')
-  state.tasks.push(...['整理提纲', '整理简历'].map((title, index) => ({ ...state.tasks[0], id: 'other-' + index, folder: null, title })))
+  const other = { ...state.tasks[0], id: 'other-1', folder: null, title: '整理简历' }
+  state.days[day] = state.tasks = [state.tasks[0], other, ...state.tasks.slice(1)]
   await page.evaluate(measure, state)
-  await page.click('.op-now-choose')
-  await page.waitForSelector('.op-focus-menu-option')
-  assert.deepEqual(await page.$$eval('.op-focus-menu-option', els => els.map(el => el.textContent)),
-    [...state.tasks.slice(1), state.tasks[0]].map(task => task.folder || task.title))
-  await page.$$eval('.menu-item', els => els.find(el => el.textContent === '整理简历').click())
+  assert.match(await page.$eval('.op-now-title', el => el.textContent), /整理简历/)
   await page.click('.op-now-actions .op-solid')
   await page.waitForFunction(() => document.querySelector('.op-phase')?.textContent === '专注中')
   const timer = await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.timer)
@@ -3191,6 +3186,8 @@ test('module settings control plan choices and survive reload, rename and remova
   await page.waitForSelector('.suggestion-item')
   assert.deepEqual(await page.$$eval('.suggestion-item', els => els.map(el => el.textContent)), ['System Design', 'Other'])
   await choose('System Design')
+  await page.focus('.op-module-budget input[type=number]')
+  await page.keyboard.press('Enter')
   assert.equal(await page.$('.op-tasks .op-task-detail'), null)
   await page.waitForSelector('[data-op-focus="now-task"]')
   await page.click('[data-op-focus="now-task"]')
@@ -4055,7 +4052,6 @@ test('Edit Record lists and removes each linked path once per session', async t 
   await t.test('choose before Start, add after recording, and reuse paths on another record', async () => {
     const earlier = { ...base, start: stamp('10:00'), end: stamp('10:25'), note: null, title: folder }
     await page.evaluate(measure, { ...state, records: [earlier] })
-    await page.click('[data-op-focus="select-Example"]')
     await page.click('[data-op-focus="now-task"]')
     await choose(main)
     await page.locator('.op-now-actions .op-solid').click()

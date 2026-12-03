@@ -2,7 +2,7 @@ import { type App, prepareFuzzySearch, SuggestModal, TFolder, type TAbstractFile
 import { UI_ICONS } from './catalog.ts'
 import { RECENT_DAYS } from './recent-links.ts'
 import { t } from './locale.ts'
-import { displayCategory, displayFileTitle, drawIcon, textButton } from './ui.ts'
+import { displayCategory, displayFileTitle, drawIcon, iconButton, textButton } from './ui.ts'
 
 function taskParentPath(root: string | null, path: string | null) {
   if (!root || !path || (root !== '/' && !path.startsWith(root + '/'))) return ''
@@ -18,6 +18,7 @@ export type RecentEntry = { path: string; detail?: string }
 
 type Options = {
   excluded?: string[]
+  batch?: { module: string; existing: () => readonly { path: string | null }[] | undefined; submit: (paths: string[]) => void }
   folderAction?: string
   actions?: (query: string) => { label: string; run: () => void }[]
   /** Listed above the folder's contents while the query is empty, in the root and in the folder it opened in. */
@@ -47,6 +48,10 @@ export class TaskPathPicker extends SuggestModal<Entry> {
   private readonly navigation: HTMLElement
   private readonly limitNotice: HTMLElement
   private readonly collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
+  private readonly selected = new Set<TAbstractFile>()
+  private plannedRows?: readonly { path: string | null }[]
+  private readonly plannedFiles = new Set<TAbstractFile>()
+  private refreshBatch?: () => void
   private readonly groupId = 'op-path-group-' + ++pickers
 
   constructor(app: App, private root: string, private choose: (path: string) => void, private options: Options = {}) {
@@ -75,6 +80,96 @@ export class TaskPathPicker extends SuggestModal<Entry> {
       this.inputEl.addEventListener('input', update)
       update()
     }
+    if (options.batch) this.prepareBatch(options.batch)
+  }
+
+  private prepareBatch(batch: NonNullable<Options['batch']>) {
+    this.containerEl.addClass('op-batch-picker')
+    const footer = this.modalEl.createDiv({ cls: 'op-batch-footer' })
+    const details = footer.createEl('details')
+    const summary = details.createEl('summary')
+    const list = details.createEl('ul')
+    const submit = () => {
+      this.reconcileSelection()
+      if (!this.selected.size) { this.updateBatch(); return }
+      this.close()
+      batch.submit([...this.selected].map(file => file.path))
+    }
+    const commit = textButton(footer, '', submit, 'op-batch-submit mod-cta')
+    commit.setAttribute('aria-keyshortcuts', 'Control+Enter Meta+Enter')
+    this.scope.register(['Mod'], 'Enter', () => { submit(); return false })
+    this.refreshBatch = () => {
+      const count = this.selected.size
+      summary.setText(t(`${count} selected`, `已选 ${count} 项`))
+      commit.setText(t(`Add to ${batch.module} (${count})`, `加入 ${batch.module} (${count})`))
+      commit.disabled = !count
+      const actions = this.modalEl.querySelector<HTMLElement>('.op-path-actions')
+      if (actions) actions.hidden = count > 0
+      list.empty()
+      for (const file of this.selected) {
+        const path = file.path
+        const item = list.createEl('li')
+        item.createSpan({ text: path })
+        iconButton(item, 'x', t('Remove · ', '移除 · ') + path, () => {
+          this.toggleFile(file)
+          summary.focus()
+        })
+      }
+    }
+    this.reconcileSelection()
+    this.refreshBatch()
+  }
+
+  private reconcileSelection() {
+    const rows = this.options.batch?.existing()
+    if (rows !== this.plannedRows) {
+      this.plannedRows = rows
+      this.plannedFiles.clear()
+      for (const row of rows ?? []) {
+        const file = row.path && this.app.vault.getAbstractFileByPath(row.path)
+        if (file) this.plannedFiles.add(file)
+      }
+    }
+    for (const file of this.selected) {
+      if (this.alreadyPlanned(file) || !this.canSelect(file)) this.selected.delete(file)
+    }
+  }
+
+  private alreadyPlanned(file: TAbstractFile) {
+    return this.plannedFiles.has(file) || !!this.plannedRows?.some(row => row.path === file.path)
+  }
+
+  private canSelect(file: TAbstractFile) {
+    return (this.root === '/' || file.path.startsWith(this.root + '/'))
+      && this.app.vault.getAbstractFileByPath(file.path) === file
+  }
+
+  updateBatch() {
+    this.reconcileSelection()
+    this.refreshBatch?.()
+    this.renderNavigation()
+    this.inputEl.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+
+  private toggleFile(file: TAbstractFile) {
+    this.reconcileSelection()
+    if (this.alreadyPlanned(file) || !this.canSelect(file)) { this.updateBatch(); return }
+    const path = file.path
+    if (!this.selected.delete(file)) this.selected.add(file)
+    const result = this.resultContainerEl.querySelector<HTMLElement>('[data-path="' + CSS.escape(path) + '"]')
+    if (result) this.paintCheck(result, file)
+    this.refreshBatch?.()
+    if (path === this.current) this.renderNavigation()
+  }
+
+  private paintCheck(row: HTMLElement, file: TAbstractFile) {
+    const check = row.querySelector<HTMLElement>('.op-path-check')
+    if (!check) return
+    const already = this.alreadyPlanned(file)
+    const checked = already || this.selected.has(file)
+    check.setAttribute('aria-checked', String(checked))
+    check.setAttribute('aria-disabled', String(already))
+    drawIcon(check, checked ? 'square-check' : 'square', 'check-square')
   }
 
   private navigate(path: string) {
@@ -103,10 +198,14 @@ export class TaskPathPicker extends SuggestModal<Entry> {
       crumb(path, part)
     }
     if (this.current !== this.root && !this.excluded.has(this.current)) {
-      textButton(this.navigation, this.options.folderAction ?? t('Use this folder as task', '选此目录为任务'), () => {
-        this.close()
-        this.choose(this.current)
-      }, 'op-path-use')
+      const folder = this.app.vault.getFolderByPath(this.current)
+      const already = !!folder && this.alreadyPlanned(folder)
+      const label = already ? t('Already in plan', '已在计划中') : folder && this.selected.has(folder)
+        ? t('Deselect this folder', '取消选择此目录') : this.options.folderAction ?? t('Use this folder as task', '选此目录为任务')
+      textButton(this.navigation, label, () => {
+        if (this.options.batch) { if (folder) this.toggleFile(folder) }
+        else { this.close(); this.choose(this.current) }
+      }, 'op-path-use').disabled = !!already
     }
   }
 
@@ -183,17 +282,22 @@ export class TaskPathPicker extends SuggestModal<Entry> {
         else queueMicrotask(place)
       }
     }
-    drawIcon(el.createSpan({ attr: { 'aria-hidden': 'true' } }), file instanceof TFolder ? UI_ICONS.folder : UI_ICONS.file)
+    if (this.options.batch && !directory) {
+      el.createSpan({ cls: 'op-path-check', attr: { role: 'checkbox', 'aria-label': displayName(file) } })
+      this.paintCheck(el, file)
+    } else drawIcon(el.createSpan({ attr: { 'aria-hidden': 'true' } }), file instanceof TFolder ? UI_ICONS.folder : UI_ICONS.file)
     const text = el.createDiv()
     text.createDiv({ text: displayName(file) })
     const parent = taskParentPath(group && group !== 'browse' ? this.root : this.current, file.path)
-    const context = [parent, detail].filter(Boolean).join(' · ')
+    const already = this.alreadyPlanned(file)
+    const context = [parent, detail, already ? t('Already in plan', '已在计划中') : ''].filter(Boolean).join(' · ')
     if (context) text.createDiv({ cls: 'op-path-context', text: context })
     if (directory) drawIcon(el.createSpan({ attr: { 'aria-hidden': 'true' } }), UI_ICONS.next)
   }
 
   selectSuggestion(entry: Entry, event: MouseEvent | KeyboardEvent) {
     if (entry.file instanceof TFolder && (!entry.group || entry.group === 'browse')) this.navigate(entry.file.path)
+    else if (this.options.batch) this.toggleFile(entry.file)
     else super.selectSuggestion(entry, event)
   }
 
