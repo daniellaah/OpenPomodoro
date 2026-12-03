@@ -1,7 +1,7 @@
 /** The planner's rules, with no Obsidian in them: what a day is, what a timer means at a moment, and every change
  *  a user can make. `reduce` answers with the next state or throws the sentence the user is shown. */
 
-import { groupRows, withTasks, type PlanTask, type TaskAssignment } from './plan-list.ts'
+import { groupRows, type PlanTask, type TaskAssignment } from './plan-list.ts'
 import { isGapLabel, MAX_GAP_LABELS } from './activity-types.ts'
 
 export const MINUTE = 60_000
@@ -95,7 +95,7 @@ export function recordLinkedItems(record: Pick<TimeRecord, 'note' | 'additionalT
 
 /** A completed interval. Timer and imported endpoints can include milliseconds. */
 export type TimeRecord = {
-  planTask?: TaskAssignment
+  planTasks?: TaskAssignment[]
   /** Persisted owner. Legacy imports acquire it when loaded. */
   planDay?: string
   id: string
@@ -134,9 +134,8 @@ type DayPlans = Record<string, Task[]>
 export type FocusHours = { start: string; end: string }
 type FocusHoursChange = { from: string; hours: FocusHours | null; timeZone: string }
 export type Plan = {
-  version: 9
+  version: 10
   turn?: { day: string; holder: string; id: string; elapsed: number; rotatedFrom?: string }
-  pendingTarget?: string
   /** Most recent first. Each setting applies until the next change, including days the vault was closed. */
   focusHoursChanges: FocusHoursChange[]
   days: DayPlans
@@ -150,8 +149,11 @@ export type Plan = {
   settings: Settings
 }
 
+/** The pending target is retained only while validating pre-upgrade device handoffs. */
+type StoredPlan = Plan & { pendingTarget?: string }
+
 export type TaskInput = Pick<Task, 'title' | 'note' | 'day' | 'estimate'>
-export type RecordInput = Pick<TimeRecord, 'planTask' | 'kind' | 'type' | 'additionalTypes' | 'activityName' | 'title' | 'taskId' | 'start' | 'end' | 'folder' | 'note' | 'comment' | 'additionalTasks' | 'links'> & {
+export type RecordInput = Pick<TimeRecord, 'planTasks' | 'kind' | 'type' | 'additionalTypes' | 'activityName' | 'title' | 'taskId' | 'start' | 'end' | 'folder' | 'note' | 'comment' | 'additionalTasks' | 'links'> & {
   /** An explicit choice in the record editor. Range-only edits carry the stored note instead. */
   taskFile?: string | null
 }
@@ -175,8 +177,7 @@ export type Action =
   | { type: 'move-task'; id: string; target: string; after: boolean }
   | { type: 'refresh-module-availability' }
   | { type: 'rename-note'; from: string; to: string }
-  | { type: 'answer-target'; recordId: string; answer: 'done' | 'later' | 'extend'; minutes?: number }
-  | { type: 'start-focus'; links?: RecordLink[]; planTaskId?: string; id: string; taskId: string | null; activityName?: string; title?: string; note?: string | null; minutes: number }
+  | { type: 'start-focus'; links?: RecordLink[]; id: string; taskId: string | null; activityName?: string; title?: string; note?: string | null; minutes: number }
   | { type: 'stop-focus' | 'add-overtime'; id: string; breakId: string }
   | { type: 'discard-focus' | 'end-break'; id: string }
   | { type: 'start-break'; id: string; minutes?: number; focusId?: string }
@@ -448,7 +449,7 @@ export const floorMinute = (time: number) => Math.floor(time / MINUTE) * MINUTE
 // --- Reading saved data ---------------------------------------------------------------------------------------------
 
 export function emptyPlan(): Plan {
-  return { version: 9, focusHoursChanges: [], days: {}, goalHoursByDay: {}, stops: {}, defaults: {}, later: [], tasks: [], records: [], timer: null, settings: { ...DEFAULT_SETTINGS, moduleFolders: [] } }
+  return { version: 10, focusHoursChanges: [], days: {}, goalHoursByDay: {}, stops: {}, defaults: {}, later: [], tasks: [], records: [], timer: null, settings: { ...DEFAULT_SETTINGS, moduleFolders: [] } }
 }
 
 export function isObject(value: unknown): value is Record<string, unknown> {
@@ -479,7 +480,8 @@ function isAssignment(value: unknown): value is TaskAssignment {
 
 function isPlanTask(value: unknown): value is PlanTask {
   return isObject(value) && isText(value.id) && isText(value.title) && (value.path === null || isText(value.path))
-    && isWhole(value.estimate, 0, 1440) && typeof value.done === 'boolean'
+    && (value.estimate === undefined || isWhole(value.estimate, 0, 1440))
+    && (value.completedAt === undefined || isTime(value.completedAt)) && typeof value.done === 'boolean'
 }
 
 function isTask(value: unknown): value is Task {
@@ -487,8 +489,7 @@ function isTask(value: unknown): value is Task {
     && (value.folder === null || isText(value.folder))
     && (value.note === null || isText(value.note)) && (value.day === null || isDay(value.day))
     && (value.children === undefined || (Array.isArray(value.children) && value.children.every(isPlanTask)
-      && new Set(value.children.map(task => task.id)).size === value.children.length
-      && (!value.children.length || value.estimate === value.children.reduce((sum, task) => sum + task.estimate, 0))))
+      && new Set(value.children.map(task => task.id)).size === value.children.length))
     && (value.estimate === null || isWhole(value.estimate, 0, Number.MAX_SAFE_INTEGER))
     && (value.completedAt === null || isTime(value.completedAt))
 }
@@ -514,7 +515,9 @@ function validAdditionalTypes(kind: unknown, first: unknown, rest: unknown): res
 
 function isRecord(value: unknown): value is TimeRecord {
   return isObject(value) && isText(value.id) && (value.planDay === undefined || isDay(value.planDay)) && isKind(value.kind) && isType(value.type) && typeof value.title === 'string'
-    && (value.planTask === undefined || (value.kind === 'focus' && isAssignment(value.planTask)))
+    && (value.planTask === undefined || (value.kind === 'focus' && value.planTasks === undefined && isAssignment(value.planTask)))
+    && (value.planTasks === undefined || (value.kind === 'focus' && Array.isArray(value.planTasks) && value.planTasks.every(isAssignment)
+      && new Set(value.planTasks.map(task => task.id)).size === value.planTasks.length))
     && (value.additionalTypes === undefined || validAdditionalTypes(value.kind, value.type, value.additionalTypes))
     && (value.activityName === undefined || (isText(value.activityName) && value.activityName.length <= NOTES_LIMIT))
     && (value.note == null || isText(value.note)) && (value.taskId === null || isText(value.taskId)) && isTime(value.start) && isTime(value.end) && value.end > value.start
@@ -591,7 +594,7 @@ function defaultRows(rows: Task[]): Task[] {
 
 /** Saved data as a plan. Anything it cannot vouch for is refused, so a damaged file is never written over. */
 export function readPlan(value: unknown, migrateTasks = isObject(value) && Number(value.version) < 9): Plan {
-  const state = readStoredPlan(value)
+  const { pendingTarget: _legacyTarget, ...state } = readStoredPlan(value)
   // Resolve legacy paths after the owning day and device timer are known.
   function restorePaths<T extends TimeRecord | FocusTimer>(entry: T, day: string): T {
     if (entry.folder !== undefined && entry.note !== undefined) return entry
@@ -600,44 +603,36 @@ export function readPlan(value: unknown, migrateTasks = isObject(value) && Numbe
     return { ...entry, folder: entry.folder === undefined ? task?.folder ?? null : entry.folder,
       note: entry.note === undefined ? task?.note ?? null : entry.note }
   }
-  const records = state.records.map(record => record.kind === 'focus' ? restorePaths(record, recordDay(state, record)) : record)
+  const records = state.records.map(record => {
+    if (record.kind !== 'focus') return record
+    const restored = restorePaths(record, recordDay(state, record))
+    if (!('planTask' in restored) || !isAssignment(restored.planTask)) return restored
+    const { planTask, ...rest } = restored
+    return { ...rest, planTasks: [planTask] }
+  })
   const timer = state.timer?.kind === 'focus' ? restorePaths(state.timer, timerDay(state, state.timer)) : state.timer
   const restored = syncPlanTitles({ ...state, records, timer })
-  return migrateTasks ? migrateDailyTasks(restored, state.records) : restored
+  return migrateTasks ? migrateDailyTasks(restored) : restored
 }
 
-function migrateDailyTasks(state: Plan, originals: TimeRecord[]): Plan {
-  const assignments = new Map<string, TaskAssignment>()
-  const savedRecords = new Map(originals.map(record => [record.id, record]))
+function migrateDailyTasks(state: Plan): Plan {
   const days: DayPlans = {}
   for (const [day, rows] of Object.entries(state.days)) {
     const records = recordsOn(state, day)
     const stats = moduleStats(records)
     const done = (row: Task) => targetMet(row, stats.get(planModuleKey(row))?.time ?? 0)
-    const pathTasks = new Map<string, PlanTask>()
     days[day] = groupRows(rows, done).map(row => {
       if (!row.folder || (!row.note && !row.title.trim())) return row
       const child = { id: 'legacy-' + row.id, path: row.note, title: row.note?.split('/').at(-1) || row.title,
         estimate: row.estimate ?? 0, done: done(row) }
-      if (child.path) pathTasks.set(row.folder, child)
       return { ...row, title: '', note: null, estimate: child.estimate, children: [child] }
     })
-    for (const { source } of records) {
-      const child = source.kind === 'focus' && source.folder && pathTasks.get(source.folder)
-      if (!child) continue
-      const saved = savedRecords.get(source.id)!
-      if (saved.note === child.path || saved.additionalTasks?.some(task => task.note === child.path))
-        assignments.set(source.id, { id: child.id, title: child.title })
-    }
   }
-  return { ...state, days, records: state.records.map(record => {
-    const planTask = assignments.get(record.id)
-    return planTask ? { ...record, planTask } : record
-  }) }
+  return { ...state, days }
 }
 
 /** Validate the persisted snapshot before comparing it to a pending device write. */
-export function readStoredPlan(value: unknown): Plan {
+export function readStoredPlan(value: unknown): StoredPlan {
   const state = readSnapshot(value)
   if (isObject(value) && !(isObject(value.settings) && 'moduleFolders' in value.settings)) {
     const rows = [...Object.values(state.days).flat(), ...Object.values(state.defaults).flat()]
@@ -651,7 +646,7 @@ export function readStoredPlan(value: unknown): Plan {
 
 function syncPlanTitles(state: Plan): Plan {
   function sync<T extends TimeRecord | FocusTimer>(entry: T, day: string): T {
-    if (!entry.taskId || entry.activityName || entry.planTask) return entry
+    if (!entry.taskId || entry.activityName || ('planTask' in entry && entry.planTask) || ('planTasks' in entry && entry.planTasks?.length)) return entry
     const task = state.days[day]?.find(row => row.id === entry.taskId)
     // Folder modules capture their own task per session. Other tasks are named by the plan.
     if (!task || task.folder || (entry.note !== undefined && entry.note !== task.note)
@@ -664,7 +659,7 @@ function syncPlanTitles(state: Plan): Plan {
   return { ...state, records, timer }
 }
 
-function readSnapshot(value: unknown): Plan {
+function readSnapshot(value: unknown): StoredPlan {
   if (value === null || value === undefined) return emptyPlan()
   if (isObject(value) && value.version === 1) value = fromFirstLayout(value)
   if (isObject(value) && value.version === 2 && Array.isArray(value.tasks)) {
@@ -674,9 +669,14 @@ function readSnapshot(value: unknown): Plan {
     })
     value = { ...value, version: 3, tasks }
   }
-  const twoLevels = isObject(value) && value.version === 9
-  const validRow = (row: unknown): row is Task => isTask(row) && (twoLevels || (row.estimate ?? 0) <= 1440)
-  if (!isObject(value) || (value.version !== 3 && value.version !== 4 && value.version !== 5 && value.version !== 6 && value.version !== 7 && value.version !== 8 && value.version !== 9)
+  const version = isObject(value) ? value.version : undefined
+  const validRow = (row: unknown): row is Task => {
+    if (!isTask(row)) return false
+    if (version === 10) return true
+    if (row.children?.length && row.estimate !== row.children.reduce((sum, child) => sum + (child.estimate ?? NaN), 0)) return false
+    return version === 9 || (row.estimate ?? 0) <= 1440
+  }
+  if (!isObject(value) || (value.version !== 3 && value.version !== 4 && value.version !== 5 && value.version !== 6 && value.version !== 7 && value.version !== 8 && value.version !== 9 && value.version !== 10)
       || !Array.isArray(value.tasks) || !value.tasks.every(validRow)
       || !Array.isArray(value.records) || !value.records.every(isRecord)
       || (value.timer !== null && !isTimer(value.timer))) {
@@ -686,7 +686,7 @@ function readSnapshot(value: unknown): Plan {
   if (ids.size !== value.tasks.length + value.records.length || (value.timer && ids.has(value.timer.id))) {
     throw new Error('OpenPomodoro data contains two entries with the same ID.')
   }
-  const state: Plan = { ...emptyPlan(), tasks: value.tasks, records: value.records, timer: value.timer, settings: readSettings(value.settings) }
+  const state: StoredPlan = { ...emptyPlan(), tasks: value.tasks, records: value.records, timer: value.timer, settings: readSettings(value.settings) }
   if (value.turn !== undefined) {
     const turn = value.turn
     if (!isObject(turn) || !isDay(turn.day) || !isText(turn.holder) || !isText(turn.id)
@@ -993,7 +993,7 @@ function settle(state: Plan, timer: Timer, end: number): Plan {
   const record: TimeRecord = {
     planDay: timerDay(state, timer), id: timer.id, kind: timer.kind, type: null, title: timer.kind === 'focus' ? timer.title : '',
     ...(timer.kind === 'focus' && timer.links?.length ? { links: timer.links } : {}),
-    ...(timer.kind === 'focus' && timer.planTask ? { planTask: timer.planTask } : {}),
+    ...(timer.kind === 'focus' && timer.planTask ? { planTasks: [timer.planTask] } : {}),
     ...(timer.kind === 'focus' && timer.activityName ? { activityName: timer.activityName } : {}),
     ...(timer.kind === 'focus' ? { folder: timer.folder ?? null, note: timer.note ?? null } : {}),
     ...(timer.kind === 'focus' && end < deadline(timer) && end - timer.startedAt < EARLY_FINISH_MS ? { partial: true as const } : {}),
@@ -1016,14 +1016,6 @@ function breakLimit(timer: BreakTimer, state: Plan): number {
 export function advance(state: Plan, now: number, available = allModules): Plan {
   let next = advanceTimer(state, now)
   if (next !== state && state.timer?.kind === 'focus') next = updateTurn(state, next, timerDay(state, state.timer), available)
-  if (next.pendingTarget) {
-    const record = next.records.find(record => record.id === next.pendingTarget)
-    const day = activePlanDay(next, now)
-    if (!record || recordDay(next, record) !== day || dayLocked(next, day, now)) {
-      next = { ...next }
-      delete next.pendingTarget
-    }
-  }
   return next
 }
 
@@ -1080,12 +1072,21 @@ function renameNote(state: Plan, from: string, to: string): Plan {
     if (entry.links?.some(link => 'path' in link && renamed(link.path) !== link.path)) {
       next = { ...next, links: entry.links.map(link => 'path' in link ? { path: renamed(link.path)! } : link) }
     }
-    if (!entry.planTask) return next
-    const folder = entry.folder
-    const module = state.days[day]?.find(row => folder ? row.folder === folder : row.id === entry.taskId)
-    const child = module?.children?.find(child => child.id === entry.planTask!.id)
-    const path = child?.path && renamed(child.path)
-    return path && path !== child?.path ? { ...next, planTask: { ...entry.planTask, title: path.split('/').at(-1)! } } : next
+    const module = state.days[day]?.find(row => row.id === entry.taskId)
+    const renameTask = (task: TaskAssignment) => {
+      const child = module?.children?.find(child => child.id === task.id)
+      const path = child?.path && renamed(child.path)
+      return path && path !== child?.path ? { ...task, title: path.split('/').at(-1)! } : task
+    }
+    if ('planTask' in entry && entry.planTask) {
+      const task = renameTask(entry.planTask)
+      if (task !== entry.planTask) return { ...next, planTask: task }
+    }
+    if ('planTasks' in entry && entry.planTasks) {
+      const tasks = entry.planTasks.map(renameTask)
+      if (tasks.some((task, index) => task !== entry.planTasks![index])) return { ...next, planTasks: tasks }
+    }
+    return next
   }
   const timer = state.timer?.kind === 'focus' ? renameAssignment(state.timer, timerDay(state, state.timer)) : state.timer
   const records = state.records.map(record => {
@@ -1161,14 +1162,16 @@ function recordInput(state: Plan, id: string, value: RecordInput, now: number, g
   const prior = oldFocus && oldFocus.taskId === taskId && recordDay(state, oldFocus) === day ? oldFocus : undefined
   const selected = focus && !prior ? dailyPlan(state, day).find(row => row.id === taskId) : undefined
   if (focus && !prior && !selected) throw new Error('Choose a task from the plan for this date.')
-  let planTask: TaskAssignment | undefined
-  if (focus && value.planTask) {
-    const module = selected ?? dailyPlan(state, day).find(row => prior && planModuleKey(row) === focusModuleKey(prior))
-    const child = module?.children?.find(child => child.id === value.planTask!.id)
-    if (child) planTask = { id: child.id, title: child.title }
-    else if (prior?.planTask?.id === value.planTask.id) planTask = prior.planTask
-    else throw new Error('Choose a task from the plan for this date.')
-  }
+  const module = selected ?? (prior && dailyPlan(state, day).find(row => row.id === prior.taskId))
+  const children = new Map(module?.children?.map(task => [task.id, task]))
+  const retained = new Map(prior?.planTasks?.map(task => [task.id, task]))
+  const planTasks = focus ? (value.planTasks ?? prior?.planTasks)?.map(({ id }) => {
+    const task = children.get(id) ?? retained.get(id)
+    if (!task) throw new Error('Choose a task from the plan for this date.')
+    return { id, title: task.title }
+  }) : undefined
+  if (planTasks && new Set(planTasks.map(task => task.id)).size !== planTasks.length)
+    throw new Error('Choose a task from the plan for this date.')
   const folder = focus ? prior?.folder ?? selected?.folder ?? null : undefined
   const note = focus && value.taskFile !== undefined ? value.taskFile : prior?.note ?? selected?.note ?? null
   let title = prior?.title ?? (selected ? taskName(selected) : value.title.trim())
@@ -1190,7 +1193,7 @@ function recordInput(state: Plan, id: string, value: RecordInput, now: number, g
   const links = value.links ?? known?.links
   if (links && !links.every(isRecordLink)) throw new Error('Choose a vault item or a web address.')
   const focusType = prior?.type ?? (oldFocus?.type === 'pomodoro' ? 'pomodoro' : null)
-  return { note, ...(planTask ? { planTask } : {}), ...(activityName ? { activityName } : {}), ...(links?.length ? { links } : {}), ...(folder !== undefined ? { folder } : {}), ...(focus && comment !== undefined ? { comment } : {}),
+  return { note, ...(planTasks?.length ? { planTasks } : {}), ...(activityName ? { activityName } : {}), ...(links?.length ? { links } : {}), ...(folder !== undefined ? { folder } : {}), ...(focus && comment !== undefined ? { comment } : {}),
     ...(additionalTypes ? { additionalTypes } : {}),
     ...(additionalTasks?.length ? { additionalTasks } : {}),
     kind: value.kind, type: focus ? focusType : value.kind === 'break' ? null : value.type, title, taskId, start, end }
@@ -1211,10 +1214,9 @@ function restAfter(state: Plan, id: string, now: number): Plan {
 
 export function reduce(state: Plan, action: Action, now: number, available = allModules): Plan {
   if (action.type === 'refresh-module-availability') return updateTurn(state, state, activePlanDay(state, now), available)
-  let next = applyAction(state, action, now)
+  let next = applyAction(state, action, now, available)
   // Undoing a Later move supplies the original module order, including its place among completed modules.
   if (action.type === 'save-plan' && action.laterTransfer?.restoreAt === undefined) next = orderChangedDay(state, next, action.day)
-  if (action.type === 'answer-target') next = orderChangedDay(state, next, activePlanDay(next, now))
   if (action.type === 'edit-record' || action.type === 'add-record' || action.type === 'delete-record') {
     const before = state.records.find(record => record.id === action.id)
     const after = next.records.find(record => record.id === action.id)
@@ -1226,20 +1228,12 @@ export function reduce(state: Plan, action: Action, now: number, available = all
   if (next.days !== state.days || next.records !== state.records || next.settings !== state.settings || action.type === 'start-focus') {
     next = updateTurn(state, next, day, available)
   }
-  if (next.pendingTarget && (action.type === 'start-focus' || !reachedTask(next, next.pendingTarget, day) || dayLocked(next, day, now))) {
-    next = { ...next }
-    delete next.pendingTarget
-  }
-  const focus = state.timer
-  if (focus?.kind === 'focus' && next.timer?.kind === 'break' && reachedTask(next, focus.id, day)) {
-    next = { ...next, pendingTarget: focus.id }
-  }
   const goal = next.settings.goalHours
   if (next.goalHoursByDay[day] === goal) return next
   return { ...next, goalHoursByDay: { ...next.goalHoursByDay, [day]: goal } }
 }
 
-function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-module-availability' }>, now: number): Plan {
+function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-module-availability' }>, now: number, available = allModules): Plan {
   const { timer, settings } = state
   const today = activePlanDay(state, now)
   if ((action.type === 'edit-record' || action.type === 'delete-record') && action.expected &&
@@ -1287,14 +1281,28 @@ function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-modul
         }
       }
       if (action.rows.some(row => {
-        if (row.children?.length || row.estimate! <= 1440) return false
+        if (row.estimate! <= 1440) return false
         const prior = previousRows.find(item => item.id === row.id)
         // Undo may restore an inherited aggregate above the manual target limit.
         if ((!prior || transfer?.restoreAt !== undefined) && !templateOnly && row === action.restoredModule && row.day === day) return false
         return prior?.estimate !== row.estimate
       }))
         throw new Error('Enter a whole target of 0 to 1,440 minutes.')
-      const rows = action.rows.map(row => ({ ...row, title: row.title.trim(), day, completedAt: null }))
+      const rows = action.rows.map(row => {
+        const normalized = { ...row, title: row.title.trim(), day, completedAt: null }
+        if (templateOnly || !row.children?.length) return normalized
+        const prior = previousRows.find(item => item.id === row.id)
+        const previous = new Map(prior?.children?.map(task => [task.id, task]))
+        normalized.children = row.children.map(task => {
+          const before = previous.get(task.id)
+          if (!task.done && task.completedAt !== undefined) {
+            const { completedAt, ...open } = task
+            return open
+          }
+          return task.done && before && !before.done ? { ...task, completedAt: now } : task
+        })
+        return normalized
+      })
       const catalog = new Map(state.tasks.map(task => [task.id, task]))
       for (const row of rows) {
         if (state.records.some(record => record.id === row.id) || state.timer?.id === row.id || (catalog.has(row.id) && catalog.get(row.id)!.folder !== row.folder)) throw new Error('The plan changed. Reload the draft.')
@@ -1363,21 +1371,6 @@ function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-modul
     }
     case 'rename-note':
       return renameNote(state, action.from, action.to)
-    case 'answer-target': {
-      if (state.pendingTarget !== action.recordId) return state
-      const next = { ...state }
-      delete next.pendingTarget
-      const target = reachedTask(state, action.recordId, today)
-      if (!target || action.answer === 'later' || dayLocked(state, today, now)) return next
-      const { module, task } = target
-      if (action.answer === 'extend' && !isWhole(action.minutes, 1, 1440 - task.estimate))
-        throw new Error('Enter a whole target of 0 to 1,440 minutes.')
-      const changed = action.answer === 'done' ? { ...task, done: true } : { ...task, estimate: task.estimate + action.minutes! }
-      const children = module.children!.map(child => child.id === task.id ? changed : child)
-      const rows = dailyPlan(state, today).map(row => row.id === module.id
-        ? withTasks(module, groupRows(children, child => child.done, child => child === changed && changed.done)) : row)
-      return applyAction(next, { type: 'save-plan', day: today, basis: planBasis(next, today), rows }, now)
-    }
     case 'start-focus': {
       if (timer?.kind === 'focus') throw new Error('End the current focus before starting another.')
       if (!FOCUS_OPTIONS.includes(action.minutes)) throw new Error('Choose a focus of 25 to 60 minutes.')
@@ -1388,14 +1381,10 @@ function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-modul
         throw new Error(now >= cutoff ? 'Focus ended at ' + wallClock(cutoff, settings) + ' today.'
           : 'Choose a focus that can finish by ' + wallClock(cutoff, settings) + '.')
       }
-      const task = dailyPlan(state, today).find(row => row.id === action.taskId)
-      if (!task) throw new Error('Choose a module from the plan for this date.')
-      const matches = task.children?.filter(child => child.path && child.path === action.note)
-      const child = action.planTaskId ? task.children?.find(child => child.id === action.planTaskId)
-        : matches?.length === 1 ? matches[0] : undefined
-      if (action.planTaskId && !child) throw new Error('Choose a task from the plan for this date.')
-      const note = task.folder || child ? action.note ?? null : task.note
-      const title = child?.title ?? (task.folder ? taskName({ ...task, note, title: '' }) : taskName(task))
+      const task = suggestedModule(state, today, row => available(row, state))
+      if (!task || task.id !== action.taskId) throw new Error('Choose a module from the plan for this date.')
+      const note = task.folder ? action.note ?? null : task.note
+      const title = task.folder ? taskName({ ...task, note, title: '' }) : taskName(task)
       if (state.tasks.some(item => item.id === action.id) || state.records.some(record => record.id === action.id)) {
         throw new Error('This focus was already started.')
       }
@@ -1406,7 +1395,7 @@ function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-modul
         days: base.days[today] ? base.days : { ...base.days, [today]: dailyPlan(base, today) },
         timer: { kind: 'focus', planDay: today, id: action.id, taskId: task.id, folder: task.folder, note,
           ...(action.links?.length ? { links: action.links } : {}),
-          ...(child ? { planTask: { id: child.id, title: child.title } } : {}), title, startedAt: now, planned: action.minutes },
+          title, startedAt: now, planned: action.minutes },
       }
     }
     case 'stop-focus': {
@@ -1480,7 +1469,7 @@ function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-modul
       const planDay = input.kind === 'focus' ? focusRecordDay(state, input.start, known) : move ? recordDay(state, input) : owner
       requireOpenDay(state, planDay, now)
       const next = { ...known, ...input, planDay }
-      if (!input.planTask) delete next.planTask
+      if (!input.planTasks) delete next.planTasks
       if (!input.activityName) delete next.activityName
       if (!input.links) delete next.links
       if (!input.additionalTypes) delete next.additionalTypes
@@ -1567,40 +1556,14 @@ export function moduleStats(records: DailyRecord[]) {
   return sums
 }
 
-export function taskRecordedTimes(records: DailyRecord[]) {
-  const modules = new Map<string | null, Map<string, number>>()
-  for (const record of accountedSpans(records)) {
-    if (record.kind !== 'focus' || !record.planTask) continue
-    const module = focusModuleKey(record.source)
-    const times = modules.get(module) ?? new Map<string, number>()
-    const id = record.planTask.id
-    times.set(id, (times.get(id) ?? 0) + record.end - record.start)
-    modules.set(module, times)
-  }
-  return modules
-}
-
-/** Cache the dated record totals on render. Only the matching unfinished target changes on a clock tick. */
-export function plannedTime(rows: Task[], stats: ReturnType<typeof moduleStats>, taskTimes: ReturnType<typeof taskRecordedTimes>,
-  timer: FocusTimer | null) {
+/** Dated record totals stay fixed until the next save. Only the running module changes on a tick. */
+export function plannedTime(rows: Task[], stats: ReturnType<typeof moduleStats>, timer: FocusTimer | null) {
   let remaining = 0, runningRemaining = 0
   for (const row of rows) {
-    if (!row.estimate) continue
-    const key = planModuleKey(row)
-    const running = timer && (timer.folder ? timer.folder === row.folder : timer.taskId === row.id && !timer.activityName)
-    if (row.children?.length) {
-      const times = taskTimes.get(key)
-      for (const task of row.children) {
-        if (task.done) continue
-        const left = Math.max(0, task.estimate * MINUTE - (times?.get(task.id) ?? 0))
-        remaining += left
-        if (running && timer.planTask?.id === task.id) runningRemaining = left
-      }
-    } else {
-      const left = Math.max(0, row.estimate * MINUTE - (stats.get(key)?.time ?? 0))
-      remaining += left
-      if (running) runningRemaining = left
-    }
+    if (!row.estimate || moduleDone(row, stats)) continue
+    const left = Math.max(0, row.estimate * MINUTE - (stats.get(planModuleKey(row))?.time ?? 0))
+    remaining += left
+    if (timer && (timer.folder ? timer.folder === row.folder : timer.taskId === row.id && !timer.activityName)) runningRemaining = left
   }
   return (now: number) => remaining - Math.min(runningRemaining, Math.max(0, now - (timer?.startedAt ?? now)))
 }
@@ -1625,8 +1588,13 @@ export function targetMet(task: Task, time: number) {
   return !!task.estimate && time >= task.estimate * MINUTE
 }
 
+export function moduleCompletion(row: Task, stats: ReturnType<typeof moduleStats>): 'budget' | 'tasks' | undefined {
+  if (targetMet(row, stats.get(planModuleKey(row))?.time ?? 0)) return 'budget'
+  if (row.children?.length && row.children.every(task => task.done)) return 'tasks'
+}
+
 export function moduleDone(row: Task, stats: ReturnType<typeof moduleStats>): boolean {
-  return row.children?.length ? row.children.every(task => task.done) : targetMet(row, stats.get(planModuleKey(row))?.time ?? 0)
+  return moduleCompletion(row, stats) !== undefined
 }
 
 function orderChangedDay(previous: Plan, next: Plan, day: string): Plan {
@@ -1640,12 +1608,7 @@ function orderChangedDay(previous: Plan, next: Plan, day: string): Plan {
   return sorted.every((row, i) => row === rows[i]) ? next : { ...next, days: { ...next.days, [day]: sorted } }
 }
 
-export function suggestedModule(state: Plan, day: string, manual?: string | null, available: (row: Task) => boolean = () => true) {
-  if (manual === null) return undefined
-  if (manual !== undefined) {
-    const override = dailyPlan(state, day).find(row => row.id === manual && available(row))
-    if (override) return override
-  }
+export function suggestedModule(state: Plan, day: string, available: (row: Task) => boolean = () => true) {
   return eligibleModules(state, day, available)[0]
 }
 
@@ -1678,7 +1641,7 @@ function updateTurn(previous: Plan, next: Plan, day: string, available: Availabl
   const record = next.records.at(-1)
   if (timer?.kind !== 'focus' || timer.turnId !== prior.id || timer.id === next.timer?.id || record?.id !== timer.id) return next
   const elapsed = prior.elapsed + record.end - record.start
-  if (elapsed + timer.planned * MINUTE <= 90 * MINUTE) return { ...next, turn: { ...prior, elapsed } }
+  if (elapsed < 90 * MINUTE) return { ...next, turn: { ...prior, elapsed } }
 
   const following = open[1]
   const turn = { day, holder: following?.id ?? holder.id, id: 'after-' + timer.id, elapsed: 0,
@@ -1692,14 +1655,11 @@ function updateTurn(previous: Plan, next: Plan, day: string, available: Availabl
   return { ...next, turn, days: { ...next.days, [day]: rows } }
 }
 
-export function reachedTask(state: Plan, recordId: string, day: string) {
-  const record = state.records.find(item => item.id === recordId)
-  if (!record?.planTask || recordDay(state, record) !== day) return
-  const module = dailyPlan(state, day).find(row => row.id === record.taskId)
-  const task = module?.children?.find(child => child.id === record.planTask!.id)
-  if (!module || !task || task.done || !task.estimate) return
-  const time = taskRecordedTimes(recordsOn(state, day)).get(planModuleKey(module))?.get(task.id) ?? 0
-  if (time >= task.estimate * MINUTE) return { module, task }
+/** Include tasks checked before the user took the break, even if they discarded overtime. */
+export function roundTasks(state: Plan, record: TimeRecord, settledAt = record.end): PlanTask[] {
+  const module = dailyPlan(state, recordDay(state, record)).find(row => row.id === record.taskId)
+  return module?.children?.filter(task => !task.done || (task.completedAt !== undefined
+    && task.completedAt >= record.start && task.completedAt <= settledAt)) ?? []
 }
 
 /** Estimate full focus blocks per module and the breaks between them, keeping an active block at its selected length. */
@@ -1716,6 +1676,7 @@ export function estimatedFinish(state: Plan, day: string, rows: Task[], now: num
   const ordered = next ? [ ...rows.filter(row => row.id === next.id), ...rows.filter(row => row.id !== next.id) ] : rows
   let first = !timer
   for (const row of ordered) {
+    if (moduleDone(row, spent)) continue
     let left = (row.estimate ?? 0) * MINUTE - (spent.get(planModuleKey(row))?.time ?? 0)
     if (active && row.id === active.taskId) left -= timerEnd - active.startedAt
     while (left > 0) {
