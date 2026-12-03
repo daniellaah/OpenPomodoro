@@ -351,12 +351,12 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
     })
   }
   function linkRow(interval: Interval & { id?: string }, row: HTMLElement, label: string) {
+    row.tabIndex = row.querySelector('button') ? -1 : 0
     if (interval.start >= end || interval.end <= begin) return
     const link = { start: interval.start, end: interval.end, row, label }
     links.push(link)
     const key = interval.id === undefined ? 'gap-' + interval.start : 'record-' + interval.id
     addSegment(link, key, row.dataset.kind, row.dataset.activity)
-    row.tabIndex = row.querySelector('button') ? -1 : 0
     // Scrolling a focused row into view can move other rows underneath a stationary pointer.
     row.addEventListener('pointermove', () => { if (pointVisible || active !== link) showRow(link) })
     row.addEventListener('pointerleave', () => restoreFocus(svg.ownerDocument.activeElement))

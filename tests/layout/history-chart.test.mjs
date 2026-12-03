@@ -72,6 +72,13 @@ async function assertNavigation(page, id, range, duration) {
   }
 }
 
+// The first locked row follows the strip in the tab order, even when its sleep is off-chart.
+async function tabToSleep(page, id) {
+  await page.$$eval('.op-activity-segment', segments => segments.at(-1).focus())
+  await page.keyboard.press('Tab')
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.opFocus), 'timeline-record-' + id)
+}
+
 async function assertCumulative(page, from, stamp, minutes) {
   // Inspect an exact time with the chart's own five-minute keyboard steps.
   await page.$eval(chart, svg => svg.focus())
@@ -181,6 +188,7 @@ test('past chart ranges preserve legacy days, cumulative values, navigation and 
   assert.equal(await mode(page), 'Full day')
   assert.match(await page.$eval('.op-cutoff', el => el.textContent), /Ended at Next day 01:00/)
   await assertRange(page, 'Previous day 23:30', 'Next day 01:00', 1530, [[0, 450], [1500, 1530]])
+  await tabToSleep(page, 'sleep-B')
   const b = await figures(page)
   assert.deepEqual([b.history, b.goal, b.durations], ['50m', 'Goal 1h', ['25m', '25m']])
   assert.match(b.chart, /Cumulative focus 50 minutes/)
@@ -188,6 +196,8 @@ test('past chart ranges preserve legacy days, cumulative values, navigation and 
   await assertNavigation(page, 'late-B', '23:50–Next day 00:15', '25m')
   await select(page, 'recorded')
   await assertRange(page, '09:45', 'Next day 00:30', 885)
+  assert.equal(await page.$(key('strip-record-sleep-B')), null)
+  await tabToSleep(page, 'sleep-B')
   assert.deepEqual(await figures(page), b)
   await assertCumulative(page, at(22, '09:45'), at(23, '00:00'), 35)
   await assertNavigation(page, 'late-B', '23:50–Next day 00:15', '25m')
