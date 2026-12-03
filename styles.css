@@ -663,6 +663,9 @@
 .op-record-expandable { cursor: pointer; }
 .op-record-disclosure > summary { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; cursor: pointer; list-style: none; }
 .op-record[data-kind="focus"] .op-record-disclosure > summary { min-height: 26px; }
+.op-record-disclosure > summary:has(.op-record-link-count) { max-width: 100%; }
+.op-record-caption:has(+ .op-record-link-count) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.op-record-link-count { flex: none; color: var(--op-muted); font-size: var(--font-ui-small); font-variant-numeric: tabular-nums; }
 .op-record-disclosure > summary::-webkit-details-marker { display: none; }
 .op-disclosure-chevron { display: inline-flex; color: var(--op-muted); }
 .op-disclosure-chevron svg { width: 13px; height: 13px; }

@@ -16,7 +16,7 @@ import { addSleep, confirm, openPlanPicker, renderRecordForm } from './modals.ts
 import {
   accountedSpans, availableFocusMinutes, BREAK_OPTIONS, EARLY_FINISH_MS, MAX_RECORD_MS, MINUTE, bestDay, suggestRecordRange, dayLocked, floorMinute, dayDeadline, dayGaps, phase,
   categoryName, planModuleKey, otherTaskPrefix, TITLE_LIMIT, LATER_TEXT_LIMIT, focusTypePrefix, isManualRecord, namedFocusLabel, recordsOn, shiftDay, sleepOn, specificTask, dailyPlan, planBasis, planProgress, suggestedModule, moduleStats, targetMet, totals, wallClock, activePlanDay,
-  type LaterNote, type TimeRecord, type DailyRecord, type Plan, type RecordKind, type RecordLink, type Task,
+  recordLinkedItems, type LaterNote, type TimeRecord, type DailyRecord, type Plan, type RecordKind, type RecordLink, type Task,
 } from './model.ts'
 import { activityNames, CATEGORIES, GAP_ICONS, UI_ICONS, recordIcons, recordTitle, typeName } from './catalog.ts'
 import { clockText, dayClock, intervalRange, displayCategory, planTaskLabel, displayFileTitle, drawIcon, iconButton, inFlight, intervalText, minutesText, overText, runUiAction, textButton } from './ui.ts'
@@ -1561,13 +1561,16 @@ export class PlannerView extends ItemView implements HoverParent {
     if (!items.length && !(folder && legacyType)) { recordCaption(parent, record.kind, category); return }
     const { caption, summary, body } = this.recordDisclosure(parent, record.id, record.kind, category)
     const labels = [caption.textContent ?? '']
+    const itemCount = recordLinkedItems(record).size
+    if (itemCount) {
+      const unit = t(itemCount + (itemCount === 1 ? ' linked item' : ' linked items'), itemCount + ' 个关联项目')
+      const count = summary.createSpan({ cls: 'op-record-link-count', text: String(itemCount), attr: { title: unit } })
+      caption.after(count)
+      summary.setAttribute('aria-label', labels[0] + ' · ' + unit)
+    }
     const files = items.filter(item => 'path' in item && !this.app.vault.getFolderByPath(item.path))
     const fileCount = files.length
-    if (fileCount) {
-      const count = t(fileCount + (fileCount === 1 ? ' linked file' : ' linked files'), fileCount + ' 个关联文件')
-      summary.setAttribute('aria-label', caption.textContent + ' · ' + count)
-      if (fileCount > 1) labels.push(count)
-    }
+    if (fileCount > 1) labels.push(t(fileCount + ' linked files', fileCount + ' 个关联文件'))
     if (folder && legacyType) body.createDiv({ text: legacyType })
     if (items.length) {
       const list = body.createEl('ul')
