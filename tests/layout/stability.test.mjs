@@ -2069,7 +2069,7 @@ test('timeline selects real vault targets, saves remarks and renders historical 
   const summary = disclosure + ' summary'
   const taskNames = () => page.$$eval(disclosure + ' li', els => els.map(el => el.firstElementChild.textContent))
   const shownNotes = () => page.$$eval(disclosure + ' li', els => els.map(el => el.querySelector('.op-record-comment')?.textContent ?? ''))
-  assert.equal(await page.$eval(summary, el => el.ariaLabel), '专注 · Projects · 1 个关联项目')
+  assert.equal(await page.$eval(summary, el => el.ariaLabel), '专注 · Outline · Projects · 1 个关联项目')
   assert.equal(await page.$eval(disclosure, el => el.open), false)
   assert.equal(await page.$eval(summary + ' .op-record-link-count', el => el.innerText), '1')
   const recordRow = '.op-record:has(.op-record-disclosure)'
@@ -3549,7 +3549,7 @@ test('Daily Plan discloses unique focus files without changing the records', asy
         title: title.querySelector('.op-record-caption').innerText, count: title.querySelector('.op-record-link-count')?.innerText ?? '',
         controls: title.querySelectorAll('summary').length }
     }))
-    assert.deepEqual(boxes.map(box => box.title), ['Focus · Coding', 'Focus · Coding', 'Focus · Writing', 'Focus · Coding', 'Focus · Coding'])
+    assert.deepEqual(boxes.map(box => box.title), ['Focus · Coding', 'Focus · Coding', 'Focus · Writing', 'Focus · Coding', 'Focus · Example Note F · Coding'])
     assert.deepEqual(boxes.map(box => box.controls), [1, 1, 1, 0, 1])
     assert.deepEqual(boxes.map(box => box.count), ['3', '5', '1', '', '1'])
     for (const box of boxes) {
@@ -3572,7 +3572,7 @@ test('Daily Plan discloses unique focus files without changing the records', asy
 
   await toggle('A', true)
   await checkFiles('A', 'AB')
-  assert.equal(await page.$eval(row('A') + ' li:has(.op-record-comment)', el => el.innerText), 'Example Note A\nDraft outline')
+  assert.equal(await page.$eval(row('A') + ' li:has(.op-record-comment)', el => el.innerText), 'Example Note A\nStored task title\nDraft outline')
   assert.equal(await page.$eval(row('A') + ' a[target="_blank"]', el => el.href), 'https://example.org/outline')
   if (process.env.OPENPOMODORO_FOCUS_FILES_SCREENSHOT) {
     await (await page.$('.op-records')).screenshot({ path: process.env.OPENPOMODORO_FOCUS_FILES_SCREENSHOT })
@@ -3658,7 +3658,7 @@ test('focus summary follows saved linked items while the chart counts files', as
   const count = summary + ' .op-record-link-count'
   for (const [index, path] of [url, assets, beta, alpha].entries()) {
     const total = 4 - index
-    const label = 'Focus · Coding · ' + total + (total === 1 ? ' linked item' : ' linked items')
+    const label = total === 1 ? 'Focus · Alpha · Coding · 1 linked item' : 'Focus · Coding · ' + total + ' linked items'
     assert.ok(await page.$('::-p-aria(' + label + ')'))
     assert.equal(await page.$eval(count, el => el.innerText), String(total))
     if (index === 0) {

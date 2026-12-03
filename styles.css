@@ -690,8 +690,7 @@
 .op-record-title { min-width: 0; overflow-wrap: anywhere; }
 .op-record-expandable { cursor: pointer; }
 .op-record-disclosure > summary { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; cursor: pointer; list-style: none; }
-.op-record[data-kind="focus"] .op-record-disclosure > summary { min-height: 26px; }
-.op-record-disclosure > summary:has(.op-record-link-count) { max-width: 100%; }
+.op-record[data-kind="focus"] .op-record-disclosure > summary { min-height: 26px; max-width: 100%; }
 .op-record-caption:has(+ .op-record-link-count) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .op-record-link-count { flex: none; color: var(--op-muted); font-size: var(--font-ui-small); font-variant-numeric: tabular-nums; }
 .op-record-disclosure > summary::-webkit-details-marker { display: none; }
@@ -887,6 +886,7 @@
 .op-timeline-row .op-time-kind:only-child,
 .op-timeline-row .op-caption-note,
 .op-timeline-row .op-gap-description .op-record-title { color: var(--op-ink); font-size: inherit; font-weight: 600; }
+.op-timeline-row[data-kind="focus"] .op-caption-note { color: var(--op-muted); font-weight: 400; }
 .op-timeline-row > button { grid-area: action; justify-self: end; }
 .op-timeline-row .op-gap-description { display: block; }
 .op-timeline-row .op-long-other-tag {

@@ -62,7 +62,26 @@ function runningDuration(timer: Timer, now: number) {
   return t(`Running · ${minutes} min`, `进行中 · ${minutes} 分钟`)
 }
 
-type FocusDetail = (RecordLink | { title: string }) & { comments: string[] }
+function linkedPathLabel(path: string, folder: boolean) {
+  const name = path.split('/').at(-1)?.replace(/\.md$/i, '') || path
+  return folder ? name : displayFileTitle(name)
+}
+
+function focusHeading(record: Pick<TimeRecord, 'title' | 'folder' | 'note' | 'additionalTasks'>, category: string,
+  links: Map<string, RecordLink>, isFolder: (path: string) => boolean) {
+  if (record.additionalTasks?.length) return category
+  const title = record.title.trim()
+  const note = record.note ? linkedPathLabel(record.note, isFolder(record.note)) : ''
+  if (!record.folder && title && title !== category && title !== note) return title
+
+  const [only] = links.values()
+  if (links.size === 1 && 'path' in only && /\.md$/i.test(only.path) && !isFolder(only.path)) {
+    return linkedPathLabel(only.path, false)
+  }
+  return category
+}
+
+type FocusDetail = (RecordLink | { title: string; includeInChart: boolean }) & { tasks: Pick<TimeRecord, 'title' | 'comment'>[] }
 
 function focusDetails(record: Pick<TimeRecord, 'title' | 'note' | 'comment' | 'additionalTasks' | 'links'>, category: string) {
   const items: FocusDetail[] = []
@@ -70,7 +89,7 @@ function focusDetails(record: Pick<TimeRecord, 'title' | 'note' | 'comment' | 'a
   const addPath = (path: string) => {
     let item = byPath.get(path)
     if (!item) {
-      item = { path, comments: [] }
+      item = { path, tasks: [] }
       byPath.set(path, item)
       items.push(item)
     }
@@ -78,15 +97,18 @@ function focusDetails(record: Pick<TimeRecord, 'title' | 'note' | 'comment' | 'a
   }
   for (const task of [record, ...(record.additionalTasks ?? [])]) {
     if (task.note) {
-      const item = addPath(task.note)
-      if (task.comment) item.comments.push(task.comment)
-    } else if (task.comment || (task.title && task.title !== category)) {
-      items.push({ title: task.title || category, comments: task.comment ? [task.comment] : [] })
+      addPath(task.note).tasks.push(task)
+    } else {
+      const title = task.title || category
+      const includeInChart = !!task.comment || title !== category
+      if (includeInChart || (record.additionalTasks?.length && task.title)) {
+        items.push({ title, includeInChart, tasks: [task] })
+      }
     }
   }
   for (const link of record.links ?? []) {
     if ('path' in link) addPath(link.path)
-    else items.push({ ...link, comments: [] })
+    else items.push({ ...link, tasks: [] })
   }
   return items
 }
@@ -666,19 +688,19 @@ export class PlannerView extends ItemView implements HoverParent {
     } : undefined)
   }
 
-  private noteLink(parent: HTMLElement, path: string, key: string, iconOnly = false, text?: string) {
+  private noteLink(parent: HTMLElement, path: string, key: string, iconOnly = false) {
     const folder = this.app.vault.getAbstractFileByPath(path) instanceof TFolder
-    const name = path.split('/').at(-1)?.replace(/\.md$/i, '') || path
+    const name = linkedPathLabel(path, folder)
     const label = t('Open ', '打开 ') + path
     let link: HTMLElement
-    if (text !== undefined && !folder) {
+    if (!iconOnly && !folder) {
       const href = 'obsidian://open?vault=' + encodeURIComponent(this.app.vault.getName()) + '&file=' + encodeURIComponent(path)
-      link = parent.createEl('a', { cls: 'op-file-link', text: text === name ? displayFileTitle(name) : text,
+      link = parent.createEl('a', { cls: 'op-file-link', text: name,
         attr: { href, 'aria-label': label } })
     } else {
       link = parent.createEl('button', { cls: 'op-note-link', attr: { type: 'button', 'aria-label': label } })
-      if (!text) drawIcon(link.createSpan({ cls: 'op-button-icon' }), folder ? UI_ICONS.folder : UI_ICONS.file)
-      if (!iconOnly) link.createSpan({ text: text || name })
+      if (iconOnly) drawIcon(link.createSpan({ cls: 'op-button-icon' }), folder ? UI_ICONS.folder : UI_ICONS.file)
+      else link.createSpan({ text: name })
     }
     link.dataset.opFocus = key
     const open = (event: MouseEvent) => {
@@ -1459,9 +1481,8 @@ export class PlannerView extends ItemView implements HoverParent {
     if ('url' in link) {
       row.createEl('a', { cls: 'op-file-link', text: link.url, attr: { href: link.url, target: '_blank', rel: 'noopener noreferrer' } })
     } else {
-      const name = link.path.split('/').at(-1)?.replace(/\.md$/i, '') || link.path
-      if (this.app.vault.getAbstractFileByPath(link.path)) this.noteLink(row, link.path, key, false, name)
-      else row.createSpan({ text: displayFileTitle(name) })
+      if (this.app.vault.getAbstractFileByPath(link.path)) this.noteLink(row, link.path, key)
+      else row.createSpan({ text: linkedPathLabel(link.path, false) })
     }
   }
 
@@ -1482,32 +1503,44 @@ export class PlannerView extends ItemView implements HoverParent {
     const category = focusCategory(folder, record.activityName, legacyType)
     const items = focusDetails(record, category)
     if (!items.length && !(folder && legacyType)) { recordCaption(parent, record.kind, category); return }
-    const { caption, summary, body } = this.recordDisclosure(parent, record.id, record.kind, category)
-    const labels = [caption.textContent ?? '']
-    const itemCount = recordLinkedItems(record).size
+    const links = recordLinkedItems(record)
+    const heading = focusHeading(record, category, links, path => !!this.app.vault.getFolderByPath(path))
+    const { caption, summary, body } = this.recordDisclosure(parent, record.id, record.kind, heading, heading === category ? '' : category)
+    // The chart describes the module and its original file, task and remark details.
+    const labels = [CATEGORIES.focus.name + ' · ' + category]
+    const itemCount = links.size
     if (itemCount) {
       const unit = t(itemCount + (itemCount === 1 ? ' linked item' : ' linked items'), itemCount + ' 个关联项目')
       const count = summary.createSpan({ cls: 'op-record-link-count', text: String(itemCount), attr: { title: unit } })
       caption.after(count)
-      summary.setAttribute('aria-label', labels[0] + ' · ' + unit)
+      summary.setAttribute('aria-label', caption.textContent + ' · ' + unit)
     }
     const files = items.filter(item => 'path' in item && !this.app.vault.getFolderByPath(item.path))
     const fileCount = files.length
     if (fileCount > 1) labels.push(t(fileCount + ' linked files', fileCount + ' 个关联文件'))
     if (folder && legacyType) body.createDiv({ text: legacyType })
+    const singleTaskTitle = heading === category ? '' : heading
     if (items.length) {
       const list = body.createEl('ul')
       for (const [index, detail] of items.entries()) {
         const row = list.createEl('li')
+        let linkLabel = ''
         if ('title' in detail) {
           row.createSpan({ text: detail.title })
-          labels.push(detail.title)
+          if (detail.includeInChart) labels.push(detail.title)
         } else {
           this.showRecordLink(row, detail, 'linked-' + record.id + '-' + index)
-          if (fileCount === 1 && detail === files[0]) labels.push(row.textContent ?? '')
+          linkLabel = row.textContent ?? ''
+          if (fileCount === 1 && detail === files[0]) labels.push(linkLabel)
         }
-        for (const comment of detail.comments) row.createDiv({ cls: 'op-record-comment', text: comment })
-        labels.push(...detail.comments)
+        for (const task of detail.tasks) {
+          const title = record.additionalTasks?.length ? task.title.trim() : singleTaskTitle
+          if (title && 'path' in detail && title !== linkLabel) row.createDiv({ text: title })
+          if (task.comment) {
+            row.createDiv({ cls: 'op-record-comment', text: task.comment })
+            labels.push(task.comment)
+          }
+        }
       }
     }
     parent.dataset.curveLabel = labels.join(' · ')
