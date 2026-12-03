@@ -14,14 +14,14 @@ const reply = 'Reply to review comments'
 const task = (title, estimate, path = null, done = false) => ({ id: title, title, path, estimate, done })
 const row = (id, estimate, children = [], folder = null) => ({
   id, title: folder ? '' : id, folder, children, note: null, completedAt: null, day,
-  estimate: children.length ? children.reduce((total, item) => total + item.estimate, 0) : estimate,
+  estimate,
 })
-const writing = () => row('Writing', 0, [task(outline, 25, 'Writing/' + outline), task(draft, 50)], 'Writing')
-const email = (target = 50) => row('Email', 0, [task(reply, target)])
+const writing = () => row('Writing', 250, [task(outline, 25, 'Writing/' + outline), task(draft, 50)], 'Writing')
+const email = (target = 50) => row('Email', target, [task(reply, target)])
 const research = (target = 240) => row('Research', target, [], 'Research')
 const standard = () => [writing(), research(120), email()]
 
-async function fixture(t, rows, time = '09:00') {
+async function fixture(t, rows, time = '09:00', seed) {
   const desktop = await openTestVault(t)
   const { page, vault } = desktop
   page.setDefaultTimeout(6000)
@@ -36,6 +36,7 @@ async function fixture(t, rows, time = '09:00') {
     await app.vault.createFolder('Research')
     await app.vault.create('Writing/' + outline, '')
   }, outline)
+  if (seed) await seed(page, state)
   await writeFile(join(vault, '.obsidian/plugins/open-pomodoro/data.json'), JSON.stringify(state))
   await openPlanner(page, vault, 'en', at(time))
   await page.evaluate(() => { if (app.setting.activeTab?.containerEl.isConnected) app.setting.close() })
@@ -87,6 +88,7 @@ async function endBreak(page) {
 async function session(page, length = 25) {
   await start(page, length)
   await record(page, length)
+  if (await page.$(round)) await moduleOnly(page)
   await endBreak(page)
 }
 async function manual(page, id, module, minutes) {
@@ -96,234 +98,6 @@ async function manual(page, id, module, minutes) {
       record: { kind: 'focus', type: null, taskId: module, start, end, title: module } })
   }, { id, module, minutes })
 }
-
-test('1–4, 8–9: keyboard Start, file link, Later, target answers, completion during focus and visible rotation', async t => {
-  const { page } = await fixture(t, standard())
-  await page.$eval('.op-view', el => { el.style.width = '360px' })
-  assert.match(await panel(page), /Next · Writing · Chapter 3 outline.md/)
-  if (process.env.OPENPOMODORO_NOW_SCREENSHOT) await (await page.$('.op-now')).screenshot({ path: process.env.OPENPOMODORO_NOW_SCREENSHOT })
-  const timer = await start(page)
-  assert.equal(timer.note, 'Writing/' + outline)
-  await page.type(key('focus-later'), 'Check a citation')
-  await page.keyboard.press('Enter')
-  await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.later.length === 1)
-  assert.equal((await read(page)).later[0].text, 'Check a citation')
-  assert.equal((await read(page)).timer.id, timer.id)
-  await record(page)
-  await shown(page, 'now-done')
-  await shown(page, 'now-later')
-  const input = key('now-extension')
-  await page.locator(input).fill('10')
-  await press(page, 'now-extend')
-  await page.waitForSelector(input, { hidden: true })
-  const saved = (await read(page)).days[day][0]
-  assert.deepEqual([saved.estimate, saved.children[0].estimate], [85, 35])
-  await endBreak(page)
-  await start(page)
-  await record(page)
-  await press(page, 'now-done')
-  await page.waitForSelector(input, { hidden: true })
-  assert.match(await panel(page), /Up next · Writing · Draft the cover letter/)
-  assert.deepEqual((await read(page)).days[day][0].children.map(child => child.id), [draft, outline])
-  await endBreak(page)
-  assert.equal((await start(page)).title, draft)
-  await press(page, 'expand-Writing')
-  await page.focus(key('done-' + draft))
-  await page.keyboard.press('Space')
-  await page.waitForFunction(() => document.querySelector('.op-plan-module').dataset.sortId === 'Research')
-  assert.equal((await read(page)).timer.planTask.id, draft)
-  await record(page)
-  assert.equal((await read(page)).records.at(-1).planTask.id, draft)
-  assert.equal(await page.$(input), null)
-  await endBreak(page)
-  assert.deepEqual(await order(page), ['Research', 'Email', 'Writing'])
-  for (let i = 0; i < 3; i++) await session(page)
-  assert.deepEqual(await order(page), ['Email', 'Research', 'Writing'])
-  assert.match(await panel(page), /Next · Email · Reply to review comments/)
-  assert.match(await panel(page), /90-minute turn on Research/)
-})
-
-test('5–7: complete rotation cycle, fresh turn for a single module and one-session override', async t => {
-  const { page } = await fixture(t, ['A','B','C'].map(id => row(id, 0, [task(id + ' work', 240)])))
-  await menu(page, 'now-choose', 'B work')
-  await session(page)
-  assert.deepEqual(await order(page), ['A','B','C'])
-  assert.match(await panel(page), /Next · A · A work/)
-  for (const expected of [['B','C','A'], ['C','A','B'], ['A','B','C']]) {
-    for (let i = 0; i < 3; i++) await session(page)
-    assert.deepEqual(await order(page), expected)
-  }
-  for (const id of ['A','B']) {
-    await press(page, 'expand-' + id)
-    await page.click(key('done-' + id + ' work'))
-    await page.waitForSelector('.op-plan-module[data-sort-id="' + id + '"][data-done=true]')
-    if (id === 'A') assert.deepEqual(await order(page), ['B','C','A'])
-  }
-  for (let i = 0; i < 3; i++) await session(page)
-  assert.deepEqual(await order(page), ['C','A','B'])
-  assert.equal((await read(page)).turn.elapsed, 0)
-})
-
-test('10: mixed session lengths across a desktop restart, manual time, overtime and early recording', async t => {
-  const desktop = await fixture(t, [research(), email(120)])
-  let page = desktop.page
-  await session(page, 45)
-  assert.deepEqual(await order(page), ['Research','Email'])
-  page = await desktop.restart()
-  await openPlanner(page, desktop.vault, 'en', at('09:45'))
-  assert.equal((await read(page)).turn.elapsed, 45 * MINUTE)
-  await session(page, 30)
-  assert.deepEqual(await order(page), ['Email','Research'])
-  assert.match(await panel(page), /90-minute turn on Research/)
-  await tick(page, 40)
-  await manual(page, 'manual-email', 'Email', 40)
-  await start(page)
-  await record(page, 30, 'overtime')
-  await endBreak(page)
-  assert.equal((await read(page)).turn.elapsed, 30 * MINUTE)
-  await start(page, 50)
-  await record(page, 20, 'early')
-  assert.deepEqual(await order(page), ['Research','Email'])
-})
-
-test('11: discard, overtime crossing the target, defer and start the next session without answering', async t => {
-  const { page } = await fixture(t, [row('Writing', 0, [task('Fix figure captions', 30)], 'Writing')])
-  await start(page)
-  await tick(page, 10)
-  await press(page, 'now-other')
-  await page.locator('.modal .mod-warning').click()
-  await shown(page, 'now-main')
-  assert.equal((await read(page)).records.length, 0)
-  await start(page)
-  await tick(page, 25)
-  assert.equal(await page.$(key('now-done')), null)
-  await record(page, 6, 'overtime')
-  await press(page, 'now-later')
-  await endBreak(page)
-  await start(page)
-  await record(page)
-  await shown(page, 'now-done')
-  await endBreak(page)
-  await start(page)
-  assert.equal((await read(page)).pendingTarget, undefined)
-  await record(page)
-  await shown(page, 'now-done')
-})
-
-for (const automatic of [true, false]) test('12: cutoff ' + (automatic ? 'records focus silently' : 'dismisses the open target question'), async t => {
-  const { page } = await fixture(t, [row('Writing', 0, [task('Fix figure captions', 25)], 'Writing')], automatic ? '21:35' : '21:20')
-  await start(page)
-  if (!automatic) { await record(page); await shown(page, 'now-done') }
-  await tick(page, automatic ? 25 : 15)
-  await page.waitForSelector('.op-now-closed')
-  const state = await read(page)
-  assert.equal(state.records[0].end - state.records[0].start, 25 * MINUTE)
-  assert.equal(state.pendingTarget, undefined)
-  assert.equal(state.days[day][0].children[0].done, false)
-  assert.equal(state.days[day][0].estimate, 25)
-  assert.equal(await page.$(key('plan-add')), null)
-})
-
-test('13: Change lists manual-only and completed work in plan order', async t => {
-  const { page } = await fixture(t, [row('Admin', 0), row('Writing', 25, [task('Outline the talk', 25, null, true)], 'Writing')])
-  assert.match(await panel(page), /Nothing left/)
-  await press(page, 'now-choose')
-  assert.deepEqual(await page.$$eval('.menu-item-title', els => els.map(el => el.textContent)), ['Admin','Writing (done)','Outline the talk (done)'])
-  await page.keyboard.press('Escape')
-  await menu(page, 'now-choose', 'Admin')
-  await session(page)
-  assert.equal((await read(page)).records.at(-1).taskId, 'Admin')
-  assert.match(await panel(page), /Nothing left/)
-  await menu(page, 'now-choose', 'Outline the talk (done)')
-  await session(page)
-  assert.equal((await read(page)).records.at(-1).planTask.id, 'Outline the talk')
-  assert.equal((await read(page)).pendingTarget, undefined)
-})
-
-test('14: before opening previews work, fitting durations shrink, and no session fits near cutoff', async t => {
-  const { page } = await fixture(t, standard(), '07:30')
-  assert.match(await panel(page), /Focus opens at 08:00/)
-  assert.match(await panel(page), /Up next · Writing · Chapter 3 outline.md/)
-  assert.ok(await page.$(key('now-choose')))
-  assert.equal(await page.$(key('now-main')), null)
-  await tick(page, 14 * 60)
-  await press(page, 'longer')
-  assert.equal(await page.$eval(key('longer'), el => el.disabled), true)
-  assert.match(await panel(page), /Start 30 min/)
-  await tick(page, 6)
-  assert.match(await panel(page), /No time for a session before 22:00/)
-  for (const id of ['now-main','now-choose','shorter','longer']) assert.equal(await page.$(key(id)), null)
-})
-
-test('15: missing file keeps its title and record assignment without a dangling link', async t => {
-  const { page } = await fixture(t, standard())
-  await page.evaluate(async path => app.vault.delete(app.vault.getFileByPath(path)), 'Writing/' + outline)
-  const timer = await start(page)
-  assert.deepEqual([timer.title, timer.planTask.id, timer.note], [outline, outline, null])
-  await record(page)
-  assert.equal((await read(page)).records.at(-1).planTask.id, outline)
-})
-
-test('16: removing the running task preserves history, the following selection and Undo', async t => {
-  const { page } = await fixture(t, standard())
-  const timer = await start(page)
-  await press(page, 'expand-Writing')
-  await menu(page, 'menu-' + outline, 'Remove task')
-  assert.equal((await read(page)).timer.id, timer.id)
-  await record(page)
-  const state = await read(page)
-  assert.deepEqual([state.records.at(-1).taskId, state.records.at(-1).planTask.id, state.pendingTarget], ['Writing', outline, undefined])
-  assert.match(await panel(page), /Up next · Writing · Draft the cover letter/)
-  await press(page, 'record-' + timer.id)
-  await page.waitForSelector('.op-record-plan-choice')
-  assert.equal(await page.$eval('.op-record-plan-choice', el => el.selectedOptions[0].textContent), outline + ' (removed)')
-  await page.keyboard.press('Escape')
-  await press(page, 'plan-undo')
-  await page.waitForSelector(key('target-' + outline))
-  assert.match(await page.$eval('.op-child-line[data-sort-id="' + outline + '"] .op-plan-amount', el => el.textContent), /25 \/ 25/)
-})
-
-test('17: a leading zero-target module stays in place as the eligible holder rotates', async t => {
-  const { page } = await fixture(t, [row('Admin', 0), research(), email(120)])
-  assert.match(await panel(page), /Next · Research/)
-  for (let i = 0; i < 3; i++) await session(page)
-  assert.deepEqual(await order(page), ['Admin','Email','Research'])
-  assert.match(await panel(page), /Next · Email · Reply to review comments/)
-})
-
-test('18: manual completion passes the turn, other manual records leave the timer accumulation intact', async t => {
-  const { page } = await fixture(t, [research(60), email(120), row('Reading', 120)])
-  await session(page)
-  await tick(page, 40)
-  await manual(page, 'manual-research', 'Research', 40)
-  assert.deepEqual(await order(page), ['Email','Reading','Research'])
-  await session(page)
-  await tick(page, 20)
-  await manual(page, 'manual-email', 'Email', 20)
-  await session(page)
-  assert.equal((await read(page)).turn.elapsed, 50 * MINUTE)
-  await session(page)
-  assert.deepEqual(await order(page), ['Reading','Email','Research'])
-})
-
-test('a folder task links its folder and keeps additional links independent of the plan assignment', async t => {
-  const { page } = await fixture(t, [row('Writing', 25, [task('Sources', 25, 'Writing/Sources')], 'Writing')])
-  await page.evaluate(async () => {
-    await app.vault.createFolder('Writing/Sources')
-    await app.vault.create('References.md', '')
-  })
-  await page.waitForSelector('.op-next-links [aria-label="Open Writing/Sources"]')
-  await press(page, 'now-task')
-  await page.locator('.op-path-result[data-path="References.md"]').click()
-  await page.waitForSelector('.op-next-links [aria-label="Open References.md"]')
-  const timer = await start(page)
-  assert.deepEqual([timer.note, timer.planTask.id, timer.links], ['Writing/Sources', 'Sources', [{ path: 'References.md' }]])
-  assert.match(await panel(page), /References/)
-  await record(page)
-  const recordSaved = (await read(page)).records.at(-1)
-  assert.equal(recordSaved.note, timer.note)
-  assert.deepEqual(recordSaved.links, timer.links)
-})
 
 async function restartAtCurrentTime(desktop) {
   const now = await desktop.page.evaluate(async () => {
@@ -335,26 +109,6 @@ async function restartAtCurrentTime(desktop) {
   await openPlanner(page, desktop.vault, 'en', now)
   return page
 }
-
-test('Not now survives restart during the same device-local break', async t => {
-  const desktop = await fixture(t, standard())
-  const { page } = desktop
-  await start(page)
-  await record(page)
-  const before = await read(page)
-  assert.equal(before.pendingTarget, before.records.at(-1).id)
-  await press(page, 'now-later')
-  await page.waitForSelector(key('now-done'), { hidden: true })
-
-  const reopened = await restartAtCurrentTime(desktop)
-  const after = await read(reopened)
-  assert.equal(after.pendingTarget, undefined)
-  assert.equal(await reopened.$(key('now-done')), null)
-  assert.deepEqual(after.timer, before.timer)
-  assert.deepEqual(after.records, before.records)
-  assert.deepEqual(after.days, before.days)
-  assert.equal(await reopened.evaluate(async () => (await app.plugins.plugins['open-pomodoro'].loadData()).timer), null)
-})
 
 test('a folder that regains the turn after removal starts fresh across restart', async t => {
   const desktop = await fixture(t, [research(), email()])
@@ -377,4 +131,199 @@ test('a folder that regains the turn after removal starts fresh across restart',
   assert.equal(turn.holder, 'Research')
   assert.notEqual(turn.id, before.turn.id)
   assert.equal(turn.elapsed, 0)
+})
+
+const round = '.op-round-tasks'
+const boxes = '.op-record-plan-choice input'
+async function moduleOnly(page) {
+  await page.$eval(round + ' .modal-button-container button', el => el.click())
+  await page.waitForSelector(round, { hidden: true })
+}
+async function select(page, parent, id) {
+  await page.focus(parent + ' ' + boxes + '[value="' + id + '"]')
+  await page.keyboard.press('Space')
+}
+const focusRecords = state => state.records.filter(record => record.kind === 'focus')
+
+for (const width of [360, 1024]) test('record tasks once, edit after dismissal, and reload at pane width ' + width, async t => {
+  const longTitle = 'Review the complete research notes for chapter three and cross-check all citations'
+  const writingRow = writing()
+  writingRow.children.push({ ...task(longTitle, 10), id: 'duplicate-1' }, { ...task(longTitle, 10), id: 'duplicate-2' }, task('Old', 15, null, true))
+  const desktop = await fixture(t, [writingRow, research(180)])
+  const { page } = desktop
+  await page.setViewport({ width: width + 100, height: 900 })
+  await page.$eval('.op-view', (el, width) => { el.style.width = width + 'px' }, width)
+  assert.match(await panel(page), /Next · Writing/)
+  if (width === 360 && process.env.OPENPOMODORO_NOW_SCREENSHOT)
+    await (await page.$('.op-now')).screenshot({ path: process.env.OPENPOMODORO_NOW_SCREENSHOT })
+  const timer = await start(page)
+  assert.equal(timer.taskId, 'Writing')
+  assert.equal(timer.planTask, undefined)
+  await page.type(key('focus-later'), 'Check a citation')
+  await page.keyboard.press('Enter')
+  await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.later.length === 1)
+  await tick(page, 8)
+  await press(page, 'expand-Writing')
+  await page.click(key('done-' + outline))
+  await page.waitForSelector(key('done-' + outline) + ':checked')
+  await tick(page, 17)
+  await menu(page, 'now-options', 'Record only 25 min & rest')
+  await page.waitForSelector(round)
+  const before = await read(page)
+  assert.equal(before.timer.kind, 'break')
+  assert.deepEqual(focusRecords(before).map(r => [r.id, r.taskId, r.end - r.start, r.planTasks ?? []]),
+    [[timer.id, 'Writing', 25 * MINUTE, []]])
+  assert.equal(await page.$$eval(round + ' input:checked', els => els.length), 0)
+  assert.deepEqual(await page.$$eval(round + ' input', els => els.map(el => el.value).sort()),
+    [outline, draft, 'duplicate-1', 'duplicate-2'].sort())
+  await select(page, round, outline)
+  await select(page, round, 'duplicate-2')
+  assert.ok(await page.$eval(round, el => el.scrollWidth <= el.clientWidth))
+  await page.click(round + ' .mod-cta')
+  await page.waitForSelector(round, { hidden: true })
+  const reopened = await restartAtCurrentTime(desktop)
+  const saved = await read(reopened)
+  const [first] = focusRecords(saved)
+  assert.deepEqual(first.planTasks, [{ id: outline, title: outline }, { id: 'duplicate-2', title: longTitle }])
+  assert.deepEqual(saved.days[day][0].children.filter(t => t.done).map(t => t.id).sort(), ['Old', outline].sort())
+  assert.equal(await reopened.$(round), null)
+  await endBreak(reopened)
+  const second = await start(reopened)
+  await record(reopened)
+  await reopened.waitForSelector(round)
+  assert.equal(await reopened.$(round + ' input[value="' + outline + '"]'), null)
+  await reopened.keyboard.press('Escape')
+  await reopened.waitForSelector(round, { hidden: true })
+  await press(reopened, 'record-' + second.id)
+  await reopened.waitForSelector('.op-record-form:not([inert])', { visible: true })
+  await select(reopened, '.op-record-form', draft)
+  assert.equal(await reopened.$eval('.op-record-form input:checked', el => el.value), draft)
+  await reopened.focus('.op-record-form .mod-cta')
+  await reopened.keyboard.press('Enter')
+  await reopened.waitForFunction(() => !document.querySelector('.op-record-form'), { timeout: 4000 })
+  const after = await read(reopened)
+  assert.deepEqual(focusRecords(after).map(r => [r.id, r.end - r.start, r.planTasks.map(task => task.id)]),
+    [[timer.id, 25 * MINUTE, [outline, 'duplicate-2']], [second.id, 25 * MINUTE, [draft]]])
+})
+
+test('rotation uses four 25-minute sessions and two 45-minute sessions across restart', async t => {
+  const desktop = await fixture(t, [research(250), row('Email', 180)])
+  const { page } = desktop
+  for (let n = 0; n < 3; n++) await session(page)
+  assert.deepEqual(await order(page), ['Research','Email'])
+  assert.equal((await read(page)).turn.elapsed, 75 * MINUTE)
+  await session(page)
+  assert.deepEqual(await order(page), ['Email','Research'])
+  await session(page, 45)
+  const reopened = await restartAtCurrentTime(desktop)
+  assert.equal((await read(reopened)).turn.elapsed, 45 * MINUTE)
+  await session(reopened, 45)
+  assert.deepEqual(await order(reopened), ['Research','Email'])
+})
+
+test('discard leaves no record and early finish saves elapsed focus after subtracting breaks', async t => {
+  const { page } = await fixture(t, [research(90)])
+  await start(page)
+  await tick(page, 10)
+  await press(page, 'now-other')
+  await page.locator('.modal .mod-warning').click()
+  await page.waitForSelector('[data-face="ready"]')
+  assert.equal((await read(page)).records.length, 0)
+  await start(page)
+  await record(page, 20, 'early')
+  assert.equal((await read(page)).turn.elapsed, 20 * MINUTE)
+  await tick(page, 5)
+  await endBreak(page)
+  assert.equal((await read(page)).turn.elapsed, 20 * MINUTE)
+})
+
+test('module overspend moves it to the finished group but leaves remaining tasks unchecked', async t => {
+  const { page } = await fixture(t, [row('Writing', 60, [task('A', 25), task('B', 25)], 'Writing'), research(120)])
+  await manual(page, 'previous', 'Writing', 50)
+  await start(page)
+  await record(page)
+  await page.waitForSelector(round)
+  await moduleOnly(page)
+  const state = await read(page)
+  assert.deepEqual(await order(page), ['Research','Writing'])
+  assert.equal(focusRecords(state).reduce((n, r) => n + r.end-r.start, 0), 75 * MINUTE)
+  assert.ok(state.days[day].find(module => module.id === 'Writing').children.every(child => !child.done))
+  await endBreak(page)
+  assert.equal((await start(page)).taskId, 'Research')
+})
+
+test('cutoff saves the running module once with no prompt and preserves the next day’s starting plan', async t => {
+  const desktop = await fixture(t, [row('Writing', 90, [task(outline, 25)], 'Writing')], '21:35', async (_page, state) => {
+    state.defaults[day] = [research(180)]
+  })
+  const { page } = desktop
+  await manual(page, 'past-focus', 'Writing', 25)
+  const timer = await start(page)
+  await tick(page, 25)
+  await page.waitForSelector('.op-now-closed')
+  const reopened = await restartAtCurrentTime(desktop)
+  const state = await read(reopened)
+  assert.equal(state.timer, null)
+  assert.deepEqual(focusRecords(state).map(r => [r.id, r.taskId, r.end-r.start]), [['past-focus', 'Writing', 25*MINUTE], [timer.id, 'Writing', 25*MINUTE]])
+  assert.deepEqual([state.days[day][0].estimate, state.days[day][0].children[0].done], [90, false])
+  assert.equal(await reopened.$(round), null)
+  assert.equal(await reopened.$(key('now-main')), null)
+  await tick(reopened, 11 * 60)
+  assert.match(await panel(reopened), /Next · Research/)
+})
+
+test('upgrading a locally running v9 focus keeps prior and active associations through two restarts', async t => {
+  const writing = row('Writing', 90, [task(outline, 25, 'Writing/' + outline), task(draft, 65)], 'Writing')
+  const assignment = { id: outline, title: outline }
+  const desktop = await fixture(t, [writing], '09:08', async (page, state) => {
+    state.version = 9
+    state.records = [{ id: 'previous', kind: 'focus', planDay: day, planned: 25, taskId: 'Writing', folder: 'Writing', note: 'Writing/' + outline,
+      links: [{ url: 'https://example.org/outline' }], comment: 'Reviewed examples',
+      type: null, title: outline, planTask: assignment, start: at('08:00'), end: at('08:25') }]
+    await page.evaluate(({ day, outline, startedAt, assignment }) => app.saveLocalStorage('open-pomodoro:device-timer', { timer: {
+      id: 'already-running', kind: 'focus', activityName: 'Writing', folder: 'Writing', taskId: 'Writing', note: 'Writing/' + outline,
+      title: outline, planDay: day, planned: 25, planTask: assignment, startedAt,
+    }}), { day, outline, startedAt: at('09:00'), assignment })
+  })
+  let page = desktop.page
+  assert.equal((await read(page)).timer.id, 'already-running')
+  await tick(page, 17)
+  await menu(page, 'now-options', 'Record only 25 min & rest')
+  await page.waitForSelector(round)
+  await page.keyboard.press('Escape')
+  await page.waitForSelector(round, { hidden: true })
+  const records = focusRecords(await read(page))
+  assert.deepEqual(records.map(r => [r.id, r.planTasks, r.end-r.start]), [
+    ['previous', [assignment], 25*MINUTE], ['already-running', [assignment], 25*MINUTE],
+  ])
+  for (let load = 0; load < 2; load++) {
+    const clock = await page.evaluate(() => window.plannerTestTime)
+    page = await desktop.restart()
+    await openPlanner(page, desktop.vault, 'en', clock)
+    assert.deepEqual(focusRecords(await read(page)), records)
+    assert.equal((await page.$$('.op-record[data-kind=focus]')).length, 2)
+    assert.equal(await page.$(round), null)
+  }
+  await page.$eval(key('record-previous'), button => button.click())
+  await page.waitForSelector('.op-record-form:not([inert])', { visible: true })
+  await page.$eval('.op-record-form input[value="' + draft + '"]', input => input.click())
+  await page.$eval('.op-record-form .mod-cta', button => button.click())
+  await page.waitForFunction(() => !document.querySelector('.op-record-form'), { timeout: 4000 })
+  assert.deepEqual(focusRecords(await read(page)), [
+    { ...records[0], planTasks: [assignment, { id: draft, title: draft }] }, records[1],
+  ])
+})
+
+test('before opening previews the queue head, and no session fits near cutoff', async t => {
+  const { page } = await fixture(t, standard(), '07:30')
+  assert.match(await panel(page), /Focus opens at 08:00/)
+  assert.match(await panel(page), /Up next · Writing/)
+  assert.equal(await page.$(key('now-main')), null)
+  await tick(page, 14 * 60)
+  await press(page, 'longer')
+  assert.equal(await page.$eval(key('longer'), el => el.disabled), true)
+  assert.match(await panel(page), /Start 30 min/)
+  await tick(page, 6)
+  assert.match(await panel(page), /No time for a session before 22:00/)
+  for (const id of ['now-main','shorter','longer']) assert.equal(await page.$(key(id)), null)
 })

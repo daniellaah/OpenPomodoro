@@ -2,13 +2,41 @@ import { type App, Setting } from 'obsidian'
 import { isGapLabel } from './activity-types.ts'
 import { TaskPathPicker } from './task-path-picker.ts'
 import { t } from './locale.ts'
-import { NOTES_LIMIT, webAddress, specificTask, focusModuleKey, planModuleKey, dailyPlan, recordDay, recordLinkedItems, recordLinkValue, type Plan, type RecordInput, type RecordLink, type RecordKind, type RecordTask, type Task, type TimeRecord } from './model.ts'
+import { NOTES_LIMIT, webAddress, specificTask, dailyPlan, recordDay, recordLinkedItems, recordLinkValue, type Plan, type RecordInput, type RecordLink, type RecordKind, type RecordTask, type Task, type TimeRecord } from './model.ts'
 import { CATEGORIES, RECORD_TYPES, UI_ICONS, recordIcons, typeName } from './catalog.ts'
 import { displayCategory, planTaskLabel, drawIcon, textButton } from './ui.ts'
+import type { PlanTask, TaskAssignment } from './plan-list.ts'
 
 type Subject = Omit<RecordInput, 'start' | 'end'>
 
 export type OpenModuleMenu = (anchor: HTMLElement, day: string, selected: string | null | undefined, choose: (task: Task) => void) => void
+
+/** The checkboxes only edit record attribution. Completion belongs to the plan. */
+export function renderRecordTasks(parent: HTMLElement, tasks: PlanTask[], selected: Map<string, TaskAssignment>) {
+  parent.empty()
+  const names = new Set<string>(), duplicates = new Set<string>()
+  for (const task of tasks) {
+    if (names.has(task.title)) duplicates.add(task.title)
+    names.add(task.title)
+  }
+  const option = (task: TaskAssignment, label: string) => {
+    const row = parent.createEl('label')
+    const input = row.createEl('input', { type: 'checkbox', value: task.id, attr: { 'aria-label': label } })
+    input.checked = selected.has(task.id)
+    row.createSpan({ text: label })
+    input.onchange = () => {
+      if (input.checked) selected.set(task.id, { id: task.id, title: task.title })
+      else selected.delete(task.id)
+    }
+  }
+  tasks.forEach((task, index) => {
+    const name = duplicates.has(task.title) ? task.title + ' · ' + (task.path ?? '#' + (index + 1)) : task.title
+    option(task, name + (task.done ? t(' (done)', '（已完成）') : ''))
+  })
+  for (const assignment of selected.values()) {
+    if (!tasks.some(task => task.id === assignment.id)) option(assignment, assignment.title + t(' (removed)', '（已移除）'))
+  }
+}
 
 export function recordFields(app: App, parent: HTMLElement, initialKind: RecordKind, record: TimeRecord | undefined,
   openModuleMenu: OpenModuleMenu, planDay: () => string, currentState: () => Plan) {
@@ -25,7 +53,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
     title: specificTask(previous && row.folder ? { title: '', note: row.note } : row),
   })
   let selected = recordedDayChoice
-  let assignment = previous?.planTask
+  let assignments = new Map(previous?.planTasks?.map(task => [task.id, task]))
   const primary: RecordTask = { title: previous?.title ?? '', note: previous?.note ?? null, comment: previous?.comment }
   const additionalTasks = (previous?.additionalTasks ?? []).map(item => ({ ...item }))
   let links = [...(record?.links ?? [])]
@@ -40,7 +68,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
     const omitFile = previous && note && (excludedDefaults.has(note) ||
       (choice !== recordedDayChoice && note !== primary.note && linkedItems().has(note)))
     selectionDay = day
-    assignment = undefined
+    assignments = new Map(choice && choice === recordedDayChoice ? previous?.planTasks?.map(task => [task.id, task]) : [])
     selected = choice
     primary.title = omitFile ? '' : choice?.title ?? ''
     primary.note = omitFile ? null : note ?? null
@@ -91,18 +119,11 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   if (otherType && !Array.from(types.options).some(option => option.value === otherType)) types.createEl('option', { value: otherType, text: typeName(otherType) })
   types.value = otherType ?? 'other'
   types.onchange = () => { otherType = types.value; refresh() }
-  const taskChoice = new Setting(parent).setName(t('Task', '任务'))
-  const childSelect = taskChoice.controlEl.createEl('select', { cls: 'op-record-plan-choice', attr: { 'aria-label': t('Task', '任务') } })
+  const taskChoice = new Setting(parent).setName(t('Plan tasks', '计划任务'))
+  const childSelect = taskChoice.controlEl.createDiv({ cls: 'op-record-plan-choice', attr: { role: 'group', 'aria-label': t('Plan tasks', '计划任务') } })
   const children = () => {
-    const rows = dailyPlan(currentState(), selectionDay)
-    const row = previous && selected === recordedDayChoice
-      ? rows.find(row => planModuleKey(row) === focusModuleKey(previous)) : rows.find(row => row.id === selected?.id)
+    const row = dailyPlan(currentState(), selectionDay).find(row => row.id === selected?.id)
     return row?.children ?? []
-  }
-  childSelect.onchange = () => {
-    const child = children().find(task => task.id === childSelect.value)
-    assignment = child ? { id: child.id, title: child.title } : undefined
-    announce()
   }
   const task = new Setting(parent).setName(t('Task', '任务'))
   task.settingEl.addClass('op-record-task-field')
@@ -245,13 +266,9 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   }, 'op-add-record-link')
 
   function refresh() {
-    taskChoice.settingEl.hidden = kind !== 'focus'
-    childSelect.empty()
-    childSelect.createEl('option', { value: '', text: t('No task', '无任务') })
-    for (const child of children()) childSelect.createEl('option', { value: child.id, text: child.title + (child.done ? t(' (done)', '（已完成）') : '') })
-    if (assignment && !children().some(child => child.id === assignment!.id))
-      childSelect.createEl('option', { value: assignment.id, text: assignment.title + t(' (removed)', '（已移除）') })
-    childSelect.value = assignment?.id ?? ''
+    const candidates = children()
+    taskChoice.settingEl.hidden = kind !== 'focus' || !(candidates.length || assignments.size)
+    renderRecordTasks(childSelect, candidates, assignments)
     moduleError.empty()
     pickFolder.removeAttribute('aria-invalid')
     moduleError.hidden = kind !== 'focus'
@@ -308,7 +325,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
       }
       const taskFile = previous && selected && (selected !== recordedDayChoice || primary.note !== (previous.note ?? null)) ? primary.note : undefined
       return { kind, links, type: keepOriginal ? previous.type : null, title: primary.title, taskId: taskId ?? null,
-        planTask: assignment, taskFile, additionalTasks, comment: primary.comment }
+        planTasks: [...assignments.values()], taskFile, additionalTasks, comment: primary.comment }
     },
   }
 }

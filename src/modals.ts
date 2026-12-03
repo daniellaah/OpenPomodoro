@@ -4,7 +4,8 @@ import {
   MINUTE, focusRecordDay, isTimelineRecord, localDateTime, recordDay, parseLocalDateTime, shiftDay, wallClock,
   type Plan, type RecordInput, type RecordKind, type Settings, type TimeRecord,
 } from './model.ts'
-import { recordFields, type OpenModuleMenu } from './record-fields.ts'
+import { recordFields, renderRecordTasks, type OpenModuleMenu } from './record-fields.ts'
+import type { PlanTask, TaskAssignment } from './plan-list.ts'
 import { CATEGORIES } from './catalog.ts'
 import { inFlight, intervalText, textButton } from './ui.ts'
 
@@ -53,7 +54,8 @@ export function describeSettingRow(row: HTMLElement) {
 
 
 /** Buttons at the foot of a modal: a destructive one on the far left, then Cancel and the main action. */
-function footer(modal: Pick<Modal, 'contentEl' | 'close'>, main: string, save: () => Promise<void>, remove?: { label: string; run: () => Promise<void> }) {
+function footer(modal: Pick<Modal, 'contentEl' | 'close'>, main: string, save: () => Promise<void>, remove?: { label: string; run: () => Promise<void> },
+  secondary?: { label: string; run: () => Promise<void> }) {
   const error = modal.contentEl.createEl('p', { cls: 'op-form-error', attr: { role: 'alert' } })
   error.hidden = true
   const row = modal.contentEl.createDiv({ cls: 'modal-button-container' })
@@ -70,15 +72,34 @@ function footer(modal: Pick<Modal, 'contentEl' | 'close'>, main: string, save: (
     const control = row.createEl('button', { text: remove.label, cls: 'mod-warning op-form-remove', attr: { type: 'button' } })
     control.addEventListener('click', () => guard(control, remove.run))
   }
-  row.createEl('button', { text: t('Cancel', '取消'), attr: { type: 'button' } }).addEventListener('click', () => modal.close())
+  const cancel = row.createEl('button', { text: secondary?.label ?? t('Cancel', '取消'), attr: { type: 'button' } })
+  cancel.addEventListener('click', () => secondary ? guard(cancel, secondary.run) : modal.close())
   const submit = row.createEl('button', { text: main, cls: 'mod-cta', attr: { type: 'button' } })
   submit.addEventListener('click', () => guard(submit, save))
   // Enter in a field saves, as in a form.
   modal.contentEl.addEventListener('keydown', event => {
-    if (event.key !== 'Enter' || event.isComposing || !(event.target instanceof HTMLInputElement) || event.target.type === 'radio') return
+    if (event.key !== 'Enter' || event.isComposing || !(event.target instanceof HTMLInputElement) || ['radio', 'checkbox'].includes(event.target.type)) return
     event.preventDefault()
     guard(submit, save)
   })
+}
+
+export function promptRecordTasks(app: App, record: TimeRecord, candidates: PlanTask[], save: (tasks: TaskAssignment[]) => Promise<void>): Modal | undefined {
+  if (!candidates.length) return
+  const modal = new Modal(app)
+  modal.setTitle(t('Which tasks did you work on this round?', '这一轮做了哪些任务？'))
+  modal.contentEl.addClass('op-round-tasks')
+  const selected = new Map(record.planTasks?.map(task => [task.id, task]))
+  renderRecordTasks(modal.contentEl.createDiv({ cls: 'op-record-plan-choice' }), candidates, selected)
+  footer(modal, t('Save selection', '保存选择'), async () => {
+    await save([...selected.values()])
+    modal.close()
+  }, undefined, { label: t('Record module only', '仅记录模块'), run: async () => {
+    if (record.planTasks?.length) await save([])
+    modal.close()
+  } })
+  modal.open()
+  return modal
 }
 
 /** Resolves true when the user confirms. */
