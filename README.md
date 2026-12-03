@@ -56,11 +56,13 @@ The timer and record editors offer the plan's tasks in order. Selecting a row ov
 </details>
 
 <details>
-<summary><strong>Focus sessions, breaks, and deadlines</strong></summary>
+<summary><strong>Focus sessions, breaks, and daily focus hours</strong></summary>
 
 Use **Link task** to associate a file or subfolder with a folder session. Once you have focused for 15 minutes, you can finish early and keep the elapsed time. At the bell, you can record overtime or take a break. By default, three consecutive Pomodoros earn a 15-minute break. A rest shorter than 10 minutes keeps the long break due.
 
-Set **Today's deadline** under **Settings → OpenPomodoro → Day**. Choose **Same day** or **Next day**. Early morning times initially select **Next day**. You can change or clear a deadline until it passes. Only timers that fit before the deadline can start. Moving the deadline earlier can settle a running timer. Once the deadline passes, the plan and its records become read-only. Each new planner day starts without a deadline.
+Set **Daily focus hours** under **Settings → OpenPomodoro → Day**. Choose a start and a later end on the same calendar date, such as 08:00–22:30. The window repeats daily. Before it opens you can plan, log activities and take breaks. During the window, only focus sessions that fit before the end can start. Moving the start later leaves running timers alone. Moving the end earlier can settle a running timer. At the end the plan and its records become read-only. Changes after that, including **Clear**, apply from the next day. With the window cleared, focus can start at any time.
+
+![Daily focus hours set to 08:00–22:30 in Settings](docs/daily-focus-hours.png)
 
 </details>
 
@@ -79,7 +81,7 @@ If focus ends at 10:25 and the next focus starts at 10:28, the timeline shows **
 
 Select an activity button on an **Unrecorded** row to fill the whole gap. For a shared interval, choose **Select multiple**, select activities in order, then choose **Apply**. The pencil lets you add or remove activities on that record. Suggestions come from this vault's current and previous 14 plan days, with activities used around the same local time first. Change the fallback activities and their order in **Settings → OpenPomodoro → Day → Default gap labels**. Use **+** to split a gap or record a different activity.
 
-Each record belongs to one plan day (`planDay`). Sleep belongs to its wake date and the first sleep ending that day appears at the top of the timeline, with a slot to fill when missing. Quick labels stay on the displayed plan day, including after a time-zone change. Other new activities belong to the plan active when they start. A next-day deadline keeps that plan active after midnight until the deadline. Otherwise the calendar date applies. Reports count the whole session once.
+Each record belongs to one plan day (`planDay`). Sleep belongs to its wake date and the first sleep ending that day appears at the top of the timeline, with a slot to fill when missing. Quick labels stay on the displayed plan day, including after a time-zone change. Other new activities belong to the plan active when they start. A legacy next-day deadline keeps that plan active after midnight until the deadline. Otherwise the calendar date applies. Reports count the whole session once.
 
 </details>
 
@@ -87,7 +89,7 @@ Each record belongs to one plan day (`planDay`). Sleep belongs to its wake date 
 
 Back up `plugins/open-pomodoro/data.json` inside your vault's configuration directory before updating or uninstalling. It contains dated plans, default plans, settings, Later notes, and completed records. The active timer uses separate, vault-scoped storage on the current device.
 
-- **Upgrades.** Existing plans, records, and active timers migrate on load. Plan folders populate the module list. Dated tasks stay with their day. Unscheduled open tasks and additional open tasks in the same dated module move to Later. Older records use saved deadlines to determine their plan day.
+- **Upgrades.** Existing plans, records, and active timers migrate on load. Plan folders populate the module list. Dated tasks stay with their day. Unscheduled open tasks and additional open tasks in the same dated module move to Later. Older records use saved deadlines to determine their plan day. Existing dated deadlines keep their original cutoff, including overnight deadlines. A new focus window starts empty. If the active plan has a saved deadline, the first window you set applies from the next planner day.
 - **Renames and removals.** Renaming a planned task updates its focus records and running timer for that day. Removing it preserves the last title, recorded time, and linked file. Renaming a vault file updates linked paths. Deleting the file keeps the recorded title visible.
 
 ## Install a development build

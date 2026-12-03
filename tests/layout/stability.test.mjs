@@ -2265,11 +2265,84 @@ test('the open planner refreshes when data.json is restored externally', async t
   assert.match(await row.evaluate(el => el.textContent), /Restored from backup/)
 })
 
+test('daily focus hours in Settings preserve a legacy overnight plan and follow the clock across days', async t => {
+  const { page, vault } = await openTestVault(t)
+  const date = '2026-03-11'
+  const stamp = (day, time) => Date.parse(day + 'T' + time + ':00Z')
+  const { focusHoursChanges, ...legacy } = fixture('ready')
+  legacy.version = 7
+  legacy.stops = { '2026-03-10': stamp(date, '01:00') }
+  const row = { id: 'read', title: 'Reading', day: '2026-03-10', folder: null, note: null, estimate: 25, completedAt: null }
+  legacy.defaults = { [row.day]: [row] }
+  legacy.days = { [row.day]: [row] }
+  legacy.tasks = [row]
+  legacy.records = []
+  await writeFile(join(vault, '.obsidian', 'plugins', 'open-pomodoro', 'data.json'), JSON.stringify(legacy))
+  await openPlanner(page, vault, 'en', stamp(date, '00:30'))
+  await page.evaluate(() => app.plugins.plugins['open-pomodoro'].openModuleSettings())
+  const settings = await moduleSettingsWindow(page)
+  const controls = '.op-focus-hours-controls'
+  const field = attr => controls + ' input[aria-label="' + attr + '"]'
+  const rowText = () => settings.$eval(controls, el => el.closest('.setting-item').textContent)
+  const values = () => settings.$$eval(controls + ' input', inputs => inputs.map(el => el.value))
+  const button = label => settings.$$eval(controls + ' button', (buttons, label) => buttons.find(b => b.textContent === label).click(), label)
+  const fill = async (start, end) => {
+    for (const [name, value] of [['Start time', start], ['End time', end]]) {
+      await settings.$eval(field(name), (input, value) => {
+        input.value = value
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      }, value)
+    }
+  }
+  const tick = (date, time) => page.evaluate(now => {
+    window.plannerTestTime = now
+    app.plugins.plugins['open-pomodoro'].tick()
+  }, stamp(date, time))
+  const heading = () => page.$eval('.op-timeline-heading', el => el.textContent)
+  assert.match(await rowText(), /Daily focus hours.*each day/)
+  assert.match(await rowText(), /saved deadline.*next day/)
+  assert.deepEqual(await values(), ['', ''])
+  assert.equal(await settings.$(controls + ' select'), null)
+  await fill('22:00', '01:00')
+  assert.match(await rowText(), /start must be earlier/)
+  assert.equal(await settings.$eval(controls + ' button', b => b.disabled), true)
+  await fill('08:00', '22:30')
+  await button('Save')
+  await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.focusHoursChanges.length === 1)
+  assert.match(await heading(), /01:00/)
+  await tick(date, '01:00')
+  assert.match(await heading(), /22:30/)
+  await tick(date, '07:30')
+  assert.match(await page.$eval('.op-now-title', el => el.textContent), /Resting until 08:00/)
+  assert.deepEqual(await page.$$eval('.op-now-actions button', buttons => buttons.map(el => el.disabled)), [true, false])
+  assert.ok(await page.$('.op-add-record'))
+  await tick(date, '08:00')
+  assert.equal(await page.$eval('.op-now-actions button', el => el.disabled), false)
+  await tick(date, '22:31')
+  assert.match(await heading(), /22:30.*Locked/)
+  assert.match(await rowText(), /Today has ended.*next day/)
+  assert.equal(await settings.$(controls + ' :disabled'), null)
+  await fill('08:00', '23:00')
+  await button('Save')
+  await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.focusHoursChanges[0].hours.end === '23:00')
+  assert.match(await heading(), /22:30.*Locked/)
+  await tick('2026-03-12', '09:00')
+  assert.deepEqual(await values(), ['08:00', '23:00'])
+  assert.match(await heading(), /23:00/)
+  await tick('2026-03-12', '23:01')
+  await button('Clear')
+  await settings.waitForFunction(() => !document.querySelector('.op-focus-hours-controls input').value)
+  assert.match(await heading(), /23:00.*Locked/)
+  await tick('2026-03-13', '00:01')
+  assert.doesNotMatch(await heading(), /Deadline/)
+  assert.equal(await page.$eval('.op-now-actions button', el => el.disabled), false)
+})
+
 test('settings search opens localized controls and the legacy settings tab saves the same values', async t => {
   const { page, vault } = await openTestVault(t)
   for (const [lang, labels] of [
-    ['en', ['Short break', 'Time zone', 'System notifications', 'Module folders']],
-    ['zh', ['短休息', '时区', '系统通知', '模块目录']],
+    ['en', ['Short break', 'Time zone', 'System notifications', 'Module folders', 'Daily focus hours']],
+    ['zh', ['短休息', '时区', '系统通知', '模块目录', '每日专注时段']],
   ]) {
     await openPlanner(page, vault, lang, now)
     await page.evaluate(() => app.plugins.plugins['open-pomodoro'].openModuleSettings())

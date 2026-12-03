@@ -1,0 +1,146 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {
+  activePlanDay, advance, dayDeadline, dayLocked, emptyPlan, focusHoursEffectiveDay, focusHoursOn,
+  focusOpensAt, FOCUS_OPTIONS, readPlan, reduce, type FocusHours, type Plan,
+} from '../src/model.ts'
+
+const day = '2026-03-10'
+const next = '2026-03-11'
+const at = (date: string, clock: string) => Date.parse(date + 'T' + clock + ':00Z')
+const hours = { start: '08:00', end: '22:30' }
+const cutoff = at(day, hours.end)
+const task = { id: 'work', title: 'Read', folder: null, note: null, day, completedAt: null, estimate: 25 }
+
+function versionSeven(stops: Record<string, number> = {}) {
+  const { focusHoursChanges, ...snapshot } = emptyPlan()
+  return readPlan({ ...snapshot, version: 7, stops, settings: { ...snapshot.settings, timeZone: 'UTC' },
+    days: { [day]: [task] }, defaults: { [day]: [task] } })
+}
+
+const set = (state: Plan, value: FocusHours | null, now: number) =>
+  reduce(state, { type: 'set-focus-hours', day: activePlanDay(state, now), hours: value }, now)
+const start = (state: Plan, now: number, minutes = 25) =>
+  reduce(state, { type: 'start-focus', taskId: task.id, id: 'focus', minutes }, now)
+const recurring = () => set(versionSeven(), hours, at(day, '07:00'))
+
+test('version 7 deadlines keep their exact cutoff and locks without creating focus hours', () => {
+  const past = '2026-03-08'
+  const priorStop = at('2026-03-09', '01:00')
+  const migrated = versionSeven({ [past]: priorStop, [day]: cutoff })
+  assert.equal(dayDeadline(migrated, past), priorStop)
+  assert.equal(dayLocked(migrated, past, cutoff), true)
+  assert.equal(dayLocked(migrated, '2026-03-09', cutoff), false)
+  assert.equal(dayLocked(migrated, day, at(day, '20:00')), false)
+  assert.equal(dayLocked(migrated, day, cutoff), true)
+  assert.equal(dayDeadline(migrated, day), cutoff)
+  assert.throws(() => start(migrated, at(day, '22:06')), /finish by 22:30/)
+  assert.equal(focusHoursOn(migrated, next), null)
+  assert.equal(dayDeadline(migrated, next), null)
+  assert.equal(start(migrated, at(next, '09:00')).timer?.kind, 'focus')
+})
+
+test('a window saved during an overnight legacy day starts after its original rollover', () => {
+  const stamp = at(next, '01:00')
+  const now = at(next, '00:30')
+  const old = versionSeven({ [day]: stamp })
+  assert.equal(activePlanDay(old, now), day)
+  assert.equal(dayDeadline(old, next), null)
+  assert.equal(focusHoursEffectiveDay(old, day, now), next)
+  const saved = readPlan(set(old, hours, now))
+  for (const state of [old, saved, set(saved, null, now)]) {
+    assert.equal(activePlanDay(state, stamp - 1), day)
+    assert.equal(activePlanDay(state, stamp), next)
+    assert.equal(dayDeadline(state, day), stamp)
+    assert.equal(start(state, now).timer?.planDay, day)
+    assert.throws(() => start(state, now, 35), /finish by 01:00/)
+    assert.equal(dayLocked(state, day, stamp), true)
+  }
+  assert.throws(() => start(saved, at(next, '07:30')), /starts at 08:00/)
+  assert.equal(start(saved, at(next, '08:00')).timer?.planDay, next)
+  assert.throws(() => start(saved, at(next, '22:06')), /finish by 22:30/)
+})
+
+test('a start gates only new focus, and the same daily hours survive reload and skipped days', () => {
+  const saved = readPlan(JSON.parse(JSON.stringify(recurring())))
+  for (const date of [day, next, '2026-04-19']) {
+    assert.deepEqual(focusHoursOn(saved, date), hours)
+    assert.equal(dayLocked(saved, date, at(date, '07:30')), false)
+    assert.throws(() => start(saved, at(date, '07:30')), /starts at 08:00/)
+    assert.equal(start(saved, at(date, '08:00')).timer?.kind, 'focus')
+    assert.equal(start(saved, at(date, '22:05')).timer?.kind, 'focus')
+    assert.throws(() => start(saved, at(date, '22:06')), /finish by 22:30/)
+    assert.equal(dayLocked(saved, date, at(date, '22:30')), true)
+  }
+})
+
+test('Save and Clear change open days immediately and locked days only going forward', () => {
+  const saved = recurring()
+  const extension = { ...hours, end: '23:00' }
+  const changed = set(saved, extension, at(day, '21:00'))
+  assert.equal(dayDeadline(changed, day), at(day, '23:00'))
+  assert.equal(dayDeadline(changed, next), at(next, '23:00'))
+  const openClear = set(changed, null, at(next, '19:00'))
+  assert.equal(dayDeadline(openClear, day), at(day, '23:00'))
+  assert.equal(dayDeadline(openClear, next), null)
+  for (const now of [cutoff, at(day, '22:31')]) {
+    const extended = set(saved, extension, now)
+    const cleared = readPlan(set(extended, null, now))
+    for (const state of [extended, cleared]) {
+      assert.equal(dayDeadline(state, day), cutoff)
+      assert.throws(() => start(state, now), /ended at 22:30/)
+    }
+    assert.equal(dayDeadline(extended, next), at(next, '23:00'))
+    assert.equal(dayDeadline(cleared, next), null)
+    for (const minutes of FOCUS_OPTIONS) assert.equal(start(cleared, at(next, '02:00'), minutes).timer?.planned, minutes)
+  }
+})
+
+test('early morning hours fall on one date and a past end immediately closes the open day', () => {
+  const state = versionSeven()
+  const now = at(day, '20:00')
+  for (const invalid of [{ start: '22:00', end: '01:00' }, { start: '08:00', end: '08:00' }]) {
+    assert.throws(() => set(state, invalid, now), /earlier than the end/)
+  }
+  assert.throws(() => set(state, { start: '00:00', end: '24:00' }, now), /start and an end/)
+  const saved = set(state, { start: '00:15', end: '02:00' }, now)
+  assert.equal(dayDeadline(saved, day), at(day, '02:00'))
+  assert.equal(dayLocked(saved, day, now), true)
+  assert.equal(activePlanDay(saved, at(next, '00:10')), next)
+  assert.throws(() => start(saved, at(next, '00:10')), /starts at 00:15/)
+  assert.equal(start(saved, at(next, '00:15')).timer?.kind, 'focus')
+  assert.equal(dayLocked(saved, next, at(next, '02:00')), true)
+})
+
+test('moving the start during focus leaves it running until the usual recording action', () => {
+  const running = start(recurring(), at(day, '08:05'))
+  const changed = set(running, { ...hours, start: '09:00' }, at(day, '08:10'))
+  assert.deepEqual(changed.timer, running.timer)
+  const now = at(day, '08:30')
+  const completed = reduce(advance(changed, now), { type: 'add-overtime', id: 'focus', breakId: 'rest' }, now)
+  assert.deepEqual(completed.records, reduce(running, { type: 'add-overtime', id: 'focus', breakId: 'rest' }, now).records)
+  assert.deepEqual(completed.records.map(record => [record.start, record.end]), [[at(day, '08:05'), now]])
+  assert.throws(() => start(completed, at(day, '08:35')), /starts at 09:00/)
+})
+
+test('manual breaks run normally before the start and settle at the end', () => {
+  const saved = recurring()
+  const begin = (time: number) => reduce(saved, { type: 'start-break', id: 'break', minutes: 15 }, time)
+  const running = begin(at(day, '07:30'))
+  const changed = set(running, { ...hours, start: '09:00' }, at(day, '07:35'))
+  assert.deepEqual(changed.timer, running.timer)
+  const finish = (state: Plan) => reduce(state, { type: 'end-break', id: 'break' }, at(day, '07:40'))
+  assert.deepEqual(finish(changed).records, finish(running).records)
+  const late = advance(begin(at(day, '22:25')), cutoff)
+  assert.equal(late.timer, null)
+  assert.equal(late.records[0].end, cutoff)
+  assert.throws(() => begin(cutoff), /ended at 22:30/)
+})
+
+test('changing the planner time zone preserves past cutoff instants', () => {
+  const saved = recurring()
+  const moved = reduce(saved, { type: 'settings', value: { timeZone: 'Europe/Berlin' } }, at(next, '08:00'))
+  assert.equal(dayDeadline(moved, day), cutoff)
+  assert.equal(focusOpensAt(moved, next), at(next, '07:00'))
+  assert.equal(dayDeadline(moved, next), at(next, '21:30'))
+})

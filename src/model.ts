@@ -127,8 +127,12 @@ export type Timer = FocusTimer | BreakTimer
 
 export type LaterNote = { id: string; text: string; state: 'open' | 'done' | 'dropped' }
 type DayPlans = Record<string, Task[]>
+export type FocusHours = { start: string; end: string }
+type FocusHoursChange = { from: string; hours: FocusHours | null; timeZone: string }
 export type Plan = {
-  version: 7
+  version: 8
+  /** Most recent first. Each setting applies until the next change, including days the vault was closed. */
+  focusHoursChanges: FocusHoursChange[]
   days: DayPlans
   goalHoursByDay: Record<string, number>
   stops: Record<string, number>
@@ -149,7 +153,7 @@ export type RecordInput = Pick<TimeRecord, 'kind' | 'type' | 'additionalTypes' |
 type SelectedGap = { day: string; start: number; end: number }
 
 export type Action =
-  | { type: 'set-stop'; day: string; clock: string | null; nextDay?: boolean }
+  | { type: 'set-focus-hours'; day: string; hours: FocusHours | null }
   | { type: 'save-plan'; day: string; basis: string; rows: Task[]; asDefault?: boolean; historical?: boolean }
   | { type: 'save-default-plan'; day: string; basis: string; rows: Task[] }
   | { type: 'park'; id: string; text: string }
@@ -251,7 +255,7 @@ export function dayEnd(day: string, settings: Settings): number {
 }
 
 /** When focus ends on a day, or null when the day has no limit. */
-function deadlineAt(date: string, minute: number, settings: Settings): number {
+function deadlineAt(date: string, minute: number, settings: Pick<Settings, 'timeZone'>): number {
   const target = Date.parse(date + 'T00:00:00Z') + minute * MINUTE
   // Try yesterday's offset first so a repeated clock time closes on its first occurrence.
   const before = target - 24 * HOUR
@@ -270,16 +274,49 @@ function deadlineAt(date: string, minute: number, settings: Settings): number {
   return high * MINUTE
 }
 
-export function dayDeadline(state: Plan, day: string): number | null {
-  return state.stops[day] ?? null
+function hoursChangeOn(state: Plan, day: string) {
+  return state.focusHoursChanges.find(change => change.from <= day)
 }
 
-export function deadlineFromClock(day: string, clock: string, settings: Settings, nextDay = Number(clock.slice(0, 2)) < 6): number {
-  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(clock)) throw new Error('Enter a time as HH:MM.')
-  const [hours, minutes] = clock.split(':').map(Number)
-  const stamp = deadlineAt(nextDay ? shiftDay(day, 1) : day, hours * 60 + minutes, settings)
-  if (wallClock(stamp, settings) !== clock) throw new Error('That local time does not exist on this day. Choose another time.')
-  return stamp
+export function focusHoursOn(state: Plan, day: string): FocusHours | null {
+  return hoursChangeOn(state, day)?.hours ?? null
+}
+
+function focusBoundary(state: Plan, day: string, boundary: keyof FocusHours): number | null {
+  const change = hoursChangeOn(state, day)
+  if (!change?.hours) return null
+  return focusTimeOnDate(day, change.hours[boundary], change)
+}
+
+export function focusOpensAt(state: Plan, day: string) {
+  return state.stops[day] === undefined ? focusBoundary(state, day, 'start') : null
+}
+
+export function dayDeadline(state: Plan, day: string): number | null {
+  return state.stops[day] ?? focusBoundary(state, day, 'end')
+}
+
+export function focusHoursEffectiveDay(state: Plan, day: string, now: number) {
+  return state.stops[day] !== undefined || dayLocked(state, day, now) ? shiftDay(day, 1) : day
+}
+
+function changeFocusHours(state: Plan, from: string, hours: FocusHours | null, timeZone: string): Plan {
+  const history = state.focusHoursChanges.filter(change => change.from < from)
+  return { ...state, focusHoursChanges: [{ from, hours, timeZone }, ...history] }
+}
+
+const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/
+
+export function validateFocusHours(hours: FocusHours) {
+  if (!CLOCK.test(hours.start) || !CLOCK.test(hours.end)) throw new Error('Enter both a start and an end time.')
+  if (hours.start >= hours.end) throw new Error('The start must be earlier than the end on the same day.')
+}
+
+/** Both endpoints use this calendar date, including the hours just after midnight. */
+export function focusTimeOnDate(day: string, clock: string, zone: Pick<Settings, 'timeZone'>): number {
+  if (!CLOCK.test(clock)) throw new Error('Enter a time as HH:MM.')
+  const [hour, minute] = clock.split(':').map(Number)
+  return deadlineAt(day, hour * 60 + minute, zone)
 }
 
 /** A saved next-day deadline keeps yesterday's plan active up to, but excluding, that instant. */
@@ -300,7 +337,7 @@ export function timerDay(state: Plan, timer: Timer) {
 }
 
 export function dayLocked(state: Plan, day: string, now: number) {
-  return now >= (state.stops[day] ?? Infinity)
+  return now >= (dayDeadline(state, day) ?? Infinity)
 }
 
 function requireOpenDay(state: Plan, day: string, now: number) {
@@ -349,7 +386,7 @@ export const floorMinute = (time: number) => Math.floor(time / MINUTE) * MINUTE
 // --- Reading saved data ---------------------------------------------------------------------------------------------
 
 export function emptyPlan(): Plan {
-  return { version: 7, days: {}, goalHoursByDay: {}, stops: {}, defaults: {}, later: [], tasks: [], records: [], timer: null, settings: { ...DEFAULT_SETTINGS, moduleFolders: [] } }
+  return { version: 8, focusHoursChanges: [], days: {}, goalHoursByDay: {}, stops: {}, defaults: {}, later: [], tasks: [], records: [], timer: null, settings: { ...DEFAULT_SETTINGS, moduleFolders: [] } }
 }
 
 export function isObject(value: unknown): value is Record<string, unknown> {
@@ -529,7 +566,7 @@ function readSnapshot(value: unknown): Plan {
     })
     value = { ...value, version: 3, tasks }
   }
-  if (!isObject(value) || (value.version !== 3 && value.version !== 4 && value.version !== 5 && value.version !== 6 && value.version !== 7)
+  if (!isObject(value) || (value.version !== 3 && value.version !== 4 && value.version !== 5 && value.version !== 6 && value.version !== 7 && value.version !== 8)
       || !Array.isArray(value.tasks) || !value.tasks.every(isTask)
       || !Array.isArray(value.records) || !value.records.every(isRecord)
       || (value.timer !== null && !isTimer(value.timer))) {
@@ -540,7 +577,18 @@ function readSnapshot(value: unknown): Plan {
     throw new Error('OpenPomodoro data contains two entries with the same ID.')
   }
   const state: Plan = { ...emptyPlan(), tasks: value.tasks, records: value.records, timer: value.timer, settings: readSettings(value.settings) }
-  // An older recurring cutoff still governs a timer already in progress. New days use dated deadlines only.
+  if (value.version === 8) {
+    const changes = value.focusHoursChanges
+    if (!Array.isArray(changes) || !changes.every((entry, index): entry is FocusHoursChange => {
+      if (!isObject(entry) || !isDay(entry.from) || (index > 0 && entry.from >= changes[index - 1].from)
+        || typeof entry.timeZone !== 'string' || !isZone(entry.timeZone)) return false
+      const hours = entry.hours
+      return hours === null || (isObject(hours) && typeof hours.start === 'string' && CLOCK.test(hours.start)
+        && typeof hours.end === 'string' && CLOCK.test(hours.end) && hours.start < hours.end)
+    })) throw new Error(UNREADABLE)
+    state.focusHoursChanges = changes
+  }
+  // An older recurring cutoff still governs a timer already in progress.
   if (value.version < 6 && state.timer) {
     const legacy = isObject(value.settings) ? value.settings : {}
     const hour = legacy.focusEndHour
@@ -567,7 +615,7 @@ function readSnapshot(value: unknown): Plan {
   const plans = (obj: unknown): obj is DayPlans => isObject(obj) && Object.entries(obj).every(([day, rows]) =>
     isDay(day) && Array.isArray(rows) && rows.every(isTask) && uniquePlanRows(rows))
   // Versions 4–6 automatically copied ordinary saves into routines. Only an explicit save creates a default.
-  const defaults = value.version === 7 ? value.defaults : {}
+  const defaults = value.version >= 7 ? value.defaults : {}
   if (!plans(value.days) || !plans(defaults) || (value.version < 7 && !plans(value.routines)) || (value.version === 4 && (!Array.isArray(value.closed) || !value.closed.every(isDay)))
     || !Array.isArray(value.later) || !value.later.every(isLaterNote)) throw new Error(UNREADABLE)
   const goals = value.goalHoursByDay === undefined ? {} : value.goalHoursByDay
@@ -613,7 +661,8 @@ export function phase(state: Plan, now: number): Phase {
   return { name: now < endsAt ? 'break' : 'break-overtime', timer, endsAt }
 }
 
-export function availableFocusMinutes(cutoff: number | null, now: number) {
+export function availableFocusMinutes(cutoff: number | null, now: number, opensAt: number | null = null) {
+  if (opensAt !== null && now < opensAt) return []
   return FOCUS_OPTIONS.filter(minutes => cutoff === null || now + minutes * MINUTE <= cutoff)
 }
 
@@ -1002,14 +1051,13 @@ function applyAction(state: Plan, action: Action, now: number): Plan {
     throw new Error('This record changed. Reopen the editor.')
   }
   switch (action.type) {
-    case 'set-stop': {
-      requireOpenDay(state, action.day, now)
+    case 'set-focus-hours': {
       if (action.day !== today) throw new Error('Choose a valid plan date.')
-      const stops = { ...state.stops }
-      if (action.clock === null) delete stops[today]
-      else stops[today] = deadlineFromClock(today, action.clock, settings, action.nextDay)
-      const next = { ...state, stops }
-      if (timer && timerDay(state, timer) === today && stops[today] <= now) {
+      const from = focusHoursEffectiveDay(state, today, now)
+      if (action.hours) validateFocusHours(action.hours)
+      const next = changeFocusHours(state, from, action.hours, settings.timeZone)
+      const cutoff = dayDeadline(next, today)
+      if (from === today && timer && timerDay(state, timer) === today && cutoff !== null && cutoff <= now) {
         return settle(next, timer, timer.kind === 'focus' ? Math.min(now, deadline(timer)) : now)
       }
       return next
@@ -1095,6 +1143,8 @@ function applyAction(state: Plan, action: Action, now: number): Plan {
     case 'start-focus': {
       if (timer?.kind === 'focus') throw new Error('End the current focus before starting another.')
       if (!FOCUS_OPTIONS.includes(action.minutes)) throw new Error('Choose a focus of 25 to 60 minutes.')
+      const opens = focusOpensAt(state, today)
+      if (opens !== null && now < opens) throw new Error('Focus starts at ' + wallClock(opens, settings) + '.')
       const cutoff = dayDeadline(state, today)
       if (cutoff !== null && now + action.minutes * MINUTE > cutoff) {
         throw new Error(now >= cutoff ? 'Focus ended at ' + wallClock(cutoff, settings) + ' today.'
@@ -1205,6 +1255,12 @@ function applyAction(state: Plan, action: Action, now: number): Plan {
       if (timer) {
         const changed = (['dayStartHour', 'timeZone'] as const).some(name => value[name] !== settings[name])
         if (changed) throw new Error('End the running timer before changing when a day starts.')
+      }
+      if (value.timeZone !== settings.timeZone) {
+        // Preserve closed days in their original zone and use the new zone for open dates.
+        const from = focusHoursEffectiveDay(state, today, now)
+        const hours = focusHoursOn(state, from)
+        if (hours) return { ...changeFocusHours(state, from, hours, value.timeZone), settings: value }
       }
       return { ...state, settings: value }
     }

@@ -3,7 +3,7 @@ import { errorText, t } from './locale.ts'
 import { debounce, Notice, Plugin, type TAbstractFile, TFolder } from 'obsidian'
 import { DeviceTimerStorage } from './device-timer.ts'
 import { PlanStore } from './store.ts'
-import { dailyPlan, dayDeadline, availableFocusMinutes, planBasis, advance, phase, activePlanDay, dayLocked, type Plan, type Action } from './model.ts'
+import { dailyPlan, dayDeadline, focusOpensAt, wallClock, availableFocusMinutes, planBasis, advance, phase, activePlanDay, dayLocked, type Plan, type Action } from './model.ts'
 import { SettingsTab } from './settings.ts'
 import { clockText, drawIcon, overText } from './ui.ts'
 import { PlannerView, VIEW_TYPE } from './view.ts'
@@ -139,7 +139,7 @@ export default class OpenPomodoro extends Plugin {
       const now = Date.now()
       const day = activePlanDay(state, now)
       const cutoff = dayDeadline(state, day)
-      return focus ? availableFocusMinutes(cutoff, now).length > 0 : now < (cutoff ?? Infinity)
+      return focus ? availableFocusMinutes(cutoff, now, focusOpensAt(state, day)).length > 0 : now < (cutoff ?? Infinity)
     }
     const inView = (use: (view: PlannerView) => void) => void this.open().then(() => {
       const view = this.view()
@@ -313,7 +313,10 @@ export default class OpenPomodoro extends Plugin {
     const state = this.store?.state
     if (!this.status || !this.statusText || !state) return
     const current = phase(state, now)
-    let text = t('Ready', '准备专注'), label = t('Daily Plan', '每日计划')
+    const opens = current.name === 'idle' ? focusOpensAt(state, activePlanDay(state, now)) : null
+    const waiting = opens !== null && now < opens
+    let text = waiting ? t('Resting until ', '休眠至 ') + wallClock(opens, state.settings) : t('Ready', '准备专注')
+    let label = waiting ? text : t('Daily Plan', '每日计划')
     if (current.name !== 'idle') {
       const over = current.name === 'overtime' || current.name === 'break-overtime'
       text = over ? overText(now - current.endsAt) : clockText(current.endsAt - now)
@@ -321,10 +324,11 @@ export default class OpenPomodoro extends Plugin {
     }
     if (this.statusText.textContent !== text) this.statusText.setText(text)
     if (this.status.getAttribute('aria-label') !== label) this.status.setAttribute('aria-label', label)
-    if (this.status.dataset.phase !== current.name && this.statusIcon) {
+    const statusPhase = waiting ? 'waiting' : current.name
+    if (this.status.dataset.phase !== statusPhase && this.statusIcon) {
       drawIcon(this.statusIcon, ...CATEGORIES[current.name.startsWith('break') ? 'break' : 'focus'].icons)
-      this.phaseAnnouncement?.setText(current.name === 'idle' ? t('Ready', '准备专注') : label)
-      this.status.dataset.phase = current.name
+      this.phaseAnnouncement?.setText(current.name === 'idle' ? text : label)
+      this.status.dataset.phase = statusPhase
     }
   }
 
