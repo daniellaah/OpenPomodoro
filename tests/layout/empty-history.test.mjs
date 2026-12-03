@@ -1,0 +1,158 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { emptyPlan, MINUTE } from '../../src/model.ts'
+import { openPlanner, openTestVault } from './obsidian.mjs'
+
+const date = day => '2026-03-' + String(day).padStart(2, '0')
+const at = (day, time) => Date.parse(date(day) + 'T' + time + 'Z')
+const key = name => '[data-op-focus="' + name + '"]'
+const jump = key('nearest-recorded-day')
+const empty = '.op-empty-history'
+const heading = empty + ' h2'
+const text = (page, selector) => page.$eval(selector, el => el.textContent)
+
+function record(day, kind = 'focus') {
+  const sleep = kind === 'sleep'
+  return { id: kind + '-' + day, kind: sleep ? 'other' : kind, type: sleep ? 'sleep' : kind === 'other' ? 'walk' : null,
+    start: sleep ? at(day - 1, '23:00') : at(day, '09:00'), end: at(day, sleep ? '07:00' : '09:25'),
+    planned: null, title: '', taskId: null }
+}
+function task(id, folder, estimate) {
+  return { id, title: folder ? '' : id, folder, estimate, note: null, completedAt: null, day: date(12) }
+}
+async function show(page, day) {
+  await page.locator(key('date')).click()
+  await page.locator('.op-calendar [data-day="' + date(day) + '"]').click()
+}
+async function fixture(t) {
+  const { page, vault } = await openTestVault(t)
+  await openPlanner(page, vault, 'en', at(20, '12:00'))
+  const path = join(vault, '.obsidian/plugins/open-pomodoro/data.json')
+  const read = () => readFile(path, 'utf8')
+  async function seed(data) {
+    const state = Object.assign(emptyPlan(), data)
+    state.settings.timeZone = 'UTC'
+    await page.evaluate(async state => {
+      const plugin = app.plugins.plugins['open-pomodoro']
+      await plugin.saveData(state)
+      await plugin.store.replace(state)
+    }, state)
+    return read()
+  }
+  return { page, seed, read }
+}
+
+test('blank history jumps to the nearest completed plan day in the March 20 fixture', async t => {
+  const { page, seed, read } = await fixture(t)
+  for (const { records, selected = 10, target, days } of [
+    { records: [record(19), record(8), record(15)], target: 8 },
+    { records: [record(13), record(7)], target: 13 },
+    ...['sleep', 'break', 'other'].map(kind => ({ records: [record(6), record(9, kind)], target: 9 })),
+    { records: [record(6)], days: { [date(11)]: [task('Study', null, 30)] }, target: 6 },
+    { records: [record(14), record(20)], selected: 18, target: 20 },
+    // Stored ownership wins even when neither endpoint falls on the owning plan's date.
+    { records: [{ ...record(14, 'other'), planDay: date(9) }, record(6)], target: 9 },
+    { records: [], target: null },
+    { records: [record(21), { ...record(9), planned: 25, end: at(9, '09:00') + MINUTE - 1 }], target: null },
+  ]) {
+    const original = await seed({ records, days: days ?? {} })
+    await show(page, selected)
+    assert.equal(await text(page, heading), 'No records for this day')
+    assert.equal(await page.$('.op-focus-curve, .op-history-modules, .op-history-summary'), null)
+    if (target === null) {
+      assert.equal(await page.$(jump), null)
+    } else {
+      await page.focus(jump)
+      await page.keyboard.press('Enter')
+      assert.match(await text(page, '.op-date-long'), new RegExp('March ' + target + ','))
+      const arrived = records.find(row => row.planDay === date(target) || row.id.endsWith('-' + target))
+      assert.ok(await page.$(key('timeline-record-' + arrived.id)))
+      if (target === 20) assert.ok(await page.$('.op-now'))
+      else assert.equal(await text(page, '.op-history-metrics strong'), arrived.kind === 'focus' ? '25m' : '0m')
+    }
+    assert.equal(await read(), original)
+  }
+})
+
+test('history shows only saved modules and allows backfill only while the selected plan is open', async t => {
+  const { page, seed, read } = await fixture(t)
+  const modules = [task('writing', 'Projects/Writing', 90), task('Sketching', null, 45)]
+  const defaults = { [date(1)]: [task('Default study', null, 120)] }
+  const goalHoursByDay = { [date(12)]: 6 }
+  for (const data of [
+    { days: { [date(12)]: [] }, defaults, goalHoursByDay },
+    { goalHoursByDay },
+    { defaults },
+    { days: { [date(12)]: [{ ...task('unused', null, null), title: '' }] } },
+  ]) {
+    const original = await seed(data)
+    await show(page, 12)
+    assert.equal(await text(page, heading), 'No records for this day')
+    assert.doesNotMatch(await text(page, empty), /Daily goal|Default study|Saved plan/)
+    assert.equal(await page.$('.op-focus-curve, .op-history-modules'), null)
+    assert.ok(await page.$(key('add-record')))
+    assert.equal(await read(), original)
+  }
+
+  const original = await seed({ defaults, days: { [date(12)]: modules, [date(13)]: [task('Drawing', null, null)] },
+    goalHoursByDay, records: [record(8)], stops: { [date(10)]: at(10, '18:00'), [date(13)]: at(13, '20:00') } })
+  await show(page, 10)
+  assert.equal(await text(page, heading), 'No records for this day')
+  assert.equal(await page.$(key('add-record') + ', ' + key('sleep-' + date(10))), null)
+  assert.ok(await page.$(jump))
+  assert.ok(await page.$eval(heading, el => el.getBoundingClientRect().bottom <= el.closest('.op-view').getBoundingClientRect().bottom))
+  await show(page, 13)
+  assert.equal(await text(page, heading), 'Saved plan')
+  assert.equal(await text(page, empty + ' li'), 'Drawing')
+  assert.doesNotMatch(await text(page, empty), /Daily goal/)
+  assert.equal(await page.$(key('add-record') + ', ' + key('sleep-' + date(13))), null)
+
+  await show(page, 12)
+  assert.equal(await text(page, heading), 'Saved plan')
+  assert.match(await text(page, empty), /No records yet\./)
+  assert.deepEqual(await page.$$eval(empty + ' li', rows => rows.map(row => row.textContent)), ['Writing · Target 1h 30m', 'Sketching · Target 45m'])
+  assert.match(await text(page, empty), /Daily goal 6h/)
+  assert.equal(await page.$('.op-focus-curve, .op-history-modules'), null)
+  assert.equal(await read(), original)
+  if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
+    await (await page.$('.op-page')).screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'history-saved-plan.png') })
+  }
+  for (const day of [12, 11]) {
+    await show(page, day)
+    await page.locator(key('add-record')).click()
+    assert.match(await page.$eval('input[aria-label="Start time"]', el => el.value), new RegExp(date(day)))
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('.op-record-form', { hidden: true })
+    assert.equal(await read(), original)
+  }
+  await page.locator(key('add-record')).click()
+  await page.click('.op-record-kinds label:has(input[value="break"])')
+  await page.click('.op-record-form .mod-cta')
+  await page.waitForSelector('.op-record[data-kind="break"]')
+  assert.equal(await page.$(empty), null)
+  assert.equal(await text(page, '.op-history-metrics strong'), '0m')
+  const saved = JSON.parse(await read())
+  assert.equal(saved.records.at(-1).planDay, date(11))
+})
+
+test('the active plan day bounds history destinations through an overnight cutoff', async t => {
+  const { page, seed, read } = await fixture(t)
+  const early = { ...record(21, 'other'), planDay: date(21), start: at(21, '00:00'), end: at(21, '00:25') }
+  const original = await seed({ records: [record(14), early], stops: { [date(20)]: at(21, '01:00') } })
+  const tick = time => page.evaluate(time => {
+    window.plannerTestTime = time
+    app.plugins.plugins['open-pomodoro'].tick()
+  }, at(21, time))
+  await tick('00:59')
+  await show(page, 18)
+  await page.locator(jump).click()
+  assert.ok(await page.$(key('timeline-record-focus-14')))
+  await tick('01:00')
+  await show(page, 18)
+  await page.locator(jump).click()
+  assert.ok(await page.$('.op-now'))
+  assert.ok(await page.$(key('timeline-record-other-21')))
+  assert.equal(await read(), original)
+})

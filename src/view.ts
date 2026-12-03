@@ -18,7 +18,7 @@ import { renderFocusCurve } from './focus-curve.ts'
 import { addSleep, confirm, openPlanPicker, renderRecordForm } from './modals.ts'
 import {
   accountedSpans, availableFocusMinutes, BREAK_OPTIONS, EARLY_FINISH_MS, MAX_RECORD_MS, MINUTE, bestDay, suggestRecordRange, dayLocked, floorMinute, dayDeadline, focusOpensAt, dayGaps, phase,
-  categoryName, planModuleKey, otherTaskPrefix, TITLE_LIMIT, LATER_TEXT_LIMIT, focusTypePrefix, isManualRecord, namedFocusLabel, recordsOn, shiftDay, sleepOn, specificTask, dailyPlan, planBasis, planProgress, suggestedModule, moduleStats, targetMet, totals, wallClock, activePlanDay,
+  categoryName, planModuleKey, otherTaskPrefix, TITLE_LIMIT, LATER_TEXT_LIMIT, focusTypePrefix, isManualRecord, namedFocusLabel, recordsOn, shiftDay, sleepOn, specificTask, dailyPlan, planBasis, planProgress, suggestedModule, moduleStats, targetMet, totals, wallClock, activePlanDay, nearestRecordedDay, timerDay,
   recordLinkedItems, type LaterNote, type TimeRecord, type DailyRecord, type Plan, type RecordKind, type RecordLink, type Task,
 } from './model.ts'
 import { activityNames, CATEGORIES, GAP_ICONS, UI_ICONS, recordIcons, recordTitle, typeName } from './catalog.ts'
@@ -330,7 +330,7 @@ export class PlannerView extends ItemView implements HoverParent {
       const focusKey = savedId ? 'record-' + savedId : trigger
       const origin = this.focusControl(focusKey) ?? (isGap ? this.focusControl('gap-actions-' + draft.start) : null)
       // Deletion can replace several adjacent rows with one gap, or leave no rows at all.
-      const next = origin ?? this.timelineControlAt(draft.start) ?? this.contentEl.querySelector<HTMLElement>('.op-add-record')
+      const next = origin ?? this.timelineControlAt(draft.start) ?? this.focusControl('add-record')
       next?.focus({ preventScroll: true })
     }
     const close = () => {
@@ -1139,11 +1139,54 @@ export class PlannerView extends ItemView implements HoverParent {
     }
   }
 
+  private renderEmptyHistory(page: HTMLElement, state: Plan, day: string, today: string, now: number, saved: Task[]) {
+    const panel = page.createEl('section', { cls: 'op-panel op-empty-history' })
+    panel.createEl('h2', { text: saved.length ? t('Saved plan', '已保存计划') : t('No records for this day', '这一天没有记录') })
+    if (saved.length) {
+      panel.createEl('p', { cls: 'op-hint', text: t('No records yet.', '尚无记录。') })
+      const list = panel.createEl('ul')
+      for (const task of saved) {
+        const item = list.createEl('li', { text: planTaskLabel(task) })
+        if (task.estimate) item.createSpan({ text: t(' · Target ', ' · 目标 ') + minutesText(task.estimate * MINUTE) })
+      }
+      const goal = state.goalHoursByDay[day]
+      if (goal) panel.createEl('p', { text: t('Daily goal ', '每日目标 ') + minutesText(goal * 60 * MINUTE) })
+    }
+    const actions = panel.createDiv({ cls: 'op-empty-history-actions' })
+    const nearest = !saved.length && nearestRecordedDay(state, day, today)
+    if (nearest) {
+      textButton(actions, t('View nearest day with records', '查看最近有记录的一天'), () => {
+        this.show(nearest)
+        this.focusControl('date')?.focus()
+      }).dataset.opFocus = 'nearest-recorded-day'
+    }
+    // A timer can still be running on yesterday's plan after midnight.
+    if (state.timer && timerDay(state, state.timer) === day) {
+      this.renderTimeline(page, state, day, today, now)
+      return
+    }
+    const locked = dayLocked(state, day, now)
+    const cutoff = dayDeadline(state, day)
+    if (locked && cutoff !== null) panel.createEl('p', { cls: 'op-cutoff', text: t('Ended at ', '已截止 ') + dayClock(cutoff, day, state.settings) })
+    if (!locked) {
+      if (!this.editor) {
+        const add = textButton(actions, t('Add record', '补录记录'), () => this.addRecord())
+        add.dataset.opFocus = 'add-record'
+      }
+      textButton(actions, t('Log sleep', '填写睡眠'), () => this.logSleep(state, day)).dataset.opFocus = 'sleep-' + day
+      if (this.editor) panel.append(this.editor.element)
+    }
+  }
+
   private renderHistory(page: HTMLElement, state: Plan, day: string, today: string, now: number) {
     const records = recordsOn(state, day)
+    const saved = state.days[day] ? dailyPlan(state, day) : undefined
+    if (!records.length) {
+      this.renderEmptyHistory(page, state, day, today, now, saved ?? [])
+      return
+    }
     const stats = moduleStats(records)
     const sum = totals(records)
-    const saved = state.days[day] ? dailyPlan(state, day) : undefined
     const summary = page.createEl('section', { cls: 'op-panel op-history-summary', attr: { 'aria-label': t('Daily totals', '当日汇总') } })
     const past = day < today
     if (past) {
@@ -1400,6 +1443,11 @@ export class PlannerView extends ItemView implements HoverParent {
 
   // --- Timeline -----------------------------------------------------------------------------------------------------
 
+  private logSleep(state: Plan, day: string) {
+    addSleep(this.app, day, state.settings, (start, end) =>
+      this.plugin.run({ type: 'add-sleep', id: crypto.randomUUID(), day, start, end }))
+  }
+
   private renderTimeline(page: HTMLElement, state: Plan, day: string, today: string, now: number, allGaps = dayGaps(state, day)) {
     const { settings } = state
     const records = recordsOn(state, day)
@@ -1489,8 +1537,7 @@ export class PlannerView extends ItemView implements HoverParent {
     const labels = wakeLabels(shape, day, settings, now, locked)
     const wakeItem = details.createSpan({ cls: sleep ? 'op-wake-legend' : 'op-wake-legend op-missing-sleep' })
     wakeItem.createSpan({ text: t('Wake → first focus', '起床→首个专注') + ' ' })
-    const logSleep = () => addSleep(this.app, day, settings, (start, end) =>
-      this.plugin.run({ type: 'add-sleep', id: crypto.randomUUID(), day, start, end }))
+    const logSleep = () => this.logSleep(state, day)
     const wakeValue = !sleep && !locked && day <= today
       ? textButton(wakeItem, labels.detailValue, logSleep, 'op-log-sleep') : wakeItem.createEl('strong', { text: !sleep && day > today ? labels.description : labels.detailValue })
     const awakeEnd = day === today ? now : sleepOn(state, shiftDay(day, 1))?.start

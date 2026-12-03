@@ -925,6 +925,9 @@ test('the missing sleep legend opens the selected day until its plan is locked',
   await openPlanner(page, vault, 'zh', stamp)
   const state = emptyPlan()
   state.settings = { ...state.settings, timeZone: 'UTC' }
+  // A day with activity still has a timeline and its missing-sleep legend after it locks.
+  state.records = [{ id: 'break', kind: 'break', type: null, start: stamp - 5 * MINUTE, end: stamp,
+    planned: null, title: '', taskId: null }]
   state.stops[date] = stamp + 60 * MINUTE
   await page.evaluate(measure, state)
   await page.click('.op-timeline-disclosure')
