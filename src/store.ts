@@ -1,14 +1,16 @@
 import { advance, readPlan, reduce, type Action, type Plan } from './model.ts'
 
+type SavePlan = (state: Plan, previous: Plan, action?: Action) => Promise<void>
+
 /** Serialize what time decides and what the user does. A state is published only after its snapshot was saved. */
 export class PlanStore {
   private tail: Promise<unknown> = Promise.resolve()
   private current: Plan
-  private readonly save: (state: Plan, previous: Plan) => Promise<void>
+  private readonly save: SavePlan
   private readonly onUpdate: (state: Plan) => void
   private readonly clock: () => number
 
-  constructor(state: Plan, save: (state: Plan, previous: Plan) => Promise<void>, onUpdate: (state: Plan) => void, clock: () => number = Date.now) {
+  constructor(state: Plan, save: SavePlan, onUpdate: (state: Plan) => void, clock: () => number = Date.now) {
     this.current = state
     this.save = save
     this.onUpdate = onUpdate
@@ -19,7 +21,7 @@ export class PlanStore {
     return this.current
   }
 
-  static restore(value: unknown, save: (state: Plan, previous: Plan) => Promise<void>, onUpdate: (state: Plan) => void, clock: () => number = Date.now): PlanStore {
+  static restore(value: unknown, save: SavePlan, onUpdate: (state: Plan) => void, clock: () => number = Date.now): PlanStore {
     return new PlanStore(readPlan(value), save, onUpdate, clock)
   }
 
@@ -32,7 +34,7 @@ export class PlanStore {
       if (action) {
         validate?.(settled)
         const next = reduce(settled, action, now)
-        if (next !== settled) await this.publish(next, true)
+        if (next !== settled) await this.publish(next, true, action)
       }
     })
   }
@@ -55,8 +57,8 @@ export class PlanStore {
     return pending
   }
 
-  private async publish(state: Plan, write: boolean): Promise<void> {
-    if (write) await this.save(state, this.current)
+  private async publish(state: Plan, write: boolean, action?: Action): Promise<void> {
+    if (write) await this.save(state, this.current, action)
     this.current = state
     this.onUpdate(state)
   }

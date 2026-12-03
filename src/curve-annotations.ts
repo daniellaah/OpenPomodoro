@@ -1,10 +1,11 @@
 import { t } from './locale.ts'
 import type { DayShape, wakeGap } from './day-shape.ts'
-import { durationText } from './wake-labels.ts'
+import { compactMinutes } from './timeline-duration.ts'
+import { MINUTE } from './model.ts'
 
 export function drawAnnotations(plot: SVGGElement, shape: DayShape, gap: ReturnType<typeof wakeGap>,
   now: number | null, clock: (stamp: number) => string, x: (stamp: number) => number, width: number, bottom: number) {
-  const occupied: { left: number; right: number }[] = []
+  const rows: { left: number; right: number }[][] = [[], []]
   // Place the most important labels first. Let close markers label opposite sides of their lines.
   function marker(stamp: number, name: string, kind: string) {
     const px = x(stamp)
@@ -14,17 +15,21 @@ export function drawAnnotations(plot: SVGGElement, shape: DayShape, gap: ReturnT
     const length = text.getComputedTextLength()
     const min = 2, max = width - 2 - length
     if (max >= min) {
-      for (const start of [px - length / 2, px, px - length]) {
-        const left = Math.max(min, Math.min(max, start)), right = left + length
-        if (occupied.every(other => right + 4 <= other.left || left >= other.right + 4)) {
-          text.setAttribute('x', String(left))
-          occupied.push({ left, right })
-          return
+      for (const [index, occupied] of rows.entries()) {
+        for (const start of [px - length / 2, px, px - length, px + 8, px - length - 8]) {
+          const left = Math.max(min, Math.min(max, start)), right = left + length
+          if (occupied.every(other => right + 4 <= other.left || left >= other.right + 4)) {
+            text.setAttribute('x', String(left))
+            text.setAttribute('y', String(-3 + index * 16))
+            occupied.push({ left, right })
+            return
+          }
         }
       }
     }
     text.remove()
   }
+  let previousDurationEnd = 0
   function arrow(start: number, end: number, kind: string) {
     const a = x(start), b = x(end)
     if (b <= a) return
@@ -33,8 +38,12 @@ export function drawAnnotations(plot: SVGGElement, shape: DayShape, gap: ReturnT
     const d = `M ${a} ${y} H ${b} M ${a + head} ${y - 3} l ${-head} 3 l ${head} 3 M ${b - head} ${y - 3} l ${head} 3 l ${-head} 3`
     plot.createSvg('path', { attr: { class: 'op-span-arrow op-arrow-' + kind, d } })
     const text = plot.createSvg('text', { cls: 'op-duration-label', attr: { x: (a + b) / 2, y: y - 5, 'text-anchor': 'middle' } })
-    text.textContent = durationText(end - start)
-    if (text.getComputedTextLength() + 8 > b - a) text.remove()
+    text.textContent = compactMinutes(Math.floor((end - start) / MINUTE))
+    const half = text.getComputedTextLength() / 2
+    const center = Math.max(half + 2, Math.min(width - half - 2, (a + b) / 2))
+    text.setAttribute('x', String(center))
+    if (center - half < previousDurationEnd) text.setAttribute('y', String(y + 12))
+    previousDurationEnd = center + half + 4
   }
   if (shape.sleep && gap.kind !== 'missing') {
     const combined = gap.kind === 'fixed' && gap.duration === 0
