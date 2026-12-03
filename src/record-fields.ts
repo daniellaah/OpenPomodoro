@@ -30,7 +30,10 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   let links = [...(record?.links ?? [])]
   function selectTask(day: string, choice: typeof original) {
     const note = choice?.note
-    const alreadyLinked = previous && choice !== original && note && note !== primary.note && linkedItems().has(note)
+    // On returning to the recorded day, keep legacy bindings but respect links added in this draft.
+    const alreadyLinked = previous && note && (choice === original
+      ? links.some(link => 'path' in link && link.path === note && !previous.links?.includes(link))
+      : note !== primary.note && linkedItems().has(note))
     selectionDay = day
     selected = choice
     primary.title = alreadyLinked ? '' : choice?.title ?? ''

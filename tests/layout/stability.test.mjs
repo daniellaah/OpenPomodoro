@@ -3106,6 +3106,42 @@ test('Edit Record lists and removes each linked path once per session', async t 
     })
   }
 
+  await t.test('restoring the plan date preserves the binding chosen in the draft', async () => {
+    const priorDay = shiftDay(planDay, -1)
+    const days = { ...state.days, [priorDay]: state.tasks.map(task => ({ ...task, day: priorDay, note: null })) }
+    const setDate = async (day, record) => {
+      for (const [field, time] of [['Start time', record.start], ['End time', record.end]]) {
+        await page.$eval(form + ' input[aria-label="' + field + '"]', (input, value) => {
+          input.value = value
+          input.dispatchEvent(new Event('input', { bubbles: true }))
+        }, day + 'T' + new Date(time).toISOString().slice(11, 16))
+      }
+    }
+    const relinked = { ...shared, ...unlinkPrimary, additionalTasks: [{ ...shared.additionalTasks[0], note: null }],
+      links: [{ path: note }, { path: main }] }
+    for (const [record, expected, relink] of [
+      [base, { ...base, ...unlinkPrimary, links: [{ path: main }] }, true],
+      [shared, shared, false],
+      [shared, relinked, true],
+    ]) {
+      await page.evaluate(measure, { ...state, days, records: [record] })
+      await open()
+      await setDate(priorDay, record)
+      if (relink) {
+        if (record === shared) await removePath(main)
+        await page.locator(pickLink).click()
+        await choose(folder)
+        await choose(main)
+      }
+      await setDate(planDay, record)
+      await page.$eval(form + ' .mod-cta', button => button.click())
+      await page.waitForSelector(form, { hidden: true })
+      await openPlanner(page, vault, 'en', noon)
+      const saved = await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.records)
+      assert.deepEqual(saved, [expected])
+    }
+  })
+
   await t.test('choose before Start, add after recording, and reuse paths on another record', async () => {
     const earlier = { ...base, start: stamp('10:00'), end: stamp('10:25'), note: null, title: folder }
     await page.evaluate(measure, { ...state, records: [earlier] })
