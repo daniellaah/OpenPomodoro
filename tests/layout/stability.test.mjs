@@ -620,10 +620,10 @@ test('Past days summarize their saved goals independently of live progress', asy
   const bytes = JSON.stringify(state, null, 2)
   await writeFile(file, bytes)
   await openPlanner(page, vault, 'en', at(today, '10:00'))
-  const show = date => page.$eval('.op-date-picker', (picker, date) => {
-    picker.value = date
-    picker.dispatchEvent(new Event('change'))
-  }, date)
+  const show = async date => {
+    await page.locator('[data-op-focus="date"]').click()
+    await page.locator('.op-calendar [data-day="' + date + '"]').click()
+  }
   const history = async date => {
     await show(date)
     return page.evaluate(() => ({
@@ -4364,7 +4364,7 @@ test('history calendar browses recorded plan days and commits only the chosen da
   await press('ArrowLeft')
   await press('Enter')
   await focusedTrigger()
-  assert.equal(await page.$eval('.op-history-summary dd', el => el.textContent), '1h 15m')
+  assert.equal(await page.$eval('.op-history-metrics strong', el => el.textContent), '1h 15m')
   assert.ok(await page.$('.op-timeline [data-op-focus="record-overnight-focus"]'))
   assert.match(await page.$eval('.op-history-modules tbody', el => el.textContent), /Coding1h 15m/)
 
