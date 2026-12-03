@@ -324,3 +324,57 @@ test('a folder task links its folder and keeps additional links independent of t
   assert.equal(recordSaved.note, timer.note)
   assert.deepEqual(recordSaved.links, timer.links)
 })
+
+async function restartAtCurrentTime(desktop) {
+  const now = await desktop.page.evaluate(async () => {
+    // openPlanner sets the fixture clock before enabling the plugin again.
+    await app.plugins.disablePluginAndSave('open-pomodoro')
+    return window.plannerTestTime
+  })
+  const page = await desktop.restart()
+  await openPlanner(page, desktop.vault, 'en', now)
+  return page
+}
+
+test('Not now survives restart during the same device-local break', async t => {
+  const desktop = await fixture(t, standard())
+  const { page } = desktop
+  await start(page)
+  await record(page)
+  const before = await read(page)
+  assert.equal(before.pendingTarget, before.records.at(-1).id)
+  await press(page, 'now-later')
+  await page.waitForSelector(key('now-done'), { hidden: true })
+
+  const reopened = await restartAtCurrentTime(desktop)
+  const after = await read(reopened)
+  assert.equal(after.pendingTarget, undefined)
+  assert.equal(await reopened.$(key('now-done')), null)
+  assert.deepEqual(after.timer, before.timer)
+  assert.deepEqual(after.records, before.records)
+  assert.deepEqual(after.days, before.days)
+  assert.equal(await reopened.evaluate(async () => (await app.plugins.plugins['open-pomodoro'].loadData()).timer), null)
+})
+
+test('a folder that regains the turn after removal starts fresh across restart', async t => {
+  const desktop = await fixture(t, [research(), email()])
+  const { page } = desktop
+  await session(page)
+  const before = await read(page)
+  assert.equal(before.turn.elapsed, 25 * MINUTE)
+  await page.evaluate(() => app.vault.delete(app.vault.getFolderByPath('Research')))
+  await page.waitForFunction(() => !app.plugins.plugins['open-pomodoro'].store.state.turn)
+  assert.match(await panel(page), /Next · Email/)
+  await page.evaluate(() => app.vault.createFolder('Research'))
+  await page.waitForFunction(() => document.querySelector('.op-now').innerText.includes('Next · Research'))
+
+  const reopened = await restartAtCurrentTime(desktop)
+  const after = await read(reopened)
+  assert.equal(after.turn, undefined)
+  assert.deepEqual(after.records, before.records)
+  await start(reopened)
+  const { turn } = await read(reopened)
+  assert.equal(turn.holder, 'Research')
+  assert.notEqual(turn.id, before.turn.id)
+  assert.equal(turn.elapsed, 0)
+})
