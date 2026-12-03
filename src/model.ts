@@ -741,6 +741,22 @@ export function isTimelineRecord(record: TimeRecord & { source?: TimeRecord }): 
   return original.planned === null || original.kind === 'other' || original.end - original.start >= MINUTE
 }
 
+/** Compare plan dates on the calendar, independent of clock changes or record order. */
+export function nearestRecordedDay(state: Plan, selected: string, today: string): string | undefined {
+  let before: string | undefined
+  let after: string | undefined
+  for (const record of state.records) {
+    if (!isTimelineRecord(record)) continue
+    const day = recordDay(state, record)
+    if (day > today) continue
+    if (day < selected && (!before || day > before)) before = day
+    if (day > selected && (!after || day < after)) after = day
+  }
+  if (!before || !after) return before ?? after
+  const pivot = Date.parse(selected)
+  return pivot - Date.parse(before) < Date.parse(after) - pivot ? before : after
+}
+
 /** Project gaps only between records belonging to this plan. Always retain the editable source. */
 export function recordsOn(state: Plan, day: string, mergeShortGaps = true): DailyRecord[] {
   const timeline = state.records.filter(isTimelineRecord)

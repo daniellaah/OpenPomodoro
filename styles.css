@@ -1142,7 +1142,11 @@
 /* Selectable and read-only titles occupy the same space. */
 .op-view .op-task-body .op-task-title { display: block; margin: 0; border: 0; padding: 0; line-height: 1.45; }
 
-.op-history-summary, .op-history-modules { padding: 18px 20px; }
+.op-empty-history-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.op-empty-history-actions:not(:empty) { margin-top: 12px; }
+.op-empty-history li { overflow-wrap: anywhere; }
+.op-empty-history li span { color: var(--op-muted); }
+.op-empty-history, .op-history-summary, .op-history-modules { padding: 18px 20px; }
 .op-view .op-history-summary h2 { font-size: 13px; font-weight: 500; color: var(--op-muted); }
 .op-history-metrics { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin-top: 4px; font-variant-numeric: tabular-nums; }
 .op-history-metrics > * { white-space: nowrap; }
