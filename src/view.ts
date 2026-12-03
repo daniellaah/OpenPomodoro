@@ -1466,6 +1466,7 @@ export class PlannerView extends ItemView implements HoverParent {
     if (!records.length && !sleep && day <= today && !shape.timer) panel.createDiv({ cls: 'op-hint', text: t('No records for this day.', '当天无记录。') })
     else if (!sum.focus) panel.createDiv({ cls: 'op-hint', text: t('No completed focus for this day.', '这一天还没有已完成的专注记录。') })
 
+    const past = day < today
     const list = panel.createEl('ol', { cls: 'op-records' })
     list.addEventListener('click', event => {
       const target = event.target as Element
@@ -1478,7 +1479,7 @@ export class PlannerView extends ItemView implements HoverParent {
       if (this.editor?.key === key) list.createEl('li').append(this.editor.element)
     }
     const linkRecord = (record: DailyRecord) => {
-      const row = this.renderRecord(list, state, record, day, locked)
+      const row = this.renderRecord(list, state, record, day, locked, past)
       const title = row.querySelector<HTMLElement>('.op-record-title')!
       curve?.linkRow(record, row, title.dataset.curveLabel ?? title.textContent ?? '')
       appendEditor(record.id)
@@ -1506,7 +1507,7 @@ export class PlannerView extends ItemView implements HoverParent {
     const rows = [...records.map(record => ({ record, start: record.start })), ...allGaps.map(gap => ({ gap, start: gap.start }))].sort((a, b) => a.start - b.start)
     for (const row of rows) {
       if ('gap' in row) {
-        const gapRow = this.renderGap(list, state, row.gap, byEnd.get(row.gap.start), byStart.get(row.gap.end), day, locked, suggestions)
+        const gapRow = this.renderGap(list, state, row.gap, byEnd.get(row.gap.start), byStart.get(row.gap.end), day, locked, past, suggestions)
         curve?.linkRow(row.gap, gapRow, unrecorded)
         appendEditor('gap-' + row.start)
       } else if (row.record.id !== sleep?.id && row.record.end > row.record.start) linkRecord(row.record)
@@ -1625,10 +1626,11 @@ export class PlannerView extends ItemView implements HoverParent {
     parent.dataset.curveLabel = labels.join(' · ')
   }
 
-  private renderRecord(list: HTMLElement, state: Plan, record: DailyRecord, day: string, locked: boolean) {
+  private renderRecord(list: HTMLElement, state: Plan, record: DailyRecord, day: string, locked: boolean, past: boolean) {
     const { settings } = state
     const row = list.createEl('li', { cls: 'op-record', attr: { 'data-kind': record.kind } })
     if (record.kind === 'other' && record.type) row.dataset.activity = record.type
+    row.toggleClass('op-history-record', past && !(record.kind === 'other' && record.type === 'sleep'))
     row.dataset.opFocus = 'timeline-record-' + record.id
     const edit = () => this.openRecordEditor(this.plugin.store?.state ?? state, record.source, record.id, record.source)
     row.addEventListener('dblclick', event => { if (!locked && !(event.target as Element).closest('details, button')) edit() })
@@ -1686,7 +1688,7 @@ export class PlannerView extends ItemView implements HoverParent {
     this.recordSubject(subject.createDiv({ cls: 'op-record-title' }), source)
     if (longOther) {
       row.addClass('op-long-other')
-      subject.createSpan({ cls: 'op-long-other-tag', text: t('Long block', '长空档') })
+      subject.createSpan({ cls: 'op-long-other-tag', text: past ? t('Long activity', '较长活动') : t('Long block', '长空档') })
     }
     if (!locked) {
       const button = iconButton(row, UI_ICONS.edit, t('Edit record · ', '编辑记录 · ') + wallClock(record.start, settings) + ' · ' + recordTitle(record), edit)
@@ -1701,9 +1703,10 @@ export class PlannerView extends ItemView implements HoverParent {
     return range && this.plugin.act({ type: 'edit-record', id: adjacent.id, expected: adjacent, record: { ...adjacent, ...range }, gap: { day, ...gap } })
   }
 
-  private renderGap(list: HTMLElement, state: Plan, gap: GapRange, previous: TimeRecord | undefined, next: TimeRecord | undefined, day: string, locked: boolean, suggestions?: (gap: GapRange) => string[]) {
+  private renderGap(list: HTMLElement, state: Plan, gap: GapRange, previous: TimeRecord | undefined, next: TimeRecord | undefined, day: string, locked: boolean, past: boolean, suggestions?: (gap: GapRange) => string[]) {
     const { settings } = state
     const row = list.createEl('li', { cls: 'op-record op-record-gap' })
+    row.toggleClass('op-history-record', past)
     row.dataset.opFocus = 'timeline-gap-' + gap.start
     const meta = row.createSpan({ cls: 'op-record-meta' })
     const range = intervalRange(gap.start, gap.end, day, settings)
@@ -1711,7 +1714,7 @@ export class PlannerView extends ItemView implements HoverParent {
     meta.createSpan({ cls: 'op-record-length', text: intervalText(gap.start, gap.end) })
     drawIcon(row.createSpan({ cls: 'op-record-icon', attr: { 'aria-hidden': 'true' } }), ...GAP_ICONS)
     const description = row.createDiv({ cls: 'op-gap-description' })
-    description.createSpan({ cls: 'op-record-title', text: t('Unrecorded', '未记录') })
+    description.createSpan({ cls: 'op-record-title', text: past ? t('Gap between records', '记录间空档') : t('Unrecorded', '未记录') })
     row.tabIndex = -1
     if (locked) return row
     const key = gapKey(day, gap)
