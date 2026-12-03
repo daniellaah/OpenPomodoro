@@ -26,9 +26,9 @@ async function show(page, day) {
   await page.locator(key('date')).click()
   await page.locator('.op-calendar [data-day="' + date(day) + '"]').click()
 }
-async function fixture(t) {
+async function fixture(t, language = 'en') {
   const { page, vault } = await openTestVault(t)
-  await openPlanner(page, vault, 'en', at(20, '12:00'))
+  await openPlanner(page, vault, language, at(20, '12:00'))
   const path = join(vault, '.obsidian/plugins/open-pomodoro/data.json')
   const read = () => readFile(path, 'utf8')
   async function seed(data) {
@@ -135,6 +135,39 @@ test('history shows only saved modules and allows backfill only while the select
   assert.equal(await text(page, '.op-history-metrics strong'), '0m')
   const saved = JSON.parse(await read())
   assert.equal(saved.records.at(-1).planDay, date(11))
+})
+
+test('missing sleep stays read-only or can be saved from both empty and recorded history', async t => {
+  const { page, seed, read } = await fixture(t, 'zh')
+  const stops = { [date(10)]: at(10, '18:00'), [date(11)]: at(11, '18:00') }
+  const original = await seed({ records: [record(11, 'break'), record(13, 'break')], stops })
+  const status = '.op-history-edit-status'
+  for (const [day, panel] of [[10, empty], [11, '.op-timeline']]) {
+    await show(page, day)
+    assert.equal(await text(page, status), '已截止 · 只读')
+    assert.match(await page.$eval(panel, el => el.innerText), /未记录睡眠/)
+    assert.doesNotMatch(await page.$eval(panel, el => el.innerText), /填写睡眠|待填写/)
+    assert.equal(await page.$(key('sleep-' + date(day)) + ', .op-log-sleep, ' + key('add-record')), null)
+    assert.equal(await read(), original)
+  }
+  for (const [day, panel] of [[12, empty], [13, '.op-timeline']]) {
+    await show(page, day)
+    assert.equal(await text(page, status), '可补录')
+    const log = panel + ' ' + key('sleep-' + date(day))
+    assert.equal(await text(page, log), '填写睡眠')
+    await page.focus(log)
+    await page.keyboard.press('Enter')
+    assert.equal(await page.$eval('.op-sleep-times input[readonly]', el => el.value), date(day))
+    await page.$eval('#op-sleep-start', input => { input.value = '23:00' })
+    await page.$eval('#op-sleep-end', input => { input.value = '07:00' })
+    await page.locator('.modal .mod-cta').click()
+    await page.waitForSelector('.op-record[data-activity="sleep"]')
+    const saved = JSON.parse(await read())
+    const sleep = saved.records.find(row => row.type === 'sleep' && row.planDay === date(day))
+    assert.ok(sleep)
+    assert.deepEqual([sleep.start, sleep.end], [at(day - 1, '23:00'), at(day, '07:00')])
+    assert.deepEqual(saved.stops, stops)
+  }
 })
 
 test('the active plan day bounds history destinations through an overnight cutoff', async t => {
