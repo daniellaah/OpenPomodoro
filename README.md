@@ -42,7 +42,7 @@ Requires **Obsidian Desktop 1.9.10 or later**.
 | Plan | Set a focus target for each folder or standalone task. Save a default plan to reuse tomorrow. |
 | Timer | Choose a 25–60 minute session and optionally link a file or subfolder to it. |
 | Timeline | Review focus and breaks, fill gaps, and compare the day with your goal or previous best. |
-| Later | Capture thoughts while focusing. Mark them done, remove them, or undo the last change. |
+| Later | Capture thoughts while focusing. Move a note into today’s plan, mark it done, or remove it. |
 
 <details>
 <summary><strong>Tasks, targets, and default plans</strong></summary>
@@ -54,6 +54,10 @@ A new vault starts with an empty plan. Add folders under **Settings → OpenPomo
 Check a task when its work is complete. Completed tasks move below open tasks. A module moves down when all its tasks are checked, or when a positive target is reached on a module without tasks. Drag a handle or focus it and use the arrow keys to reorder within either group. Each row menu offers removal. **Undo removal** restores the latest removal until another plan change.
 
 Choose **Save as default plan** from the plan header menu to reuse the modules, order and targets on future days. New days start without tasks. You can also edit the template under **Settings → OpenPomodoro → Default plan**. Save an empty default to clear the template.
+
+Today’s **Planned** time adds up the remaining targets of unfinished tasks and modules without tasks. A running focus counts toward its assigned target. With **Daily focus hours** set, the header also shows how much of the window is left and warns when the plan exceeds it.
+
+Drag a **Later** note onto a module or open the note’s menu and choose **Move to module…**. The new text task follows the module’s unfinished tasks and starts with the default session length. **Undo move** in the plan restores the note.
 
 Selecting a module overrides the suggested next module. After 90 minutes on one module, another unfinished module takes priority when available. A zero-minute target allows manual selection. Each focus record counts as one Pomodoro, including manual entries.
 

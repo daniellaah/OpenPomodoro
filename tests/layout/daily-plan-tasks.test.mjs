@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { copyFile, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import test from 'node:test'
-import { emptyPlan, MINUTE } from '../../src/model.ts'
+import { emptyPlan, MINUTE, planBasis } from '../../src/model.ts'
 import { openPlanner, openTestVault } from './obsidian.mjs'
 
 const day = '2026-12-02', earlier = '2026-11-30', now = Date.parse(day + 'T12:00Z')
@@ -434,4 +434,253 @@ test('version 8 disposable vault upgrades once, preserves both days and survives
   await menu(page,key('plan-menu'),'Save as default plan')
   assert.deepEqual((await read(page)).defaults[day].map(row => [row.id, row.estimate, row.children]), [
     ['Research',60,undefined],['Writing',50,undefined],['Email',30,undefined],['Reading',25,undefined]])
+})
+
+const hours = { start: '08:00', end: '22:00' }
+const printer = { id: 'printer', text: 'Call the printer', state: 'open' }
+const at = (clock, date = day) => Date.parse(date + 'T' + clock + 'Z')
+
+function budgetFixture(legacy = false) {
+  const state = emptyPlan()
+  Object.assign(state.settings, { moduleFolders: ['Writing', 'Research', 'Reading'], timeZone: 'UTC' })
+  state.focusHoursChanges = [{ from: earlier, hours, timeZone: 'UTC' }]
+  state.later = [printer]
+  const oldRow = (id, estimate) => {
+    const { children, ...row } = module(id, estimate)
+    return { ...row, day: earlier }
+  }
+  const email = oldRow('Email', 30)
+  const writing = oldRow('Writing', 50)
+  const research = oldRow('Research', 60)
+  const log = (id, row, time, minutes, task) => {
+    const start = at(time, earlier)
+    return { ...record(id, row, minutes, task), start, end: start + minutes * MINUTE, planDay: earlier,
+      note: task?.path ?? row.note, planned: 25 }
+  }
+  if (legacy) {
+    state.version = 8
+    writing.note = outline
+    state.days[earlier] = [writing, email]
+    state.defaults[earlier] = [email]
+    state.records = [log('chapter', writing, '09:00', 20)]
+  } else {
+    const chapter = child('Chapter 3 outline.md', false, 50, outline)
+    const cover = child('Draft the cover letter', true, 30)
+    const sources = child('Research/Sources', false, 60, 'Research/Sources')
+    writing.children = [chapter, child('Reply to review comments', false, 30), cover]
+    writing.estimate = 110
+    research.children = [sources]
+    state.days[earlier] = [writing, research]
+    state.defaults[earlier] = [oldRow('Writing', 60), email]
+    state.records = [log('chapter', writing, '08:00', 25, chapter), log('cover', writing, '09:00', 30, cover),
+      log('sources', research, '10:00', 70, sources)]
+  }
+  state.tasks = [...state.days[earlier]]
+  return state
+}
+
+async function openBudgetVault(t, clock, legacy = false) {
+  const desktop = await openTestVault(t)
+  const { page, vault } = desktop
+  const dir = join(vault, '.obsidian/plugins/open-pomodoro')
+  await page.evaluate(async outline => {
+    for (const folder of ['Writing', 'Research', 'Research/Sources', 'Reading']) await app.vault.createFolder(folder)
+    await app.vault.create(outline, '')
+  }, outline)
+  const seed = budgetFixture(legacy)
+  await writeFile(join(dir, 'data.json'), JSON.stringify(seed))
+  if (legacy && process.env.OPENPOMODORO_PREVIOUS_ASSETS) {
+    for (const file of ['manifest.json', 'styles.css', 'main.js']) await copyFile(join(process.env.OPENPOMODORO_PREVIOUS_ASSETS, file), join(dir, file))
+    await openPlanner(page, vault, 'en', at('12:00', earlier))
+    assert.deepEqual((await read(page)).days[earlier], seed.days[earlier])
+    assert.deepEqual((await read(page)).records, seed.records)
+    await page.evaluate(async () => {
+      const plugin = app.plugins.plugins['open-pomodoro']
+      await plugin.run({ type: 'settings', value: { goalHours: 3 } })
+      await app.plugins.disablePluginAndSave('open-pomodoro')
+    })
+    const saved = JSON.parse(await readFile(join(dir, 'data.json'), 'utf8'))
+    assert.equal(saved.version, 8)
+    assert.deepEqual(saved.records, seed.records)
+    for (const file of ['manifest.json', 'styles.css', 'main.js']) await copyFile(new URL('../../dist/' + file, import.meta.url), join(dir, file))
+  }
+  await openPlanner(page, vault, 'en', at(clock))
+  return { ...desktop, seed }
+}
+
+async function budget(page, label, warning = '') {
+  await page.waitForFunction((label, warning) => document.querySelector('.op-plan-budget')?.textContent === 'Planned ' + label
+    && document.querySelector('.op-plan-warning')?.textContent === warning, { timeout: 6000 }, label, warning)
+}
+
+const clockTime = (page, clock) => page.evaluate(time => { window.plannerTestTime = time }, at(clock))
+const run = (page, action) => page.evaluate(action => app.plugins.plugins['open-pomodoro'].run(action), action)
+
+async function checkPrior(page, seed, legacy = false) {
+  const state = await read(page)
+  const prior = state.records.filter(r => r.planDay === earlier)
+  assert.deepEqual(legacy ? prior.map(({ planTask, ...r }) => r) : prior, seed.records)
+  if (!legacy) assert.deepEqual(state.days[earlier], seed.days[earlier])
+  assert.equal(state.days['2026-12-01'], undefined)
+  await page.evaluate(earlier => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(earlier), earlier)
+  assert.equal(await page.$('.op-plan-budget'), null)
+  assert.match(await page.$eval('.op-history-metrics', el => el.textContent), legacy ? /^20m1 pomodoro/ : /^2h 5m3 pomodoros/)
+  if (legacy) {
+    await expand(page, 'Writing')
+    assert.match(await page.$eval('.op-child-line', el => el.textContent), /Chapter 3 outline.md20 \/ 50 min/)
+    const [writing, email] = state.days[earlier]
+    assert.deepEqual([writing.folder, writing.estimate, email.title, email.estimate], ['Writing', 50, 'Email', 30])
+    assert.deepEqual(writing.children, [{ id: state.records[0].planTask.id, path: outline, title: 'Chapter 3 outline.md', done: false, estimate: 50 }])
+  }
+  await page.evaluate(() => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(null))
+}
+
+async function dragPrinter(page, moduleId, editable) {
+  const from = await page.$('.op-later-list li > span'), to = await page.$(key('expand-' + moduleId))
+  await to.scrollIntoView()
+  const a = await from.boundingBox(), b = await to.boundingBox()
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 12 })
+  assert.equal(await page.$eval('.op-plan-module[data-sort-id="' + moduleId + '"]', el => el.classList.contains('op-drop-module')), editable)
+  await page.mouse.up()
+}
+
+test('today starts from defaults, updates its budget live, and moves Later by drag or keyboard with Undo', async t => {
+  const desktop = await openBudgetVault(t, '07:00')
+  const { vault, seed } = desktop
+  let { page } = desktop
+  for (let load = 0; load < 2; load++) {
+    if (load) {
+      page = await desktop.restart()
+      await openPlanner(page, vault, 'en', at('07:00'))
+    }
+    await budget(page, '1h 30m · 14h left in focus hours')
+    assert.deepEqual(await order(page), ['Writing', 'Email'])
+    assert.equal(await page.$('.modal-container .modal:not(.mod-settings)'), null)
+    for (const id of ['Writing', 'Email']) await expand(page, id)
+    assert.deepEqual(await childOrder(page), [])
+    await click(page, 'plan-menu')
+    assert.deepEqual(await page.$$eval('.menu-item-title', els => els.map(el => el.textContent)), ['Save as default plan'])
+    await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 0)))
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('.menu', { hidden: true })
+    await checkPrior(page, seed)
+  }
+  const editor = 'Reply to editor comments', figures = 'Fix figure captions', talk = 'Outline the talk'
+  const research = 'Research', sources = 'Sources', reading = 'Reading', email = 'Reply to review comments'
+  await run(page, { type: 'save-plan', day, basis: planBasis(await read(page), day), rows: [
+    module('Writing', 0, [child(editor, false, 40), child(figures, false, 30), child(talk, false, 15)]),
+    module('Email', 0, [child(email, false, 20)]),
+    module(research, 0, [child(sources, false, 25, 'Research/Sources')]), module(reading, 45),
+  ] })
+  for (const id of ['Writing', 'Email']) await expand(page, id)
+  await click(page, 'done-' + talk)
+  await clockTime(page, '08:01')
+  await budget(page, '2h 40m · 13h 59m left in focus hours')
+  await clockTime(page, '10:15')
+  const log = async (id, taskId, planTaskId, title, start, end) => run(page, { type: 'add-record', id,
+    record: { kind: 'focus', taskId, planTask: planTaskId ? { id: planTaskId, title } : undefined, type: null, title: '', start: at(start), end: at(end) } })
+  await log('editor', 'Writing', editor, 'Reply to editor comments', '08:00', '08:10')
+  await click(page, 'done-' + editor)
+  await log('sources-1', research, sources, 'Sources', '09:00', '09:25')
+  await log('sources-2', research, sources, 'Sources', '09:25', '09:50')
+  await log('reading', reading, null, '', '10:00', '10:15')
+  await budget(page, '1h 20m · 11h 45m left in focus hours')
+  await click(page, 'select-' + reading)
+  await click(page, 'now-main')
+  await page.waitForSelector('.op-running-record')
+  await clockTime(page, '10:25')
+  await budget(page, '1h 10m · 11h 35m left in focus hours')
+  await page.locator('.op-now-actions button:first-child').click()
+  await page.locator('.op-form .mod-warning').click()
+  await budget(page, '1h 20m · 11h 35m left in focus hours')
+  assert.equal((await read(page)).records.length, 7)
+  await clockTime(page, '21:30')
+  await budget(page, '1h 20m · 30m left in focus hours', '50m more than the time left today')
+  if (process.env.OPENPOMODORO_BUDGET_SCREENSHOT) await (await page.$('.op-plan-header')).screenshot({ path: process.env.OPENPOMODORO_BUDGET_SCREENSHOT })
+  await click(page, 'done-' + figures)
+  await budget(page, '50m · 30m left in focus hours', '20m more than the time left today')
+  await click(page, 'done-' + email)
+  await budget(page, '30m · 30m left in focus hours')
+  await clockTime(page, '21:31')
+  await budget(page, '30m · 29m left in focus hours', '1m more than the time left today')
+  await run(page, { type: 'set-focus-hours', day, hours: null })
+  await budget(page, '30m')
+  await run(page, { type: 'set-focus-hours', day, hours })
+  const before = await read(page)
+  await page.setViewport({ width: 1280, height: 1400 })
+  for (const method of ['drag', 'keyboard']) {
+    await click(page, 'later')
+    if (method === 'drag') {
+      await dragPrinter(page, reading, true)
+    } else {
+      // Start at the add field and navigate through the item and destination menus.
+      for (let i = 0; i < 10 && await page.evaluate(() => document.activeElement.dataset.opFocus !== 'later-menu-printer'); i++)
+        await page.keyboard.press('Tab')
+      assert.equal(await page.evaluate(() => document.activeElement.dataset.opFocus), 'later-menu-printer')
+      await page.keyboard.press('Enter')
+      await page.waitForSelector('.menu-item')
+      await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 0)))
+      await page.keyboard.press('ArrowDown')
+      await page.waitForSelector('.menu-item.selected')
+      await page.keyboard.press('Enter')
+      await page.waitForFunction(() => [...document.querySelectorAll('.menu-item-title')].some(el => el.textContent === 'Reading'))
+      await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 0)))
+      for (let i = 0; i < 6 && await page.evaluate(() => document.querySelector('.menu-item.selected')?.textContent !== 'Reading'); i++)
+        await page.keyboard.press('ArrowDown')
+      assert.equal(await page.$eval('.menu-item.selected', el => el.textContent), 'Reading')
+      await page.keyboard.press('Enter')
+    }
+    await page.waitForSelector(key('plan-undo'), { timeout: 5000 })
+    const moved = await read(page)
+    const [task] = moved.days[day].find(row => row.id === reading).children
+    assert.deepEqual(task, { id: task.id, title: printer.text, estimate: 25, path: null, done: false })
+    assert.deepEqual(moved.later, [])
+    await click(page, 'plan-undo')
+    assert.deepEqual((await read(page)).days[day], before.days[day])
+    assert.deepEqual((await read(page)).later, [printer])
+  }
+  await clockTime(page, '22:00')
+  await budget(page, '30m')
+  await checkPrior(page, seed)
+})
+
+test('first open after cutoff rejects Later drops and keyboard moves, preserving note and history', async t => {
+  const { page, seed } = await openBudgetVault(t, '22:05')
+  await budget(page, '1h 30m')
+  assert.equal(await page.$(key('plan-add')), null)
+  await click(page, 'later')
+  await page.setViewport({ width: 1280, height: 1400 })
+  await dragPrinter(page, 'Writing', false)
+  await click(page, 'later-menu-printer')
+  assert.equal(await page.$eval('.menu-item', el => el.classList.contains('is-disabled')), true)
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Escape')
+  assert.deepEqual((await read(page)).later, [printer])
+  assert.equal((await read(page)).days[day], undefined)
+  await checkPrior(page, seed)
+})
+
+test('upgraded pre-task vault keeps its only migrated file and focus record on the original day', async t => {
+  const desktop = await openBudgetVault(t, '07:00', true)
+  let { page } = desktop
+  let migrated
+  for (let load = 0; load < 2; load++) {
+    if (load) {
+      page = await desktop.restart()
+      await openPlanner(page, desktop.vault, 'en', at('07:00'))
+    }
+    await budget(page, '30m · 14h left in focus hours')
+    assert.deepEqual(await order(page), ['Email'])
+    await expand(page, 'Email')
+    assert.deepEqual(await childOrder(page), [])
+    assert.equal(await page.$('.modal-container .modal:not(.mod-settings)'), null)
+    const state = await read(page)
+    migrated ??= state
+    assert.deepEqual(state.days, migrated.days)
+    assert.deepEqual(state.records, migrated.records)
+    await checkPrior(page, desktop.seed, true)
+  }
 })

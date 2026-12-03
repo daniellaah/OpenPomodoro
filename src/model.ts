@@ -129,6 +129,7 @@ export type BreakTimer = { planDay?: string; kind: 'break'; id: string; startedA
 export type Timer = FocusTimer | BreakTimer
 
 export type LaterNote = { id: string; text: string; state: 'open' | 'done' | 'dropped' }
+export type LaterTransfer = { note: LaterNote; moduleId: string; restoreAt?: number }
 type DayPlans = Record<string, Task[]>
 export type FocusHours = { start: string; end: string }
 type FocusHoursChange = { from: string; hours: FocusHours | null; timeZone: string }
@@ -157,7 +158,7 @@ type SelectedGap = { day: string; start: number; end: number }
 
 export type Action =
   | { type: 'set-focus-hours'; day: string; hours: FocusHours | null }
-  | { type: 'save-plan'; day: string; basis: string; rows: Task[]; asDefault?: boolean; historical?: boolean; addFolder?: string; restoredModule?: Task }
+  | { type: 'save-plan'; day: string; basis: string; rows: Task[]; asDefault?: boolean; historical?: boolean; addFolder?: string; restoredModule?: Task; laterTransfer?: LaterTransfer }
   | { type: 'save-default-plan'; day: string; basis: string; rows: Task[]; fromPlan?: string }
   | { type: 'park'; id: string; text: string }
   | { type: 'edit-park'; id: string; expected: string; text: string }
@@ -1178,7 +1179,8 @@ function restAfter(state: Plan, id: string, now: number): Plan {
 
 export function reduce(state: Plan, action: Action, now: number): Plan {
   let next = applyAction(state, action, now)
-  if (action.type === 'save-plan') next = orderChangedDay(state, next, action.day)
+  // Undoing a Later move supplies the original module order, including its place among completed modules.
+  if (action.type === 'save-plan' && action.laterTransfer?.restoreAt === undefined) next = orderChangedDay(state, next, action.day)
   if (action.type === 'edit-record' || action.type === 'add-record' || action.type === 'delete-record') {
     const before = state.records.find(record => record.id === action.id)
     const after = next.records.find(record => record.id === action.id)
@@ -1225,11 +1227,25 @@ function applyAction(state: Plan, action: Action, now: number): Plan {
       if (action.rows.some(row => !row.folder && (!specificTask(row).trim() || specificTask(row).trim().length > TITLE_LIMIT)))
         throw new Error('Enter a specific task for each Other item.')
       const previousRows = templateOnly && action.fromPlan === undefined ? defaultPlanOn(state, day) : dailyPlan(state, day)
+      const transfer = !templateOnly ? action.laterTransfer : undefined
+      let later = state.later
+      if (transfer) {
+        if (day !== today) throw new Error('Choose a valid plan date.')
+        const index = later.findIndex(note => note.id === transfer.note.id)
+        if (transfer.restoreAt === undefined) {
+          if (later[index]?.state !== 'open' || later[index].text !== transfer.note.text) throw new Error('This note has changed.')
+          later = later.filter((_, i) => i !== index)
+        } else {
+          if (index >= 0) throw new Error('This note has changed.')
+          later = later.slice()
+          later.splice(transfer.restoreAt, 0, transfer.note)
+        }
+      }
       if (action.rows.some(row => {
         if (row.children?.length || row.estimate! <= 1440) return false
         const prior = previousRows.find(item => item.id === row.id)
-        // Only Undo supplies the original row that the day's plan no longer contains.
-        if (!prior && !templateOnly && row === action.restoredModule && row.day === day) return false
+        // Undo may restore an inherited aggregate above the manual target limit.
+        if ((!prior || transfer?.restoreAt !== undefined) && !templateOnly && row === action.restoredModule && row.day === day) return false
         return prior?.estimate !== row.estimate
       }))
         throw new Error('Enter a whole target of 0 to 1,440 minutes.')
@@ -1245,7 +1261,7 @@ function applyAction(state: Plan, action: Action, now: number): Plan {
       const folder = !templateOnly && action.addFolder
       const settings = folder && rows.some(row => row.folder === folder) && !state.settings.moduleFolders.includes(folder)
         ? { ...state.settings, moduleFolders: [...state.settings.moduleFolders, folder] } : state.settings
-      const next = { ...state, settings, tasks: [...catalog.values()], days,
+      const next = { ...state, settings, later, tasks: [...catalog.values()], days,
         defaults: templateOnly || action.asDefault ? { ...state.defaults, [today]: defaultRows(rows) } : state.defaults }
       return templateOnly ? next : syncPlanTitles(next)
     }
@@ -1501,6 +1517,36 @@ export function taskRecordedTimes(records: DailyRecord[]) {
     modules.set(module, times)
   }
   return modules
+}
+
+/** Cache the dated record totals on render. Only the matching unfinished target changes on a clock tick. */
+export function plannedTime(rows: Task[], stats: ReturnType<typeof moduleStats>, taskTimes: ReturnType<typeof taskRecordedTimes>,
+  timer: FocusTimer | null) {
+  let remaining = 0, runningRemaining = 0
+  for (const row of rows) {
+    if (!row.estimate) continue
+    const key = planModuleKey(row)
+    const running = timer && (timer.folder ? timer.folder === row.folder : timer.taskId === row.id && !timer.activityName)
+    if (row.children?.length) {
+      const times = taskTimes.get(key)
+      for (const task of row.children) {
+        if (task.done) continue
+        const left = Math.max(0, task.estimate * MINUTE - (times?.get(task.id) ?? 0))
+        remaining += left
+        if (running && timer.planTask?.id === task.id) runningRemaining = left
+      }
+    } else {
+      const left = Math.max(0, row.estimate * MINUTE - (stats.get(key)?.time ?? 0))
+      remaining += left
+      if (running) runningRemaining = left
+    }
+  }
+  return (now: number) => remaining - Math.min(runningRemaining, Math.max(0, now - (timer?.startedAt ?? now)))
+}
+
+export function focusWindowLeft(opensAt: number | null, cutoff: number | null, now: number) {
+  if (opensAt === null || cutoff === null || now >= cutoff) return null
+  return floorMinute(cutoff - Math.max(opensAt, now))
 }
 
 export function planProgress(rows: Task[], stats: ReturnType<typeof moduleStats>) {
