@@ -9,6 +9,7 @@ import { type HoverParent, type HoverPopover, ItemView, Keymap, Menu, Notice, Sc
 import type OpenPomodoro from './main.ts'
 import { timerFace, drawTimerFace } from './timer-face.ts'
 import tomatoArtwork from './tomato.svg'
+import { recordedPeriod } from './chart-range.ts'
 import { bestAlignment, dayShape } from './day-shape.ts'
 import { gapSuggestions } from './gap-suggestions.ts'
 import { wakeLabels } from './wake-labels.ts'
@@ -171,6 +172,7 @@ export class PlannerView extends ItemView implements HoverParent {
   private message = ''
   private hidden = new Set<string>()
   private expandedRecords = new Set<string>()
+  private chartRange: 'recorded' | 'full' = 'recorded'
   private timelineDetails = false
   private selectionDay = ''
   private resizeCurve?: () => void
@@ -1406,6 +1408,21 @@ export class PlannerView extends ItemView implements HoverParent {
     const best = day === today ? bestDay(state, day) : null
     const alignment = best ? bestAlignment(state, day, best.day) : null
     const controls = heading.createDiv({ cls: 'op-timeline-controls' })
+    const shape = dayShape(state, day, now, records)
+    const period = day < today ? recordedPeriod(shape, records) : null
+    if (period) {
+      const group = controls.createDiv({ cls: 'op-chart-range', attr: { role: 'group', 'aria-label': t('Chart range', '图表范围') } })
+      for (const mode of ['recorded', 'full'] as const) {
+        const label = mode === 'recorded' ? t('Recorded period', '记录时段') : t('Full day', '全天')
+        const button = textButton(group, label, () => {
+          if (this.chartRange === mode) return
+          this.chartRange = mode
+          this.render()
+        })
+        button.dataset.opFocus = 'range-' + mode
+        button.setAttribute('aria-pressed', String(this.chartRange === mode))
+      }
+    }
     const hint = t('Log sleep on both days to align by wake time.', '填写两天的睡眠后可按起床对齐')
     if (alignment) {
       const group = controls.createDiv({ cls: 'op-alignment', attr: { role: 'group', 'aria-label': t('Align personal best', '历史最佳对齐方式') } })
@@ -1460,7 +1477,6 @@ export class PlannerView extends ItemView implements HoverParent {
       item.createSpan({ text: ' · ' + dayText(best.day) })
       if (!alignment.available) item.createDiv({ text: hint })
     }
-    const shape = dayShape(state, day, now, records)
     const labels = wakeLabels(shape, day, settings, now, locked)
     const wakeItem = details.createSpan({ cls: sleep ? 'op-wake-legend' : 'op-wake-legend op-missing-sleep' })
     wakeItem.createSpan({ text: t('Wake → first focus', '起床→首个专注') + ' ' })
@@ -1476,7 +1492,7 @@ export class PlannerView extends ItemView implements HoverParent {
       details.createSpan({ cls: 'op-hint', text: t('Awake time in focus ', '清醒时段专注占比 ') + Math.round(100 * focus / elapsed) + '%', attr: { 'data-op-awake-focus': '' } })
     }
     const curve = day <= today || records.length || shape.timer
-      ? renderFocusCurve(panel.createDiv(), state, day, shape, goal, best?.day ?? null, alignment?.offset ?? 0, now,
+      ? renderFocusCurve(panel.createDiv(), state, day, shape, day < today, this.chartRange === 'recorded' ? period : null, goal, best?.day ?? null, alignment?.offset ?? 0, now,
         current => { if (sleep) wakeValue.setText(current) }, pace)
       : undefined
     if (curve) this.resizeCurve = () => curve.refresh(Date.now())
