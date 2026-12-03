@@ -10,7 +10,7 @@ import {
   moduleStats, planBasis, plannedTime, planModuleKey, planProgress, recordsOn, taskRecordedTimes, timerDay, TITLE_LIMIT,
   type DailyRecord, type LaterNote, type LaterTransfer, type Plan, type Task,
 } from './model.ts'
-import { groupRows, moveRow, restoreRow, withTasks, type PlanTask } from './plan-list.ts'
+import { groupRows, markPlanTask, moveRow, restoreRow, withTasks, type PlanTask } from './plan-list.ts'
 import { iconButton, minutesText, planTaskLabel, textButton, runUiAction } from './ui.ts'
 
 type Rows = (rows: Task[]) => Task[]
@@ -423,7 +423,7 @@ export class DailyPlanList {
         checkbox.checked = child.done; checkbox.disabled = !editable
         checkbox.dataset.opFocus = 'done-' + child.id
         checkbox.onchange = () => {
-          const changed = children.map(item => item === child ? { ...item, done: checkbox.checked } : item)
+          const changed = children.map(item => item === child ? markPlanTask(item, checkbox.checked, Date.now()) : item)
           void update(groupRows(changed, childDone, item => item.id === child.id))
         }
         const name = line.createSpan({ cls: 'op-plan-label', attr: { title: child.path ?? child.title } })
