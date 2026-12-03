@@ -211,12 +211,17 @@
   align-items: center;
   flex: none;
   gap: 6px;
-  min-height: 22px;
-  padding: 0 8px;
-  border-radius: 7px;
-  background: var(--op-selection);
+  box-sizing: border-box;
+  height: 26px;
+  padding: 0 10px 0 8px;
+  border: 1px solid color-mix(in srgb, var(--op-lamp-color) 30%, var(--op-surface));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--op-lamp-color) 12%, var(--op-surface));
+  color: color-mix(in srgb, var(--op-lamp-color) 50%, var(--op-ink));
   font-size: var(--font-ui-smaller);
-  font-weight: 500;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
 }
 .op-timeline-summary::before {
   content: '';
@@ -231,39 +236,15 @@
 .op-now:is([data-face="break"], [data-face="done"]) { --op-lamp-color: var(--color-green, #47825e); }
 .op-now[data-face="break-overtime"] { --op-lamp-color: var(--color-cyan, #39847e); }
 .op-now[data-face="closed"] { --op-lamp-color: var(--color-purple, #767088); }
-.op-phase { background: color-mix(in srgb, var(--op-lamp-color) 10%, var(--op-surface)); }
-.op-lamp {
+.op-now[data-face="waiting"] { --op-lamp-color: var(--color-blue, #4a72c4); }
+.op-phase-icon {
   position: relative;
-  width: 9px;
-  height: 9px;
   flex: none;
-  border-radius: 50%;
-  color: var(--op-lamp-color);
-  background: currentColor;
+  width: 14px;
+  height: 14px;
+  color: color-mix(in srgb, var(--op-lamp-color) 75%, var(--op-ink));
 }
-.op-lamp::after {
-  content: '';
-  position: absolute;
-  inset: -2px;
-  border: 1px solid currentColor;
-  border-radius: 50%;
-  opacity: 0;
-}
-.op-now:is([data-face="empty"], [data-face="ready"], [data-face="limited"]) .op-lamp {
-  border: 1.5px solid currentColor;
-  background: transparent;
-}
-.op-now[data-face="limited"] .op-lamp { background: linear-gradient(90deg, currentColor 50%, transparent 50%); }
-.op-now[data-face="near"] .op-lamp { height: 3px; border-radius: 2px; }
-.op-now[data-face="done"] .op-lamp {
-  height: 5px;
-  border: solid currentColor;
-  border-width: 0 0 2px 2px;
-  border-radius: 0;
-  background: transparent;
-  transform: translateY(-1px) rotate(-45deg);
-}
-.op-now[data-face="closed"] .op-lamp { background: transparent; box-shadow: -3px 2px currentColor; }
+.op-phase-icon svg { display: block; width: 100%; height: 100%; }
 
 .op-clock {
   position: relative;
@@ -342,14 +323,22 @@
   body:not(.mod-reduce-motion) {
     & .op-now:is([data-face="ready"], [data-face="focus"]) .op-eyes { animation: op-blink 5.2s ease-in-out infinite; }
     & .op-now:is([data-face="empty"], [data-face="limited"]) .op-eyes { animation: op-glance 4.5s ease-in-out infinite; }
-    & .op-now[data-face="focus"] .op-lamp::after { animation: op-lamp-breathe 2.8s ease-in-out infinite; }
+    & .op-now:is([data-face="focus"], [data-face="break"], [data-face="overtime"], [data-face="break-overtime"]) .op-phase-icon::after {
+      content: '';
+      position: absolute;
+      inset: -1px;
+      border: 1px solid currentColor;
+      border-radius: 50%;
+      opacity: 0;
+    }
+    & .op-now[data-face="focus"] .op-phase-icon::after { animation: op-lamp-breathe 2.8s ease-in-out infinite; }
     & .op-now[data-face="break"] .op-fruit-body { animation: op-rest-float 4.2s ease-in-out infinite; }
-    & .op-now[data-face="break"] .op-lamp::after { animation: op-wave 4.2s ease-out infinite; }
+    & .op-now[data-face="break"] .op-phase-icon::after { animation: op-wave 4.2s ease-out infinite; }
     & .op-now[data-face="overtime"] .op-brows { animation: op-brow-lift 3.1s ease-out infinite; }
-    & .op-now[data-face="overtime"] .op-lamp::after,
+    & .op-now[data-face="overtime"] .op-phase-icon::after,
     & .op-now[data-face="overtime"] .op-overtime-halo { animation: op-double-pulse 3.1s ease-out infinite; }
     & .op-now[data-face="break-overtime"] .op-mouth { animation: op-yawn 4.8s ease-in-out infinite; }
-    & .op-now[data-face="break-overtime"] .op-lamp::after,
+    & .op-now[data-face="break-overtime"] .op-phase-icon::after,
     & .op-now[data-face="break-overtime"] .op-overtime-halo { animation: op-wave 3.8s ease-out infinite; }
     & .op-now[data-face="done"] .op-expression { animation: op-nod .55s ease-out; }
     & .op-now[data-face="done"] .op-dial-progress { animation: op-complete-ring .72s ease-out; }

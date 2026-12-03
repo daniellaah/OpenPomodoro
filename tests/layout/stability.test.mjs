@@ -34,7 +34,12 @@ function fixture(name) {
     id: 'record-' + i, kind: 'focus', type: null, title: task.title, planned: 60, taskId: task.id,
     start: now - (190 + i * 61) * MINUTE, end: now - (130 + i * 61) * MINUTE,
   }))
-  if (name === 'focus' || name === 'focus overtime') {
+  if (name === 'empty') {
+    state.settings.moduleFolders = []
+    state.days[day] = state.tasks = []
+  } else if (name === 'waiting') {
+    state.focusHoursChanges = [{ from: day, hours: { start: '16:00', end: '22:00' }, timeZone: 'UTC' }]
+  } else if (name === 'focus' || name === 'focus overtime') {
     state.timer = { id: 'focus', kind: 'focus', taskId: null, title: 'Unplanned focus', planned: 60,
       startedAt: now - (name === 'focus' ? 20 : 62) * MINUTE }
   } else if (name === 'break' || name === 'break overtime') {
@@ -152,17 +157,10 @@ test('stacking the timer card preserves its wide layout in every timer state', a
   await writeFile(dataFile, saved)
   await openPlanner(page, vault, 'en', now)
   for (const [stateName, face] of [
-    ['choose module', 'empty'], ['ready', 'ready'], ['focus', 'focus'], ['break', 'break'],
+    ['empty', 'empty'], ['ready', 'ready'], ['focus', 'focus'], ['break', 'break'],
     ['focus overtime', 'overtime'], ['waiting', 'waiting'], ['past deadline', 'closed'],
   ]) {
-    const state = fixture(stateName)
-    if (face === 'empty') {
-      state.settings.moduleFolders = []
-      state.days[day] = state.tasks = []
-    } else if (face === 'waiting') {
-      state.focusHoursChanges = [{ from: day, hours: { start: '16:00', end: '22:00' }, timeZone: 'UTC' }]
-    }
-    await page.evaluate(measure, state)
+    await page.evaluate(measure, fixture(stateName))
     let wide
     for (const width of [1240, 1001, 1000, 601, 600, 441, 440, 360, 300, 260]) {
       const layout = await page.$eval('.op-view', async (view, width) => {
@@ -203,6 +201,42 @@ test('stacking the timer card preserves its wide layout in every timer state', a
       }
     }
     assert.equal(await readFile(dataFile, 'utf8'), saved, stateName + ' resize changed saved data')
+  }
+})
+
+test('timer pills share one icon box and respect both reduced-motion settings', async t => {
+  const { page, vault } = await openTestVault(t)
+  await openPlanner(page, vault, 'en', now)
+  const icons = {
+    ready: 'play', focus: 'circle-dot', overtime: 'timer', break: 'coffee', 'break-overtime': 'alarm-clock',
+    empty: 'circle-dashed', limited: 'contrast', near: 'hourglass', done: 'circle-check', waiting: 'sunrise', closed: 'moon',
+  }
+  const animations = { focus: 'op-lamp-breathe', overtime: 'op-double-pulse', break: 'op-wave', 'break-overtime': 'op-wave' }
+  const pillCases = [...cases,
+    { name: 'empty', badge: ['Choose module', '待选模块'] },
+    { name: 'waiting', badge: ['Resting', '休眠中'] },
+  ]
+  const motion = value => page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value }])
+  const readMotion = () => page.$eval('.op-phase-icon', el => getComputedStyle(el, '::after').animationName)
+  for (const { name, badge } of pillCases) {
+    const result = await page.evaluate(measure, fixture(name))
+    assert.equal(result.badge, badge[0], name)
+    const face = await page.$eval('.op-now', el => el.dataset.face)
+    const geometry = await page.$eval('.op-phase', (pill, iconName) => {
+      const icon = pill.querySelector('.op-phase-icon[aria-hidden="true"] > svg.lucide-' + iconName)
+      const box = icon.getBoundingClientRect(), badge = pill.getBoundingClientRect()
+      return [pill.querySelectorAll('svg').length, box.width, box.height, badge.height,
+        box.top - badge.top, icon.getAttribute('viewBox'), getComputedStyle(pill).borderTopWidth]
+    }, icons[face])
+    assert.deepEqual(geometry, [1, 14, 14, 26, 6, '0 0 24 24', '1px'], face)
+    await page.evaluate(() => document.body.classList.remove('mod-reduce-motion'))
+    await motion('no-preference')
+    assert.equal(await readMotion(), animations[face] ?? 'none', face)
+    await motion('reduce')
+    assert.equal(await readMotion(), 'none', face)
+    await page.evaluate(() => document.body.classList.add('mod-reduce-motion'))
+    await motion('no-preference')
+    assert.equal(await readMotion(), 'none', face)
   }
 })
 
