@@ -1,0 +1,188 @@
+import assert from 'node:assert/strict'
+import { readFile, stat, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { emptyPlan, MINUTE, shiftDay } from '../../src/model.ts'
+import { openPlanner, openTestVault } from './obsidian.mjs'
+
+const march = n => '2026-03-' + String(n).padStart(2, '0')
+const at = (day, time) => Date.parse(march(day) + 'T' + time + ':00Z')
+const key = name => '[data-op-focus="' + name + '"]'
+const cell = n => key('week-' + march(n))
+const buttons = '.op-week-days button'
+const fullDate = new Intl.DateTimeFormat('en', { dateStyle: 'full', timeZone: 'UTC' })
+const shortDate = new Intl.DateTimeFormat('en', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })
+const back = key('week-back')
+const forward = key('week-forward')
+const text = (page, selector) => page.$eval(selector, el => el.textContent)
+
+function samplePlan() {
+  const state = emptyPlan()
+  state.settings.timeZone = 'UTC'
+  const record = (day, minutes, kind = 'focus', start = at(day, '09:00')) => ({
+    id: 'session-' + day, kind, folder: kind === 'focus' ? 'Sample ' + day : null,
+    start, end: start + minutes * MINUTE, planned: null, type: null, title: '', taskId: null,
+  })
+  state.records = [
+    record(7, 15), record(8, 0.5), { ...record(9, 50, 'focus', at(9, '23:30')), planDay: march(9) },
+    record(10, 75), record(11, 5, 'break'),
+    { ...record(13, 25, 'focus', at(14, '00:05')), planDay: march(13) },
+  ]
+  state.days[march(12)] = [{ id: 'sketch', title: 'Sketch', folder: null, note: null,
+    estimate: 30, completedAt: null, day: march(12) }]
+  state.stops[march(20)] = at(21, '01:00')
+  return state
+}
+
+async function fixture(t) {
+  const { page, vault } = await openTestVault(t)
+  const file = join(vault, '.obsidian/plugins/open-pomodoro/data.json')
+  await writeFile(file, JSON.stringify(samplePlan()))
+  await openPlanner(page, vault, 'en', at(20, '12:00'))
+  const snapshot = async () => ({
+    file: await readFile(file, 'utf8'),
+    modified: (await stat(file)).mtimeMs,
+    local: await page.evaluate(() => Object.fromEntries(Object.entries(localStorage).filter(([k]) => k.includes('open-pomodoro')))),
+  })
+  return { page, snapshot }
+}
+
+async function pick(page, date, month) {
+  await page.locator(key('date')).click()
+  if (month) await page.locator('.op-calendar [aria-label="' + month + ' month"]').click()
+  await page.locator('.op-calendar [data-day="' + date + '"]').click()
+}
+
+async function range(page, end, selected, latest = false) {
+  const dates = Array.from({ length: 7 }, (_, i) => shiftDay(end, i - 6))
+  assert.deepEqual(await page.$$eval(buttons, cells => cells.map(b => b.dataset.opFocus.slice(5))), dates)
+  assert.deepEqual(await page.$$eval(buttons + '[aria-current="date"]', cells => cells.map(b => b.dataset.opFocus)), ['week-' + selected])
+  assert.equal(await page.$eval(key('date'), b => b.getAttribute('aria-label')),
+    'Choose a day. Showing ' + fullDate.format(Date.parse(selected)))
+  assert.equal(await page.$eval(forward, b => b.disabled), latest)
+  assert.equal(await page.$eval(back, b => b.disabled), false)
+}
+
+test('history selection, paging and an overnight rollover preserve the range and saved vault', async t => {
+  const { page, snapshot } = await fixture(t)
+  const baseline = await snapshot()
+  const click = selector => page.click(selector)
+  const today = async () => {
+    assert.ok(await page.$('.op-now'))
+    assert.equal(await page.$('.op-history-week'), null)
+    assert.ok(await page.$eval(key('today'), b => b.disabled))
+  }
+  await today()
+  await pick(page, march(10))
+  await range(page, march(10), march(10))
+  await page.focus(key('add-record'))
+  await page.keyboard.press('Enter')
+  assert.ok(await page.$('.op-record-form'))
+  await click(cell(7))
+  await range(page, march(10), march(7))
+  assert.equal(await page.$('.op-record-form'), null)
+  assert.equal(await text(page, '.op-history-metrics strong'), '15m')
+  assert.ok(await page.$(key('timeline-record-session-7')))
+  assert.equal(await text(page, '.op-module-link'), 'Sample 7')
+  await click(key('previous-day'))
+  await range(page, march(10), march(6))
+  await pick(page, '2026-02-20', 'Previous')
+  await range(page, '2026-02-20', '2026-02-20')
+  for (const end of ['2026-02-13', '2026-02-06', '2026-01-30']) {
+    await click(back)
+    await range(page, end, end)
+    assert.deepEqual(await page.$$eval('.op-week-value', els => els.map(el => el.textContent)), Array(7).fill('No records'))
+  }
+  await click(key('today'))
+  await today()
+  await pick(page, march(13))
+  await pick(page, march(10))
+  await range(page, march(13), march(10))
+  await page.focus(forward)
+  await page.keyboard.press('Enter')
+  await range(page, march(19), march(16), true)
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.opFocus), 'week-' + march(16))
+  await page.focus(back)
+  await page.keyboard.press('Space')
+  await range(page, march(12), march(9))
+  assert.equal(await text(page, '.op-history-metrics strong'), '50m')
+  await click(key('today'))
+  await today()
+  await click(key('previous-day'))
+  await range(page, march(19), march(19), true)
+  await click(key('next-day'))
+  await today()
+  await click(key('previous-day'))
+  const tick = time => page.evaluate(time => {
+    window.plannerTestTime = time
+    app.plugins.plugins['open-pomodoro'].tick()
+  }, time)
+  await tick(at(21, '00:59'))
+  await range(page, march(19), march(19), true)
+  await tick(at(21, '01:00'))
+  await range(page, march(19), march(19))
+  await click(forward)
+  await range(page, march(20), march(20), true)
+  assert.deepEqual(await snapshot(), baseline)
+})
+
+test('all seven daily reports match the readable, keyboard-operated 360px history strip', async t => {
+  const { page, snapshot } = await fixture(t)
+  const baseline = await snapshot()
+  await pick(page, march(13))
+  await page.$eval('.op-view', pane => { pane.style.width = '360px' })
+  const values = ['15m', 'Under 1 min', '50m', '1h 15m', '0m focus · Has activity', 'No records', '25m']
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate(theme => {
+      document.body.classList.remove('theme-light', 'theme-dark')
+      document.body.classList.add('theme-' + theme)
+    }, theme)
+    await page.focus(key('later'))
+    for (const control of ['week-back', 'week-forward']) {
+      await page.keyboard.press('Tab')
+      assert.equal(await page.evaluate(() => document.activeElement.dataset.opFocus), control)
+    }
+    for (const [index, value] of values.entries()) {
+      const day = index + 7
+      await page.keyboard.press('Tab')
+      await page.keyboard.press('Enter')
+      await range(page, march(13), march(day))
+      const current = cell(day)
+      const layout = await page.$eval(current, button => {
+        const pane = button.closest('.op-view')
+        return {
+          paneWidth: pane.getBoundingClientRect().width,
+          fits: pane.scrollWidth <= pane.clientWidth && [...button.children].every(span => {
+            const bounds = document.createRange()
+            bounds.selectNodeContents(span)
+            const text = bounds.getBoundingClientRect()
+            const box = button.getBoundingClientRect()
+            return span.checkVisibility() && text.width > 0 && text.left >= box.left && text.right <= box.right &&
+              text.top >= box.top && text.bottom <= box.bottom
+          }),
+          selectedBorder: parseFloat(getComputedStyle(button).borderTopWidth) >
+            parseFloat(getComputedStyle(pane.querySelector('.op-week-days button:not([aria-current])')).borderTopWidth),
+          focused: button.matches(':focus-visible') && parseFloat(getComputedStyle(button).outlineWidth) > 0,
+        }
+      })
+      assert.deepEqual(layout, { paneWidth: 360, fits: true, selectedBorder: true, focused: true })
+      const full = fullDate.format(Date.parse(march(day)))
+      assert.equal(await text(page, current + ' span:first-child'), shortDate.format(Date.parse(march(day))))
+      const accessible = await page.accessibility.snapshot({ root: await page.$(current) })
+      assert.equal(accessible.name, full + ', ' + value)
+      assert.equal(await text(page, current + ' .op-week-value'), value)
+      if (day === 12) {
+        assert.equal(await text(page, '.op-empty-history h2'), 'Saved plan')
+        assert.equal(await text(page, '.op-empty-history li'), 'Sketch · Target 30m')
+      } else {
+        assert.equal(await text(page, '.op-history-metrics strong'), day === 11 ? '0m' : value)
+        assert.ok(await page.$(key('timeline-record-session-' + day)))
+        if (day !== 11) assert.equal(await text(page, '.op-module-link'), 'Sample ' + day)
+      }
+      if (process.env.OPENPOMODORO_EVIDENCE_DIR && theme === 'light' && day === 10) {
+        await (await page.$('.op-history-week')).screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'history-week-360.png') })
+      }
+    }
+  }
+  assert.deepEqual(await snapshot(), baseline)
+})

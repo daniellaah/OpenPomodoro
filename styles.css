@@ -1164,6 +1164,33 @@
 /* Selectable and read-only titles occupy the same space. */
 .op-view .op-task-body .op-task-title { display: block; margin: 0; border: 0; padding: 0; line-height: 1.45; }
 
+.op-history-week { padding: 10px 12px 12px; }
+.op-week-header { display: flex; align-items: center; gap: 4px; margin-bottom: 6px; }
+.op-view .op-week-header h2 { margin-inline-end: auto; font-size: var(--font-ui-small); }
+.op-week-days { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 80px), 1fr)); gap: 4px; }
+.op-week-days button {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  justify-content: start;
+  gap: 2px;
+  height: auto;
+  min-width: 0;
+  padding: 6px 8px;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: var(--font-ui-smaller);
+}
+.op-week-value { color: var(--op-muted); font-variant-numeric: tabular-nums; }
+.op-view .op-week-days button[aria-current="date"] {
+  --op-btn-bg: var(--op-selection);
+  --op-btn-line: var(--op-accent);
+  border-width: 2px;
+  padding: 5px 7px;
+  font-weight: 700;
+}
+
 .op-empty-history-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .op-empty-history-actions:not(:empty) { margin-top: 12px; }
 .op-empty-history li { overflow-wrap: anywhere; }

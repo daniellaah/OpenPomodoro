@@ -5,6 +5,7 @@ import { carriedLink, recentLinks, type RecentLink } from './recent-links.ts'
 import { bindRowSort } from './row-sort.ts'
 import { dayText, longDay, locale, t } from './locale.ts'
 import { renderHistoryModules } from './history-modules.ts'
+import { renderHistoryWeek } from './history-week.ts'
 import { openHistoryCalendar } from './history-calendar.ts'
 import { type HoverParent, type HoverPopover, ItemView, Keymap, Menu, Notice, Scope, type TAbstractFile, TFile, TFolder, type WorkspaceLeaf } from 'obsidian'
 import type OpenPomodoro from './main.ts'
@@ -166,6 +167,7 @@ export class PlannerView extends ItemView implements HoverParent {
   private readonly plugin: OpenPomodoro
   /** The day on show; null follows today. */
   private day: string | null = null
+  private historyWeekEnd?: string
   private choice?: string
   /** What the user chose for the next focus on this task; null when they cleared it. Absent, the task carries over. */
   private focusLink?: { taskId: string; file: TAbstractFile | null }
@@ -494,6 +496,7 @@ export class PlannerView extends ItemView implements HoverParent {
     const today = activePlanDay(state, now)
     if (this.day === today) this.day = null
     const day = this.day ?? today
+    if (day >= today) this.historyWeekEnd = undefined
     if (this.selectionDay !== today) { this.choice = undefined; this.focusLink = undefined; this.selectionDay = today }
     if (this.focusLink && (state.timer || this.chosen(state, today)?.id !== this.focusLink.taskId)) this.focusLink = undefined
     if (this.editor && (this.editor.day !== day || dayLocked(state, day, now))) this.editor = undefined
@@ -1216,6 +1219,14 @@ export class PlannerView extends ItemView implements HoverParent {
     const cutoff = dayDeadline(state, day)
     if (day < today && cutoff !== null && cutoff > now) this.nextDeadlineUpdate = cutoff
     const records = recordsOn(state, day)
+    if (day < today) {
+      const end = this.historyWeekEnd
+      this.historyWeekEnd = end && day <= end && end < today && day >= shiftDay(end, -6) ? end : day
+      renderHistoryWeek(page, state, day, this.historyWeekEnd, today, records, (chosen, rangeEnd) => {
+        this.historyWeekEnd = rangeEnd
+        this.show(chosen)
+      })
+    }
     if (!records.length) {
       const saved = state.days[day] ? dailyPlan(state, day) : []
       this.renderEmptyHistory(page, state, day, today, now, saved)
