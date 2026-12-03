@@ -165,6 +165,27 @@ test('inline targets, typed/file/folder tasks, persistent pointer and keyboard o
   assert.equal(await page.$(key('target-' + folder)), null)
 })
 
+test('a running focus row shows the chosen text task and keeps its attribution when recorded', async t => {
+  const title = 'Chapter 3 draft'
+  const { page } = await fixture(t, [module('Writing', 0, [child(title)])])
+  await expand(page, 'Writing')
+  await click(page, 'select-' + title)
+  await click(page, 'now-main')
+  await page.waitForSelector('.op-running-record')
+  assert.equal(await page.$eval('.op-running-record .op-record-caption', el => el.textContent), 'Focus · Writing')
+  assert.equal(await page.$eval('.op-running-record .op-running-task', el => el.textContent), title)
+  await page.evaluate(() => {
+    window.plannerTestTime += 15 * 60000
+    app.plugins.plugins['open-pomodoro'].tick()
+  })
+  assert.equal(await page.$eval('.op-running-marker', el => el.textContent), 'Running · 15 min')
+  await page.locator('.op-now-actions button:first-child').click()
+  await page.waitForSelector('.op-running-record[data-kind=break]')
+  const [record] = (await read(page)).records
+  assert.equal(record.taskId, 'Writing')
+  assert.deepEqual(record.planTask, { id: title, title })
+})
+
 test('Undo restores the recorded day’s 1600-minute module after editing its default in Settings', async t => {
   const { page } = await fixture(t, [module('Writing', 0, [child('A', false, 800), child('B', false, 800)]), module('Reading', 25)])
   await menu(page, key('plan-menu'), 'Save as default plan')
