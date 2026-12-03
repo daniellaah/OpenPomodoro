@@ -4,6 +4,10 @@ export const locale = typeof getLanguage === 'function' ? getLanguage() : docume
 export const chinese = /^zh/i.test(locale)
 export const t = (english: string, chineseText: string) => chinese ? chineseText : english
 
+export const longDay = new Intl.DateTimeFormat(locale, { year: 'numeric', weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' })
+const shortDay = new Intl.DateTimeFormat(locale, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })
+export const dayText = (day: string, format = shortDay) => format.format(new Date(day + 'T00:00:00Z'))
+
 /** Model errors are stable English so stored data and tests are independent of the UI language. */
 const errors: Record<string, string> = {
   'Choose a task from the plan for this date.': '请选择当天计划中的任务。',
