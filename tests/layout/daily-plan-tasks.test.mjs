@@ -646,6 +646,35 @@ test('today starts from defaults, updates its budget live, and moves Later by dr
   await checkPrior(page, seed)
 })
 
+test('Undo move restores Later after an overtime break settles automatically', async t => {
+  const { page } = await fixture(t, [module('Reading', 45)])
+  await page.setViewport({ width: 1280, height: 1400 })
+  await run(page, { type: 'park', id: printer.id, text: printer.text })
+  await run(page, { type: 'start-break', id: 'midday-break', minutes: 5 })
+  const before = await read(page)
+
+  await clockTime(page, '12:19')
+  await page.waitForSelector('.op-now[data-face="break-overtime"]')
+  await click(page, 'later')
+  await dragPrinter(page, 'Reading', true)
+  await page.waitForSelector(key('plan-undo'))
+  const moved = await read(page)
+  assert.deepEqual(moved.later, [])
+  assert.equal(moved.days[day][0].children[0].title, printer.text)
+
+  await clockTime(page, '12:20')
+  await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.timer === null)
+  const settled = await read(page)
+  assert.deepEqual(settled.days, moved.days)
+  assert.deepEqual(settled.records.map(r => [r.id, r.kind, r.start, r.end]), [['midday-break', 'break', at('12:00'), at('12:20')]])
+  assert.ok(await page.$(key('plan-undo')), 'Undo move should still be available after the break is recorded')
+  await click(page, 'plan-undo')
+  const restored = await read(page)
+  assert.deepEqual(restored.days, before.days)
+  assert.deepEqual(restored.later, before.later)
+  assert.deepEqual(restored.records, settled.records)
+})
+
 test('first open after cutoff rejects Later drops and keyboard moves, preserving note and history', async t => {
   const { page, seed } = await openBudgetVault(t, '22:05')
   await budget(page, '1h 30m')

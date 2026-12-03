@@ -8,15 +8,23 @@ import { t } from './locale.ts'
 import {
   activePlanDay, dailyPlan, dayDeadline, dayLocked, defaultPlanOn, focusOpensAt, focusWindowLeft, MINUTE, moduleDone,
   moduleStats, planBasis, plannedTime, planModuleKey, planProgress, recordsOn, taskRecordedTimes, timerDay, TITLE_LIMIT,
-  type LaterNote, type LaterTransfer, type Plan, type Task,
+  type DailyRecord, type LaterNote, type LaterTransfer, type Plan, type Task,
 } from './model.ts'
 import { groupRows, moveRow, restoreRow, withTasks, type PlanTask } from './plan-list.ts'
 import { iconButton, minutesText, planTaskLabel, textButton, runUiAction } from './ui.ts'
 
 type Rows = (rows: Task[]) => Task[]
-type Removal = { restore: Rows; module?: Task; laterTransfer?: LaterTransfer }
+type Removal = { restore: Rows; module?: Task; laterTransfer?: LaterTransfer & { taskId: string } }
 type Receipt = Removal & { day: string; focusHours: Plan['focusHoursChanges']; days: Plan['days']; defaults: Plan['defaults']; records: Plan['records'] }
 type TargetEdit = { day: string; id: string; value: string; basis: string; saving: boolean }
+
+function canUndo(undo: Receipt, state: Plan, day: string, records: DailyRecord[]) {
+  if (undo.day !== day || undo.focusHours !== state.focusHoursChanges || undo.defaults !== state.defaults) return false
+  const move = undo.laterTransfer
+  if (!move) return undo.days === state.days && undo.records === state.records
+  // Undo restores this day's rows. Keep the new task once it owns a focus record.
+  return undo.days[day] === state.days[day] && !records.some(record => record.planTask?.id === move.taskId)
+}
 
 function menuAt(button: HTMLElement, fill: (menu: Menu) => void) {
   const menu = new Menu().setUseNativeMenu(false)
@@ -167,7 +175,7 @@ export class DailyPlanList {
     const transfer = { note, moduleId: row.id }
     const ok = await this.save(state, day, rows.map(item => item.id === row.id ? next : item), {
       laterTransfer: transfer, removal: { restore: () => rows, module: rows.find(item => item.id === row.id),
-        laterTransfer: { ...transfer, restoreAt: state.later.findIndex(item => item.id === note.id) } },
+        laterTransfer: { ...transfer, taskId: child.id, restoreAt: state.later.findIndex(item => item.id === note.id) } },
     })
     if (ok) {
       this.expanded.add(day + '/' + row.id)
@@ -306,7 +314,7 @@ export class DailyPlanList {
     const rows = groupRows(saved, done)
     const basis = planBasis(state, day)
     if (this.edit && (!editable || this.edit.day !== day || this.edit.basis !== basis)) this.edit = undefined
-    if (this.undo && (this.undo.day !== day || this.undo.focusHours !== state.focusHoursChanges || this.undo.days !== state.days || this.undo.defaults !== state.defaults || this.undo.records !== state.records)) this.undo = undefined
+    if (this.undo && !canUndo(this.undo, state, day, records)) this.undo = undefined
     const panel = parent.createEl('section', { cls: 'op-panel op-tasks' })
     panel.inert = this.pending
     const header = panel.createDiv({ cls: 'op-plan-header' })
