@@ -1,12 +1,12 @@
 import { dayClock, intervalRange, minutesText } from './ui.ts'
-import { renderMinutes, compactMinutes } from './timeline-duration.ts'
+import { compactMinutes } from './timeline-duration.ts'
 import { t } from './locale.ts'
 import { historyTicks, recordedTicks, type ChartRange } from './chart-range.ts'
-import type { DayShape } from './day-shape.ts'
+import { focusThrough as at, type BestComparison, type DayShape } from './day-shape.ts'
 import { dayLocked } from './model.ts'
 import { durationText, wakeLabels } from './wake-labels.ts'
 import { drawAnnotations } from './curve-annotations.ts'
-import { MINUTE, accountedSpans, floorMinute, recordsOn, wallClock, type Plan, type TimeRecord } from './model.ts'
+import { MINUTE, floorMinute, wallClock, type Plan, type TimeRecord } from './model.ts'
 
 const HOUR = 60 * MINUTE
 const hours = (time: number) => Math.round(time / HOUR * 10) / 10 + 'h'
@@ -17,15 +17,16 @@ type LinkedRow = Interval & { row: HTMLElement; label: string }
 /** Cumulative focus over the day: this day as a filled line, the best earlier day dashed, the goal dotted.
  *  An open interval ends at the live cursor. All positions use the selected planner day's bounds. */
 export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, shape: DayShape, past: boolean, period: ChartRange | null,
-  goal: number, best: string | null, bestOffset: number, initialStamp: number, setWakeLabel: (value: string) => void, pace?: HTMLElement) {
+  goal: number, comparison: BestComparison, initialStamp: number, setWakeLabel: (value: string) => void) {
   const { settings } = state
   const { focus } = shape
   const { begin } = period ?? shape
   let renderedAt = initialStamp
   let end = period?.end ?? shape.end
   const initialTime = shape.today ? initialStamp : null
-  const earlier = best ? accountedSpans(recordsOn(state, best)).filter(r => r.kind === 'focus' && r.end > r.start) : []
-  const at = (items: TimeRecord[], stamp: number) => items.reduce((sum, span) => sum + Math.max(0, Math.min(stamp, span.end) - span.start), 0)
+  const best = comparison?.day
+  const earlier = comparison?.spans ?? []
+  const bestOffset = comparison?.offset ?? 0
   const total = at(focus, Infinity), bestTotal = at(earlier, Infinity)
   const compared = (diff: number) => {
     return Math.abs(diff) < MINUTE ? t('Level with best', '与历史最佳持平') : minutesText(Math.abs(diff)) + (diff > 0 ? t(' ahead of best', ' 领先历史最佳') : t(' behind best', ' 落后历史最佳'))
@@ -209,13 +210,6 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
     }
     width = nextWidth
     now = time
-    if (pace && now !== null) {
-      const stamp = Math.min(now, end)
-      const diff = at(focus, stamp) - at(earlier, stamp - bestOffset)
-      const minutes = Math.floor(Math.abs(diff) / MINUTE)
-      renderMinutes(pace, minutes, minutes ? (diff > 0 ? '+' : '−') : '')
-      pace.toggleClass('op-ahead', minutes > 0 && diff > 0)
-    }
     const right = width - 8
 
     const labels = wakeLabels(shape, day, settings, stamp, dayLocked(state, day, stamp))
