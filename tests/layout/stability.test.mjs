@@ -726,7 +726,9 @@ test("Today's summary follows the running focus, saved records and editable esti
   })
   state.records = [record(prior, '10:00', 'Writing', 68), record(prior, '18:00', 'Reading', 60),
     ...['09:00', '10:00', '11:00', '12:00'].map((time, index) => record(today, time, index < 3 ? 'Writing' : 'Reading', 20))]
-  for (const folder of state.settings.moduleFolders) await mkdir(join(vault, folder))
+  await page.evaluate(async folders => {
+    for (const folder of folders) await app.vault.createFolder(folder)
+  }, state.settings.moduleFolders)
   const file = join(vault, '.obsidian', 'plugins', 'open-pomodoro', 'data.json')
   const bytes = JSON.stringify(state, null, 2)
   await writeFile(file, bytes)

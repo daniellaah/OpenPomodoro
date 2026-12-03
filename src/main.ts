@@ -118,8 +118,8 @@ export default class OpenPomodoro extends Plugin {
     const refreshPath = (file: TAbstractFile) => {
       if (file instanceof TFolder && this.store?.state.settings.moduleFolders.includes(file.path)) {
         void this.act({ type: 'refresh-module-availability' })
-      }
-      if (this.store && inModule(file.path)) redraw()
+        this.renderViews()
+      } else if (this.store && inModule(file.path)) redraw()
     }
     this.registerEvent(this.app.vault.on('delete', refreshPath))
     this.registerEvent(this.app.vault.on('create', refreshPath))
