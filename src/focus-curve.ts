@@ -1,6 +1,7 @@
 import { dayClock, intervalRange, minutesText } from './ui.ts'
 import { renderMinutes, compactMinutes } from './timeline-duration.ts'
 import { t } from './locale.ts'
+import { historyTicks, recordedTicks, type ChartRange } from './chart-range.ts'
 import type { DayShape } from './day-shape.ts'
 import { dayLocked } from './model.ts'
 import { durationText, wakeLabels } from './wake-labels.ts'
@@ -15,16 +16,17 @@ type LinkedRow = Interval & { row: HTMLElement; label: string }
 
 /** Cumulative focus over the day: this day as a filled line, the best earlier day dashed, the goal dotted.
  *  An open interval ends at the live cursor. All positions use the selected planner day's bounds. */
-export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, shape: DayShape,
+export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, shape: DayShape, past: boolean, period: ChartRange | null,
   goal: number, best: string | null, bestOffset: number, initialStamp: number, setWakeLabel: (value: string) => void, pace?: HTMLElement) {
   const { settings } = state
-  const { begin, focus } = shape
+  const { focus } = shape
+  const { begin } = period ?? shape
   let renderedAt = initialStamp
-  let end = shape.end
+  let end = period?.end ?? shape.end
   const initialTime = shape.today ? initialStamp : null
   const earlier = best ? accountedSpans(recordsOn(state, best)).filter(r => r.kind === 'focus' && r.end > r.start) : []
   const at = (items: TimeRecord[], stamp: number) => items.reduce((sum, span) => sum + Math.max(0, Math.min(stamp, span.end) - span.start), 0)
-  const total = at(focus, end), bestTotal = at(earlier, Infinity)
+  const total = at(focus, Infinity), bestTotal = at(earlier, Infinity)
   const compared = (diff: number) => {
     return Math.abs(diff) < MINUTE ? t('Level with best', '与历史最佳持平') : minutesText(Math.abs(diff)) + (diff > 0 ? t(' ahead of best', ' 领先历史最佳') : t(' behind best', ' 落后历史最佳'))
   }
@@ -33,7 +35,7 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
   const svg = frame.createSvg('svg', { cls: 'op-focus-curve', attr: {
     role: 'slider', tabindex: '0', preserveAspectRatio: 'none', 'aria-valuemin': 0,
   } })
-  const left = 36, top = 56, bottom = 170
+  const left = past ? 44 : 36, top = 56, bottom = 170
   const band = svg.createSvg('rect', { cls: 'op-curve-interval', attr: { y: top, height: bottom - top, visibility: 'hidden', 'aria-hidden': 'true' } })
   const plot = svg.createSvg('g', { attr: { 'aria-hidden': 'true' } })
   const guide = svg.createSvg('line', { cls: 'op-curve-guide', attr: { y1: top, y2: bottom, visibility: 'hidden', 'aria-hidden': 'true' } })
@@ -62,7 +64,9 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
   svg.setAttribute('aria-keyshortcuts', 'ArrowLeft ArrowRight ArrowUp ArrowDown Home End Enter')
   const hint = t('Use ← → to explore. Click or press Enter to locate a time span.', '用 ← → 浏览，点击或按 Enter 定位到对应时段。')
   svg.setAttribute('aria-description', hint)
-  const ceiling = Math.max(HOUR, Math.ceil(Math.max(total, goal, bestTotal) / HOUR) * HOUR)
+  const legacyCeiling = Math.max(HOUR, Math.ceil(Math.max(total, goal, bestTotal) / HOUR) * HOUR)
+  const ticks = past ? historyTicks(Math.max(total, goal)) : [0, legacyCeiling / 3, legacyCeiling * 2 / 3, legacyCeiling]
+  const ceiling = ticks[ticks.length - 1]
   let width = 0
   const x = (stamp: number) => left + (width - 8 - left) * Math.min(1, Math.max(0, (stamp - begin) / (end - begin)))
   const y = (sum: number) => bottom - (bottom - top) * Math.min(1, sum / ceiling)
@@ -167,7 +171,7 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
     const rect = svg.getBoundingClientRect()
     if (!rect.width) return
     const position = (event.clientX - rect.left) * width / rect.width
-    cursor = floorMinute(begin + Math.min(1, Math.max(0, (position - left) / (width - 8 - left))) * (end - begin))
+    cursor = Math.max(begin, floorMinute(begin + Math.min(1, Math.max(0, (position - left) / (width - 8 - left))) * (end - begin)))
     show(cursor)
   }
   svg.addEventListener('pointermove', pointAt)
@@ -196,7 +200,7 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
     const live = shape.today || shape.timer !== null
     if (nextWidth === width && (!live || floorMinute(stamp) === floorMinute(renderedAt))) return
     renderedAt = stamp
-    end = shape.timer ? Math.max(shape.end, stamp) : shape.end
+    if (!period && shape.timer) end = Math.max(shape.end, stamp)
     svg.setAttribute('aria-valuemax', String((end - begin) / MINUTE))
     if (!pointVisible) {
       cursor = Math.min(time ?? end, end)
@@ -230,11 +234,12 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
     svg.setAttribute('aria-label', summary)
     plot.replaceChildren()
     for (const shade of shape.shades) {
+      if (shade.end <= begin || shade.start >= end) continue
       plot.createSvg('rect', { attr: { class: 'op-sleep-shade' + (shade.type === 'nap' ? ' op-nap-shade' : ''), x: x(shade.start), width: x(shade.end) - x(shade.start), y: top, height: bottom - top } })
     }
-    for (const sum of [0, ceiling / 3, ceiling * 2 / 3, ceiling]) {
+    for (const sum of ticks) {
       plot.createSvg('line', { cls: 'op-curve-grid', attr: { x1: left, x2: right, y1: y(sum), y2: y(sum) } })
-      plot.createSvg('text', { attr: { x: left - 8, y: y(sum) + 4, 'text-anchor': 'end' } }).textContent = hours(sum)
+      plot.createSvg('text', { attr: { x: left - 8, y: y(sum) + 4, 'text-anchor': 'end' } }).textContent = past && ceiling <= 2 * HOUR ? sum / MINUTE + 'm' : hours(sum)
     }
     const step = (width < 420 ? 6 : end - begin > 16 * HOUR || width < 680 ? 4 : 2) * HOUR
     const tickLabel = (stamp: number, anchor: string, label: string) => {
@@ -245,11 +250,18 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
     const finalTick = tickLabel(end, 'end', dayClock(end, day, settings))
     const limit = finalTick.getBBox().x - 4
     let previousRight = left - 4
-    for (let tick = begin; tick < end; tick += step) {
-      const text = tickLabel(tick, tick === begin ? 'start' : 'middle', wallClock(tick, settings))
+    const addTick = (tick: number) => {
+      const label = period && tick === begin ? dayClock(tick, day, settings) : wallClock(tick, settings)
+      const text = tickLabel(tick, tick === begin ? 'start' : 'middle', label)
       const box = text.getBBox()
       if (box.x < previousRight + 4 || box.x + box.width > limit) text.remove()
       else previousRight = box.x + box.width
+    }
+    addTick(begin)
+    if (period) {
+      for (const tick of recordedTicks(period, settings)) addTick(tick)
+    } else {
+      for (let tick = begin + step; tick < end; tick += step) addTick(tick)
     }
     if (goal) plot.createSvg('line', { cls: 'op-curve-goal', attr: { x1: left, x2: right, y1: y(goal), y2: y(goal) } })
 
@@ -286,7 +298,7 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
       plot.createSvg('line', { cls: 'op-curve-line', attr: { x1: left, x2: x(now), y1: bottom, y2: bottom } })
       plot.createSvg('circle', { attr: { cx: x(now), cy: bottom, r: 4 } })
     }
-    drawAnnotations(plot, shape, labels.gap, now, value => dayClock(value, day, settings), x, width, bottom)
+    drawAnnotations(plot, shape, labels.gap, now, value => dayClock(value, day, settings), x, width, bottom, period)
     // Label the endpoints inside the plot. Keep a separate row for the date and
     // move the blocks apart when the goal and the best curve end at similar heights.
     const endpoints = []
@@ -355,7 +367,7 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
   }
   function linkTimer(row: HTMLElement, label: string) {
     const timer = shape.timer
-    if (timer) addSegment({ row, start: timer.startedAt, end: renderedAt, label }, 'timer-' + timer.id, timer.kind, undefined, true)
+    if (timer && (!period || (timer.startedAt < end && renderedAt > begin))) addSegment({ row, start: timer.startedAt, end: renderedAt, label }, 'timer-' + timer.id, timer.kind, undefined, true)
   }
   refresh(initialStamp)
   return { refresh, linkRow, linkTimer }

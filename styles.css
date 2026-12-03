@@ -540,10 +540,10 @@
 .op-view .op-timeline-heading h2 { font-size: 15px; }
 .op-cutoff { padding: 2px 6px; border-radius: 4px; background: var(--background-secondary); color: var(--op-muted); font-size: 12px; }
 .op-timeline-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-inline-start: auto; }
-.op-alignment { display: inline-flex; padding: 2px; border: 1px solid var(--op-border); border-radius: 6px; }
-.op-view .op-timeline-controls .op-alignment button { border: 0; height: auto; padding: 3px 6px; border-radius: 4px; background: transparent; color: var(--op-muted); font-size: 12px; box-shadow: none; }
-.op-view .op-alignment button[aria-pressed="true"] { background: var(--op-selection); color: var(--op-ink); font-weight: 600; }
-.op-view .op-alignment button:focus-visible { outline: 2px solid var(--op-accent); }
+:is(.op-alignment, .op-chart-range) { display: inline-flex; padding: 2px; border: 1px solid var(--op-border); border-radius: 6px; }
+.op-view .op-timeline-controls :is(.op-alignment, .op-chart-range) button { border: 0; height: auto; padding: 3px 6px; border-radius: 4px; background: transparent; color: var(--op-muted); font-size: 12px; box-shadow: none; }
+.op-view .op-timeline-controls :is(.op-alignment, .op-chart-range) button[aria-pressed="true"] { background: var(--op-selection); color: var(--op-ink); font-weight: 600; }
+.op-view .op-timeline-controls :is(.op-alignment, .op-chart-range) button:focus-visible { outline: 2px solid var(--op-accent); }
 .op-focus-summary { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(min-content, max-content); justify-content: start; margin: 20px 0 0; padding: 0 0 20px; border-bottom: 1px solid var(--op-border); }
 .op-focus-summary > div { display: grid; grid-row: span 2; grid-template-rows: subgrid; min-width: 0; max-width: 100%; }
 .op-focus-summary > div + div { border-inline-start: 1px solid var(--op-border); margin-inline-start: clamp(6px, 2.5cqw, 32px); padding-inline-start: clamp(6px, 2.5cqw, 32px); }
