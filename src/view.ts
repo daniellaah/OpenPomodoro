@@ -11,14 +11,14 @@ import type OpenPomodoro from './main.ts'
 import { timerFace, drawTimerFace } from './timer-face.ts'
 import tomatoArtwork from './tomato.svg'
 import { recordedPeriod } from './chart-range.ts'
-import { bestAlignment, dayShape } from './day-shape.ts'
+import { bestComparison, type BestComparison, dayShape } from './day-shape.ts'
 import { gapSuggestions } from './gap-suggestions.ts'
 import { wakeLabels } from './wake-labels.ts'
-import { renderMinutes } from './timeline-duration.ts'
+import { renderTodaySummary } from './today-summary.ts'
 import { renderFocusCurve } from './focus-curve.ts'
 import { addSleep, confirm, openPlanPicker, renderRecordForm } from './modals.ts'
 import {
-  accountedSpans, availableFocusMinutes, BREAK_OPTIONS, EARLY_FINISH_MS, MAX_RECORD_MS, MINUTE, bestDay, suggestRecordRange, dayLocked, floorMinute, dayDeadline, focusOpensAt, dayGaps, phase,
+  accountedSpans, availableFocusMinutes, BREAK_OPTIONS, EARLY_FINISH_MS, MAX_RECORD_MS, MINUTE, suggestRecordRange, dayLocked, floorMinute, dayDeadline, focusOpensAt, dayGaps, phase,
   categoryName, planModuleKey, TITLE_LIMIT, LATER_TEXT_LIMIT, isManualRecord, recordsOn, shiftDay, sleepOn, specificTask, dailyPlan, planBasis, planProgress, suggestedModule, moduleStats, targetMet, totals, wallClock, activePlanDay, nearestRecordedDay, timerDay,
   recordLinkedItems, type LaterNote, type TimeRecord, type DailyRecord, type Plan, type RecordKind, type RecordLink, type Task,
 } from './model.ts'
@@ -180,6 +180,7 @@ export class PlannerView extends ItemView implements HoverParent {
   private chartRange: 'recorded' | 'full' = 'recorded'
   private timelineDetails = false
   private selectionDay = ''
+  private updateSummary?: (now: number) => void
   private resizeCurve?: () => void
   private moveFocusedRow?: (focus: string | undefined, step: number) => boolean
   private cancelRowSort?: () => void
@@ -211,6 +212,7 @@ export class PlannerView extends ItemView implements HoverParent {
   async onClose() {
     this.deferredFocus?.cancel()
     this.cancelRowSort?.()
+    this.updateSummary = undefined
     this.resizeCurve = undefined
     this.categoryPicker?.close()
     this.contentEl.empty()
@@ -458,6 +460,7 @@ export class PlannerView extends ItemView implements HoverParent {
     const root = this.contentEl
     this.cancelRowSort?.()
     this.cancelRowSort = undefined
+    this.updateSummary = undefined
     this.resizeCurve = undefined
     this.nextDeadlineUpdate = Infinity
     const kept = this.remember()
@@ -491,10 +494,12 @@ export class PlannerView extends ItemView implements HoverParent {
     if (this.later) this.renderLater(page, state)
     else this.laterEditor = undefined
     if (day === today) {
+      const best = bestComparison(state, day)
+      this.updateSummary = renderTodaySummary(page, state, day, best, now)
       const columns = page.createDiv({ cls: 'op-columns' })
       this.renderTasks(columns, state, day, today, now)
       this.renderNow(columns, state, now, today)
-      this.renderTimeline(page, state, day, today, now)
+      this.renderTimeline(page, state, day, today, now, best)
       this.renderNotices(page, state, day)
     } else {
       if (this.draft) this.renderTasks(page, state, day, today, now)
@@ -780,10 +785,12 @@ export class PlannerView extends ItemView implements HoverParent {
     ordered.forEach(display)
     if (!rows.length) body.createEl('tr').createEl('td', { cls: 'op-empty', attr: { colspan: draft ? 5 : 4 }, text: t('No tasks planned.', '尚未安排任务。') })
     const footer = panel.createDiv({ cls: 'op-table-footer' })
-    const total = footer.createSpan({ cls: 'op-plan-total' })
+    const total = draft ? footer.createSpan({ cls: 'op-plan-total' }) : null
     const refreshTotal = () => {
+      if (!total) return
       const { focus, target } = planProgress(rows, stats)
-      total.setText(t('Plan progress ', '计划进度 ') + minutesText(focus) + ' / ' + (target ? minutesText(target) : t('No target', '未设目标')))
+      if (day === today) total.setText(t('Planned ', '已计划 ') + minutesText(target))
+      else total.setText(t('Plan progress ', '计划进度 ') + minutesText(focus) + ' / ' + (target ? minutesText(target) : t('No target', '未设目标')))
     }
     refreshTotal()
     const actions = footer.createDiv({ cls: 'op-plan-actions' })
@@ -1111,6 +1118,7 @@ export class PlannerView extends ItemView implements HoverParent {
   /** The part of the card that moves with the clock. The plugin calls it every second and redraws on a new phase. */
   paintTimer(now: number) {
     if (now >= this.nextDeadlineUpdate) { this.render(); return }
+    this.updateSummary?.(now)
     this.resizeCurve?.()
     const state = this.plugin.store?.state
     if (!state || !this.clock) return
@@ -1237,7 +1245,7 @@ export class PlannerView extends ItemView implements HoverParent {
         link?.scrollIntoView({ block: 'center' })
       })
     }
-    this.renderTimeline(page, state, day, today, now, holes)
+    this.renderTimeline(page, state, day, today, now, null, holes)
     renderHistoryModules(this.app, page, state, day, records, sum)
   }
 
@@ -1407,10 +1415,9 @@ export class PlannerView extends ItemView implements HoverParent {
       this.plugin.run({ type: 'add-sleep', id: crypto.randomUUID(), day, start, end }))
   }
 
-  private renderTimeline(page: HTMLElement, state: Plan, day: string, today: string, now: number, allGaps = dayGaps(state, day)) {
+  private renderTimeline(page: HTMLElement, state: Plan, day: string, today: string, now: number, best: BestComparison = null, allGaps = dayGaps(state, day)) {
     const { settings } = state
     const records = recordsOn(state, day)
-    const sum = totals(records)
     const panel = page.createEl('section', { cls: 'op-panel op-timeline', attr: { 'aria-label': t('Timeline', '时间线') } })
     const heading = panel.createDiv({ cls: 'op-timeline-heading' })
     heading.createEl('h2', { text: t('Timeline', '时间线') })
@@ -1421,8 +1428,6 @@ export class PlannerView extends ItemView implements HoverParent {
       const clock = dayClock(cutoff, day, settings)
       heading.createSpan({ cls: 'op-cutoff', text: (day < today || locked ? t('Ended at ', '已截止 ') : t('Deadline ', '截止 ')) + clock })
     }
-    const best = day === today ? bestDay(state, day) : null
-    const alignment = best ? bestAlignment(state, day, best.day) : null
     const controls = heading.createDiv({ cls: 'op-timeline-controls' })
     const shape = dayShape(state, day, now, records)
     const period = day < today ? recordedPeriod(shape, records) : null
@@ -1440,15 +1445,15 @@ export class PlannerView extends ItemView implements HoverParent {
       }
     }
     const hint = t('Log sleep on both days to align by wake time.', '填写两天的睡眠后可按起床对齐')
-    if (alignment) {
+    if (best) {
       const group = controls.createDiv({ cls: 'op-alignment', attr: { role: 'group', 'aria-label': t('Align personal best', '历史最佳对齐方式') } })
       for (const mode of ['clock', 'wake'] as const) {
         const wake = mode === 'wake'
         const button = textButton(group, wake ? t('By wake time', '按起床') : t('By clock', '按钟点'), () =>
           void this.plugin.act({ type: 'set-best-alignment', value: mode }))
         button.dataset.opFocus = 'align-' + mode
-        button.setAttribute('aria-pressed', String(wake === alignment.aligned))
-        if (wake && !alignment.available) {
+        button.setAttribute('aria-pressed', String(wake === best.aligned))
+        if (wake && !best.available) {
           button.disabled = true
           group.title = hint
           group.setAttribute('aria-description', hint)
@@ -1458,24 +1463,6 @@ export class PlannerView extends ItemView implements HoverParent {
 
     const goalHours = day === today ? settings.goalHours : state.goalHoursByDay[day] ?? 0
     const goal = goalHours * 60 * MINUTE
-    let pace: HTMLElement | undefined
-    if (day >= today) {
-      const summary = panel.createEl('dl', { cls: 'op-focus-summary' })
-      const cell = (cls: string, label: string) => {
-        const item = summary.createDiv({ cls })
-        item.createEl('dt', { text: label })
-        return item.createEl('dd')
-      }
-      const minutes = Math.floor(sum.focus / MINUTE)
-      renderMinutes(cell('op-total', t('Cumulative focus', '累计专注')), minutes)
-      if (goalHours) {
-        const value = cell('op-remaining', t('To ' + goalHours + 'h goal', '距目标 ' + goalHours + ' 小时'))
-        const remaining = goalHours * 60 - minutes
-        if (remaining > 0) renderMinutes(value, remaining)
-        else value.setText(t('Reached', '已达成'))
-      }
-      if (best) pace = cell('op-pace', t('Vs. best at this time', '比最佳同一时刻'))
-    }
     const details = panel.createDiv({ cls: 'op-timeline-details', attr: { id: 'op-timeline-details-' + crypto.randomUUID() } })
     details.hidden = !this.timelineDetails
     const disclosure = textButton(controls, t('More stats', '更多统计'), () => {
@@ -1486,12 +1473,12 @@ export class PlannerView extends ItemView implements HoverParent {
     disclosure.dataset.opFocus = 'timeline-details'
     disclosure.setAttribute('aria-expanded', String(this.timelineDetails))
     disclosure.setAttribute('aria-controls', details.id)
-    if (best && alignment) {
+    if (best) {
       const item = details.createDiv({ cls: 'op-best-details' })
       item.createSpan({ text: t('Personal best ', '历史最佳 ') })
       item.createEl('strong', { text: minutesText(best.focus) })
       item.createSpan({ text: ' · ' + dayText(best.day) })
-      if (!alignment.available) item.createDiv({ text: hint })
+      if (!best.available) item.createDiv({ text: hint })
     }
     const labels = wakeLabels(shape, day, settings, now, locked)
     const wakeItem = details.createSpan({ cls: sleep ? 'op-wake-legend' : 'op-wake-legend op-missing-sleep' })
@@ -1507,12 +1494,12 @@ export class PlannerView extends ItemView implements HoverParent {
       details.createSpan({ cls: 'op-hint', text: t('Awake time in focus ', '清醒时段专注占比 ') + Math.round(100 * focus / elapsed) + '%', attr: { 'data-op-awake-focus': '' } })
     }
     const curve = day <= today || records.length || shape.timer
-      ? renderFocusCurve(panel.createDiv(), state, day, shape, day < today, this.chartRange === 'recorded' ? period : null, goal, best?.day ?? null, alignment?.offset ?? 0, now,
-        current => { if (sleep) wakeValue.setText(current) }, pace)
+      ? renderFocusCurve(panel.createDiv(), state, day, shape, day < today, this.chartRange === 'recorded' ? period : null, goal, best, now,
+        current => { if (sleep) wakeValue.setText(current) })
       : undefined
     if (curve) this.resizeCurve = () => curve.refresh(Date.now())
     if (!records.length && !sleep && day <= today && !shape.timer) panel.createDiv({ cls: 'op-hint', text: t('No records for this day.', '当天无记录。') })
-    else if (!sum.focus) panel.createDiv({ cls: 'op-hint', text: t('No completed focus for this day.', '这一天还没有已完成的专注记录。') })
+    else if (!shape.focus.length) panel.createDiv({ cls: 'op-hint', text: t('No completed focus for this day.', '这一天还没有已完成的专注记录。') })
 
     const past = day < today
     const list = panel.createEl('ol', { cls: 'op-records' })
