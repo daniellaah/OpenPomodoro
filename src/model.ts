@@ -1366,7 +1366,7 @@ export function planModuleKey(task: Pick<Task, 'folder' | 'id'>) {
 
 export const focusTypePrefix = '/type/'
 
-function focusModuleKey(record: TimeRecord) {
+export function focusModuleKey(record: TimeRecord) {
   if (record.folder) return record.folder
   if (record.taskId && !record.activityName) return otherTaskPrefix + record.taskId
   if (record.activityName) return namedFocusKey(record.activityName)
