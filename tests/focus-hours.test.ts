@@ -235,3 +235,23 @@ test('a westward move preserves a date whose early window already closed ahead o
   }
   assert.equal(dayDeadline(moved, '2026-03-12'), Date.parse('2026-03-12T02:00:00-07:00'))
 })
+
+test('crossing the date line updates the intervening open day and preserves the later closed day', () => {
+  const plan = emptyPlan()
+  plan.settings.timeZone = 'Pacific/Kiritimati'
+  const now = Date.parse('2026-03-12T00:20:00+14:00')
+  const old = set(plan, { start: '00:05', end: '00:15' }, Date.parse('2026-03-12T00:00:00+14:00'))
+  const moved = reduce(old, { type: 'settings', value: { timeZone: 'Etc/GMT+12' } }, now)
+  assert.equal(activePlanDay(moved, now), '2026-03-10')
+  assert.equal(dayDeadline(moved, '2026-03-11'), null)
+  assert.equal(dayLocked(moved, '2026-03-12', now), true)
+
+  const window = { start: '08:00', end: '21:00' }
+  const saved = readPlan(set(moved, window, now))
+  for (const date of ['2026-03-10', '2026-03-11', '2026-03-13']) {
+    assert.deepEqual(focusHoursOn(saved, date), window)
+    assert.equal(dayDeadline(saved, date), Date.parse(date + 'T21:00:00-12:00'))
+  }
+  assert.equal(dayDeadline(saved, '2026-03-12'), Date.parse('2026-03-12T00:15:00+14:00'))
+  assert.equal(dayLocked(saved, '2026-03-12', now), true)
+})

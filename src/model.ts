@@ -320,16 +320,15 @@ function setDailyFocusHours(state: Plan, today: string, hours: FocusHours | null
   if (state.stops[today] !== undefined) return changeFocusHours(state, firstOpen, hours, zone)
 
   let next = changeFocusHours(state, today, hours, zone)
-  const tomorrow = shiftDay(today, 1)
-  if (firstOpen <= tomorrow) return next
-
-  // After westward travel a date ahead of today can already be history in its original zone.
-  // Reopen today, keep those dates' windows, then resume the newly saved hours.
-  for (let date = tomorrow; date < firstOpen; date = shiftDay(date, 1)) {
+  // After westward travel, a later date can already be closed in its original zone.
+  // Restore only that date, leaving the new hours in effect on either side.
+  for (let date = shiftDay(today, 1); date < firstOpen; date = shiftDay(date, 1)) {
+    if (!dayLocked(state, date, now)) continue
     const prior = hoursChangeOn(state, date)
     next = changeFocusHours(next, date, prior?.hours ?? null, prior?.timeZone ?? zone)
+    next = changeFocusHours(next, shiftDay(date, 1), hours, zone)
   }
-  return changeFocusHours(next, firstOpen, hours, zone)
+  return next
 }
 
 /** On a zone change, retain the instants of closed days and follow the new clock from the first editable day. */
