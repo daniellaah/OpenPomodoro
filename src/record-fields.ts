@@ -140,7 +140,6 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
     if (selected?.folder) new TaskPathPicker(app, selected.folder, setFile).open()
   })
   chooseFile.setAttribute('aria-haspopup', 'dialog')
-  const unlinkFile = textButton(header, t('Unlink task file', '解除任务文件关联'), () => setFile(null))
   task.controlEl.addClass('op-record-task-list')
   const renderTasks = () => {
     task.controlEl.empty()
@@ -163,20 +162,39 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   const linked = new Setting(parent).setName(t('Linked items', '关联项目'))
   const chips = linked.controlEl.createDiv({ cls: 'op-record-links' })
   const linkValue = (link: RecordLink) => 'path' in link ? link.path : link.url
+  const renderBinding = (name: string, value: string, caption: string, removeBinding: () => void) => {
+    const chip = chips.createDiv({ cls: 'op-record-link-chip' })
+    chip.createSpan({ text: name + ' · ' + caption, attr: { title: value } })
+    const remove = textButton(chip, '', removeBinding, 'clickable-icon')
+    remove.setAttribute('aria-label', [t('Remove', '移除'), name, value].join(' · '))
+    drawIcon(remove, UI_ICONS.close)
+  }
   const renderLinks = () => {
     chips.empty()
-    chips.hidden = !links.length
-    for (const link of links) {
-      const chip = chips.createDiv({ cls: 'op-record-link-chip' })
-      const value = linkValue(link)
-      chip.createSpan({ text: 'path' in link ? label(link.path) : link.url, attr: { title: value } })
-      const remove = textButton(chip, '', () => {
-        links.splice(links.indexOf(link), 1)
-        renderLinks(); announce(); addLink.focus({ preventScroll: true })
-      }, 'clickable-icon')
-      remove.setAttribute('aria-label', t('Remove link · ', '移除关联 · ') + value)
-      drawIcon(remove, UI_ICONS.close)
+    if (previous && kind === 'focus') {
+      if (selected && primary.note) {
+        renderBinding(t('Task file', '任务文件'), primary.note, label(primary.note), () => setFile(null))
+      }
+      for (const [index, task] of additionalTasks.entries()) {
+        if (!task.note) continue
+        const name = t('Task ', '任务 ') + (index + 2) + ' · ' + task.title
+        renderBinding(name, task.note, label(task.note), () => {
+          task.note = null
+          refresh(); announce(); addLink.focus({ preventScroll: true })
+        })
+      }
     }
+    const seen = new Set<string>()
+    for (const [index, link] of links.entries()) {
+      const value = linkValue(link)
+      const name = t('Link', '关联') + (seen.has(value) ? ' ' + (index + 1) : '')
+      seen.add(value)
+      renderBinding(name, value, 'path' in link ? label(link.path) : link.url, () => {
+        links.splice(index, 1)
+        renderLinks(); announce(); addLink.focus({ preventScroll: true })
+      })
+    }
+    chips.hidden = !chips.childElementCount
   }
   const add = (link: RecordLink) => {
     const height = parent.offsetHeight
@@ -202,7 +220,6 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
     })
     picker.open()
   }, 'op-add-record-link')
-  renderLinks()
 
   function refresh() {
     moduleError.empty()
@@ -217,10 +234,10 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
     types.hidden = kind !== 'other'
     pickFolder.hidden = kind !== 'focus'
     renderTasks()
+    renderLinks()
     const editFile = previous && kind === 'focus' && selected
     chooseFile.hidden = !editFile || !selected?.folder
-    unlinkFile.hidden = !editFile || !primary.note
-    chooseFile.setText(primary.note ? label(primary.note) : t('Choose task file', '选择任务文件'))
+    chooseFile.setText(t('Choose task file', '选择任务文件'))
     chooseFile.setAttribute('aria-label', [t('Choose task file', '选择任务文件'), primary.note].filter(Boolean).join(' · '))
     chooseFile.title = primary.note ?? ''
     const selectedLabel = previous && selected && !selected.folder

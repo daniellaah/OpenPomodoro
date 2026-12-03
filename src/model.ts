@@ -945,8 +945,9 @@ function recordInput(state: Plan, id: string, value: RecordInput, now: number, g
   if (value.kind !== 'break' && !activityName && !title && !value.type && taskId === null && !(known && known.kind === value.kind && known.type === value.type && !known.title && !known.activityName)) throw new Error('Say what this time was, or choose a type.')
   const comment = value.comment === undefined || value.comment === oldFocus?.comment ? oldFocus?.comment : value.comment.trim()
   const additionalTasks = oldFocus?.additionalTasks?.map((task, index) => {
-    const comment = value.additionalTasks?.[index]?.comment
-    return comment === undefined || comment === task.comment ? task : { ...task, comment: comment.trim() }
+    const edit = value.additionalTasks?.[index]
+    return { ...task, ...(edit?.note === null ? { note: null } : {}),
+      ...(edit?.comment !== undefined && edit.comment !== task.comment ? { comment: edit.comment.trim() } : {}) }
   })
   if (additionalTasks?.some(task => !task.title.trim() || task.title.length > NOTES_LIMIT)) throw new Error('Enter a task name.')
   if ((comment && comment.length > NOTES_LIMIT) || additionalTasks?.some(task => (task.comment?.length ?? 0) > NOTES_LIMIT)) throw new Error('Keep the notes under ' + NOTES_LIMIT + ' characters.')
