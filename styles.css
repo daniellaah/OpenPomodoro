@@ -850,6 +850,79 @@
   .op-timeline,.op-later { padding: 12px; }
 }
 
+/* History keeps a single time column even when the caption needs several lines. */
+.op-record.op-history-record {
+  grid-template-columns: 7.25em 20px minmax(0, 1fr) auto;
+  grid-template-areas: "meta icon title action";
+  column-gap: 8px;
+  padding-inline: 6px;
+}
+.op-history-record .op-record-meta {
+  grid-area: meta;
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+.op-history-record .op-record-length {
+  justify-content: start;
+  width: auto;
+  height: auto;
+  margin: 0;
+  background: transparent;
+  color: var(--op-muted);
+  font-weight: 400;
+  line-height: 1.4;
+}
+.op-history-record > .op-record-icon {
+  grid-area: icon;
+  width: 20px;
+  background: transparent;
+  color: var(--op-muted);
+}
+.op-history-record > :is(.op-record-title, .op-long-other-subject, .op-gap-description) {
+  grid-area: title;
+  min-width: 0;
+}
+.op-history-record .op-record-title { color: var(--op-ink); font-size: 14px; }
+.op-history-record .op-record-caption:has(+ .op-record-link-count) { white-space: normal; overflow: visible; }
+.op-history-record .op-time-kind { padding: 0; background: transparent; }
+.op-history-record .op-time-kind:only-child,
+.op-history-record .op-caption-note,
+.op-history-record .op-gap-description .op-record-title { color: var(--op-ink); font-size: inherit; font-weight: 600; }
+.op-history-record > button { grid-area: action; justify-self: end; }
+.op-history-record .op-gap-description { display: block; }
+.op-history-record .op-long-other-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  white-space: nowrap;
+}
+.op-history-record .op-long-other-tag::before {
+  content: '';
+  width: 3px;
+  height: 1em;
+  background: currentColor;
+}
+.op-history-record.op-long-other { box-shadow: none; }
+.op-history-record.op-record-preview {
+  background-color: var(--op-selection);
+  box-shadow: inset 3px 0 var(--op-ink);
+}
+.op-view .op-history-record:focus-visible,
+.op-view .op-history-record :is(summary, button, a):focus-visible {
+  outline: 2px solid var(--op-ink);
+  outline-offset: -2px;
+}
+@container op-planner (max-width: 600px) {
+  .op-record.op-history-record {
+    grid-template-columns: 6.5em 18px minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 4px 6px;
+  }
+}
+
 .op-row-controls, .op-later-actions { display: flex; align-items: center; gap: 4px; }
 .op-grip { display: inline-flex; color: var(--op-muted); cursor: grab; }
 .op-grip svg { width: 14px; }

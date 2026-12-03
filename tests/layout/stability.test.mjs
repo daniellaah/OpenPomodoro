@@ -3946,7 +3946,13 @@ test('gap label defaults, timer boundaries, long gaps and plan ownership survive
   const show = date => page.evaluate(day => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(day), date)
   await show(owner)
   await page.evaluate(() => app.plugins.plugins['open-pomodoro'].run({ type: 'settings', value: { timeZone: 'America/Los_Angeles' } }))
-  await page.click('[data-op-focus="gap-actions-' + zone.records[0].end + '"]')
+  const openGapActions = async start => {
+    const selector = '[data-op-focus="gap-actions-' + start + '"]'
+    // Obsidian's floating status bar can cover an otherwise visible button near the bottom.
+    await page.$eval(selector, button => button.scrollIntoView({ block: 'center' }))
+    await page.click(selector)
+  }
+  await openGapActions(zone.records[0].end)
   const saved = await timeline.click('commute', zone.records[0].end, zone.records[1].start, owner, 'keyboard')
   const checkDay = async () => {
     await show(shiftDay(owner, -1))
@@ -3964,7 +3970,7 @@ test('gap label defaults, timer boundaries, long gaps and plan ownership survive
   for (const key of ['start', 'end']) overnight.records[1][key] += 1440 * MINUTE
   await page.evaluate(loadQuickLabelFixture, overnight)
   await show(owner)
-  await page.click('[data-op-focus="gap-actions-' + overnight.records[0].end + '"]')
+  await openGapActions(overnight.records[0].end)
   await timeline.click('meal', overnight.records[0].end, overnight.records[1].start, owner)
 
   const live = quickLabelFixture(day, '10:00:00', '10:30:00')
@@ -4500,4 +4506,75 @@ test('history gap totals link to the same rows on editable and locked days', asy
   const added = saved.records[1]
   assert.deepEqual([added.type, added.additionalTypes, added.planDay, added.start, added.end],
     ['meal', ['commute'], owner, at('23:00'), at('23:55')])
+})
+
+test('past rows distinguish recorded activities from gaps and wrap the existing focus caption', async t => {
+  const { page, vault } = await openTestVault(t)
+  const state = emptyPlan()
+  state.settings.timeZone = 'UTC'
+  const folder = 'Quarterly planning notes for the fictional example project'
+  const key = name => '[data-op-focus="' + name + '"]'
+  const at = (date, time) => Date.parse(date + 'T' + time + ':00Z')
+  const dates = ['2026-11-19', '2026-11-20', '2026-11-21']
+  for (const date of dates) {
+    function record(id, start, end, kind, type, extra = {}) {
+      state.records.push({ id: date + '-' + id, planDay: date, kind, type, title: '', taskId: null,
+        planned: null, start: at(date, start), end: at(date, end), ...extra })
+    }
+    if (date === dates[2]) {
+      record('meal', '08:00', '08:30', 'other', 'meal')
+      record('morning', '09:00', '09:25', 'focus', null, { folder })
+    } else {
+      if (date === dates[1]) record('sleep', '23:30', '07:00', 'other', 'sleep', { start: at(dates[0], '23:30') })
+      record('morning', '08:00', '08:25', 'focus', null, { folder })
+      record('break', '09:00', '09:30', 'break', null)
+      record('meal', '11:00', '11:30', 'other', 'meal')
+      record('noon', '12:00', '12:25', 'focus', null, { folder, links: [{ path: 'Example/Note A.md' }, { path: 'Example/Note B.md' }] })
+      record('commute', '17:00', '17:29', 'other', 'commute')
+    }
+  }
+  state.stops[dates[0]] = at(dates[1], '04:00')
+  const saved = JSON.stringify(state, null, 2)
+  const file = join(vault, '.obsidian', 'plugins', 'open-pomodoro', 'data.json')
+  await writeFile(file, saved)
+  await openPlanner(page, vault, 'en', at(dates[2], '10:00'))
+  const checkRows = async (date, past) => {
+    assert.deepEqual(await page.$$eval('.op-long-other-tag', tags => tags.map(tag =>
+      [tag.closest('.op-record').dataset.opFocus, tag.textContent])), [
+      ['timeline-record-' + date + '-meal', past ? 'Long activity' : 'Long block'],
+    ])
+    const gap = key('timeline-gap-' + at(date, past ? '11:30' : '08:30'))
+    assert.equal(await page.$eval(gap + ' .op-record-title', el => el.textContent), past ? 'Gap between records' : 'Unrecorded')
+  }
+  await checkRows(dates[2], false)
+  await page.click(key('previous-day'))
+  await checkRows(dates[1], true)
+  await page.$eval('.op-view', pane => { pane.style.width = '360px' })
+  const noon = key('timeline-record-' + dates[1] + '-noon')
+  const layout = await page.$eval(noon, row => {
+    const box = selector => row.querySelector(selector).getBoundingClientRect()
+    const caption = row.querySelector('.op-record-caption')
+    const range = document.createRange()
+    range.selectNodeContents(caption.querySelector('.op-activity-name'))
+    const title = box('.op-record-title')
+    const edit = box(':scope > button')
+    return { pane: row.closest('.op-view').getBoundingClientRect().width,
+      lines: range.getClientRects().length, clipped: caption.scrollWidth > caption.clientWidth + 1,
+      timeFits: box('.op-record-time').right <= title.left,
+      durationFits: box('.op-record-length').right <= title.left,
+      controlFits: edit.top >= title.bottom || edit.left >= title.right }
+  })
+  assert.equal(layout.pane, 360)
+  assert.ok(layout.lines > 1 && !layout.clipped && layout.timeFits && layout.durationFits && layout.controlFits, JSON.stringify(layout))
+  await focusWindow(page)
+  await page.focus(noon + ' summary')
+  await page.keyboard.press('Enter')
+  assert.deepEqual(await page.$$eval(noon + ' details[open] li', items => items.map(item => item.innerText)), ['Note A', 'Note B'])
+  await page.click(key('previous-day'))
+  await checkRows(dates[0], true)
+  assert.equal(await page.$('.op-records button, .op-sleep-slot button'), null)
+  await page.click(key('today'))
+  await checkRows(dates[2], false)
+  assert.equal(await page.$('.op-history-record'), null)
+  assert.equal(await readFile(file, 'utf8'), saved)
 })
