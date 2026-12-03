@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { DeviceTimerStorage } from '../src/device-timer.ts'
 import {
-  activePlanDay, advance, dayDeadline, dayLocked, emptyPlan, focusHoursEffectiveDay, focusHoursOn,
+  activePlanDay, advance, dayDeadline, dayLocked, emptyPlan, nextOpenFocusHoursDay, focusHoursOn,
   focusOpensAt, FOCUS_OPTIONS, readPlan, reduce, type FocusHours, type Plan,
 } from '../src/model.ts'
 
@@ -47,7 +47,7 @@ test('a window saved during an overnight legacy day starts after its original ro
   const old = versionSeven({ [day]: stamp })
   assert.equal(activePlanDay(old, now), day)
   assert.equal(dayDeadline(old, next), null)
-  assert.equal(focusHoursEffectiveDay(old, day, now), next)
+  assert.equal(nextOpenFocusHoursDay(old, day, now), next)
   const saved = readPlan(set(old, hours, now))
   for (const state of [old, saved, set(saved, null, now)]) {
     assert.equal(activePlanDay(state, stamp - 1), day)
@@ -75,25 +75,41 @@ test('a start gates only new focus, and the same daily hours survive reload and 
   }
 })
 
-test('Save and Clear change open days immediately and locked days only going forward', () => {
-  const saved = recurring()
+test('Save and Clear update today at and after the recurring cutoff, preserving earlier days', () => {
+  const past = '2026-03-09'
+  const saved = set(versionSeven(), hours, at(past, '07:00'))
   const extension = { ...hours, end: '23:00' }
-  const changed = set(saved, extension, at(day, '21:00'))
-  assert.equal(dayDeadline(changed, day), at(day, '23:00'))
-  assert.equal(dayDeadline(changed, next), at(next, '23:00'))
-  const openClear = set(changed, null, at(next, '19:00'))
-  assert.equal(dayDeadline(openClear, day), at(day, '23:00'))
-  assert.equal(dayDeadline(openClear, next), null)
   for (const now of [cutoff, at(day, '22:31')]) {
-    const extended = set(saved, extension, now)
-    const cleared = readPlan(set(extended, null, now))
-    for (const state of [extended, cleared]) {
-      assert.equal(dayDeadline(state, day), cutoff)
-      assert.throws(() => start(state, now), /ended at 22:30/)
-    }
+    const extended = readPlan(set(saved, extension, now))
+    assert.equal(dayDeadline(extended, day), at(day, '23:00'))
     assert.equal(dayDeadline(extended, next), at(next, '23:00'))
-    assert.equal(dayDeadline(cleared, next), null)
-    for (const minutes of FOCUS_OPTIONS) assert.equal(start(cleared, at(next, '02:00'), minutes).timer?.planned, minutes)
+    assert.equal(start(extended, now).timer?.kind, 'focus')
+    assert.throws(() => start(extended, now, 35), /finish by 23:00/)
+    assert.equal(dayLocked(extended, day, at(day, '23:00')), true)
+
+    const earlier = set(saved, { ...hours, end: '21:00' }, now)
+    assert.throws(() => start(earlier, now), /ended at 21:00/)
+    const cleared = readPlan(set(earlier, null, now))
+    for (const date of [day, next, '2026-04-19']) {
+      assert.equal(dayDeadline(cleared, date), null)
+      for (const minutes of FOCUS_OPTIONS) assert.equal(start(cleared, at(date, '23:59'), minutes).timer?.planned, minutes)
+    }
+    for (const state of [extended, earlier, cleared]) {
+      assert.equal(dayDeadline(state, past), at(past, '22:30'))
+      assert.equal(dayLocked(state, past, now), true)
+      assert.equal(dayLocked(state, '2026-03-08', now), false)
+    }
+  }
+})
+
+test('reopening or moving a cutoff retains the focus recorded at the original cutoff', () => {
+  const settled = advance(start(recurring(), at(day, '22:05')), cutoff)
+  assert.equal(settled.records[0].end, cutoff)
+  for (const value of [{ ...hours, end: '23:00' }, { ...hours, end: '20:00' }, null]) {
+    const edited = readPlan(set(settled, value, at(day, '22:45')))
+    assert.equal(edited.timer, null)
+    assert.deepEqual(edited.records, settled.records)
+    assert.deepEqual(edited.days, settled.days)
   }
 })
 
@@ -162,7 +178,10 @@ async function saveInSystemZone(t: TestContext, window = hours) {
 
 test('reloading a closed planner day in another system zone keeps its cutoff and refuses focus', async t => {
   const saved = await saveInSystemZone(t)
-  const snapshot = JSON.stringify(set(saved, null, at(day, '22:31')))
+  // A Clear scheduled for tomorrow by a previous version remains scheduled on upgrade.
+  const snapshot = JSON.stringify({ ...saved, focusHoursChanges: [
+    { from: next, hours: null, timeZone: 'UTC' }, ...saved.focusHoursChanges,
+  ] })
   const now = at(day, '22:40')
   for (const zone of ['UTC', 'America/Los_Angeles']) {
     process.env.TZ = zone
@@ -202,7 +221,13 @@ test('a westward move preserves a date whose early window already closed ahead o
   const moved = await storage.load(disk, true, now)
   assert.equal(activePlanDay(moved, now), day)
   const localHalfPastMidnight = Date.parse('2026-03-11T00:30:00-07:00')
-  for (const plan of [moved, readPlan(disk), set(moved, null, now), set(moved, hours, now)]) {
+  const cleared = set(moved, null, now)
+  const extended = set(moved, hours, now)
+  assert.equal(dayDeadline(cleared, day), null)
+  assert.equal(dayDeadline(cleared, '2026-03-12'), null)
+  assert.equal(dayDeadline(extended, day), Date.parse('2026-03-10T22:30:00-07:00'))
+  assert.equal(dayDeadline(extended, '2026-03-12'), Date.parse('2026-03-12T22:30:00-07:00'))
+  for (const plan of [moved, readPlan(disk), cleared, extended]) {
     assert.equal(dayDeadline(plan, next), originalEnd)
     assert.equal(activePlanDay(plan, localHalfPastMidnight), next)
     assert.equal(dayLocked(plan, next, localHalfPastMidnight), true)
