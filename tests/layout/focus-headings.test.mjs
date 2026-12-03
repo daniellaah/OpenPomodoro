@@ -269,3 +269,57 @@ test('focus rows preserve custom task names beside formatted and multi-task note
     if (id === 'with-url') assert.equal(await page.$eval(row(id) + ' a[target="_blank"]', el => el.href), url)
   }
 })
+
+test('focus disclosures retain module-named tasks and use the visible folder label', async t => {
+  const { page, vault } = await openTestVault(t)
+  const folderName = 'LeetCode_0002_Add_Two_Numbers'
+  const taskTitle = '2 · Add Two Numbers'
+  const state = emptyPlan()
+  state.settings.timeZone = 'UTC'
+  const namedTask = { title: 'Verify the references', note: 'Sources.md' }
+  const moduleTask = { title: 'Writing', note: null }
+  state.records = [
+    focusRecord('module-second', history, 0, { ...namedTask, additionalTasks: [moduleTask] }),
+    focusRecord('module-first', history, 1, { ...moduleTask, additionalTasks: [namedTask] }),
+    focusRecord('folder-target', history, 2, { title: taskTitle, note: folderName }),
+    focusRecord('folder-title', history, 3, { title: folderName, note: folderName }),
+  ].map(record => ({ ...record, activityName: 'Writing' }))
+  await page.evaluate(async folder => {
+    await app.vault.create('Sources.md', '')
+    await app.vault.createFolder(folder)
+    await app.vault.create(folder + '/README.md', '')
+  }, folderName)
+  await writeFile(join(vault, '.obsidian/plugins/open-pomodoro/data.json'), JSON.stringify(state))
+  await openPlanner(page, vault, 'en', now)
+  await page.click(key('previous-day'))
+
+  const expand = async (id, caption, chart) => {
+    assert.equal(await page.$eval(summary(id) + ' .op-record-caption', el => el.textContent), caption)
+    assert.equal(await page.$eval(summary(id) + ' .op-record-link-count', el => el.innerText), '1')
+    const label = await page.$eval(key('strip-record-' + id), el => el.getAttribute('aria-label'))
+    assert.equal(label.split(' · ').slice(1, -1).join(' · '), chart)
+    await page.focus(summary(id))
+    await page.keyboard.press('Enter')
+    assert.equal(await page.$eval(row(id) + ' details', el => el.open), true)
+  }
+  await t.test('unlinked task named for the module in either position', async () => {
+    for (const id of ['module-second', 'module-first']) {
+      await expand(id, 'Focus · Writing', 'Focus · Writing · Sources')
+      const entries = await page.$$eval(row(id) + ' li', els => els.map(el => el.innerText))
+      const linked = 'Sources\nVerify the references'
+      assert.deepEqual(entries, id === 'module-first' ? ['Writing', linked] : [linked, 'Writing'])
+      assert.equal(await page.$eval(row(id) + ' li a', el => new URL(el.href).searchParams.get('file')), namedTask.note)
+    }
+  })
+  await t.test('formatted task title and actual folder button name', async () => {
+    await expand('folder-target', 'Focus · ' + taskTitle + ' · Writing', 'Focus · Writing')
+    const button = row('folder-target') + ' li button'
+    assert.equal(await page.$eval(button, el => el.innerText), folderName)
+    assert.equal(await page.$eval(row('folder-target') + ' li', el => el.innerText), folderName + '\n' + taskTitle)
+    await expand('folder-title', 'Focus · Writing', 'Focus · Writing')
+    assert.equal(await page.$eval(row('folder-title') + ' li', el => el.innerText), folderName)
+    await page.focus(button)
+    await page.keyboard.press('Enter')
+    await page.waitForFunction(path => app.workspace.getActiveFile()?.path === path, {}, folderName + '/README.md')
+  })
+})
