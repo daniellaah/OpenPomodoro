@@ -2218,7 +2218,7 @@ test('the timeline and locked history show unassigned gaps and preserve recorded
   }, { day, now })
   assert.deepEqual(await ranges(), expected)
   assert.equal(await page.$('.op-gap-row-actions, .op-add-record'), null)
-  assert.equal(await page.$eval('[data-history-day] summary', el => el.textContent), '3分')
+  assert.equal(await page.$eval('[data-history-day] summary', el => el.textContent), '3 分 · 2 段')
   assert.deepEqual(await page.$$eval('[data-history-day] button', els => els.map(el => el.textContent)), expected)
 })
 
@@ -4044,6 +4044,7 @@ test('gap label defaults, timer boundaries, long gaps and plan ownership survive
   const show = date => page.evaluate(day => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(day), date)
   await show(owner)
   await page.evaluate(() => app.plugins.plugins['open-pomodoro'].run({ type: 'settings', value: { timeZone: 'America/Los_Angeles' } }))
+  await page.click('[data-op-focus="gap-actions-' + zone.records[0].end + '"]')
   const saved = await timeline.click('commute', zone.records[0].end, zone.records[1].start, owner, 'keyboard')
   const checkDay = async () => {
     await show(shiftDay(owner, -1))
@@ -4061,6 +4062,7 @@ test('gap label defaults, timer boundaries, long gaps and plan ownership survive
   for (const key of ['start', 'end']) overnight.records[1][key] += 1440 * MINUTE
   await page.evaluate(loadQuickLabelFixture, overnight)
   await show(owner)
+  await page.click('[data-op-focus="gap-actions-' + overnight.records[0].end + '"]')
   await timeline.click('meal', overnight.records[0].end, overnight.records[1].start, owner)
 
   const live = quickLabelFixture(day, '10:00:00', '10:30:00')
@@ -4494,4 +4496,106 @@ test('history calendar browses recorded plan days and commits only the chosen da
   await page.click('[data-op-focus="today"]')
   assert.ok(await page.$('.op-now'))
   assert.equal(await page.$eval('[data-op-focus="next-day"]', el => el.disabled), true)
+})
+
+test('history gap totals link to the same rows on editable and locked days', async t => {
+  const { page, vault } = await openTestVault(t)
+  const owner = shiftDay(day, -1)
+  const at = time => Date.parse(owner + 'T' + time + ':00Z')
+  const state = quickLabelFixture(owner, '09:55', '12:00')
+  state.records[1].end = at('12:30')
+  state.records.push({ ...state.records[1], id: 'afternoon', start: at('14:00'), end: at('14:25') })
+  const dataFile = join(vault, '.obsidian', 'plugins', 'open-pomodoro', 'data.json')
+  const original = JSON.stringify(state, null, 2)
+  await writeFile(dataFile, original)
+  const modified = (await stat(dataFile)).mtimeMs
+  await openPlanner(page, vault, 'zh', Date.parse(day + 'T00:05:00Z'))
+  await page.setViewport({ width: 840, height: 480 })
+  await focusWindow(page)
+  await page.click('[data-op-focus="previous-day"]')
+  const key = name => '[data-op-focus="' + name + '"]'
+  const press = async selector => { await page.focus(selector); await page.keyboard.press('Enter') }
+  const fact = '.op-history-summary dl > div:last-child'
+  const summary = fact + ' summary'
+  const ranges = ['09:55–12:00', '12:30–14:00']
+  const check = async (total, expected) => {
+    assert.equal(await page.$eval(fact + ' dt', el => el.textContent), '记录间空档')
+    assert.equal(await page.$eval(expected.length ? summary : fact + ' dd', el => el.textContent), total)
+    assert.deepEqual(await page.$$eval(fact + ' button', els => els.map(el => el.textContent)), expected)
+    assert.deepEqual(await page.$$eval('.op-record-gap .op-record-time', els => els.map(el => el.textContent)), expected)
+    if (!expected.length) assert.equal(await page.$(summary), null)
+  }
+  const locate = async (index, range) => {
+    if (!await page.$(fact + ' details[open]')) await press(summary)
+    await press(fact + ' button:nth-child(' + (index + 1) + ')')
+    const focused = await page.evaluate(() => {
+      const row = document.activeElement
+      const bounds = row.getBoundingClientRect()
+      const pane = document.querySelector('.op-view').getBoundingClientRect()
+      return [row.matches('.op-record-gap'), row.querySelector('.op-record-time')?.textContent,
+        getComputedStyle(row).outlineStyle, bounds.top >= pane.top && bounds.bottom <= pane.bottom]
+    })
+    assert.deepEqual(focused, [true, range, 'solid', true])
+  }
+  const start = at('09:55')
+  const toggle = key('gap-actions-' + start)
+  const total = '3 小时 35 分 · 2 段'
+  await check(total, ranges)
+  await locate(0, ranges[0])
+  await page.keyboard.press('Tab')
+  assert.ok(await page.$eval(toggle, el => el === document.activeElement))
+  assert.equal(await page.$('.op-gap-row-actions'), null)
+  await page.keyboard.press('Space')
+  await page.keyboard.press('Tab')
+  assert.ok(await page.evaluate(() => document.activeElement.matches('.op-gap-labels button')))
+  if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
+    const dir = process.env.OPENPOMODORO_EVIDENCE_DIR
+    await (await page.$('.op-history-summary')).screenshot({ path: join(dir, 'history-gap-summary.png') })
+    await (await page.$('.op-record-gap')).screenshot({ path: join(dir, 'history-gap-actions.png') })
+  }
+  await press(key('multiple-labels-' + start))
+  await page.keyboard.press('Space')
+  await page.keyboard.press('Escape')
+  assert.equal(await page.$eval(toggle, el => el === document.activeElement && el.getAttribute('aria-expanded') === 'false'), true)
+  assert.equal(await page.$('.op-gap-row-actions'), null)
+  await page.evaluate(loadQuickLabelFixture, { ...state, stops: { [owner]: at('23:00') } })
+  await check(total, ranges)
+  await locate(1, ranges[1])
+  assert.equal(await page.$('.op-record-gap button'), null)
+  assert.equal(await readFile(dataFile, 'utf8'), original)
+  assert.equal((await stat(dataFile)).mtimeMs, modified)
+
+  for (const action of ['merge-previous', 'merge-next', 'log', 'label-meal']) {
+    await page.evaluate(loadQuickLabelFixture, state)
+    await press(toggle)
+    if (action === 'log') {
+      await press(key('gap-' + start))
+      await waitForEditor(page)
+      await press('.op-record-form .mod-cta')
+      await page.waitForSelector('.op-record-form', { hidden: true })
+    } else await press(key(action + '-' + start))
+    await page.waitForSelector(key('timeline-gap-' + start), { hidden: true })
+    await check('1 小时 30 分 · 1 段', ranges.slice(1))
+  }
+
+  const overnight = quickLabelFixture(owner)
+  overnight.records = [{ ...overnight.records[1], start: at('22:00'), end: at('23:00') }]
+  overnight.timer = { kind: 'focus', id: 'running', title: 'Fictional timer', taskId: null, folder: null, note: null, planned: 25, startedAt: at('23:55'), planDay: owner }
+  await page.evaluate(loadQuickLabelFixture, overnight)
+  await check('55 分 · 1 段', ['23:00–23:55'])
+  await locate(0, '23:00–23:55')
+  const live = name => key(name + '-' + at('23:00'))
+  await press(live('gap-actions'))
+  assert.ok(await page.$(live('merge-next') + ':disabled'))
+  await press(live('multiple-labels'))
+  for (const type of ['meal', 'commute']) await press(live('label-' + type))
+  await press(live('apply-labels'))
+  await page.waitForSelector('.op-record-gap', { hidden: true })
+  await check('0 分 · 0 段', [])
+  const saved = await quickLabelTimeline(page).read()
+  assert.deepEqual(saved.timer, overnight.timer)
+  assert.equal(saved.records.length, 2)
+  const added = saved.records[1]
+  assert.deepEqual([added.type, added.additionalTypes, added.planDay, added.start, added.end],
+    ['meal', ['commute'], owner, at('23:00'), at('23:55')])
 })

@@ -540,10 +540,10 @@
 .op-view .op-timeline-heading h2 { font-size: 15px; }
 .op-cutoff { padding: 2px 6px; border-radius: 4px; background: var(--background-secondary); color: var(--op-muted); font-size: 12px; }
 .op-timeline-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-inline-start: auto; }
-.op-alignment { display: inline-flex; padding: 2px; border: 1px solid var(--op-border); border-radius: 6px; }
-.op-view .op-timeline-controls .op-alignment button { border: 0; height: auto; padding: 3px 6px; border-radius: 4px; background: transparent; color: var(--op-muted); font-size: 12px; box-shadow: none; }
-.op-view .op-alignment button[aria-pressed="true"] { background: var(--op-selection); color: var(--op-ink); font-weight: 600; }
-.op-view .op-alignment button:focus-visible { outline: 2px solid var(--op-accent); }
+:is(.op-alignment, .op-chart-range) { display: inline-flex; padding: 2px; border: 1px solid var(--op-border); border-radius: 6px; }
+.op-view .op-timeline-controls :is(.op-alignment, .op-chart-range) button { border: 0; height: auto; padding: 3px 6px; border-radius: 4px; background: transparent; color: var(--op-muted); font-size: 12px; box-shadow: none; }
+.op-view .op-timeline-controls :is(.op-alignment, .op-chart-range) button[aria-pressed="true"] { background: var(--op-selection); color: var(--op-ink); font-weight: 600; }
+.op-view .op-timeline-controls :is(.op-alignment, .op-chart-range) button:focus-visible { outline: 2px solid var(--op-accent); }
 .op-focus-summary { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(min-content, max-content); justify-content: start; margin: 20px 0 0; padding: 0 0 20px; border-bottom: 1px solid var(--op-border); }
 .op-focus-summary > div { display: grid; grid-row: span 2; grid-template-rows: subgrid; min-width: 0; max-width: 100%; }
 .op-focus-summary > div + div { border-inline-start: 1px solid var(--op-border); margin-inline-start: clamp(6px, 2.5cqw, 32px); padding-inline-start: clamp(6px, 2.5cqw, 32px); }
@@ -652,7 +652,7 @@
 .op-record-gap { --op-record-color: color-mix(in srgb, var(--color-green), var(--color-cyan)); }
 .op-record[hidden], .op-records > li[hidden] { display: none; }
 .op-record.op-record-preview { background-color: color-mix(in srgb, var(--op-record-color) 6%, var(--op-surface)); box-shadow: inset 3px 0 var(--op-record-color); }
-.op-record:focus-visible, .op-focus-curve:focus-visible { outline: 2px solid var(--op-accent); outline-offset: -2px; }
+.op-record-gap:focus, .op-record:focus-visible, .op-focus-curve:focus-visible { outline: 2px solid var(--op-accent); outline-offset: -2px; }
 .op-sleep-slot { padding: 8px 4px; border-top: 1px solid var(--op-border); color: var(--op-muted); }
 .op-record-meta { display: contents; }
 .op-record-time, .op-later-day { color: var(--op-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -755,6 +755,7 @@
 .op-gap-description { justify-content: space-between; gap: 4px 10px; }
 .op-view .op-gap-labels button { min-height: 24px; height: auto; padding: 2px 7px; font-size: var(--font-ui-smaller); }
 .op-view .op-gap-labels button[aria-pressed="true"] { background: var(--interactive-accent); color: var(--text-on-accent); }
+.op-history-gap-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 10px; }
 .op-gap-row-actions { display: flex; align-items: center; gap: 3px; }
 .op-gap-row-actions button:disabled { opacity: .35; }
 .op-later-list li { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--op-border); }
@@ -842,7 +843,7 @@
   .op-record .op-record-icon { grid-area: icon; align-self: start; }
   .op-record-title, .op-long-other-subject { grid-area: title; }
   .op-gap-description { display: contents; }
-  .op-record-gap:has(.op-gap-labels) { grid-template-areas: "icon title action" "meta meta action" "labels labels labels"; }
+  .op-record-gap:has(> .op-gap-description .op-gap-labels) { grid-template-areas: "icon title action" "meta meta action" "labels labels labels"; }
   .op-gap-labels { grid-area: labels; }
   .op-record > button, .op-gap-row-actions { grid-area: action; }
   .op-record .op-record-meta { grid-area: meta; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
