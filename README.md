@@ -47,32 +47,31 @@ Requires **Obsidian Desktop 1.9.10 or later**.
 <details>
 <summary><strong>Tasks, targets, and default plans</strong></summary>
 
-A new vault starts with an empty plan. Add folders under **Settings → OpenPomodoro → Task modules**. Use **+ Add module** for a configured folder or a named **Other** module. **Browse all vault folders** also adds a newly chosen folder to your module list. Expand a module and choose **+ Add task** to enter text or pick a file or subfolder inside its folder. Each task starts with the default session length. Click a target and press Enter or leave the field to apply it. Escape cancels. A module with tasks shows their combined target. Removing its last task retains that total.
+Add module folders under **Settings → OpenPomodoro → Task modules**. In Daily Plan, choose **+ Add module**, select a folder or name an **Other** module, and enter its budget in minutes. Click the budget to edit it later.
 
-![An expanded Writing module with task targets in a narrow Daily Plan pane.](docs/images/daily-plan-tasks.png)
+Choose **+ Add task** on a module to enter text or select notes. In a folder module, search for a note and press Enter to select it. Change the search to find more notes. Expand the selected list to review or remove items. Press Cmd+Enter on macOS or Ctrl+Enter on Windows and Linux to add them in selection order.
 
-Check a task when its work is complete. Completed tasks move below open tasks. A module moves down when all its tasks are checked, or when a positive target is reached on a module without tasks. Drag a handle or focus it and use the arrow keys to reorder within either group. Each row menu offers removal. **Undo removal** restores the latest removal until another plan change.
+Check a task when you finish it. Drag its handle or use the arrow keys to reorder it. The trash button removes the task from the plan. **Undo removal** restores its position. To move a **Later** note into the checklist, drag it onto the module or choose **Move to module…**.
 
-Choose **Save as default plan** from the plan header menu to reuse the modules, order and targets on future days. New days start without tasks. You can also edit the template under **Settings → OpenPomodoro → Default plan**. Save an empty default to clear the template.
+![An expanded Writing module with a 60-minute budget, open tasks, and two checked tasks.](docs/images/daily-plan-tasks.png)
 
-Today’s **Planned** time adds up the remaining targets of unfinished tasks and modules without tasks. A running focus counts toward its assigned target. With **Daily focus hours** set, the header also shows how much of the window is left and warns when the plan exceeds it.
+The total planned time is the sum of the module budgets. The remaining time subtracts the focus already spent on each module, including the current session. A module leaves the queue when it uses up its budget or you check its last open task. If it has time left, adding or reopening a task puts it at the back of the queue. The focus window warning uses the remaining time.
 
-Drag a **Later** note onto a module or open the note’s menu and choose **Move to module…**. The new text task follows the module’s unfinished tasks and starts with the default session length. **Undo move** in the plan restores the note.
+**Start** uses the first runnable module. After at least 90 minutes of recorded timer focus on its turn, that module moves behind the other runnable modules. Three 25-minute sessions leave it first. The fourth moves it to the back. Breaks preserve the turn.
 
-**Start** uses the first unfinished module with a positive target and its first unfinished task. **Change** picks a module or task for one session, including completed work and zero-minute modules.
-
-A turn adds up the focus recorded by the timer while a module is first. When that total plus the planned length of the session just recorded would exceed 90 minutes, the plan moves the module behind the other eligible modules. Three 25-minute sessions use a turn. Breaks preserve it, and manual records still count toward the daily totals.
+Choose **Save as default plan** in the plan header menu to reuse the budgets and module order on future days. Each new day starts with an empty checklist. Edit the template in **Settings → OpenPomodoro → Default plan**.
 
 </details>
 
 <details>
 <summary><strong>Focus sessions, breaks, and daily focus hours</strong></summary>
 
-The timer shows the next module, task and session length. File and folder tasks link their item automatically. Use **+ Link** to include another item, or **Link task** for a folder session without a planned task. While focusing, type a thought in **Later** and press Enter to save it.
+The timer shows the next module and session length. Use **Link task** to attach a reference file or folder. During focus, enter a thought in **Later** and press Enter to save it.
 
-![The timer previews the next planned task and its linked note before starting a 25-minute session.](docs/images/plan-driven-timer.png)
+![The timer offers a 25-minute focus for Writing, with 4 hours and 10 minutes left in its budget.](docs/images/plan-driven-timer.png)
 
-When recording brings a task to its target, the break panel offers **Mark done**, **Extend** and **Not now**. Starting another focus session leaves the task as it is.
+When you record a focus, the timer saves the interval to its module and starts the break. Select any tasks you worked on, including tasks you checked during the session. Close the prompt to keep just the module. You can change the selection later on an editable record. Task completion stays under your control in the checklist.
+
 Once you have focused for 15 minutes, you can finish early and keep the elapsed time. At the bell, you can record overtime or take a break. By default, three consecutive Pomodoros earn a 15-minute break. A rest shorter than 10 minutes keeps the long break due.
 
 Set **Daily focus hours** under **Settings → OpenPomodoro → Day**. Choose a start and a later end on the same calendar date, such as 08:00–22:30. The window repeats daily. Before it opens you can plan, log activities and take breaks. During the window, only focus sessions that fit before the end can start. Moving the start later leaves running timers alone. Moving the end earlier can settle a running timer. At the end the plan and its records become read-only. Saving or clearing the window takes effect today and on later days. Extending the window after it ends reopens today if the new end is still ahead. **Clear** reopens today without a time limit. Both keep existing records. If today has a per-day deadline saved in an older version, that deadline still applies.
@@ -86,7 +85,7 @@ Set **Daily focus hours** under **Settings → OpenPomodoro → Day**. Choose a 
 
 To log an activity that just ended, open **Add record** at the bottom of the timeline and select **NOW** beside the end time. The duration updates immediately. Select **Save** to add the record.
 
-Use the date control to browse earlier days. Drag a record endpoint or edit its time fields. For **Focus**, choose a module and optionally one of its tasks for the record's plan day. **No task** keeps the time on the module. Removed assignments retain their last title. Expand a focus row to see tasks and remarks. You can attach links and record several tasks in one session. The session counts once. **Break** accepts a remark. **Other** covers activities such as sleep and wash-up.
+Use the date control to browse earlier days. Drag a record endpoint or edit its time fields. For **Focus**, choose a module and select any tasks you worked on that day. The module receives the full session time once. Removed assignments retain their last title. Expand a focus row to see tasks and remarks. You can attach links and record several tasks in one session. The session counts once. **Break** accepts a remark. **Other** covers activities such as sleep and wash-up.
 
 Timers store exact timestamps. The timeline displays ranges and durations at minute boundaries, with seconds shown for intervals shorter than one minute. Reports sum elapsed time before formatting and assign overlapping time to the earlier interval. When a manual edit crosses a neighboring endpoint by less than a minute, it snaps to that endpoint. Larger or contained conflicts need a manual correction. Ending a timer before a full minute clears it. Older timer sessions under a minute remain in storage and are excluded from the timeline, totals, and overlap checks.
 
@@ -105,7 +104,7 @@ Each record belongs to one plan day (`planDay`). Sleep belongs to its wake date 
 Back up `plugins/open-pomodoro/data.json` inside your vault's configuration directory before updating or uninstalling. It contains dated plans, default plans, settings, Later notes, and completed records. The active timer uses separate, vault-scoped storage on the current device.
 
 - **Upgrades.** Existing plans, records, and active timers migrate on load. Plan folders populate the module list. Dated tasks stay with their day. Unscheduled open tasks and additional open tasks in the same dated module move to Later. Older records use saved deadlines to determine their plan day. Existing dated deadlines keep their original cutoff, including overnight deadlines. A new focus window starts empty. If the active plan has a saved deadline, the first window you set applies from the next planner day.
-- **Two-level plans.** A saved folder row with a path or task text becomes a module with one task at the old target and completion state. Only records with that path as their primary or additional session file count toward the migrated task. Plain folders and named **Other** rows keep their targets without tasks. Existing links, module totals, counts and timeline intervals are preserved.
+- **Module budgets.** Existing module targets become the starting budgets for dated and default plans. Tasks retain their identity, order, status and links. Existing single-task records keep their assignment, including a focus already running on upgrade. Older records with only a module keep that attribution. Completion times appear for newly checked tasks.
 - **Renames and removals.** Renaming a planned task updates its focus records and running timer for that day. Removing it preserves the last title, recorded time, and linked file. Renaming a vault file updates linked paths. Deleting the file keeps the recorded title visible.
 
 ## Install a development build
