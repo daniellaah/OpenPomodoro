@@ -2901,11 +2901,9 @@ test('Edit record Now keeps exact instants, pending edits and existing validatio
   const snapshot = () => page.evaluate(() => structuredClone(app.plugins.plugins['open-pomodoro'].store.state))
   const setClock = time => page.evaluate(time => { window.plannerTestTime = time }, time)
   const open = async () => {
-    await page.$eval('.op-date-picker', picker => {
-      const record = app.plugins.plugins['open-pomodoro'].store.state.records.find(row => row.id === 'fictional-now')
-      picker.value = record.planDay
-      picker.dispatchEvent(new Event('change', { bubbles: true }))
-    })
+    await page.click('[data-op-focus="date"]')
+    const owner = state.records.find(row => row.id === 'fictional-now').planDay
+    await page.click(`.op-calendar [data-day="${owner}"]`)
     await page.$eval('[data-op-focus="record-fictional-now"]', button => button.click())
     await waitForEditor(page)
   }
@@ -4186,4 +4184,88 @@ test('long Other time highlighting follows recorded durations and a vault-local 
   assert.equal(await page.$(gap), null)
   assert.deepEqual(await highlights(), ['commute'])
   assert.deepEqual(await figures(), originalFigures)
+})
+
+test('history calendar browses recorded plan days and commits only the chosen date', async t => {
+  const { page, vault } = await openTestVault(t)
+  const clock = Date.parse('2026-12-02T00:15:00Z')
+  await openPlanner(page, vault, 'en', clock)
+  const state = fixture('ready')
+  state.settings.timeZone = 'America/Los_Angeles'
+  state.stops['2026-12-01'] = clock + 45 * MINUTE
+  const focus = { ...state.records[0], id: 'overnight-focus', title: 'Overnight focus', folder: 'Coding',
+    start: Date.parse('2026-12-01T07:45:00Z'), end: Date.parse('2026-12-01T09:00:00Z') }
+  state.records = [focus,
+    { ...focus, id: 'only-break', kind: 'break', start: Date.parse('2026-11-29T18:00:00Z'), end: Date.parse('2026-11-29T18:10:00Z') },
+    { ...focus, id: 'only-other', kind: 'other', type: 'walk', start: Date.parse('2026-11-28T18:00:00Z'), end: Date.parse('2026-11-28T18:10:00Z') }]
+  await page.evaluate(async state => {
+    const plugin = app.plugins.plugins['open-pomodoro']
+    await plugin.store.replace(state)
+    await plugin.act({ type: 'settings', value: { timeZone: 'UTC' } })
+  }, state)
+  const trigger = '[data-op-focus="date"]'
+  const cell = day => `.op-calendar [data-day="${day}"]`
+  const activeDay = () => page.evaluate(() => document.activeElement.dataset.day)
+  const focusedTrigger = () => page.waitForFunction(selector => document.activeElement.matches(selector), {}, trigger)
+  const label = day => page.$eval(cell(day), el => el.getAttribute('aria-label'))
+  const press = key => page.keyboard.press(key)
+
+  await page.focus(trigger)
+  await press('Enter')
+  assert.equal(await activeDay(), '2026-12-01', 'saved cutoff keeps yesterday active after midnight')
+  assert.equal(await page.$eval(cell('2026-12-01'), el => el.getAttribute('aria-current')), 'date')
+  assert.equal(await page.$eval(cell('2026-12-02'), el => el.disabled), true)
+  assert.equal(await page.$eval('.op-calendar [aria-label="Next month"]', el => el.disabled), true)
+  await press('ArrowRight')
+  assert.equal(await activeDay(), '2026-12-01')
+  await press('ArrowLeft')
+  assert.equal(await activeDay(), '2026-11-30')
+  assert.equal(await label('2026-11-30'), 'Monday, November 30, 2026, Has records, 75 focus minutes')
+  for (const day of ['2026-11-29', '2026-11-28']) {
+    assert.match(await label(day), /Has records, 0 focus minutes$/)
+    assert.equal(await page.$eval(cell(day), el => getComputedStyle(el, '::after').borderTopWidth), '2px')
+  }
+  assert.match(await label('2026-11-27'), /No records, 0 focus minutes$/)
+  await press('ArrowUp')
+  assert.equal(await activeDay(), '2026-11-23')
+  await press('ArrowDown')
+  await press('Escape')
+  await focusedTrigger()
+  assert.ok(await page.$('.op-now'), 'cancel keeps the active plan open')
+  await press('Enter')
+  await press('ArrowLeft')
+  await press('Enter')
+  await focusedTrigger()
+  assert.equal(await page.$eval('.op-history-summary dd', el => el.textContent), '1h 15m')
+  assert.ok(await page.$('.op-timeline [data-op-focus="record-overnight-focus"]'))
+  assert.match(await page.$eval('.op-history-modules tbody', el => el.textContent), /Coding1h 15m/)
+
+  await press('Enter')
+  await press('ArrowLeft')
+  const selected = cell('2026-11-30')
+  assert.equal(await page.$eval(selected, el => el.getAttribute('aria-selected')), 'true')
+  const session = await page.createCDPSession()
+  try {
+    const { nodes } = await session.send('Accessibility.getFullAXTree')
+    const day = nodes.find(node => node.role.value === 'gridcell' && node.name?.value === 'Monday, November 30, 2026, Has records, 75 focus minutes')
+    assert.ok(day?.properties.some(property => property.name === 'selected' && property.value.value === true))
+  } finally { await session.detach() }
+  const borders = await page.$eval(selected, el => [getComputedStyle(el).borderColor, getComputedStyle(el).color])
+  assert.equal(borders[0], borders[1], 'viewed date keeps a visible outline when keyboard focus moves away')
+  if (process.env.OPENPOMODORO_CALENDAR_SCREENSHOT) {
+    await (await page.$('.op-calendar')).screenshot({ path: process.env.OPENPOMODORO_CALENDAR_SCREENSHOT })
+  }
+  await page.click('.op-calendar [aria-label="Previous month"]')
+  await page.click('.op-calendar [aria-label="Next month"]')
+  assert.match(await label('2026-11-30'), /Has records, 75 focus minutes$/)
+  await press('Escape')
+  await focusedTrigger()
+  assert.ok(await page.$('.op-timeline [data-op-focus="record-overnight-focus"]'))
+  await page.click('[data-op-focus="previous-day"]')
+  assert.ok(await page.$('.op-timeline [data-op-focus="record-only-break"]'))
+  await page.click('[data-op-focus="next-day"]')
+  assert.ok(await page.$('.op-timeline [data-op-focus="record-overnight-focus"]'))
+  await page.click('[data-op-focus="today"]')
+  assert.ok(await page.$('.op-now'))
+  assert.equal(await page.$eval('[data-op-focus="next-day"]', el => el.disabled), true)
 })

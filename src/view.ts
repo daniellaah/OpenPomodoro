@@ -3,7 +3,8 @@ import { CategoryPicker } from './module-picker.ts'
 import { TaskPathPicker } from './task-path-picker.ts'
 import { carriedLink, recentLinks, type RecentLink } from './recent-links.ts'
 import { bindRowSort } from './row-sort.ts'
-import { locale, t } from './locale.ts'
+import { dayText, longDay, locale, t } from './locale.ts'
+import { openHistoryCalendar } from './history-calendar.ts'
 import { type HoverParent, type HoverPopover, ItemView, Keymap, Menu, Notice, Scope, type TAbstractFile, TFile, TFolder, type WorkspaceLeaf } from 'obsidian'
 import type OpenPomodoro from './main.ts'
 import { timerFace, drawTimerFace } from './timer-face.ts'
@@ -35,10 +36,6 @@ function focusSpent(link: RecentLink) {
   const count = link.pomodoros
   return t(count + (count === 1 ? ' pomodoro' : ' pomodoros'), count + ' 个番茄') + ' · ' + minutesText(link.time)
 }
-
-const longDay = new Intl.DateTimeFormat(locale, { year: 'numeric', weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' })
-const shortDay = new Intl.DateTimeFormat(locale, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })
-const dayText = (day: string, format = shortDay) => format.format(new Date(day + 'T00:00:00Z'))
 
 function recordCaption(parent: HTMLElement, kind: RecordKind, activity = '', note = '') {
   const caption = parent.createSpan({ cls: 'op-record-caption' })
@@ -612,13 +609,12 @@ export class PlannerView extends ItemView implements HoverParent {
     const bar = page.createDiv({ cls: 'op-toolbar' })
     const nav = bar.createDiv({ cls: 'op-date-nav' })
     iconButton(nav, UI_ICONS.previous, t('Previous day', '前一天'), () => this.show(shiftDay(day, -1))).dataset.opFocus = 'previous-day'
-    const picker = nav.createEl('input', { cls: 'op-date-picker', attr: { type: 'date', tabindex: '-1', 'aria-hidden': 'true' } })
-    picker.max = today
-    picker.value = day
-    picker.addEventListener('change', () => { if (picker.value && picker.value <= today) this.show(picker.value) })
-    const date = textButton(nav, '', () => {
-      try { picker.showPicker() } catch { picker.focus() }
-    }, 'op-date')
+    const date = textButton(nav, '', () => openHistoryCalendar(this.app, state, day, today, chosen => {
+      const current = this.plugin.store?.state
+      if (chosen && current && chosen <= activePlanDay(current, Date.now())) this.show(chosen)
+      this.focusControl('date')?.focus({ preventScroll: true })
+    }), 'op-date')
+    date.setAttribute('aria-haspopup', 'dialog')
     date.createSpan({ cls: 'op-date-long', text: dayText(day, longDay) })
     date.createSpan({ cls: 'op-date-short', text: dayText(day) })
     drawIcon(date.createSpan({ cls: 'op-button-icon' }), UI_ICONS.calendar)
