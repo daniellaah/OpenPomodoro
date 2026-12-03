@@ -3094,7 +3094,7 @@ test('Daily Plan discloses unique focus files without changing the records', asy
 
   await toggle('A', true)
   await checkFiles('A', 'AB')
-  assert.equal(await page.$eval(row('A') + ' li:has(.op-record-comment)', el => el.innerText), 'Example Note A\nDraft outline')
+  assert.equal(await page.$eval(row('A') + ' li:has(.op-record-comment)', el => el.innerText), 'Example Note A\nStored task title\nDraft outline')
   assert.equal(await page.$eval(row('A') + ' a[target="_blank"]', el => el.href), 'https://example.org/outline')
   if (process.env.OPENPOMODORO_FOCUS_FILES_SCREENSHOT) {
     await (await page.$('.op-records')).screenshot({ path: process.env.OPENPOMODORO_FOCUS_FILES_SCREENSHOT })

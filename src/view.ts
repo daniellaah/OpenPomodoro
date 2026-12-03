@@ -59,8 +59,8 @@ function focusHeading(record: Pick<TimeRecord, 'title' | 'folder' | 'note' | 'ad
   links: Map<string, RecordLink>, isFolder: (path: string) => boolean) {
   if (record.additionalTasks?.length) return category
   const title = record.title.trim()
-  const note = record.note ? fileLabel(record.note) : ''
-  if (!record.folder && title && title !== category && title !== note && title !== displayFileTitle(note)) return title
+  const note = record.note ? displayFileTitle(fileLabel(record.note)) : ''
+  if (!record.folder && title && title !== category && title !== note) return title
 
   const [only] = links.values()
   if (links.size === 1 && 'path' in only && /\.md$/i.test(only.path) && !isFolder(only.path)) {
@@ -69,7 +69,7 @@ function focusHeading(record: Pick<TimeRecord, 'title' | 'folder' | 'note' | 'ad
   return category
 }
 
-type FocusDetail = (RecordLink | { title: string }) & { comments: string[] }
+type FocusDetail = (RecordLink | { title: string }) & { tasks: Pick<TimeRecord, 'title' | 'comment'>[] }
 
 function focusDetails(record: Pick<TimeRecord, 'title' | 'note' | 'comment' | 'additionalTasks' | 'links'>, category: string) {
   const items: FocusDetail[] = []
@@ -77,7 +77,7 @@ function focusDetails(record: Pick<TimeRecord, 'title' | 'note' | 'comment' | 'a
   const addPath = (path: string) => {
     let item = byPath.get(path)
     if (!item) {
-      item = { path, comments: [] }
+      item = { path, tasks: [] }
       byPath.set(path, item)
       items.push(item)
     }
@@ -85,15 +85,14 @@ function focusDetails(record: Pick<TimeRecord, 'title' | 'note' | 'comment' | 'a
   }
   for (const task of [record, ...(record.additionalTasks ?? [])]) {
     if (task.note) {
-      const item = addPath(task.note)
-      if (task.comment) item.comments.push(task.comment)
+      addPath(task.note).tasks.push(task)
     } else if (task.comment || (task.title && task.title !== category)) {
-      items.push({ title: task.title || category, comments: task.comment ? [task.comment] : [] })
+      items.push({ title: task.title || category, tasks: [task] })
     }
   }
   for (const link of record.links ?? []) {
     if ('path' in link) addPath(link.path)
-    else items.push({ ...link, comments: [] })
+    else items.push({ ...link, tasks: [] })
   }
   return items
 }
@@ -1623,9 +1622,7 @@ export class PlannerView extends ItemView implements HoverParent {
     const fileCount = files.length
     if (fileCount > 1) labels.push(t(fileCount + ' linked files', fileCount + ' 个关联文件'))
     if (folder && legacyType) body.createDiv({ text: legacyType })
-    if (record.note && heading !== category && heading !== displayFileTitle(fileLabel(record.note))) {
-      body.createDiv({ text: heading })
-    }
+    const singleTaskTitle = heading === category ? '' : heading
     if (items.length) {
       const list = body.createEl('ul')
       for (const [index, detail] of items.entries()) {
@@ -1637,8 +1634,14 @@ export class PlannerView extends ItemView implements HoverParent {
           this.showRecordLink(row, detail, 'linked-' + record.id + '-' + index)
           if (fileCount === 1 && detail === files[0]) labels.push(row.textContent ?? '')
         }
-        for (const comment of detail.comments) row.createDiv({ cls: 'op-record-comment', text: comment })
-        labels.push(...detail.comments)
+        for (const task of detail.tasks) {
+          const title = record.additionalTasks?.length ? task.title.trim() : singleTaskTitle
+          if (title && 'path' in detail && title !== displayFileTitle(fileLabel(detail.path))) row.createDiv({ text: title })
+          if (task.comment) {
+            row.createDiv({ cls: 'op-record-comment', text: task.comment })
+            labels.push(task.comment)
+          }
+        }
       }
     }
     parent.dataset.curveLabel = labels.join(' · ')

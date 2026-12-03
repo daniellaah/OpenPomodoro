@@ -33,7 +33,7 @@ const fixtures = {
   linked: { links: [{ path: '写作/提纲.md' }, { path: '写作/提纲.md' }] },
   legacyType: { type: 'legacy-focus' },
   folderOnly: { links: [{ path: '写作/素材' }] },
-  formatted: { title: 'LeetCode_0001_Two_Sum', note: '资料/LeetCode_0001_Two_Sum.md' },
+  formatted: { title: '1 · Two Sum', note: '资料/LeetCode_0001_Two_Sum.md' },
 }
 
 function focusRecord(id, date, index, fields) {
@@ -107,7 +107,7 @@ test('focus headings, chart labels and disclosures survive a tracked rename and 
   }
   for (const [id, text] of [['M3', '旧稿'], ['M4', '已删除']]) {
     await toggle(id, true)
-    assert.equal(await page.$eval(row(id) + ' li', el => el.innerText), text)
+    assert.equal(await page.$eval(row(id) + ' li > span', el => el.innerText), text)
     await page.keyboard.press('Tab')
     assert.equal(await page.evaluate(() => document.activeElement.dataset.opFocus), 'record-' + id)
     await toggle(id, false)
@@ -215,4 +215,57 @@ test('focus headings, chart labels and disclosures survive a tracked rename and 
   await page.click(key('previous-day'))
   for (const id of ['M1', 'M1b', 'M5']) await checkRenamed(id)
   assert.deepEqual(JSON.parse(await readFile(data, 'utf8')), saved)
+})
+
+test('focus rows preserve custom task names beside formatted and multi-task note links', async t => {
+  const { page, vault } = await openTestVault(t)
+  const rawTitle = 'LeetCode_0001_Two_Sum'
+  const formatted = { title: rawTitle, note: 'Notes/' + rawTitle + '.md' }
+  const first = { title: 'Draft the introduction', note: 'Notes/Introduction notes.md', comment: 'First draft' }
+  const second = { title: 'Verify the references', note: 'Notes/Source list.md', comment: 'Check citations' }
+  const state = emptyPlan()
+  state.settings.timeZone = 'UTC'
+  state.records = [
+    focusRecord('single', history, 0, formatted),
+    focusRecord('with-url', history, 1, { ...formatted, links: [{ url }] }),
+    focusRecord('two-tasks', history, 2, { ...first, additionalTasks: [second] }),
+  ].map(record => ({ ...record, activityName: 'Writing' }))
+  await page.evaluate(async paths => {
+    await app.vault.createFolder('Notes')
+    for (const path of paths) await app.vault.create(path, '')
+  }, [formatted.note, first.note, second.note])
+  await writeFile(join(vault, '.obsidian/plugins/open-pomodoro/data.json'), JSON.stringify(state))
+  await openPlanner(page, vault, 'en', now)
+  await page.click(key('previous-day'))
+
+  const formattedItem = { title: rawTitle, name: '1 · Two Sum', path: formatted.note }
+  for (const { id, title, count, items, chart } of [
+    { id: 'single', title: rawTitle, count: 1, items: [formattedItem], chart: '1 · Two Sum' },
+    { id: 'with-url', title: rawTitle, count: 2, items: [formattedItem], chart: '1 · Two Sum' },
+    { id: 'two-tasks', title: 'Writing', count: 2, items: [
+      { title: first.title, name: 'Introduction notes', path: first.note, comment: first.comment },
+      { title: second.title, name: 'Source list', path: second.note, comment: second.comment },
+    ], chart: '2 linked files · First draft · Check citations' },
+  ]) {
+    const caption = title === 'Writing' ? 'Focus · Writing' : 'Focus · ' + title + ' · Writing'
+    assert.equal(await page.$eval(summary(id) + ' .op-record-caption', el => el.textContent), caption, id)
+    assert.equal(await page.$eval(summary(id) + ' .op-record-link-count', el => el.textContent), String(count))
+    const label = await page.$eval(key('strip-record-' + id), el => el.getAttribute('aria-label'))
+    assert.equal(label.split(' · ').slice(1, -1).join(' · '), 'Focus · Writing · ' + chart)
+    await page.focus(summary(id))
+    await page.keyboard.press('Enter')
+    const noteItems = await page.$$eval(row(id) + ' li:has(a[href^="obsidian:"])', rows => rows.map(el => {
+      const link = el.querySelector('a')
+      return { text: el.innerText, name: link.innerText, path: new URL(link.href).searchParams.get('file') }
+    }))
+    assert.equal(noteItems.length, items.length)
+    for (const [index, item] of items.entries()) {
+      const { text, name, path } = noteItems[index]
+      assert.ok(text.includes(item.title), id + ': ' + text)
+      if (item.comment) assert.ok(text.includes(item.comment))
+      assert.equal(name, item.name)
+      assert.equal(path, item.path)
+    }
+    if (id === 'with-url') assert.equal(await page.$eval(row(id) + ' a[target="_blank"]', el => el.href), url)
+  }
 })
