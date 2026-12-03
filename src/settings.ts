@@ -7,7 +7,7 @@ import { errorText, t } from './locale.ts'
 import { type App, Notice, PluginSettingTab, requireApiVersion, Setting } from 'obsidian'
 import type OpenPomodoro from './main.ts'
 import { displayCategory, minutesText, runUiAction } from './ui.ts'
-import { BREAK_OPTIONS, FOCUS_OPTIONS, MINUTE, gapLabelDefaults, focusHoursOn, focusHoursEffectiveDay, validateFocusHours, focusTimeOnDate, estimatedFinish, isZone, localDateTime, wallClock, activePlanDay, dayLocked, type FocusHours, type Settings } from './model.ts'
+import { BREAK_OPTIONS, FOCUS_OPTIONS, MINUTE, gapLabelDefaults, focusHoursOn, focusHoursEffectiveDay, validateFocusHours, focusTimeOnDate, estimatedFinish, isZone, localDateTime, wallClock, activePlanDay, shiftDay, dayLocked, type FocusHours, type Settings } from './model.ts'
 
 const numbered = (values: number[], unit: string) => Object.fromEntries(values.map(value => [String(value), value + ' ' + unit]))
 
@@ -295,10 +295,11 @@ export class SettingsTab extends PluginSettingTab {
       clear.disabled = !future && !hours
       save.disabled = !start.value || !end.value || (!future && start.value === storedStart && end.value === storedEnd)
       const messages: string[] = []
-      if (dayLocked(state, day, now)) {
-        messages.push(t('Today has ended. Changes apply from the next day.', '今天已结束。更改从次日起生效。'))
-      } else if (future) {
-        messages.push(t('This planner day keeps its saved deadline. Changes apply from the next day.', '当前计划日保留原截止时间。更改从次日起生效。'))
+      if (future) {
+        if (dayLocked(state, day, now)) messages.push(t('Today has ended.', '今天已结束。'))
+        else if (state.stops[day] !== undefined) messages.push(t('This planner day keeps its saved deadline.', '当前计划日保留原截止时间。'))
+        messages.push(from === shiftDay(day, 1) ? t('Changes apply from the next day.', '更改从次日起生效。')
+          : t(`Changes apply from ${from}.`, `更改从 ${from} 起生效。`))
       }
       if (start.value || end.value) {
         try {

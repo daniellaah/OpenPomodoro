@@ -146,7 +146,7 @@ test('changing the planner time zone preserves past cutoff instants', () => {
   assert.equal(dayDeadline(moved, next), at(next, '21:30'))
 })
 
-async function saveInSystemZone(t: TestContext) {
+async function saveInSystemZone(t: TestContext, window = hours) {
   const original = process.env.TZ
   t.after(() => {
     if (original === undefined) delete process.env.TZ
@@ -157,7 +157,7 @@ async function saveInSystemZone(t: TestContext) {
   plan.settings.timeZone = ''
   const storage = new DeviceTimerStorage(() => null, () => {}, async () => {})
   const loaded = await storage.load(plan, true, at(day, '07:00'))
-  return set(loaded, hours, at(day, '07:00'))
+  return set(loaded, window, at(day, '07:00'))
 }
 
 test('reloading a closed planner day in another system zone keeps its cutoff and refuses focus', async t => {
@@ -186,4 +186,27 @@ test('after a system zone move, later focus windows open and end on the local ca
   assert.equal(focusOpensAt(moved, next), at(next, '15:00'))
   assert.equal(dayDeadline(moved, next), at('2026-03-12', '05:30'))
   assert.equal(dayDeadline(readPlan(disk), next), at('2026-03-12', '05:30'))
+})
+
+test('a westward move preserves a date whose early window already closed ahead of the destination calendar', async t => {
+  const early = { start: '00:15', end: '02:00' }
+  const saved = await saveInSystemZone(t, early)
+  const now = at(next, '05:00')
+  const originalEnd = at(next, '02:00')
+  assert.equal(dayLocked(saved, next, now), true)
+  assert.equal(dayDeadline(saved, next), originalEnd)
+
+  process.env.TZ = 'America/Los_Angeles'
+  let disk = structuredClone(saved)
+  const storage = new DeviceTimerStorage(() => null, () => {}, async state => { disk = structuredClone(state) })
+  const moved = await storage.load(disk, true, now)
+  assert.equal(activePlanDay(moved, now), day)
+  const localHalfPastMidnight = Date.parse('2026-03-11T00:30:00-07:00')
+  for (const plan of [moved, readPlan(disk), set(moved, null, now), set(moved, hours, now)]) {
+    assert.equal(dayDeadline(plan, next), originalEnd)
+    assert.equal(activePlanDay(plan, localHalfPastMidnight), next)
+    assert.equal(dayLocked(plan, next, localHalfPastMidnight), true)
+    assert.throws(() => start(plan, localHalfPastMidnight), /Focus ended/)
+  }
+  assert.equal(dayDeadline(moved, '2026-03-12'), Date.parse('2026-03-12T02:00:00-07:00'))
 })

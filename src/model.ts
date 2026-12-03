@@ -297,7 +297,14 @@ export function dayDeadline(state: Plan, day: string): number | null {
 }
 
 export function focusHoursEffectiveDay(state: Plan, day: string, now: number) {
-  return state.stops[day] !== undefined || dayLocked(state, day, now) ? shiftDay(day, 1) : day
+  let from = state.stops[day] === undefined ? day : shiftDay(day, 1)
+  // After westward travel, dates ahead of the active day may already have reached their original cutoffs.
+  // No time zone can have reached a local date beyond tomorrow's UTC date.
+  const latestPossibleDate = shiftDay(iso(now), 1)
+  for (let date = from; date <= latestPossibleDate; date = shiftDay(date, 1)) {
+    if (dayLocked(state, date, now)) from = shiftDay(date, 1)
+  }
+  return from
 }
 
 function changeFocusHours(state: Plan, from: string, hours: FocusHours | null, timeZone: string): Plan {
