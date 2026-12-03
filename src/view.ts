@@ -149,6 +149,53 @@ function expandDetails(summary: HTMLElement, body: HTMLElement) {
   })
 }
 
+// Editors and prompts occupy their own list items between the saved records.
+const timelineItem = '.op-records > li'
+
+function timelineItemAtPaneTop(pane: HTMLElement, bounds: DOMRect) {
+  const hit = pane.ownerDocument.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + 1)
+  return hit?.closest<HTMLElement>(timelineItem)
+}
+
+/** A wrapped list can grow by several screens while the pane keeps its old scrollTop. */
+function preserveTimelinePosition(pane: HTMLElement, list: HTMLElement) {
+  let width = list.getBoundingClientRect().width
+  let anchor: HTMLElement | undefined
+  let offset = 0
+
+  const remember = () => {
+    // A scroll event caused by reflow can arrive before ResizeObserver restores the old anchor.
+    if (list.getBoundingClientRect().width !== width) return
+    const bounds = pane.getBoundingClientRect()
+    const active = pane.ownerDocument.activeElement
+    const focus = active?.getBoundingClientRect()
+    const focusedItem = focus && focus.top < bounds.bottom && focus.bottom > bounds.top
+      ? active?.closest<HTMLElement>(timelineItem) : null
+    const item = focusedItem && list.contains(focusedItem) ? focusedItem : timelineItemAtPaneTop(pane, bounds)
+    anchor = item && list.contains(item) ? item : undefined
+    if (anchor) offset = anchor.getBoundingClientRect().top - bounds.top
+  }
+  const observer = new ResizeObserver(() => {
+    const nextWidth = list.getBoundingClientRect().width
+    if (!nextWidth) return
+    if (width !== nextWidth && anchor) {
+      pane.scrollTop += anchor.getBoundingClientRect().top - pane.getBoundingClientRect().top - offset
+    }
+    width = nextWidth
+    remember()
+  })
+  observer.observe(list)
+  pane.addEventListener('scroll', remember, { passive: true })
+  pane.addEventListener('focusin', remember)
+  pane.addEventListener('focusout', remember)
+  return () => {
+    observer.disconnect()
+    pane.removeEventListener('scroll', remember)
+    pane.removeEventListener('focusin', remember)
+    pane.removeEventListener('focusout', remember)
+  }
+}
+
 const scrollPanes = ['.op-later', '.op-history-modules']
 type Kept = {
   active: HTMLElement | SVGElement | null
@@ -218,6 +265,7 @@ export class PlannerView extends ItemView implements HoverParent {
   private selectionDay = ''
   private updateSummary?: (now: number) => void
   private resizeCurve?: () => void
+  private stopTimelineTracking?: () => void
   private ring?: SVGCircleElement
   private knob?: SVGCircleElement
   private clock?: HTMLElement
@@ -250,6 +298,7 @@ export class PlannerView extends ItemView implements HoverParent {
   onResize() { this.resizeCurve?.() }
   async onClose() {
     this.deferredFocus?.cancel()
+    this.stopTimelineTracking?.()
     this.planList.close()
     this.updateSummary = undefined
     this.resizeCurve = undefined
@@ -490,6 +539,8 @@ export class PlannerView extends ItemView implements HoverParent {
 
   render() {
     const root = this.contentEl
+    this.stopTimelineTracking?.()
+    this.stopTimelineTracking = undefined
     this.planList.reset()
     this.updateSummary = undefined
     this.resizeCurve = undefined
@@ -578,7 +629,7 @@ export class PlannerView extends ItemView implements HoverParent {
     const active = focused && root.contains(focused) ? focused : null
     const field = active?.instanceOf(HTMLInputElement) || active?.instanceOf(HTMLTextAreaElement) ? active : null
     const bounds = root.getBoundingClientRect()
-    const row = root.ownerDocument.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + 1)?.closest<HTMLElement>('.op-record')
+    const row = timelineItemAtPaneTop(root, bounds)
     const panes = scrollPanes.flatMap(selector => {
       const pane = root.querySelector(selector)
       return pane && (pane.scrollTop || pane.scrollLeft) ? [{ selector, top: pane.scrollTop, left: pane.scrollLeft }] : []
@@ -1505,7 +1556,13 @@ export class PlannerView extends ItemView implements HoverParent {
     else if (!shape.focus.length) panel.createDiv({ cls: 'op-hint', text: t('No completed focus for this day.', '这一天还没有已完成的专注记录。') })
 
     const past = day < today
-    const list = panel.createEl('ol', { cls: 'op-records' })
+    const frame = panel.createDiv({ cls: 'op-record-list' })
+    const grid = frame.createDiv({ cls: 'op-record-grid' })
+    const header = grid.createDiv({ cls: 'op-record-header', attr: { 'aria-hidden': 'true' } })
+    header.createSpan({ text: t('Time', '起止时间') })
+    header.createSpan({ text: t('Activity', '活动') })
+    header.createSpan({ text: t('Duration', '时长') })
+    const list = grid.createEl('ol', { cls: 'op-records' })
     list.toggleClass('op-today-records', day === today)
     list.addEventListener('click', event => {
       const target = event.target as Element
@@ -1580,6 +1637,7 @@ export class PlannerView extends ItemView implements HoverParent {
       neighbor?.after(slot)
       slot.append(this.editor.element)
     }
+    this.stopTimelineTracking = preserveTimelinePosition(this.contentEl, list)
     if (day > today && !rows.length && !shape.timer) {
       panel.createEl('p', { cls: 'op-empty', text: t('Nothing is recorded on a day that has not begun.', '这一天还没有开始。') })
     }
@@ -1678,8 +1736,7 @@ export class PlannerView extends ItemView implements HoverParent {
 
   private renderRunningRecord(list: HTMLElement, state: Plan, timer: Timer, day: string, now: number) {
     const row = list.createEl('li', { cls: 'op-record op-timeline-row op-running-record', attr: { 'data-kind': timer.kind } })
-    const meta = row.createDiv({ cls: 'op-record-meta' })
-    meta.createSpan({ cls: 'op-record-time', text: dayClock(timer.startedAt, day, state.settings) + t('–now', '–现在') })
+    row.createSpan({ cls: 'op-record-time', text: dayClock(timer.startedAt, day, state.settings) + t('–now', '–现在') })
     drawIcon(row.createSpan({ cls: 'op-record-icon', attr: { 'aria-hidden': 'true' } }), ...CATEGORIES[timer.kind].icons)
     const title = row.createDiv({ cls: 'op-record-title' })
     const category = timer.kind === 'focus' ? focusCategory(timer.folder, timer.activityName) : ''
@@ -1693,15 +1750,13 @@ export class PlannerView extends ItemView implements HoverParent {
 
   private renderRecord(list: HTMLElement, state: Plan, record: DailyRecord, day: string, locked: boolean, past: boolean) {
     const { settings } = state
-    const row = list.createEl('li', { cls: 'op-record', attr: { 'data-kind': record.kind } })
+    const row = list.createEl('li', { cls: 'op-record op-timeline-row', attr: { 'data-kind': record.kind } })
     if (record.kind === 'other' && record.type) row.dataset.activity = record.type
-    row.toggleClass('op-timeline-row', this.day === null || (past && !(record.kind === 'other' && record.type === 'sleep')))
     row.dataset.opFocus = 'timeline-record-' + record.id
     const edit = () => this.openRecordEditor(this.plugin.store?.state ?? state, record.source, record.id, record.source)
     row.addEventListener('dblclick', event => { if (!locked && !(event.target as Element).closest('details, button')) edit() })
-    const meta = row.createSpan({ cls: 'op-record-meta' })
-    const range = meta.createSpan({ cls: 'op-record-time' })
-    const duration = meta.createSpan({ cls: 'op-record-length', text: intervalText(record.start, record.end) })
+    const range = row.createSpan({ cls: 'op-record-time' })
+    const duration = row.createSpan({ cls: 'op-record-length', text: intervalText(record.start, record.end) })
     for (const side of ['start', 'end'] as const) {
       if (side === 'end') range.appendText('–')
       const edge = range.createSpan({ text: dayClock(record[side], day, settings, record.end - record.start < MINUTE) })
@@ -1773,17 +1828,14 @@ export class PlannerView extends ItemView implements HoverParent {
   private renderGap(list: HTMLElement, state: Plan, gap: GapRange, previous: TimeRecord | undefined, next: TimeRecord | undefined, day: string, locked: boolean, past: boolean) {
     const { settings } = state
     const today = this.day === null
-    const row = list.createEl('li', { cls: 'op-record op-record-gap' })
-    row.toggleClass('op-timeline-row', today || past)
+    const row = list.createEl('li', { cls: 'op-record op-timeline-row op-record-gap' })
     row.dataset.opFocus = 'timeline-gap-' + gap.start
-    const meta = row.createSpan({ cls: 'op-record-meta' })
     const range = intervalRange(gap.start, gap.end, day, settings)
-    meta.createSpan({ cls: 'op-record-time', text: range })
+    row.createSpan({ cls: 'op-record-time', text: range })
     drawIcon(row.createSpan({ cls: 'op-record-icon', attr: { 'aria-hidden': 'true' } }), ...GAP_ICONS)
     const description = row.createDiv({ cls: 'op-gap-description' })
     description.createSpan({ cls: 'op-record-title', text: past ? t('Gap between records', '记录间空档') : t('Unrecorded', '未记录') })
-    const duration = today ? description : meta
-    duration.createSpan({ cls: 'op-record-length', text: intervalText(gap.start, gap.end) })
+    row.createSpan({ cls: 'op-record-length', text: intervalText(gap.start, gap.end) })
     row.tabIndex = -1
     if (locked) return row
     const key = gapKey(day, gap)

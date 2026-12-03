@@ -1894,10 +1894,9 @@ test('scoped menu and record styles preserve host, keyboard and accessibility be
     const style = getComputedStyle(el)
     return [style.textDecorationLine, style.textDecorationThickness]
   }), ['underline', '1px'])
-  const meta = '.op-record .op-record-meta'
-  assert.equal(await page.$eval(meta, el => getComputedStyle(el).display), 'grid')
+  assert.ok(await page.$eval('.op-record-header', el => el.checkVisibility()))
   await page.setViewport({ width: 360, height: 900 })
-  await page.waitForFunction(selector => getComputedStyle(document.querySelector(selector)).display === 'grid', {}, meta)
+  await page.waitForFunction(() => !document.querySelector('.op-record-header').checkVisibility())
 
   const session = await page.createCDPSession()
   const { root } = await session.send('DOM.getDocument')
@@ -1936,7 +1935,7 @@ test('scoped menu and record styles preserve host, keyboard and accessibility be
   }), 'the zone error occupies a new line when visible')
 })
 
-test('timeline durations stay on one line in the time column and wash-up fills the selected gap', async t => {
+test('timeline durations stay on one line in the duration column and wash-up fills the selected gap', async t => {
   const { page, vault } = await openTestVault(t)
   for (const language of ['en', 'zh']) {
     await openPlanner(page, vault, language, now)
@@ -4919,8 +4918,8 @@ test('past rows distinguish recorded activities from gaps and wrap the existing 
     const edit = box(':scope > button')
     return { pane: row.closest('.op-view').getBoundingClientRect().width,
       lines: range.getClientRects().length, clipped: caption.scrollWidth > caption.clientWidth + 1,
-      timeFits: box('.op-record-time').right <= title.left,
-      durationFits: box('.op-record-length').right <= title.left,
+      timeFits: box('.op-record-time').top >= title.bottom,
+      durationFits: box('.op-record-length').left >= title.right,
       controlFits: edit.top >= title.bottom || edit.left >= title.right }
   })
   assert.equal(layout.pane, 360)

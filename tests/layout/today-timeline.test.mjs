@@ -101,8 +101,9 @@ test('Today shows quiet gaps and a live focus row without writing the vault', as
         aligned: new Set(rows.map(row => row.querySelector('.op-record-time').getBoundingClientRect().left)).size === 1,
         tabular: rows.every(row => getComputedStyle(row.querySelector('.op-record-time')).fontVariantNumeric.includes('tabular-nums')),
         wraps: range.getClientRects().length > 1,
-        fits: ['.op-record-time', '.op-record-length'].every(s => reading.querySelector(s).getBoundingClientRect().right <= title.left)
-          && title.right <= reading.querySelector('button').getBoundingClientRect().left,
+        fits: title.bottom <= reading.querySelector('.op-record-time').getBoundingClientRect().top
+          && title.right <= reading.querySelector('.op-record-length').getBoundingClientRect().left
+          && reading.querySelector('.op-record-length').getBoundingClientRect().right <= reading.querySelector('button').getBoundingClientRect().left,
         hierarchy: parseFloat(getComputedStyle(caption).fontSize) > parseFloat(getComputedStyle(reading.querySelector('.op-record-length')).fontSize),
         quiet: getComputedStyle(gap).borderTopStyle === 'dashed' && gap.offsetHeight < saved.offsetHeight,
         running: getComputedStyle(rows.at(-1)).boxShadow !== getComputedStyle(saved).boxShadow,
