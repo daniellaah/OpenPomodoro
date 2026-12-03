@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  activePlanDay, dailyPlan, defaultPlanOn, planBasis, planModuleKey, planProgress, estimatedFinish, moduleStats, suggestedModule, shiftDay, DEFAULT_SETTINGS, advance, availableFocusMinutes, bestDay, breakAfter, dayStart, emptyPlan, focusByTask, deadlineFromClock, dayDeadline, dayGaps, gaps, phase, readPlan, readSettings, recordsOn,
+  activePlanDay, dailyPlan, defaultPlanOn, planBasis, planModuleKey, planProgress, estimatedFinish, moduleStats, suggestedModule, shiftDay, DEFAULT_SETTINGS, advance, availableFocusMinutes, bestDay, breakAfter, dayStart, emptyPlan, focusByTask, focusTimeOnDate, dayDeadline, dayGaps, gaps, phase, readPlan, readSettings, recordsOn,
   focusTypePrefix, isManualRecord, localDateTime, namedFocusKey, parseLocalDateTime, reduce, sleepOn, suggestRecordRange, taskGroup, timeOnDay, totals, wallClock, workDay,
   type Action, type Plan, type RecordInput, type Settings,
 } from '../src/model.ts'
@@ -34,7 +34,7 @@ test('a day starts at 04:00 in the chosen zone, through both daylight saving cha
   assert.equal(workDay(at('03:59'), { ...settings, dayStartHour: 0 }), day)
   assert.equal(workDay(Date.parse('2026-11-27T12:00:00Z'), { ...settings, timeZone: 'Asia/Shanghai' }), day)
   assert.equal(dayStart('2026-03-08', settings), Date.parse('2026-03-08T04:00:00-07:00'))
-  assert.equal(deadlineFromClock(day, '20:00', settings), at('20:00'))
+  assert.equal(focusTimeOnDate(day, '20:00', settings), at('20:00'))
   assert.equal(dayDeadline(plan(), day), null)
 })
 
@@ -228,7 +228,7 @@ test('the third pomodoro in a row earns the long break, and ten minutes away sta
 })
 
 test('focus ends for the day at the chosen hour', () => {
-  const limited = reduce(plan(), { type: 'set-stop', day, clock: '20:00' }, start)
+  const limited = reduce(plan(), { type: 'set-focus-hours', day, hours: { start: '00:00', end: '20:00' } }, start)
   assert.throws(() => focus(limited, at('19:40')), /finish by 20:00/)
   assert.throws(() => focus(limited, at('20:30')), /ended at 20:00/)
   assert.equal(focus({ ...plan(), settings: { ...settings } }, at('21:00')).timer?.kind, 'focus')
@@ -423,8 +423,8 @@ test('gaps require two confirmed endpoints from the same plan day', () => {
 test('next-day deadlines own early morning tasks, sleep owns its wake date, and closure locks every record operation', () => {
   const previous = shiftDay(day, -1)
   for (const clock of ['02:00', '04:00']) {
-    const withStop = reduce(plan(), { type: 'set-stop', day: previous, clock }, at('00:00') - minute)
     const stamp = at(clock)
+    const withStop = readPlan({ ...plan(), version: 7, stops: { [previous]: stamp } })
     assert.equal(activePlanDay(withStop, stamp - 1), previous)
     assert.equal(activePlanDay(withStop, stamp), day)
     const data = { kind: 'other' as const, type: 'meal', taskId: null, title: '', start: at('00:10'), end: at('00:30') }
@@ -433,12 +433,11 @@ test('next-day deadlines own early morning tasks, sleep owns its wake date, and 
     const slept = reduce(saved, { type: 'add-sleep', id: 'night', day, start: at('00:40'), end: at('01:30') }, stamp)
     assert.equal(slept.records[1].planDay, day)
     for (const action of [{ type: 'edit-record', id: 'meal', record: data }, { type: 'delete-record', id: 'meal' },
-      { type: 'add-record', id: 'again', record: { ...data, start: at('00:00'), end: at('00:05') } },
-      { type: 'set-stop', day: previous, clock: null }] as const) {
+      { type: 'add-record', id: 'again', record: { ...data, start: at('00:00'), end: at('00:05') } }] as const) {
       assert.throws(() => reduce(slept, action, stamp), /locked/)
     }
     assert.equal(readPlan({ ...slept, stops: {} }).records[0].planDay, previous)
-    assert.equal(deadlineFromClock(previous, clock, settings, false), stamp - 24 * 60 * minute)
+    assert.equal(focusTimeOnDate(previous, clock, settings), stamp - 24 * 60 * minute)
   }
 })
 
@@ -724,10 +723,10 @@ test('quick editing one part of a task preserves the other, including after an i
   assert.deepEqual([state.tasks[0].title, state.tasks[0].note], ['New outline', null])
 })
 
-test('queued settings edits retain the dated deadline', async () => {
+test('queued settings edits retain the daily focus hours', async () => {
   const store = new PlanStore(plan(), async () => {}, () => {}, () => start)
   await Promise.all([
-    store.dispatch({ type: 'set-stop', day, clock: '11:00' }),
+    store.dispatch({ type: 'set-focus-hours', day, hours: { start: '00:00', end: '11:00' } }),
     store.dispatch({ type: 'settings', value: { dayStartHour: 5 } }),
   ])
   assert.equal(dayDeadline(store.state, day), at('11:00'))
@@ -863,7 +862,7 @@ test('Later edits check the saved text and open state when each queued write run
 
 test('manual focus beyond the deadline remains visible in totals and best-day comparisons', () => {
   const record: RecordInput = { kind: 'focus', type: 'pomodoro', title: '', taskId: 'a', start: at('19:55'), end: at('20:05') }
-  const limited = reduce(plan(), { type: 'set-stop', day, clock: '20:00' }, start)
+  const limited = reduce(plan(), { type: 'set-focus-hours', day, hours: { start: '00:00', end: '20:00' } }, start)
   assert.throws(() => reduce(limited, { type: 'add-record', id: 'late', record }, at('21:00')), /locked/)
   const logged = readPlan({ ...limited, records: [{ ...record, id: 'late', planned: null }] })
   assert.equal(totals(recordsOn(logged, day)).focus, 10 * minute)
@@ -874,15 +873,15 @@ test('manual focus beyond the deadline remains visible in totals and best-day co
   assert.throws(() => reduce(other, { type: 'edit-record', id: 'late', expected: prior, record }, at('21:00')), /changed/)
 })
 
-test('today’s deadline can move beyond the old cutoff or be cleared', () => {
+test('daily focus hours can extend the cutoff or be cleared', () => {
   const state = plan()
-  const stop = (clock: string) => reduce(state, { type: 'set-stop', day, clock }, start)
-  assert.equal(readPlan(stop('17:30')).stops[day], at('17:30'))
+  const stop = (clock: string) => reduce(state, { type: 'set-focus-hours', day, hours: { start: '00:00', end: clock } }, start)
+  assert.equal(dayDeadline(readPlan(stop('17:30')), day), at('17:30'))
   assert.throws(() => focus(stop('17:30'), at('17:06')), /17:30/)
   assert.equal(focus(stop('21:30'), at('21:05')).timer?.kind, 'focus')
-  const cleared = reduce(stop('17:30'), { type: 'set-stop', day, clock: null }, start)
+  const cleared = reduce(stop('17:30'), { type: 'set-focus-hours', day, hours: null }, start)
   assert.equal(dayDeadline(readPlan(cleared), day), null)
-  assert.equal(dayDeadline(stop('17:30'), shiftDay(day, 1)), null)
+  assert.equal(dayDeadline(stop('17:30'), shiftDay(day, 1)), at('17:30') + 24 * 60 * minute)
   assert.equal(estimatedFinish(state, day, state.tasks, start), at('09:55'))
   assert.equal(estimatedFinish(focus(state), day, state.tasks, at('09:15')), at('09:55'))
   assert.equal(estimatedFinish(state, day, [{ ...state.tasks[0], estimate: 100 }], start), at('11:05'))
@@ -933,7 +932,7 @@ test('minute deadlines survive reload, ignore legacy closures, and reopen at the
   assert.equal(dayDeadline(readPlan({ ...legacyTimer, stops: { [day]: at('08:00') } }), day), at('20:00'))
   assert.equal(dayDeadline(readPlan({ ...legacyTimer, settings: { ...oldSettings, focusEndHour: null } }), day), null)
   assert.equal(dayDeadline(readPlan({ ...old, version: 5, routines: {}, stops: { [day]: at('22:00') } }), day), at('22:00'))
-  const state = reduce(old, { type: 'set-stop', day, clock: '20:17' }, start)
+  const state = reduce(old, { type: 'set-focus-hours', day, hours: { start: '00:00', end: '20:17' } }, start)
   assert.deepEqual(readPlan(state), state)
   const exact = focus(state, at('19:52'))
   assert.equal(advance(exact, at('20:17')).timer, null)
@@ -944,23 +943,22 @@ test('minute deadlines survive reload, ignore legacy closures, and reopen at the
     rows: state.days[day].map(row => ({ ...row, day: tomorrow })) }, at('00:00') + 24 * 60 * minute)
   assert.equal(focus(nextPlan, at('00:00') + 24 * 60 * minute).timer?.kind, 'focus')
   assert.equal(focus(nextPlan, at('04:00') + 24 * 60 * minute).timer?.kind, 'focus')
-  assert.equal(deadlineFromClock(day, '01:30', settings), at('01:30') + 24 * 60 * minute)
-  const shorter = reduce(exact, { type: 'set-stop', day, clock: '19:58' }, at('19:53'))
+  assert.equal(focusTimeOnDate(day, '01:30', settings), at('01:30'))
+  const shorter = reduce(exact, { type: 'set-focus-hours', day, hours: { start: '00:00', end: '19:58' } }, at('19:53'))
   assert.equal(advance(shorter, at('19:57')), shorter)
   assert.deepEqual(phase(shorter, at('19:57')), { name: 'focus', timer: shorter.timer, endsAt: at('19:58') })
   assert.deepEqual(spans(advance(shorter, at('20:30'))), [['focus', '19:52', '19:58']])
-  const immediate = reduce(exact, { type: 'set-stop', day, clock: '19:00' }, at('19:55'))
+  const immediate = reduce(exact, { type: 'set-focus-hours', day, hours: { start: '00:00', end: '19:00' } }, at('19:55'))
   assert.equal(immediate.timer, null)
   assert.deepEqual(spans(immediate), [['focus', '19:52', '19:55']])
   assert.equal(totals(readPlan(immediate).records).pomodoros, 1)
 })
 
-test('reject a skipped local deadline and use the first occurrence of a repeated one', () => {
-  assert.throws(() => deadlineFromClock('2026-03-07', '02:30', settings), /does not exist/)
+test('daily focus hours use the first valid minute after a skipped time and first occurrence of a repeated time', () => {
+  assert.equal(focusTimeOnDate('2026-03-08', '02:30', settings), Date.parse('2026-03-08T03:00:00-07:00'))
   const berlin = { ...settings, timeZone: 'Europe/Berlin' }
-  assert.throws(() => deadlineFromClock('2026-03-28', '02:30', berlin), /does not exist/)
-  assert.equal(deadlineFromClock('2026-10-24', '02:30', berlin), Date.parse('2026-10-25T02:30:00+02:00'))
-  assert.equal(deadlineFromClock(day, '04:00', settings), at('04:00') + 24 * 60 * minute)
+  assert.equal(focusTimeOnDate('2026-03-29', '02:30', berlin), Date.parse('2026-03-29T03:00:00+02:00'))
+  assert.equal(focusTimeOnDate('2026-10-25', '02:30', berlin), Date.parse('2026-10-25T02:30:00+02:00'))
 })
 
 test('unplanned historical focus contributes to totals separately from a named Other plan item', () => {

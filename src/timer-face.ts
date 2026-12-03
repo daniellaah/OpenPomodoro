@@ -11,6 +11,7 @@ const faces = {
   limited: { label: t('Near cutoff', '临近截止'), eyes: 'M-16 0v4 M23 0v4', mouth: 'M0 14q5 3 10 0', brows: 'M-24 -8h11 M15 -7l11 -4' },
   near: { label: t('Under 25 min', '不足一个番茄'), eyes: 'M-27 0l13 2 M14 2l13 -2', mouth: 'M-7 17q7 -5 14 0' },
   done: { label: t('Targets met', '计划已达标'), eyes: 'M-29 2q8 -13 16 0 M13 2q8 -13 16 0', mouth: 'M-12 12q12 19 24 0Z' },
+  waiting: { label: t('Resting', '休眠中'), eyes: 'M-32 0q10 10 20 0 M12 0q10 10 20 0', mouth: 'M-4 17q4 4 8 0' },
   closed: { label: t('Closed', '今日已截止'), eyes: 'M-32 0q10 10 20 0 M12 0q10 10 20 0', mouth: 'M-4 17q4 4 8 0' },
 }
 

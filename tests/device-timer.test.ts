@@ -70,3 +70,16 @@ test('reject invalid device storage before recovering or migrating either copy',
     await assert.rejects(adapter.load(shared, true), /timer saved on this device/)
   }
 })
+
+test('a pending timer handoff from version 7 still matches its original shared digest', async () => {
+  const { focusHoursChanges, ...fields } = emptyPlan()
+  const shared = { ...fields, version: 7, stops: { '2026-03-10': Date.parse('2026-03-10T22:30:00Z') } }
+  // Produced by the version 7 storage adapter after normalizing the same fixture.
+  const digest = 'cf2136b77a1aea3b597d1793545010d08549c46014ead3b98791a4ce2f774d83'
+  const local = { timer: null, pending: { timer, sharedDigest: digest } }
+  const adapter = new DeviceTimerStorage(() => local, () => {}, async () => {})
+  const restored = await adapter.load(shared, true)
+  assert.deepEqual(restored.timer, timer)
+  assert.deepEqual(restored.stops, shared.stops)
+  assert.deepEqual(restored.focusHoursChanges, [])
+})

@@ -1200,7 +1200,9 @@
   .op-task[data-sort-id] .op-order-number { visibility: hidden; }
 }
 
-.op-settings .op-deadline-controls { flex-wrap: wrap; }
+.op-settings .op-focus-hours-controls { flex-wrap: wrap; align-items: flex-end; }
+.op-focus-hours-actions { display: flex; gap: var(--size-2-2); }
+.op-focus-hours-controls label { display: grid; gap: var(--size-2-1); font-size: var(--font-ui-smaller); }
 .op-settings .op-module-setting {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

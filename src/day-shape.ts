@@ -1,4 +1,4 @@
-import { accountedSpans, activePlanDay, midnight, recordsOn, shiftDay, sleepOn, timerDay, type Plan, type TimeRecord } from './model.ts'
+import { accountedSpans, activePlanDay, dayDeadline, midnight, recordsOn, shiftDay, sleepOn, timerDay, type Plan, type TimeRecord } from './model.ts'
 
 export function dayShape(state: Plan, day: string, now: number, records = recordsOn(state, day)) {
   const sleep = sleepOn(state, day)
@@ -10,7 +10,7 @@ export function dayShape(state: Plan, day: string, now: number, records = record
   const firstBoundary = Math.min(sleep?.start ?? midnight(day, state.settings), timer?.startedAt ?? Infinity)
   const begin = records.reduce((start, r) => Math.min(start, r.start), firstBoundary)
   const next = shiftDay(day, 1)
-  const end = records.reduce((last, r) => Math.max(last, r.end), Math.max(midnight(next, state.settings), state.stops[day] ?? 0))
+  const end = records.reduce((last, r) => Math.max(last, r.end), Math.max(midnight(next, state.settings), dayDeadline(state, day) ?? 0))
   const shades: TimeRecord[] = records.filter(r => (r.kind === 'other' && r.type === 'nap') || r.id === sleep?.id)
   const tonight = !today && sleepOn(state, next)
   if (tonight && tonight.start >= begin && tonight.start < end) shades.push(tonight)

@@ -1,4 +1,4 @@
-import { isObject, isTimer, readPlan, readStoredPlan, type Plan, type Timer } from './model.ts'
+import { isObject, isTimer, readPlan, readStoredPlan, restoreSystemFocusHours, type Plan, type Timer } from './model.ts'
 
 type DeviceState = {
   timer: Timer | null
@@ -12,8 +12,11 @@ function isDeviceState(value: unknown): value is DeviceState {
     && typeof pending.sharedDigest === 'string' && /^[0-9a-f]{64}$/.test(pending.sharedDigest))
 }
 
-async function digest(plan: Plan): Promise<string> {
-  const data = new TextEncoder().encode(JSON.stringify(readStoredPlan({ ...plan, timer: null })))
+async function digest(plan: Plan, legacy = false): Promise<string> {
+  const snapshot = readStoredPlan({ ...plan, timer: null })
+  // An interrupted version 7 handoff identifies the shared snapshot in its original format.
+  const { focusHoursChanges, ...previousFormat } = snapshot
+  const data = new TextEncoder().encode(JSON.stringify(legacy ? { ...previousFormat, version: 7 } : snapshot))
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', data))
   return Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('')
 }
@@ -30,19 +33,20 @@ export class DeviceTimerStorage {
     this.writeShared = writeShared
   }
 
-  async load(raw: unknown, migrateLegacy = false): Promise<Plan> {
+  async load(raw: unknown, migrateLegacy = false, now = Date.now()): Promise<Plan> {
     const shared = readStoredPlan(raw)
     const local = this.readLocal()
     if (local != null && !isDeviceState(local)) throw new Error('OpenPomodoro could not read the timer saved on this device.')
     let timer = local ? local.timer : migrateLegacy ? shared.timer : null
     if (local?.pending) {
       const completed = timer && shared.records.some(record => record.id === timer!.id)
-      if (completed || await digest(shared) === local.pending.sharedDigest) timer = local.pending.timer
+      if (completed || await digest(shared, isObject(raw) && raw.version === 7) === local.pending.sharedDigest) timer = local.pending.timer
     }
     if (timer && shared.records.some(record => record.id === timer!.id)) timer = null
-    const plan = readPlan({ ...shared, timer })
+    const restored = readPlan({ ...shared, timer })
+    const plan = restoreSystemFocusHours(restored, now)
     if (!local || local.pending || local.timer !== plan.timer) this.writeLocal({ timer: plan.timer })
-    if (migrateLegacy && shared.timer) await this.writeShared({ ...plan, timer: null })
+    if (migrateLegacy && (shared.timer || plan !== restored)) await this.writeShared({ ...plan, timer: null })
     return plan
   }
 

@@ -14,7 +14,7 @@ import { wakeLabels } from './wake-labels.ts'
 import { renderFocusCurve } from './focus-curve.ts'
 import { addSleep, confirm, openPlanPicker, renderRecordForm } from './modals.ts'
 import {
-  accountedSpans, availableFocusMinutes, BREAK_OPTIONS, EARLY_FINISH_MS, MAX_RECORD_MS, MINUTE, bestDay, suggestRecordRange, dayLocked, floorMinute, dayDeadline, dayGaps, phase,
+  accountedSpans, availableFocusMinutes, BREAK_OPTIONS, EARLY_FINISH_MS, MAX_RECORD_MS, MINUTE, bestDay, suggestRecordRange, dayLocked, floorMinute, dayDeadline, focusOpensAt, dayGaps, phase,
   categoryName, planModuleKey, otherTaskPrefix, TITLE_LIMIT, LATER_TEXT_LIMIT, focusTypePrefix, isManualRecord, namedFocusLabel, recordsOn, shiftDay, sleepOn, specificTask, dailyPlan, planBasis, planProgress, suggestedModule, moduleStats, targetMet, totals, wallClock, activePlanDay,
   recordLinkedItems, type LaterNote, type TimeRecord, type DailyRecord, type Plan, type RecordKind, type RecordLink, type Task,
 } from './model.ts'
@@ -376,13 +376,18 @@ export class PlannerView extends ItemView implements HoverParent {
     if (!store) return
     const state = store.state
     const now = Date.now()
-    const choices = availableFocusMinutes(dayDeadline(state, activePlanDay(state, now)), now)
+    const today = activePlanDay(state, now)
+    const opens = focusOpensAt(state, today)
+    if (opens !== null && now < opens) {
+      new Notice(t('Resting until ', '休眠至 ') + dayClock(opens, today, state.settings))
+      return
+    }
+    const choices = availableFocusMinutes(dayDeadline(state, today), now)
     const minutes = Math.min(this.nextFocusMinutes ?? state.settings.focusMinutes, choices.at(-1) ?? 0)
     if (!choices.includes(minutes)) {
       new Notice(t('Too little time before today’s focus cutoff.', '距离今日专注截止时间不足一个番茄。'))
       return
     }
-    const today = activePlanDay(state, now)
     const task = this.chosen(state, today)
     if (!task) {
       this.showFocusMenu(state, today, true)
@@ -872,19 +877,22 @@ export class PlannerView extends ItemView implements HoverParent {
     const card = columns.createEl('section', { cls: 'op-panel op-now', attr: { 'aria-label': t('Pomodoro timer', '番茄钟') } })
     const current = phase(state, now)
     const cutoff = dayDeadline(state, today)
-    const available = availableFocusMinutes(cutoff, now)
+    const opens = focusOpensAt(state, today)
+    const waiting = current.name === 'idle' && opens !== null && now < opens
+    const available = availableFocusMinutes(cutoff, now, opens)
     const rows = this.plugin.configuredPlan(state, today)
     const done = current.name === 'idle' && rows.some(row => (row.estimate ?? 0) > 0) && this.choice === undefined && !this.chosen(state, today)
     const closed = current.name === 'idle' && cutoff !== null && now >= cutoff
-    if (cutoff !== null && current.name === 'idle') {
+    if (waiting) this.nextDeadlineUpdate = opens
+    else if (cutoff !== null && current.name === 'idle') {
       this.nextDeadlineUpdate = available.length ? cutoff - available[available.length - 1] * MINUTE + 1
         : now < cutoff ? Math.min(cutoff, floorMinute(now) + MINUTE) : Infinity
     }
     const resting = current.name === 'break' || current.name === 'break-overtime'
     const task = current.name === 'focus' || current.name === 'overtime'
-      ? state.tasks.find(item => item.id === current.timer.taskId) : current.name === 'idle' && !closed ? this.chosen(state, today) : undefined
+      ? state.tasks.find(item => item.id === current.timer.taskId) : current.name === 'idle' && !closed && !waiting ? this.chosen(state, today) : undefined
 
-    const appearance = timerFace(current.name, closed, available.length, done, !!task)
+    const appearance = waiting ? 'waiting' : timerFace(current.name, closed, available.length, done, !!task)
     card.dataset.face = appearance
     const header = card.createDiv({ cls: 'op-now-header' })
     const heading = header.createDiv({ cls: 'op-now-heading' })
@@ -895,6 +903,8 @@ export class PlannerView extends ItemView implements HoverParent {
       title.createSpan({ text: t(`${current.timer.planned} min break`, `${current.timer.planned} 分钟休息`) })
     } else if (current.name === 'focus' || current.name === 'overtime') {
       title.createSpan({ text: current.timer.activityName || (task ? planTaskLabel(task) : t('Other', '其他')) })
+    } else if (waiting) {
+      title.createSpan({ text: t('Resting until ', '休眠至 ') + dayClock(opens, today, settings) })
     } else if (closed) {
       title.createSpan({ text: t('Focus ended at ', '今日专注截止于 ') + dayClock(cutoff, today, settings) })
     } else {
@@ -915,7 +925,7 @@ export class PlannerView extends ItemView implements HoverParent {
       if (note) this.noteLink(subtitle, note, 'now-note', true)
     }
     else if (current.name === 'focus' || current.name === 'overtime') heading.createDiv({ cls: 'op-now-detail', text: current.timer.title })
-    else if (current.name === 'idle' && !task && !closed && !done) {
+    else if (current.name === 'idle' && !task && !closed && !waiting && !done) {
       heading.createEl('p', { cls: 'op-hint', text: t('Choose a module for this focus.', '选择本次专注的模块。') })
     }
 
@@ -940,7 +950,10 @@ export class PlannerView extends ItemView implements HoverParent {
     this.ring = art.createSvg('circle', { cls: 'op-dial-progress', attr: { cx: '132', cy: '132', r: '109', pathLength: '1' } })
     this.clock = face.createSpan({ cls: 'op-countdown', attr: { role: 'timer' } })
 
-    if (appearance === 'near' && cutoff !== null) {
+    if (waiting) {
+      this.paintClock(dayClock(opens, today, settings), 0, 'idle')
+      face.createSpan({ cls: 'op-dial-caption', text: t('Focus starts', '专注开始') })
+    } else if (appearance === 'near' && cutoff !== null) {
       this.paintClock(Math.ceil((cutoff - now) / MINUTE) + t(' min', ' 分钟'), 0, 'near')
       face.createSpan({ cls: 'op-dial-caption', text: t('Until ', '距截止 ') + dayClock(cutoff, today, settings) })
     } else if (appearance === 'limited') {

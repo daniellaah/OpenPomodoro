@@ -19,6 +19,8 @@ const errors: Record<string, string> = {
   'Enter a thought of 1–300 characters.': '请填写 1 至 300 字的想法。',
   'Enter a thought.': '请填写稍后处理的想法。',
   'This note has changed.': '这条速记已更改。',
+  'Enter both a start and an end time.': '请填写开始和结束时间。',
+  'The start must be earlier than the end on the same day.': '开始时间必须早于同一天的结束时间。',
   'Enter a time as HH:MM.': '请按 HH:MM 填写时间。',
   'Choose what kind of time this was.': '请选择时间类别。',
   'Choose a break of 5 to 60 minutes in five-minute steps.': '休息时长可选 5 至 60 分钟，每档 5 分钟。',
@@ -71,6 +73,7 @@ export function errorText(message: string) {
     if (message.startsWith('Say what this focus')) return '请填写本次专注的内容，最多 ' + limit[1] + ' 个字符。'
   }
   const hour = message.match(/[0-9]{2}:[0-9]{2}/)?.[0]
+  if (hour && message.startsWith('Focus starts at')) return '专注时段从 ' + hour + ' 开始。'
   if (hour && message.startsWith('Focus ended at')) return '今日专注已于 ' + hour + ' 截止。'
   if (hour && message.startsWith('Choose a focus that')) return '请选择能在 ' + hour + ' 前完成的专注时长。'
   return message
