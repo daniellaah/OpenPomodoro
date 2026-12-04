@@ -3211,7 +3211,9 @@ test('module settings control plan choices and survive reload, rename and remova
     const plugin = app.plugins.plugins['open-pomodoro']
     await plugin.store.replace(await plugin.loadData())
   })
-  await page.locator('[data-op-focus="plan-add"]').click()
+  const addModule = await page.waitForSelector('[data-op-focus="plan-add"]')
+  await addModule.evaluate(button => button.scrollIntoView({ block: 'center', behavior: 'instant' }))
+  await addModule.click()
   await page.waitForSelector('.suggestion-item')
   assert.deepEqual(await page.$$eval('.suggestion-item', els => els.map(el => el.textContent)), ['System Design', 'Other'])
   await choose('System Design')
