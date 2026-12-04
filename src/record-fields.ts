@@ -2,10 +2,10 @@ import { type App, Setting } from 'obsidian'
 import { isGapLabel } from './activity-types.ts'
 import { TaskPathPicker } from './task-path-picker.ts'
 import { t } from './locale.ts'
-import { NOTES_LIMIT, webAddress, specificTask, dailyPlan, planModuleForFocus, recordDay, recordLinkedItems, recordLinkValue, type Plan, type RecordInput, type RecordLink, type RecordKind, type RecordTask, type Task, type TimeRecord } from './model.ts'
+import { NOTES_LIMIT, webAddress, dailyPlan, planModuleForFocus, recordDay, recordLinkValue, type Plan, type RecordInput, type RecordLink, type RecordKind, type Task, type TimeRecord } from './model.ts'
 import { CATEGORIES, RECORD_TYPES, UI_ICONS, recordIcons, typeName } from './catalog.ts'
 import { displayCategory, planTaskLabel, drawIcon, textButton } from './ui.ts'
-import type { PlanTask, TaskAssignment } from './plan-list.ts'
+import { bindSessionTask, taskForPath, taskSnapshot, type PlanTask, type TaskAssignment } from './plan-list.ts'
 
 type Subject = Omit<RecordInput, 'start' | 'end'>
 
@@ -25,13 +25,13 @@ export function renderRecordTasks(parent: HTMLElement, tasks: PlanTask[], select
   parent.empty()
   const duplicateTitles = repeatedLabels(tasks.map(task => task.title))
   const choices = tasks.map(task => ({
-    task: { id: task.id, title: task.title },
+    task: selected.get(task.id) ?? taskSnapshot(task),
     name: task.path && duplicateTitles.has(task.title) ? task.title + ' · ' + task.path : task.title,
     status: task.done ? t(' (done)', '（已完成）') : '',
   }))
   const present = new Set(tasks.map(task => task.id))
   for (const task of selected.values()) {
-    if (!present.has(task.id)) choices.push({ task, name: task.title, status: t(' (removed)', '（已移除）') })
+    if (!present.has(task.id)) choices.push({ task, name: task.title, status: task.standalone ? '' : t(' (removed)', '（已移除）') })
   }
   const duplicateNames = repeatedLabels(choices.map(choice => choice.name))
   choices.forEach(({ task, name, status }, i) => {
@@ -41,7 +41,7 @@ export function renderRecordTasks(parent: HTMLElement, tasks: PlanTask[], select
     input.checked = selected.has(task.id)
     row.createSpan({ text: label })
     input.onchange = () => {
-      if (input.checked) selected.set(task.id, task)
+      if (input.checked) bindSessionTask(selected, task)
       else selected.delete(task.id)
     }
   })
@@ -53,44 +53,24 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   const previous = record?.kind === 'focus' ? record : undefined
   let selectionDay = planDay()
   const recordedDayChoice = previous && {
-    id: previous.taskId, folder: previous.folder ?? null, note: previous.note ?? null, title: previous.title,
-    label: previous.folder ? displayCategory({ folder: previous.folder }) : previous.activityName ||
-      (previous.type && previous.type !== 'pomodoro' ? typeName(previous.type) : displayCategory({ folder: null })),
+    id: previous.taskId, folder: previous.folder ?? null, note: null as string | null,
+    label: previous.folder ? displayCategory({ folder: previous.folder }) : previous.activityName || previous.title || displayCategory({ folder: null }),
   }
-  const moduleChoice = (row: Task) => ({
-    id: row.id, folder: row.folder, label: planTaskLabel(row), note: row.note,
-    title: specificTask(previous && row.folder ? { title: '', note: row.note } : row),
-  })
+  const moduleChoice = (row: Task) => ({ id: row.id, folder: row.folder, label: planTaskLabel(row), note: row.note })
   let selected = recordedDayChoice
-  let assignments = new Map(previous?.planTasks?.map(task => [task.id, task]))
-  const primary: RecordTask = { title: previous?.title ?? '', note: previous?.note ?? null, comment: previous?.comment }
-  const additionalTasks = (previous?.additionalTasks ?? []).map(item => ({ ...item }))
+  let assignments = new Map(previous?.tasks?.map(task => [task.id, task]))
+  let recordedAssignments = new Map(assignments)
+  let sessionComment = previous?.comment
   let links = [...(record?.links ?? [])]
-  // A date or module change must not automatically bind a path the user removed or linked separately.
-  const excludedDefaults = new Set<string>()
   function selectTask(day: string, choice: typeof recordedDayChoice) {
-    if (selected && selected === recordedDayChoice) {
-      selected.note = primary.note
-      selected.title = primary.title
-    }
-    const note = choice?.note
-    const omitFile = previous && note && (excludedDefaults.has(note) ||
-      (choice !== recordedDayChoice && note !== primary.note && linkedItems().has(note)))
+    if (selected && selected === recordedDayChoice) recordedAssignments = new Map(assignments)
     selectionDay = day
-    assignments = new Map(choice && choice === recordedDayChoice ? previous?.planTasks?.map(task => [task.id, task]) : [])
-    // Task files belong to a module's folder: switching module drops those outside the new one (and the old one's).
-    const before = selected?.folder ?? null, after = choice?.folder ?? null
-    if (before !== after) {
-      const inside = (path: string, folder: string | null) => folder !== null && (path === folder || path.startsWith(folder.replace(/\/$/, '') + '/'))
-      const keep = (path: string) => after !== null ? inside(path, after) : !inside(path, before)
-      // Web addresses belong to no folder, so they stay with the record.
-      links = links.filter(link => 'path' in link ? keep(link.path) : true)
-      for (const task of additionalTasks) if (task.note && !keep(task.note)) task.note = null
-    }
     selected = choice
-    primary.title = omitFile ? '' : choice?.title ?? ''
-    primary.note = omitFile ? null : note ?? null
-    if (!previous) primary.comment = undefined
+    assignments = new Map(choice && choice === recordedDayChoice ? recordedAssignments : [])
+    if (choice?.note) {
+      const task = taskForPath(choice.note, moduleChildren(), assignments.values())
+      assignments.set(task.id, task)
+    }
   }
   let otherType = record?.kind === 'other' && !record.additionalTypes ? record.type : 'other'
   const activities = record?.kind === 'other' && record.type && record.additionalTypes
@@ -137,12 +117,12 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   if (otherType && !Array.from(types.options).some(option => option.value === otherType)) types.createEl('option', { value: otherType, text: typeName(otherType) })
   types.value = otherType ?? 'other'
   types.onchange = () => { otherType = types.value; refresh() }
-  const taskChoice = new Setting(parent).setName(t('Plan tasks', '计划任务'))
-  const childSelect = taskChoice.controlEl.createDiv({ cls: 'op-record-plan-choice', attr: { role: 'group', 'aria-label': t('Plan tasks', '计划任务') } })
-  const children = () => {
+  const taskChoice = new Setting(parent).setName(t('Tasks', '任务'))
+  const childSelect = taskChoice.controlEl.createDiv({ cls: 'op-record-plan-choice', attr: { role: 'group', 'aria-label': t('Tasks', '任务') } })
+  const moduleChildren = () => {
     const rows = dailyPlan(currentState(), selectionDay)
     const row = previous && selected === recordedDayChoice ? planModuleForFocus(rows, previous) : rows.find(row => row.id === selected?.id)
-    return row?.children?.filter(task => !task.done || assignments.has(task.id)) ?? []
+    return row?.children ?? []
   }
   const task = new Setting(parent).setName(t('Task', '任务'))
   task.settingEl.addClass('op-record-task-field')
@@ -193,26 +173,19 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
     })
   })
   pickFolder.setAttribute('aria-describedby', moduleError.id)
-  // The first task file of a focus record becomes its task; any further ones are extra links.
-  const setFile = (path: string) => {
-    excludedDefaults.delete(path)
-    primary.note = path
-    primary.title = label(path)
-    refresh()
-    announce()
-    addLink.focus({ preventScroll: true })
-  }
   task.controlEl.addClass('op-record-task-list')
   const renderTasks = () => {
     task.controlEl.empty()
     if (kind !== 'focus' || !selected) return
-    for (const item of [primary, ...additionalTasks]) {
-      const entry = task.controlEl.createDiv({ cls: 'op-task-entry' })
-      if (additionalTasks.length) entry.createSpan({ text: item.title || (item.note && label(item.note)) || selected.label })
-      const comment = entry.createEl('input', { cls: 'op-task-comment-input', type: 'text',
-        placeholder: t('Task note', '任务备注'), attr: { maxlength: NOTES_LIMIT, 'aria-label': t('Task note', '任务备注') + ' · ' + (item.title || selected.label) } })
-      comment.value = item.comment ?? ''
-      comment.oninput = () => { item.comment = comment.value }
+    const comment = task.controlEl.createEl('input', { cls: 'op-task-comment-input', type: 'text',
+      value: sessionComment ?? '', placeholder: t('Session note', '本轮备注'), attr: { maxlength: NOTES_LIMIT, 'aria-label': t('Session note', '本轮备注') } })
+    comment.oninput = () => { sessionComment = comment.value }
+    for (const item of assignments.values()) {
+      const label = task.controlEl.createEl('label', { cls: 'op-task-entry' })
+      label.createSpan({ text: item.title })
+      const input = label.createEl('input', { cls: 'op-assignment-comment', type: 'text', value: item.comment ?? '',
+        attr: { maxlength: NOTES_LIMIT, 'aria-label': t('Task note', '任务备注') + ' · ' + item.title } })
+      input.oninput = () => assignments.set(item.id, { ...item, comment: input.value })
     }
   }
   const notes = new Setting(parent).setClass('op-record-notes').setName(t('Notes', '备注'))
@@ -225,19 +198,14 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   taskChoice.settingEl.after(linked.settingEl)
   const chips = linked.controlEl.createDiv({ cls: 'op-record-links' })
   function linkedItems() {
-    return previous && kind === 'focus'
-      ? recordLinkedItems({ note: selected && primary.note, additionalTasks, links })
-      : recordLinkedItems({ links })
+    const items = new Map(links.map(link => [recordLinkValue(link), link]))
+    if (kind === 'focus') {
+      for (const task of assignments.values()) if (task.path) items.set(task.path, { path: task.path })
+    }
+    return items
   }
   function removeItem(value: string) {
-    excludedDefaults.add(value)
-    if (previous && kind === 'focus') {
-      if (selected && primary.note === value) {
-        primary.note = null
-        primary.title = ''
-      }
-      for (const task of additionalTasks) if (task.note === value) task.note = null
-    }
+    if (kind === 'focus') for (const [id, task] of assignments) if (task.path === value) assignments.delete(id)
     links = links.filter(link => recordLinkValue(link) !== value)
     refresh()
     announce()
@@ -258,23 +226,30 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
     const height = parent.offsetHeight
     if (!linkedItems().has(recordLinkValue(link))) {
       links.push(link)
-      if ('path' in link) excludedDefaults.add(link.path)
     }
     renderLinks(); announce(); addLink.focus({ preventScroll: true })
+    revealGrowth(height, linked.settingEl)
+  }
+  function bindFile(path: string) {
+    const height = parent.offsetHeight
+    const task = taskForPath(path, moduleChildren(), assignments.values())
+    bindSessionTask(assignments, task)
+    links = links.filter(link => !('path' in link) || link.path !== path)
+    refresh()
+    announce()
+    addLink.focus({ preventScroll: true })
     revealGrowth(height, linked.settingEl)
   }
   const addLink = textButton(linked.controlEl, '', () => {
     if (kind === 'focus' && selected?.folder) {
       // A focus record in a module with a folder links only to items inside that folder: files or subfolders, several allowed.
-      const height = parent.offsetHeight
-      new TaskPathPicker(app, selected.folder, path => {
-        if (previous && !primary.note) setFile(path)
-        else add({ path })
-        revealGrowth(height, linked.settingEl)
-      }, { excluded: [...linkedItems().keys()] }).open()
+      new TaskPathPicker(app, selected.folder, bindFile, { excluded: [...assignments.values()].flatMap(task => task.path ? [task.path] : []) }).open()
       return
     }
-    const picker = new TaskPathPicker(app, '/', path => add({ path }), {
+    const picker = new TaskPathPicker(app, '/', path => {
+      if (kind === 'focus' && selected) bindFile(path)
+      else add({ path })
+    }, {
       excluded: [...linkedItems().keys()],
       folderAction: t('Link this folder', '关联此目录'),
       actions: query => {
@@ -292,14 +267,16 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
     picker.open()
   }, 'op-add-record-link')
 
+  childSelect.addEventListener('change', () => { renderLinks(); renderTasks() })
+
   function refresh() {
-    const candidates = children()
+    const candidates = moduleChildren().filter(task => !task.done || assignments.has(task.id))
     taskChoice.settingEl.hidden = kind !== 'focus' || !(candidates.length || assignments.size)
     renderRecordTasks(childSelect, candidates, assignments)
     moduleError.empty()
     pickFolder.removeAttribute('aria-invalid')
     moduleError.hidden = kind !== 'focus'
-    task.setName(additionalTasks.length ? t('Tasks', '任务') : t('Task note', '任务备注'))
+    task.setName(t('Notes', '备注'))
     notes.settingEl.hidden = kind === 'focus'
     activity.dataset.kind = kind
     activity.hidden = kind === 'break' || (kind === 'other' && activities.length > 0)
@@ -313,8 +290,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
     linked.setName(inFolder ? t('Task files', '任务文件') : t('Linked items', '关联项目'))
     addLink.setText(inFolder ? t('＋ Add task file', '＋ 添加任务文件') : t('＋ Link an item or web address', '＋ 关联文件或网址'))
     addLink.setAttribute('aria-haspopup', 'dialog')
-    const selectedLabel = previous && selected && !selected.folder
-      ? [...new Set([selected.label, primary.title].filter(Boolean))].join(' · ') : selected?.label ?? ''
+    const selectedLabel = selected?.label ?? ''
     pickFolder.setText(selectedLabel || t('Choose planned task', '选择计划任务'))
     pickFolder.title = selectedLabel
     pickFolder.setAttribute('aria-label', t('Activity type', '活动类型') + ' · ' + pickFolder.textContent)
@@ -327,8 +303,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   return {
     /** Everything the form would save, read without validating, so a caller can tell whether anything changed. */
     snapshot() {
-      return JSON.stringify([kind, links, activities, otherType, memo.value, selected?.id, primary.note, primary.title,
-        primary.comment, [...assignments.entries()], additionalTasks])
+      return JSON.stringify([kind, links, activities, otherType, memo.value, selected?.id, sessionComment, [...assignments.values()]])
     },
     dateChanged() {
       const day = planDay()
@@ -354,9 +329,8 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
         moduleError.setText(t('Choose a task from the plan for this date.', '请选择当天计划中的任务。'))
         return
       }
-      const taskFile = previous && selected && (selected !== recordedDayChoice || primary.note !== (previous.note ?? null)) ? primary.note : undefined
-      return { kind, links, type: keepOriginal ? previous.type : null, title: primary.title, taskId: taskId ?? null,
-        planTasks: [...assignments.values()], taskFile, additionalTasks, comment: primary.comment }
+      return { kind, links, type: keepOriginal ? previous.type : null, title: selected?.label ?? '', taskId: taskId ?? null,
+        tasks: [...assignments.values()], comment: sessionComment }
     },
   }
 }

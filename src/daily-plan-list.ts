@@ -29,7 +29,7 @@ type UndoMove = {
 
 function canUndoMove(undo: UndoMove, state: Plan, day: string, records: DailyRecord[]) {
   return undo.day === day && undo.focusHours === state.focusHoursChanges && undo.defaults === state.defaults
-    && undo.after === state.days[day] && !records.some(record => record.planTasks?.some(task => task.id === undo.taskId))
+    && undo.after === state.days[day] && !records.some(record => record.tasks?.some(task => task.id === undo.taskId))
 }
 
 /** The latest removal from the plan, kept while the undo prompt shows and the day's modules are the same. */

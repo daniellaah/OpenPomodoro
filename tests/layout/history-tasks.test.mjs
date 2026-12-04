@@ -13,7 +13,7 @@ const module = (children, id = 'Writing') => ({ id, folder: id, title: '', note:
   children, estimate: children.reduce((sum, task) => sum + task.estimate, 0) })
 const record = (id, start, end, task) => ({ id, kind: 'focus', type: null, planDay: day, taskId: 'Writing',
   folder: 'Writing', title: 'Writing', note: null, planned: null, start, end,
-  ...(task && { planTasks: [ { id: task.id, title: task.title } ] }) })
+  ...(task && { tasks: [ { id: task.id, title: task.title } ] }) })
 const key = id => '[data-op-focus="' + id + '"]'
 const details = '.op-history-tasks'
 const summary = details + ' summary'
@@ -60,7 +60,7 @@ async function openModule(page) {
 test('Writing history reconciles task and module focus, preserves the vault and exposes both keyboard actions', async t => {
   const outline = child('Outline', 30), draft = child('Draft', 45), proof = child('Proofread', 15)
   const { page, read } = await fixture(t, [module([outline, draft, proof])], [
-    { ...record('outline', stamp('09:00'), stamp('09:15')), planTasks: [{ id: 'removed', title: 'Removed' },
+    { ...record('outline', stamp('09:00'), stamp('09:15')), tasks: [{ id: 'removed', title: 'Removed' },
       { id: outline.id, title: outline.title }, { id: draft.id, title: draft.title }] },
   ], stamp('09:20'))
   await openModule(page)

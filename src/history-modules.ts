@@ -64,7 +64,7 @@ function openRecords(app: App, label: string, records: DailyRecord[], day: strin
     const clock = (stamp: number) => dayClock(stamp, day, state.settings, precise)
     item.createSpan({ text: clock(source.start) + '–' + clock(source.end) })
     item.createEl('strong', { text: focusTime(end - start) })
-    const title = source.title || source.note
+    const title = source.tasks?.map(task => task.title).join(' · ') || source.title || source.note
     if (title) item.createDiv({ text: title })
     if (start !== source.start) item.createDiv({ text: t('Overlapping time excluded', '已扣除重叠用时') })
   }

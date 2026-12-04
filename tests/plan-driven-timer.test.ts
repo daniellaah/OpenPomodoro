@@ -40,7 +40,7 @@ test('cutoff settles once and retains unfinished tasks, 40 unused minutes and ne
   state = readPlan(advance(state, end))
   assert.equal(advance(state, end + MINUTE), state)
   assert.equal(state.records.length, 2)
-  assert.equal(state.records.at(-1)?.planTasks, undefined)
+  assert.deepEqual(state.records.at(-1)?.tasks, [])
   assert.equal(state.days[day][0].children?.[0].done, false)
   const stats = moduleStats(recordsOn(state, day))
   assert.equal(plannedTime([state.days[day][0]], stats, null)(end), 40 * MINUTE)
@@ -63,8 +63,8 @@ test('v9 timer and single-task records retain their explicit assignments, includ
   const oldModuleOnly = { ...unassigned, id: 'module-only', start: now - 34 * MINUTE, end: now - 9 * MINUTE }
   const running = readPlan({ ...base, version, pendingTarget: original.id, records: [original, oldModuleOnly], timer: { ...details, id: 'timer', startedAt: now } })
   assert.equal('pendingTarget' in running, false)
-  assert.equal(running.records[1].planTasks, undefined)
-  assert.deepEqual(running.records[0].planTasks, [selected])
+  assert.equal(running.records[1].tasks, undefined)
+  assert.deepEqual(running.records[0].tasks, [selected])
   assert.equal(running.days[day][0].children![0].completedAt, undefined)
   const removed = save(running, [row('B')])
   const saved = reduce(removed, { type: 'stop-focus', id: 'timer', breakId: 'rest' }, now + 15 * MINUTE)
@@ -72,7 +72,7 @@ test('v9 timer and single-task records retain their explicit assignments, includ
   for (let i = 0; i < 2; i++) restored = readPlan(JSON.parse(JSON.stringify(restored)))
   assert.deepEqual(restored, saved)
   const record = restored.records.at(-1)!
-  assert.deepEqual([record.taskId, record.folder, record.title, record.planTasks, record.note, record.links],
+  assert.deepEqual([record.taskId, record.folder, record.title, record.tasks, record.note, record.links],
     ['A', 'Writing', 'Notes', [selected], 'Writing/Notes', [{ path: 'References.md' }]])
   assert.deepEqual(totals(recordsOn(restored, day)), { focus: 65 * MINUTE, pomodoros: 3, rest: 0, other: 0 })
 })
@@ -92,12 +92,12 @@ test('a focus can link tasks from its re-added folder without changing the origi
   assert.deepEqual(roundTasks(state, record), [child])
   assert.deepEqual(roundTasks(state, { ...record, taskId: null }), [child])
   assert.deepEqual(roundTasks(state, { ...record, folder: null, taskId: replacement.id, activityName: 'Coding' }), [])
-  const assignment = { id: child.id, title: child.title }
-  state = reduce(state, { type: 'edit-record', id: record.id, record: { ...record, planTasks: [assignment] } }, end)
-  assert.deepEqual(state.records[0], { ...record, planTasks: [assignment] })
+  const assignment = { id: child.id, title: child.title, path: child.path }
+  state = reduce(state, { type: 'edit-record', id: record.id, record: { ...record, tasks: [assignment] } }, end)
+  assert.deepEqual(state.records[0], { ...record, tasks: [assignment] })
   assert.equal(state.records[0].taskId, original.id)
   state = reduce(state, { type: 'rename-note', from: child.path, to: 'Coding/Pair.md' }, end)
-  assert.deepEqual(state.records[0].planTasks, [{ id: child.id, title: 'Pair.md' }])
+  assert.deepEqual(state.records[0].tasks, [{ id: child.id, title: 'Pair.md', path: 'Coding/Pair.md' }])
 })
 
 test('editing and deleting a timed record preserve the time its turn already counted', () => {
@@ -115,18 +115,18 @@ test('only the runnable head starts and task attribution is separate from comple
   let state = save(plan(), [a, row('B')])
   assert.throws(() => reduce(state, { type: 'start-focus', id: 'wrong', taskId: 'B', minutes: 25 }, now), /plan for this date/)
   state = focus(state)
-  assert.ok(state.timer?.kind === 'focus' && !state.timer.planTask)
+  assert.ok(state.timer?.kind === 'focus' && !state.timer.tasks?.length)
   state = reduce(state, { type: 'save-plan', day, basis: planBasis(state, day),
     rows: [{ ...a, children: a.children.map(child => child === task ? { ...child, done: true } : child) }, row('B')] }, now + 8 * MINUTE)
   state = reduce(readPlan(state), { type: 'start-break', id: 'rest' }, now + 25 * MINUTE)
   const record = state.records[0]
   const candidates = roundTasks(state, record)
   assert.deepEqual(candidates.map(task => [task.id, task.completedAt]), [['text', now + 8 * MINUTE], ['another', undefined]])
-  assert.equal(record.planTasks, undefined)
+  assert.deepEqual(record.tasks, [])
   const selected = candidates.map(({ id, title }) => ({ id, title }))
-  state = reduce(state, { type: 'edit-record', id: record.id, expected: record, record: { ...record, planTasks: selected } }, now + 25 * MINUTE)
+  state = reduce(state, { type: 'edit-record', id: record.id, expected: record, record: { ...record, tasks: selected } }, now + 25 * MINUTE)
   state = readPlan(JSON.parse(JSON.stringify(state)))
-  assert.deepEqual(state.records[0].planTasks, selected)
+  assert.deepEqual(state.records[0].tasks, selected)
   assert.equal(state.days[day][0].children![1].done, false)
   assert.deepEqual(totals(recordsOn(state, day)), { focus: 25 * MINUTE, pomodoros: 1, rest: 0, other: 0 })
 })
