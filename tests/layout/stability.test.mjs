@@ -3331,9 +3331,12 @@ test('Edit record Now keeps exact instants, pending edits and existing validatio
   state.tasks = state.tasks.map(task => ({ ...task, day: '2026-01-01' }))
   state.days = { '2026-01-01': state.tasks }
   const original = { ...state.records[0], id: 'fictional-now', type: 'pomodoro', planDay: '2026-01-01',
-    title: 'Example Task A', folder: 'Coding', note: 'Coding/Example Task A.md',
+    title: 'Coding', folder: 'Coding', note: null,
     start: Date.parse('2026-01-02T06:40:15Z'), end: Date.parse('2026-01-02T06:55:30Z'),
-    comment: 'Fictional task note', additionalTasks: [{ title: 'Fictional second task', note: null, comment: 'Keep this note' }],
+    comment: 'Fictional session note', tasks: [
+      { id: 'example-a', title: 'Example Task A', path: 'Coding/Example Task A.md', standalone: true },
+      { id: 'example-b', title: 'Fictional second task', comment: 'Keep this note' },
+    ],
     links: [{ url: 'https://example.org/fictional' }] }
   state.records = [original]
   const form = '.op-record-form'
@@ -3457,8 +3460,8 @@ test('Edit record Now keeps exact instants, pending edits and existing validatio
   for (const running of [true, false]) {
     state.timer = running ? { id: 'fictional-live', kind: 'focus', taskId: null, title: 'Fictional live task',
       planned: 60, startedAt: clock - 5 * MINUTE } : null
-    state.records = running ? [original] : [original, { ...original, id: 'fictional-neighbor', kind: 'break', type: null,
-      taskId: null, start: clock - 5 * MINUTE, end: clock - MINUTE }]
+    state.records = running ? [original] : [original, { id: 'fictional-neighbor', kind: 'break', type: null,
+      title: '', planned: null, taskId: null, start: clock - 5 * MINUTE, end: clock - MINUTE }]
     await load()
     const before = await snapshot()
     await open()
