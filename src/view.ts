@@ -854,7 +854,7 @@ export class PlannerView extends ItemView implements HoverParent {
       const left = Math.ceil((cutoff - now) / MINUTE)
       this.paintClock(t(left + ' min left', '剩 ' + left + ' 分'), 0, 'near')
     } else if (appearance === 'done') {
-      this.ring.style.setProperty('--op-progress', '1')
+      this.ring.setCssProps({ '--op-progress': '1' })
     }
 
     // Before a focus starts and while a break runs, a stepper under the dial moves the length five minutes at a time.
@@ -1021,7 +1021,7 @@ export class PlannerView extends ItemView implements HoverParent {
   }
 
   private paintClock(text: string, progress: number, stage: string, minutes?: number) {
-    this.ring?.style.setProperty('--op-progress', String(Math.max(0, Math.min(1, progress))))
+    this.ring?.setCssProps({ '--op-progress': String(Math.max(0, Math.min(1, progress))) })
     this.ring?.toggleAttribute('data-empty', progress <= 0)
     if (this.clock) {
       const reading = { text, stage, minutes }
