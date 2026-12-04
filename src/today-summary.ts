@@ -3,7 +3,7 @@ import { weekAverage } from './day-shape.ts'
 import { t } from './locale.ts'
 import {
   dayDeadline, floorMinute, focusOpensAt, focusWindowLeft, MINUTE,
-  recordsOn, timerDay, totals, type Plan,
+  recordsOn, timerDay, totals, wallClock, type Plan,
 } from './model.ts'
 import { renderMinutes } from './timeline-duration.ts'
 import { tomatoRow } from './tomato-count.ts'
@@ -52,7 +52,7 @@ export function renderTodaySummary(page: HTMLElement, state: Plan, day: string, 
   weekCell.setAttr('title', t('Past 7 days: ' + minutesText(weekTotal) + ' a day on average, compared at the same moment',
     '近 7 天日均 ' + minutesText(weekTotal) + '，按同一时刻对比'))
   // The full label, and a short one for narrow panes, where the line under the bar must stay on one line.
-  weekCell.createSpan({ cls: 'op-pace-label', text: t('Vs. 7-day average', '比近 7 天均值') })
+  const weekLabel = weekCell.createSpan({ cls: 'op-pace-label' })
   weekCell.createSpan({ cls: 'op-pace-short', text: t('7-day', '近 7 天'), attr: { 'aria-hidden': 'true' } })
   const vsWeek = weekCell.createEl('strong')
   const opens = focusOpensAt(state, day)
@@ -81,6 +81,8 @@ export function renderTodaySummary(page: HTMLElement, state: Plan, day: string, 
     const minutes = Math.floor(focus / MINUTE)
     renderMinutes(total, minutes)
     const weekNow = week.through(stamp)
+    const clock = wallClock(stamp, state.settings)
+    weekLabel.setText(t(`Vs. average focus by ${clock} over the past 7 days`, `相对于过去 7 天截至 ${clock} 的平均专注时长`))
     if (goal && bar && fill && ghost) {
       const ratio = Math.min(focus / goal, 1)
       fill.style.width = ratio * 100 + '%'

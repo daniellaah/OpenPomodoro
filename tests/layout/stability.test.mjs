@@ -577,6 +577,7 @@ test('Timeline shows whole-minute progress and historical goals without writing 
   const show = day => page.evaluate(day => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(day), day)
   // No module folder exists yet, so nothing is planned: no planned total and nothing left to do.
   assert.deepEqual(await values(), ['4小时50分', null, 1, null, '4小时14分'])
+  assert.equal(await page.$eval('.op-pace-label', el => el.textContent), '相对于过去 7 天截至 20:10 的平均专注时长')
   // Today carries no cutoff chip; only a locked past day says when it ended.
   assert.equal(await page.$('.op-cutoff'), null)
   assert.ok(await page.$('.op-pace .op-ahead'))
@@ -826,9 +827,10 @@ test("Today's summary follows the running focus, saved records and editable esti
       const panel = pane.querySelector('.op-today-summary')
       const box = panel.getBoundingClientRect()
       const viewport = pane.getBoundingClientRect()
+      const paceLabel = panel.querySelector('.op-pace-short').checkVisibility() ? '.op-pace-short' : '.op-pace-label'
       return {
         width: viewport.width, visible: box.top >= viewport.top && box.bottom <= viewport.bottom,
-        fits: [...panel.querySelectorAll('.op-summary-eyebrow, .op-summary-figure, .op-remaining, .op-pace-week, small')].every(el => {
+        fits: [...panel.querySelectorAll(`.op-summary-eyebrow, .op-summary-figure, .op-remaining, ${paceLabel}, .op-pace-week strong, small`)].every(el => {
           const span = document.createRange()
           span.selectNodeContents(el)
           const text = span.getBoundingClientRect()
@@ -880,6 +882,7 @@ test("Today's summary follows the running focus, saved records and editable esti
   await tick('16:20')
   await start()
   await tick('16:45')
+  assert.equal(await page.$eval('.op-pace-label', el => el.textContent), 'Vs. average focus by 16:45 over the past 7 days')
   await check(['1h45m', '/ 2h', 4, '15m to go', '1h35m'], 'op-ahead', 105)
   await click('now-main')
   await page.waitForSelector('.op-now[data-face="break"]')
