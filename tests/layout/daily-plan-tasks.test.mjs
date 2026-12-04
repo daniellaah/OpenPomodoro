@@ -13,7 +13,7 @@ const module = (id, estimate, children = []) => ({ id, title: id === 'Email' ? i
   note: null, day, completedAt: null, estimate, children })
 const record = (id, module, minutes, planTask) => ({ id, kind: 'focus', type: null, planDay: day, taskId: module.id, folder: module.folder,
   title: module.id, note: null, planned: null, start: now - 3 * 60 * MINUTE, end: now - (180 - minutes) * MINUTE,
-  ...(planTask ? { planTasks: [{ id: planTask.id, title: planTask.title }] } : {}) })
+  ...(planTask ? { tasks: [{ id: planTask.id, title: planTask.title }] } : {}) })
 const read = page => page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state)
 const rows = async page => (await read(page)).days[day]
 // Saved and drawn: the plan is not waiting on a write, and no fold or unfold is still running in the view.
@@ -381,7 +381,7 @@ test('single and batch pickers distinguish matching note names, and keep legacy 
   const result = path => '.op-path-result[data-path="' + path + '"]'
   const current = async () => (await read(page)).days[acceptanceDay][0].children
   assert.deepEqual((await current()).map(task => [task.id, task.done]), [[first.id, false], [second.id, true]])
-  assert.deepEqual((await read(page)).records[0].planTasks, [{ id: second.id, title: second.title }])
+  assert.deepEqual((await read(page)).records[0].tasks, [{ id: second.id, title: second.title }])
   const open = () => addTasks(page, 'Coding')
   await open()
   assert.match(await page.$eval(result(existing), el => el.textContent), /Already in plan/)
@@ -509,7 +509,7 @@ test('running focus and elapsed time belong to the module before attribution', a
   await page.locator('.op-now-actions button:first-child').click()
   await page.waitForSelector('.op-round-tasks')
   const [record] = (await read(page)).records
-  assert.deepEqual([record.taskId, record.planTasks ?? [], record.end - record.start], ['Writing', [], 15 * MINUTE])
+  assert.deepEqual([record.taskId, record.tasks ?? [], record.end - record.start], ['Writing', [], 15 * MINUTE])
   assert.equal(await page.$eval('.op-round-tasks input', el => el.value), title)
 })
 
@@ -705,6 +705,34 @@ test('removing a module or task offers an undo at the bottom of the pane that re
   assert.deepEqual((await read(page)).records, [evidence])
 })
 
+test('timeline folds plan task filenames and counts mixed links and tasks', async t => {
+  const titles = ['LeetCode_0128_Longest_Consecutive_Sequence.md', 'LeetCode_1143_Longest_Common_Subsequence.md']
+  const coding = module('Coding', 60, titles.map(title => child(title)))
+  const saved = { ...record('tasks', coding, 30), tasks: titles.toReversed().map(title => ({ id: title, title })) }
+  const link = { url: 'https://example.org/notes' }
+  const mixed = { ...saved, id: 'mixed', start: saved.end, end: saved.end + 25 * MINUTE, links: [link] }
+  const { page } = await fixture(t, [coding], [saved, mixed], ['Coding'])
+  for (const [id, count, description] of [['tasks', 2, '2 tasks'], ['mixed', 2, '2 tasks']]) {
+    const row = key('timeline-record-' + id)
+    const summary = key('record-summary-' + id)
+    assert.equal(await page.$eval(summary, el => el.ariaLabel), 'Focus · Coding · ' + description)
+    assert.equal(await page.$eval(summary + ' .op-record-link-count', el => el.innerText), String(count))
+    const folded = async () => {
+      assert.equal(await page.$eval(row + ' details', el => el.open), false)
+      assert.doesNotMatch(await page.$eval(row, el => el.innerText), /LeetCode|example\.org/)
+    }
+    await folded()
+    await click(page, 'record-summary-' + id)
+    assert.deepEqual(await page.$$eval(row + ' details[open] .op-record-plan-task', els => els.map(el => el.innerText)), titles)
+    if (id === 'mixed') assert.equal(await page.$eval(row + ' details[open] a', el => el.href), link.url)
+    if (id === 'mixed' && process.env.OPENPOMODORO_EVIDENCE_DIR) {
+      await (await page.$('.op-records')).screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'timeline-plan-task-details.png') })
+    }
+    await click(page, 'record-summary-' + id)
+    await folded()
+  }
+})
+
 test('record editor links multiple tasks, clears or retains removed tasks, and follows vault renames', async t => {
   const writing = module('Writing', 50, [child('A', false, 25, outline), child('B'), child('C', true)])
   const { page } = await fixture(t, [writing, module('Research', 30, [child('D', true)])])
@@ -731,7 +759,7 @@ test('record editor links multiple tasks, clears or retains removed tasks, and f
   await saveRecord(page)
   const [added] = (await read(page)).records
   const edit = () => click(page, 'record-' + added.id)
-  assert.deepEqual(added.planTasks.map(task => task.id), ['A','B'])
+  assert.deepEqual(added.tasks.map(task => task.id), ['A','B'])
   assert.match(await page.$eval('.op-plan-module[data-sort-id=Writing] .op-module-line .op-plan-amount', el => el.textContent), /25 \/ 50/)
   await click(page, 'done-B')
   await edit()
@@ -750,22 +778,32 @@ test('record editor links multiple tasks, clears or retains removed tasks, and f
   assert.deepEqual(await labels(), ['A', 'B (removed)'])
   assert.equal(await page.$eval(taskPicker + ' :checked', el => el.value), 'B')
   await saveRecord(page)
-  assert.deepEqual((await read(page)).records[0].planTasks, [{ id: 'B', title: 'B' }])
+  assert.deepEqual((await read(page)).records[0].tasks, [{ id: 'B', title: 'B' }])
   await edit()
   await choose('B')
   await saveRecord(page)
-  assert.deepEqual((await read(page)).records[0].planTasks ?? [], [])
+  assert.deepEqual((await read(page)).records[0].tasks ?? [], [])
   await edit()
+  const files = () => page.locator('.op-record-form .op-add-record-link').click()
   await choose('A')
-  await page.$$eval('.op-record-form button', els => els.find(el => el.textContent === '＋ Add task file').click())
+  await files()
+  await page.waitForSelector('.op-path-picker')
+  assert.equal(await page.$('.op-path-result[data-path="' + outline + '"]'), null)
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('.op-path-picker', { hidden: true })
+  await choose('A')
+  await files()
   await page.locator('.op-path-result[data-path="' + outline + '"]').click()
+  assert.equal(await page.$eval(taskPicker + ' input[value="A"]', input => input.checked), true)
   await saveRecord(page)
   await page.evaluate(async path => app.fileManager.renameFile(app.vault.getFileByPath(path), 'Writing/Renamed outline.md'), outline)
   await page.waitForFunction(() => document.querySelector('.op-child-line .op-plan-label').textContent === 'Renamed outline')
   await page.evaluate(async () => app.vault.delete(app.vault.getFileByPath('Writing/Renamed outline.md')))
   const after = (await read(page)).records[0]
-  assert.equal(after.planTasks[0].title,'Renamed outline.md')
-  assert.equal(after.note,'Writing/Renamed outline.md')
+  assert.equal(after.tasks[0].title,'Renamed outline.md')
+  assert.deepEqual(after.tasks.map(t => [t.id, t.path]), [['A', 'Writing/Renamed outline.md']])
+  assert.equal(after.note, null)
+  assert.equal(after.links, undefined)
   assert.match(await page.$eval('.op-child-line', el => el.textContent), /Renamed outline/)
   assert.equal(after.end - after.start, 25*MINUTE)
   await page.evaluate(async (earlier, day) => {
@@ -781,7 +819,7 @@ test('record editor links multiple tasks, clears or retains removed tasks, and f
   await click(page,'record-prior')
   assert.deepEqual(await labels(), ['Previous task'])
   await choose('previous'); await saveRecord(page)
-  assert.equal((await read(page)).records.find(r => r.id === 'prior').planTasks[0].id,'previous')
+  assert.equal((await read(page)).records.find(r => r.id === 'prior').tasks[0].id,'previous')
 })
 
 async function timelineSnapshot(page, selected) {
@@ -852,7 +890,7 @@ test('version 8 disposable vault upgrades once, preserves both days and survives
     const data = await readFile(join(dir,'data.json'),'utf8')
     disk ??= data
     assert.equal(data, disk)
-    assert.deepEqual(JSON.parse(data).records.map(({planTasks,...record}) => record), fixture.records)
+    assert.deepEqual(JSON.parse(data).records.map(({tasks,...record}) => record), fixture.records)
     await page.evaluate(() => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(null))
     assert.equal((await page.$$('.op-record[data-kind=focus]')).length, 5)
     if (baseline) {
@@ -959,7 +997,7 @@ const run = (page, action) => page.evaluate(action => app.plugins.plugins['open-
 async function checkPrior(page, seed, legacy = false) {
   const state = await read(page)
   const prior = state.records.filter(r => r.planDay === earlier)
-  assert.deepEqual(legacy ? prior.map(({ planTasks, ...r }) => r) : prior, seed.records)
+  assert.deepEqual(legacy ? prior.map(({ tasks, ...r }) => r) : prior, seed.records)
   if (!legacy) assert.deepEqual(state.days[earlier], seed.days[earlier])
   assert.equal(state.days['2026-12-01'], undefined)
   await page.evaluate(earlier => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(earlier), earlier)
@@ -971,7 +1009,7 @@ async function checkPrior(page, seed, legacy = false) {
     assert.match(await page.$eval('.op-child-line', el => el.textContent), /Chapter 3 outline/)
     const [writing, email] = state.days[earlier]
     assert.deepEqual([writing.folder, writing.estimate, email.title, email.estimate], ['Writing', 50, 'Email', 30])
-    assert.equal(state.records[0].planTasks, undefined)
+    assert.equal(state.records[0].tasks, undefined)
     assert.deepEqual(writing.children, [{ id: 'legacy-Writing', path: outline, title: 'Chapter 3 outline.md', done: false, estimate: 50 }])
   }
   await page.evaluate(() => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(null))
@@ -1026,7 +1064,7 @@ test('today starts from defaults, updates its budget live, and moves Later by dr
   await budget(page, '2h 55m')
   await clockTime(page, '10:15')
   const log = async (id, taskId, planTaskId, title, start, end) => run(page, { type: 'add-record', id,
-    record: { kind: 'focus', taskId, planTasks: planTaskId ? [{ id: planTaskId, title }] : undefined, type: null, title: '', start: at(start), end: at(end) } })
+    record: { kind: 'focus', taskId, tasks: planTaskId ? [{ id: planTaskId, title }] : undefined, type: null, title: '', start: at(start), end: at(end) } })
   await log('editor', 'Writing', editor, 'Reply to editor comments', '08:00', '08:10')
   await click(page, 'done-' + editor)
   await log('sources-1', research, sources, 'Sources', '09:00', '09:25')

@@ -125,7 +125,7 @@ test('command settlement drops removed choices and a locked day rejects an open 
   await page.click(round + ' .mod-cta')
   await page.waitForSelector(round, { hidden: true })
   const saved = (await read(page)).records.find(record => record.id === first.id)
-  assert.deepEqual(saved.planTasks.map(task => task.id), [draft])
+  assert.deepEqual(saved.tasks.map(task => task.id), [draft])
   assert.equal(saved.end - saved.start, 15 * MINUTE)
 
   await endBreak(page)
@@ -139,7 +139,7 @@ test('command settlement drops removed choices and a locked day rejects an open 
   await page.waitForSelector(round + ' [role="alert"]:not([hidden])')
   assert.match(await page.$eval(round + ' [role="alert"]', el => el.textContent), /plan day is locked/i)
   const locked = (await read(page)).records.find(record => record.id === second.id)
-  assert.deepEqual(locked.planTasks ?? [], [])
+  assert.deepEqual(locked.tasks ?? [], [])
   assert.equal(locked.end - locked.start, 30 * MINUTE)
 })
 
@@ -244,7 +244,7 @@ for (const width of [360, 1024]) test('record tasks once, edit after dismissal, 
   await page.waitForSelector(round)
   const before = await read(page)
   assert.equal(before.timer.kind, 'break')
-  assert.deepEqual(focusRecords(before).map(r => [r.id, r.taskId, r.end - r.start, r.planTasks ?? []]),
+  assert.deepEqual(focusRecords(before).map(r => [r.id, r.taskId, r.end - r.start, r.tasks ?? []]),
     [[timer.id, 'Writing', 25 * MINUTE, []]])
   assert.equal(await page.$$eval(round + ' input:checked', els => els.length), 0)
   assert.deepEqual(await page.$$eval(round + ' input', els => els.map(el => el.value).sort()),
@@ -258,7 +258,7 @@ for (const width of [360, 1024]) test('record tasks once, edit after dismissal, 
   const reopened = await restartAtCurrentTime(desktop)
   const saved = await read(reopened)
   const [first] = focusRecords(saved)
-  assert.deepEqual(first.planTasks, [{ id: outline, title: outline }, { id: 'duplicate-2', title: longTitle }])
+  assert.deepEqual(first.tasks, [{ id: outline, title: outline, path: 'Writing/' + outline }, { id: 'duplicate-2', title: longTitle, ...(path && { path }) }])
   assert.deepEqual(saved.days[day][0].children.filter(t => t.done).map(t => t.id).sort(), ['Old', outline].sort())
   assert.equal(await reopened.$(round), null)
   await endBreak(reopened)
@@ -277,7 +277,7 @@ for (const width of [360, 1024]) test('record tasks once, edit after dismissal, 
   await reopened.keyboard.press('Enter')
   await reopened.waitForFunction(() => !document.querySelector('.op-record-form'), { timeout: 4000 })
   const after = await read(reopened)
-  assert.deepEqual(focusRecords(after).map(r => [r.id, r.end - r.start, r.planTasks.map(task => task.id)]),
+  assert.deepEqual(focusRecords(after).map(r => [r.id, r.end - r.start, r.tasks.map(task => task.id)]),
     [[timer.id, 25 * MINUTE, [outline, 'duplicate-2']], [second.id, 25 * MINUTE, [draft]]])
 })
 
@@ -372,9 +372,12 @@ test('legacy removed, module-only and running links keep their IDs and metadata 
   await tick(page, 5)
   await menu(page, 'now-options', 'Record only 25 min & rest')
   await page.waitForSelector('[data-face="break"]')
-  assert.equal(await page.$(round), null)
+  await page.waitForSelector(round)
+  assert.equal(await page.$eval(round + ' input:checked', input => input.value), outline)
+  await page.keyboard.press('Escape')
+  await page.waitForSelector(round, { hidden: true })
   const records = focusRecords(await read(page))
-  assert.deepEqual(records.map(r => [r.id, r.planTasks ?? [], r.end-r.start]), [
+  assert.deepEqual(records.map(r => [r.id, r.tasks ?? [], r.end-r.start]), [
     ['previous', [removed], 25*MINUTE], ['module-only', [], 25*MINUTE], ['already-running', [assignment], 25*MINUTE],
   ])
   const timeline = () => page.$$eval('.op-record[data-kind=focus]', items => items.map(item => [
@@ -400,11 +403,12 @@ test('legacy removed, module-only and running links keep their IDs and metadata 
     await page.waitForFunction(() => !document.querySelector('.op-record-form'), { timeout: 4000 })
   }
   assert.deepEqual(focusRecords(await read(page)), [
-    { ...records[0], planTasks: [removed, assignment] },
-    { ...records[1], planTasks: [{ id: review.id, title: review.title }] }, records[2],
+    { ...records[0], tasks: [removed, { ...assignment, path: 'Writing/' + outline }] },
+    { ...records[1], tasks: [{ id: review.id, title: review.title }] }, records[2],
   ])
   assert.deepEqual(await timeline(), before)
-  assert.deepEqual(await page.$$eval(key('timeline-record-previous') + ' .op-record-caption .op-record-plan-task',
+  await page.locator(key('record-summary-previous')).click()
+  assert.deepEqual(await page.$$eval(key('timeline-record-previous') + ' details[open] .op-record-plan-task',
     spans => spans.map(span => span.textContent)), [outline, removed.title])
 })
 
@@ -477,7 +481,7 @@ test('a midnight settlement without a cutoff stays editable on the original plan
   await page.waitForFunction(() => !app.plugins.plugins['open-pomodoro'].store.state.timer)
   const [saved] = focusRecords(await read(page))
   assert.equal(await page.$(round), null)
-  assert.deepEqual([saved.id, saved.taskId, saved.planDay, saved.start, saved.end, saved.planTasks ?? []],
+  assert.deepEqual([saved.id, saved.taskId, saved.planDay, saved.start, saved.end, saved.tasks ?? []],
     [timer.id, 'Writing', day, at('23:00'), at('23:25'), []])
   await page.$eval(key('previous-day'), button => button.click())
   await page.$eval(key('record-' + saved.id), button => button.click())
@@ -486,7 +490,7 @@ test('a midnight settlement without a cutoff stays editable on the original plan
   await page.$eval('.op-record-form .mod-cta', button => button.click())
   await page.waitForFunction(() => !document.querySelector('.op-record-form'))
   const reopened = await restartAtCurrentTime(desktop)
-  assert.deepEqual(focusRecords(await read(reopened)), [{ ...saved, planTasks: [{ id: draft, title: draft }] }])
+  assert.deepEqual(focusRecords(await read(reopened)), [{ ...saved, tasks: [{ id: draft, title: draft }] }])
   assert.equal(await reopened.$(round), null)
 })
 
@@ -500,7 +504,7 @@ test('reopening after cutoff settles the interrupted focus once and keeps the re
   await openPlanner(reopened, vault, 'en', at('22:10'))
   await reopened.waitForSelector(key('timeline-record-' + running.id))
   const state = await read(reopened)
-  assert.deepEqual(state.records.map(r => [r.id, r.taskId, r.end-r.start, r.planTasks ?? []]), [[running.id, 'Writing', 25*MINUTE, []]])
+  assert.deepEqual(state.records.map(r => [r.id, r.taskId, r.end-r.start, r.tasks ?? []]), [[running.id, 'Writing', 25*MINUTE, []]])
   assert.equal(state.timer, null)
   assert.equal(await reopened.$(key('record-' + running.id)), null)
   assert.equal(await reopened.$(round), null)
@@ -515,7 +519,7 @@ test('early and overtime saves through the timer card both open a picker and pre
     assert.equal(await page.$(round + ' input:checked'), null)
     await moduleOnly(page)
     const saved = focusRecords(await read(page)).find(record => record.id === timer.id)
-    assert.deepEqual([saved.end-saved.start, saved.planTasks ?? []], [length*MINUTE, []])
+    assert.deepEqual([saved.end-saved.start, saved.tasks ?? []], [length*MINUTE, []])
     await endBreak(page)
   }
 })

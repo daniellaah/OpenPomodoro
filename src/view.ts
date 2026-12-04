@@ -27,7 +27,7 @@ import { TOMATO_ICON } from './tomato-icon.ts'
 
 export const VIEW_TYPE = 'open-pomodoro-plan'
 
-function recordCaption(parent: HTMLElement, kind: RecordKind, activity = '', note = '', tasks: string[] = []) {
+function recordCaption(parent: HTMLElement, kind: RecordKind, activity = '', note = '') {
   const caption = parent.createSpan({ cls: 'op-record-caption' })
   caption.createSpan({ cls: 'op-time-kind', text: CATEGORIES[kind].name })
   if (activity) {
@@ -37,10 +37,6 @@ function recordCaption(parent: HTMLElement, kind: RecordKind, activity = '', not
   if (note) {
     caption.createSpan({ cls: 'op-record-separator', text: ' · ' })
     caption.createSpan({ cls: 'op-caption-note', text: note })
-  }
-  for (const task of tasks) {
-    caption.createSpan({ cls: 'op-record-separator', text: ' · ' })
-    caption.createSpan({ cls: 'op-record-plan-task', text: task })
   }
   return caption
 }
@@ -733,9 +729,9 @@ export class PlannerView extends ItemView implements HoverParent {
     return this.planList.render(columns, state, day, today, selected ?? undefined)
   }
 
-  private noteLink(parent: HTMLElement, path: string, key: string, iconOnly = false) {
+  private noteLink(parent: HTMLElement, path: string, key: string, iconOnly = false, title?: string) {
     const folder = this.app.vault.getAbstractFileByPath(path) instanceof TFolder
-    const name = linkedPathLabel(path, folder)
+    const name = title ?? linkedPathLabel(path, folder)
     const label = t('Open ', '打开 ') + path
     let link: HTMLElement
     if (!iconOnly && !folder) {
@@ -1482,7 +1478,7 @@ export class PlannerView extends ItemView implements HoverParent {
     }
   }
 
-  private recordDisclosure(parent: HTMLElement, id: string, kind: RecordKind, activity: string, note = '', tasks: string[] = []) {
+  private recordDisclosure(parent: HTMLElement, id: string, kind: RecordKind, activity: string, note = '') {
     const details = parent.createEl('details', { cls: 'op-record-disclosure' })
     const row = parent.closest('.op-record')!
     row.addClass('op-record-expandable')
@@ -1495,7 +1491,7 @@ export class PlannerView extends ItemView implements HoverParent {
       else this.expandedRecords.delete(id)
     }
     const summary = details.createEl('summary')
-    const caption = recordCaption(summary, kind, activity, note, tasks)
+    const caption = recordCaption(summary, kind, activity, note)
     summary.dataset.opFocus = 'record-summary-' + id
     const body = details.createDiv({ cls: 'op-record-expanded' })
     expandDetails(summary, body)
@@ -1513,6 +1509,48 @@ export class PlannerView extends ItemView implements HoverParent {
     }
   }
 
+  private renderSessionTasks(parent: HTMLElement, state: Plan, record: TimeRecord, category: string) {
+    const tasks = record.tasks ?? []
+    let ordered = tasks
+    if (tasks.length > 1) {
+      const module = planModuleForFocus(dailyPlan(state, recordDay(state, record)), record)
+      const order = new Map(module?.children?.map((task, index) => [task.id, index]))
+      const rank = (id: string) => order.get(id) ?? order.size
+      ordered = [...tasks].sort((a, b) => rank(a.id) - rank(b.id))
+    }
+    if (!tasks.length && !record.comment && !record.links?.length) {
+      recordCaption(parent, 'focus', category)
+      return
+    }
+    const { caption, summary, body } = this.recordDisclosure(parent, record.id, 'focus', category)
+    const labels = [CATEGORIES.focus.name, category]
+    if (tasks.length) {
+      const length = tasks.length
+      const unit = t(length + (length === 1 ? ' task' : ' tasks'), length + ' 个任务')
+      const count = summary.createSpan({ cls: 'op-record-link-count', text: String(length), attr: { title: unit } })
+      caption.after(count)
+      summary.setAttribute('aria-label', caption.textContent + ' · ' + unit)
+      const list = body.createEl('ul', { attr: { 'aria-label': t('Tasks', '任务') } })
+      for (const task of ordered) {
+        const row = list.createEl('li', { cls: 'op-record-plan-task' })
+        if (task.path && this.app.vault.getAbstractFileByPath(task.path)) {
+          this.noteLink(row, task.path, 'task-' + record.id + '-' + task.id, false, task.title)
+        } else row.setText(task.title)
+        if (task.comment) row.createDiv({ cls: 'op-record-comment', text: task.comment })
+        labels.push(task.title)
+      }
+    }
+    if (record.comment) {
+      body.createDiv({ cls: 'op-record-comment', text: record.comment })
+      labels.push(record.comment)
+    }
+    if (record.links?.length) {
+      const list = body.createEl('ul', { attr: { 'aria-label': t('References', '参考资料') } })
+      record.links.forEach((link, index) => this.showRecordLink(list.createEl('li'), link, 'linked-' + record.id + '-' + index))
+    }
+    parent.dataset.curveLabel = labels.join(' · ')
+  }
+
   private recordSubject(parent: HTMLElement, state: Plan, record: TimeRecord) {
     if (record.kind !== 'focus') {
       const activity = record.activityName || (record.kind === 'other' && record.type !== 'other' ? activityNames(record) : '')
@@ -1527,19 +1565,15 @@ export class PlannerView extends ItemView implements HoverParent {
     const { folder } = record
     const legacyType = record.type && record.type !== 'pomodoro' ? typeName(record.type) : ''
     const category = focusCategory(folder, record.activityName, legacyType)
-    const items = focusDetails(record, category)
-    const tasks = record.planTasks ?? []
-    let titles = tasks.map(task => task.title)
-    if (tasks.length > 1) {
-      const module = planModuleForFocus(dailyPlan(state, recordDay(state, record)), record)
-      const order = new Map(module?.children?.map((task, index) => [task.id, index]))
-      const rank = (id: string) => order.get(id) ?? order.size
-      titles = [...tasks].sort((a, b) => rank(a.id) - rank(b.id)).map(task => task.title)
+    if (record.tasks) {
+      this.renderSessionTasks(parent, state, record, !folder && record.taskId && record.title ? record.title : category)
+      return
     }
-    if (!items.length && !(folder && legacyType)) { recordCaption(parent, record.kind, category, '', titles); return }
+    const items = focusDetails(record, category)
+    if (!items.length && !(folder && legacyType)) { recordCaption(parent, record.kind, category); return }
     const links = recordLinkedItems(record)
     const heading = focusHeading(record, category, links, path => !!this.app.vault.getFolderByPath(path))
-    const { caption, summary, body } = this.recordDisclosure(parent, record.id, record.kind, heading, heading === category ? '' : category, titles)
+    const { caption, summary, body } = this.recordDisclosure(parent, record.id, record.kind, heading, heading === category ? '' : category)
     // The chart describes the module and its original file, task and remark details.
     const labels = [CATEGORIES.focus.name + ' · ' + category]
     const itemCount = links.size
@@ -1591,7 +1625,7 @@ export class PlannerView extends ItemView implements HoverParent {
     const category = timer.kind === 'focus' ? focusCategory(timer.folder, timer.activityName) : ''
     recordCaption(title, timer.kind, category)
     if (timer.kind === 'focus') {
-      const task = timer.planTask?.title ?? (timer.note || timer.title !== category ? timer.title : '')
+      const task = timer.tasks?.map(task => task.title).join(' · ') || (timer.note || timer.title !== category ? timer.title : '')
       if (task) title.createDiv({ cls: 'op-running-task', text: task })
     }
   }

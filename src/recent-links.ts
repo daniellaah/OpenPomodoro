@@ -25,7 +25,7 @@ export function carriedLink(state: Plan, day: string, folder: string, exists: (p
     if (!moduleFocus(record, folder) || !isTimelineRecord(record) || recordDay(state, record) !== day) continue
     if (!latest || record.start > latest.start || (record.start === latest.start && record.end > latest.end)) latest = record
   }
-  const note = unrecorded && (!latest || unrecorded.start > latest.start) ? unrecorded.note : latest?.note
+  const note = unrecorded && (!latest || unrecorded.start > latest.start) ? unrecorded.note : latest?.tasks?.find(task => task.path)?.path ?? latest?.note
   return note && insideModule(folder, note) && exists(note) ? note : null
 }
 
@@ -35,31 +35,30 @@ export function recentLinks(state: Plan, day: string, folder: string, exists: (p
   const usable = (path: string | null | undefined): path is string => !!path && insideModule(folder, path) && exists(path)
   const newest = (a: RecentLink, b: RecentLink) => b.last - a.last || a.path.localeCompare(b.path)
 
+  const add = (group: Map<string, RecentLink>, record: TimeRecord, duration: number) => {
+    const paths = new Set(record.tasks ? record.tasks.map(task => task.path) : [record.note])
+    for (const path of paths) {
+      if (!usable(path)) continue
+      const item = group.get(path) ?? { path, last: -Infinity, time: 0, pomodoros: 0 }
+      item.time += duration
+      item.pomodoros++
+      item.last = Math.max(item.last, record.start)
+      group.set(path, item)
+    }
+  }
   const today = new Map<string, RecentLink>()
   for (const record of accountedSpans(recordsOn(state, day))) {
-    const source = record.source
-    if (!moduleFocus(source, folder) || !usable(source.note)) continue
-    const link = today.get(source.note) ?? { path: source.note, last: -Infinity, time: 0, pomodoros: 0 }
-    link.time += record.end - record.start
-    link.pomodoros++
-    link.last = Math.max(link.last, source.start)
-    today.set(source.note, link)
+    if (moduleFocus(record.source, folder)) add(today, record.source, record.end - record.start)
   }
-
   const previousDays = new Set(Array.from({ length: RECENT_DAYS }, (_, i) => shiftDay(day, -1 - i)))
   const earlier = new Map<string, RecentLink>()
   for (const record of state.records) {
-    const note = record.note
-    if (!moduleFocus(record, folder) || !note || today.has(note) || !isTimelineRecord(record) || !previousDays.has(recordDay(state, record))) continue
-    const link = earlier.get(note) ?? { path: note, last: -Infinity, time: 0, pomodoros: 0 }
-    link.time += record.end - record.start
-    link.pomodoros++
-    link.last = Math.max(link.last, record.start)
-    earlier.set(note, link)
+    if (moduleFocus(record, folder) && isTimelineRecord(record) && previousDays.has(recordDay(state, record))) {
+      add(earlier, record, record.end - record.start)
+    }
   }
-
   return {
     today: [...today.values()].sort(newest),
-    earlier: [...earlier.values()].filter(link => usable(link.path)).sort(newest).slice(0, RECENT_LIMIT),
+    earlier: [...earlier.values()].filter(link => !today.has(link.path)).sort(newest).slice(0, RECENT_LIMIT),
   }
 }

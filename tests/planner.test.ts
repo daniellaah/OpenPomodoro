@@ -909,9 +909,9 @@ test('a break can span the day boundary and a record keeps the note selected at 
   state = reduce(state, { type: 'start-focus', id: 'f1', taskId: row.id, note: 'Coding/Session.md', minutes: 25 }, start)
   state = reduce(state, { type: 'save-plan', day, basis: planBasis(state, day), rows: [{ ...row, note: 'Coding/B.md' }] }, start + minute)
   state = reduce(state, { type: 'stop-focus', id: 'f1', breakId: 'rest' }, start + 25 * minute)
-  assert.deepEqual([state.records[0].note, state.records[0].title], ['Coding/Session.md', 'Session'])
+  assert.deepEqual(state.records[0].tasks, [{ id: 'file:Coding/Session.md', standalone: true, title: 'Session.md', path: 'Coding/Session.md' }])
   state = reduce(state, { type: 'rename-note', from: 'Coding/Session.md', to: 'Coding/Archived.md' }, start + 25 * minute)
-  assert.equal(state.records[0].note, 'Coding/Archived.md')
+  assert.deepEqual(state.records[0].tasks, [{ id: 'file:Coding/Session.md', standalone: true, title: 'Archived.md', path: 'Coding/Archived.md' }])
   assert.equal(readPlan(state).days[day][0].note, 'Coding/B.md')
 })
 

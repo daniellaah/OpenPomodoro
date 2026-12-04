@@ -42,7 +42,43 @@ export function markPlanTask(task: PlanTask, done: boolean, now: number): PlanTa
   return changed
 }
 
-export type TaskAssignment = Pick<PlanTask, 'id' | 'title'>
+/** A task worked on during a focus, captured independently of the editable daily plan. */
+export type TaskAssignment = Pick<PlanTask, 'id' | 'title'> & { path?: string; comment?: string; standalone?: true }
+
+export function taskSnapshot(task: PlanTask): TaskAssignment {
+  return { id: task.id, title: task.title, ...(task.path && { path: task.path }) }
+}
+
+export function taskForPath(path: string, children: PlanTask[], selected: Iterable<TaskAssignment>): TaskAssignment {
+  const assigned = [...selected]
+  const existing = assigned.find(task => task.path === path)
+  if (existing) return existing
+  const matches = children.filter(task => task.path === path)
+  if (matches.length === 1) return taskSnapshot(matches[0])
+  const used = new Set([...children, ...assigned].map(task => task.id))
+  const base = 'file:' + path
+  let id = base
+  for (let n = 2; used.has(id); n++) id = base + ':' + n
+  return { id, title: path.split('/').at(-1)!, path, standalone: true }
+}
+
+// A file-only binding can acquire a plan ID later. Explicit plan IDs still distinguish tasks sharing a file.
+export function bindSessionTask(selected: Map<string, TaskAssignment>, task: TaskAssignment) {
+  if (task.path) {
+    for (const [id, existing] of selected) {
+      if (id === task.id || existing.path !== task.path) continue
+      if (task.standalone && !existing.standalone) {
+        if (task.comment && !existing.comment) selected.set(id, { ...existing, comment: task.comment })
+        return
+      }
+      if (existing.standalone) {
+        selected.delete(id)
+        if (existing.comment && !task.comment) task = { ...task, comment: existing.comment }
+      }
+    }
+  }
+  selected.set(task.id, task)
+}
 
 export function withTasks<T extends { children?: PlanTask[] }>(row: T, children: PlanTask[]): T {
   return { ...row, children }

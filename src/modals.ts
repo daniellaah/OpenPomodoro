@@ -84,19 +84,19 @@ function footer(modal: Pick<Modal, 'contentEl' | 'close'>, main: string, save: (
   })
 }
 
-export function promptRecordTasks(app: App, candidates: PlanTask[], save: (tasks: TaskAssignment[]) => Promise<void>) {
+export function promptRecordTasks(app: App, candidates: PlanTask[], assigned: TaskAssignment[], save: (tasks: TaskAssignment[]) => Promise<void>) {
   if (!candidates.length) return
   const modal = new Modal(app)
   modal.setTitle(t('Which tasks did you work on this round?', '这一轮做了哪些任务？'))
   modal.contentEl.addClass('op-round-tasks')
-  const selected = new Map<string, TaskAssignment>()
+  const selected = new Map(assigned.map(task => [task.id, task]))
   const choices = modal.contentEl.createDiv({ cls: 'op-record-plan-choice' })
   renderRecordTasks(choices, candidates, selected)
   const refresh = (tasks: PlanTask[]) => {
     const remaining = tasks.filter(task => candidates.some(candidate => candidate.id === task.id))
     if (remaining.length === candidates.length && remaining.every((task, i) => task === candidates[i])) return
     candidates = remaining
-    for (const id of selected.keys()) if (!remaining.some(task => task.id === id)) selected.delete(id)
+    for (const id of selected.keys()) if (!remaining.some(task => task.id === id) && !assigned.some(task => task.id === id)) selected.delete(id)
     const focused = choices.doc.activeElement
     renderRecordTasks(choices, remaining, selected)
     if (focused instanceof HTMLInputElement) choices.querySelector<HTMLInputElement>('input[value="' + CSS.escape(focused.value) + '"]')?.focus()
@@ -104,7 +104,7 @@ export function promptRecordTasks(app: App, candidates: PlanTask[], save: (tasks
   footer(modal, t('Save selection', '保存选择'), async () => {
     await save([...selected.values()])
     modal.close()
-  }, undefined, { label: t('Record module only', '仅记录模块'), run: async () => modal.close() })
+  }, undefined, { label: assigned.length ? t('Keep recorded tasks', '保留已记录的任务') : t('Record module only', '仅记录模块'), run: async () => modal.close() })
   modal.open()
   return { modal, refresh }
 }

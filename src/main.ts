@@ -78,15 +78,15 @@ export default class OpenPomodoro extends Plugin {
     if (this.taskPrompt?.modal.containerEl.isConnected) this.taskPrompt.refresh(state)
     else this.taskPrompt = undefined
     const timer = previous.timer
-    if (timer?.kind !== 'focus' || timer.planTask || state.timer?.kind !== 'break') return
+    if (timer?.kind !== 'focus' || state.timer?.kind !== 'break') return
     if (action?.type !== 'stop-focus' && action?.type !== 'add-overtime' && action?.type !== 'start-break') return
     const record = state.records.find(item => item.id === timer.id)
     if (!record) return
     const day = recordDay(state, record)
     if (dayLocked(state, day, Date.now())) return
     this.taskPrompt?.modal.close()
-    const prompt = promptRecordTasks(this.app, roundTasks(state, record), planTasks =>
-      this.run({ type: 'edit-record', id: record.id, expected: record, record: { ...record, planTasks } }))
+    const prompt = promptRecordTasks(this.app, roundTasks(state, record), record.tasks ?? [], tasks =>
+      this.run({ type: 'edit-record', id: record.id, expected: record, record: { ...record, tasks } }))
     this.taskPrompt = prompt && { modal: prompt.modal, refresh: next => {
       const module = planModuleForFocus(dailyPlan(next, day), record)
       prompt.refresh(module?.children ?? [])

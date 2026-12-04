@@ -1,7 +1,7 @@
 /** The planner's rules, with no Obsidian in them: what a day is, what a timer means at a moment, and every change
  *  a user can make. `reduce` answers with the next state or throws the sentence the user is shown. */
 
-import { groupRows, markPlanTask, restoreRow, type PlanTask, type TaskAssignment } from './plan-list.ts'
+import { groupRows, markPlanTask, restoreRow, bindSessionTask, taskSnapshot, taskForPath, type PlanTask, type TaskAssignment } from './plan-list.ts'
 import { isGapLabel, MAX_GAP_LABELS } from './activity-types.ts'
 
 export const MINUTE = 60_000
@@ -95,7 +95,8 @@ export function recordLinkedItems(record: Pick<TimeRecord, 'note' | 'additionalT
 
 /** A completed interval. Timer and imported endpoints can include milliseconds. */
 export type TimeRecord = {
-  planTasks?: TaskAssignment[]
+  /** Tasks worked on in this focus. A file binding and its plan checkbox share a single entry. */
+  tasks?: TaskAssignment[]
   /** Persisted owner. Legacy imports acquire it when loaded. */
   planDay?: string
   id: string
@@ -107,13 +108,15 @@ export type TimeRecord = {
   /** Named, folderless focus category. Older Other-time records can also have a display name. */
   activityName?: string
   title: string
+  /** Owning daily module row. Individual task identities live in tasks. */
   taskId: string | null
+  /** Historical primary task file. Current file bindings live in tasks. */
   note?: string | null
   /** Focus attribution at capture. Absent on older records, null means Other. */
   folder?: string | null
   /** Remark for the first focus task. Older records also store their single remark here. */
   comment?: string
-  /** Tasks after the first, which uses the historical title and note fields. */
+  /** Historical extra task rows. Current focus sessions write only tasks. */
   additionalTasks?: RecordTask[]
   links?: RecordLink[]
   start: number
@@ -124,7 +127,7 @@ export type TimeRecord = {
   planned: number | null
 }
 
-export type FocusTimer = { turnId?: string; links?: RecordLink[]; planTask?: TaskAssignment; planDay?: string; activityName?: string; folder?: string | null; kind: 'focus'; id: string; taskId: string | null; note?: string | null; title: string; startedAt: number; planned: number }
+export type FocusTimer = { tasks?: TaskAssignment[]; turnId?: string; links?: RecordLink[]; planDay?: string; activityName?: string; folder?: string | null; kind: 'focus'; id: string; taskId: string | null; note?: string | null; title: string; startedAt: number; planned: number }
 export type BreakTimer = { planDay?: string; kind: 'break'; id: string; startedAt: number; planned: number }
 export type Timer = FocusTimer | BreakTimer
 
@@ -134,7 +137,7 @@ type DayPlans = Record<string, Task[]>
 export type FocusHours = { start: string; end: string }
 type FocusHoursChange = { from: string; hours: FocusHours | null; timeZone: string }
 export type Plan = {
-  version: 10
+  version: 11
   turn?: { day: string; holder: string; id: string; elapsed: number; rotatedFrom?: string }
   unavailableModules?: { day: string; ids: string[] }
   /** Most recent first. Each setting applies until the next change, including days the vault was closed. */
@@ -154,10 +157,7 @@ export type Plan = {
 type StoredPlan = Plan & { pendingTarget?: string; turn?: NonNullable<Plan['turn']> & { unavailable?: string[] } }
 
 export type TaskInput = Pick<Task, 'title' | 'note' | 'day' | 'estimate'>
-export type RecordInput = Pick<TimeRecord, 'planTasks' | 'kind' | 'type' | 'additionalTypes' | 'activityName' | 'title' | 'taskId' | 'start' | 'end' | 'folder' | 'note' | 'comment' | 'additionalTasks' | 'links'> & {
-  /** An explicit choice in the record editor. Range-only edits carry the stored note instead. */
-  taskFile?: string | null
-}
+export type RecordInput = Pick<TimeRecord, 'tasks' | 'kind' | 'type' | 'additionalTypes' | 'activityName' | 'title' | 'taskId' | 'start' | 'end' | 'folder' | 'note' | 'comment' | 'links'>
 
 type SelectedGap = { day: string; start: number; end: number }
 
@@ -178,7 +178,7 @@ export type Action =
   | { type: 'move-task'; id: string; target: string; after: boolean }
   | { type: 'refresh-module-availability' }
   | { type: 'rename-note'; from: string; to: string }
-  | { type: 'start-focus'; links?: RecordLink[]; id: string; taskId: string | null; activityName?: string; title?: string; note?: string | null; minutes: number }
+  | { type: 'start-focus'; tasks?: TaskAssignment[]; links?: RecordLink[]; id: string; taskId: string | null; activityName?: string; title?: string; note?: string | null; minutes: number }
   | { type: 'stop-focus' | 'add-overtime'; id: string; breakId: string }
   | { type: 'discard-focus' | 'end-break'; id: string }
   | { type: 'start-break'; id: string; minutes?: number; focusId?: string }
@@ -455,7 +455,7 @@ export const floorMinute = (time: number) => Math.floor(time / MINUTE) * MINUTE
 // --- Reading saved data ---------------------------------------------------------------------------------------------
 
 export function emptyPlan(): Plan {
-  return { version: 10, focusHoursChanges: [], days: {}, goalHoursByDay: {}, stops: {}, defaults: {}, later: [], tasks: [], records: [], timer: null, settings: { ...DEFAULT_SETTINGS, moduleFolders: [] } }
+  return { version: 11, focusHoursChanges: [], days: {}, goalHoursByDay: {}, stops: {}, defaults: {}, later: [], tasks: [], records: [], timer: null, settings: { ...DEFAULT_SETTINGS, moduleFolders: [] } }
 }
 
 export function isObject(value: unknown): value is Record<string, unknown> {
@@ -481,7 +481,9 @@ function isLaterNote(value: unknown): value is LaterNote {
 }
 
 function isAssignment(value: unknown): value is TaskAssignment {
-  return isObject(value) && isText(value.id) && isText(value.title)
+  return isObject(value) && isText(value.id) && isText(value.title) && (value.path === undefined || isText(value.path))
+    && (value.comment === undefined || typeof value.comment === 'string')
+    && (value.standalone === undefined || value.standalone === true)
 }
 
 function isPlanTask(value: unknown): value is PlanTask {
@@ -521,9 +523,9 @@ function validAdditionalTypes(kind: unknown, first: unknown, rest: unknown): res
 
 function isRecord(value: unknown): value is TimeRecord {
   return isObject(value) && isText(value.id) && (value.planDay === undefined || isDay(value.planDay)) && isKind(value.kind) && isType(value.type) && typeof value.title === 'string'
-    && (value.planTask === undefined || (value.kind === 'focus' && value.planTasks === undefined && isAssignment(value.planTask)))
-    && (value.planTasks === undefined || (value.kind === 'focus' && Array.isArray(value.planTasks) && value.planTasks.every(isAssignment)
-      && new Set(value.planTasks.map(task => task.id)).size === value.planTasks.length))
+    && (value.planTask === undefined || (value.kind === 'focus' && value.tasks === undefined && isAssignment(value.planTask)))
+    && (value.tasks === undefined || (value.kind === 'focus' && Array.isArray(value.tasks) && value.tasks.every(isAssignment)
+      && new Set(value.tasks.map(task => task.id)).size === value.tasks.length))
     && (value.additionalTypes === undefined || validAdditionalTypes(value.kind, value.type, value.additionalTypes))
     && (value.activityName === undefined || (isText(value.activityName) && value.activityName.length <= NOTES_LIMIT))
     && (value.note == null || isText(value.note)) && (value.taskId === null || isText(value.taskId)) && isTime(value.start) && isTime(value.end) && value.end > value.start
@@ -541,6 +543,7 @@ export function isTimer(value: unknown): value is Timer {
   if (value.kind === 'break') return true
   return value.kind === 'focus' && (value.turnId === undefined || isText(value.turnId))
     && (value.links === undefined || (Array.isArray(value.links) && value.links.every(isRecordLink)))
+    && (value.tasks === undefined || (Array.isArray(value.tasks) && value.tasks.every(isAssignment) && new Set(value.tasks.map(task => task.id)).size === value.tasks.length))
     && (value.planTask === undefined || isAssignment(value.planTask)) && (value.activityName === undefined || (isText(value.activityName) && value.activityName.length <= NOTES_LIMIT))
     && (value.folder == null || isText(value.folder)) && (value.note == null || isText(value.note)) && typeof value.title === 'string' && (value.taskId === null || isText(value.taskId))
 }
@@ -608,20 +611,20 @@ export function readPlan(value: unknown, migrateTasks = isObject(value) && Numbe
   }
   // Resolve legacy paths after the owning day and device timer are known.
   function restorePaths<T extends TimeRecord | FocusTimer>(entry: T, day: string): T {
-    if (entry.folder !== undefined && entry.note !== undefined) return entry
+    if (entry.tasks || (entry.folder !== undefined && entry.note !== undefined)) return entry
     const task = entry.taskId === null ? undefined : storedPlanOn(state, day).find(row => row.id === entry.taskId)
       ?? state.tasks.find(row => row.id === entry.taskId)
     return { ...entry, folder: entry.folder === undefined ? task?.folder ?? null : entry.folder,
       note: entry.note === undefined ? task?.note ?? null : entry.note }
   }
-  const records = state.records.map(record => {
-    if (record.kind !== 'focus') return record
-    const restored = restorePaths(record, recordDay(state, record))
+  function restoreFocus<T extends TimeRecord | FocusTimer>(entry: T, day: string) {
+    const restored = restorePaths(entry, day)
     if (!('planTask' in restored) || !isAssignment(restored.planTask)) return restored
     const { planTask, ...rest } = restored
-    return { ...rest, planTasks: [planTask] }
-  })
-  const timer = state.timer?.kind === 'focus' ? restorePaths(state.timer, timerDay(state, state.timer)) : state.timer
+    return { ...rest, tasks: [planTask] }
+  }
+  const records = state.records.map(record => record.kind === 'focus' ? restoreFocus(record, recordDay(state, record)) : record)
+  const timer = state.timer?.kind === 'focus' ? restoreFocus(state.timer, timerDay(state, state.timer)) : state.timer
   const restored = syncPlanTitles({ ...state, records, timer })
   return migrateTasks ? migrateDailyTasks(restored) : restored
 }
@@ -657,7 +660,7 @@ export function readStoredPlan(value: unknown): StoredPlan {
 
 function syncPlanTitles(state: Plan): Plan {
   function sync<T extends TimeRecord | FocusTimer>(entry: T, day: string): T {
-    if (!entry.taskId || entry.activityName || ('planTask' in entry && entry.planTask) || ('planTasks' in entry && entry.planTasks?.length)) return entry
+    if (!entry.taskId || entry.activityName || entry.tasks?.length) return entry
     const task = state.days[day]?.find(row => row.id === entry.taskId)
     // Folder modules capture their own task per session. Other tasks are named by the plan.
     if (!task || task.folder || (entry.note !== undefined && entry.note !== task.note)
@@ -681,13 +684,16 @@ function readSnapshot(value: unknown): StoredPlan {
     value = { ...value, version: 3, tasks }
   }
   const version = isObject(value) ? value.version : undefined
+  if (isObject(value) && version === 10 && Array.isArray(value.records) && value.records.some(record => isObject(record) && record.kind === 'focus')) {
+    throw new Error('Convert this vault with scripts/repair-focus-tasks.mjs before opening it with this version.')
+  }
   const validRow = (row: unknown): row is Task => {
     if (!isTask(row)) return false
-    if (version === 10) return true
+    if (version === 10 || version === 11) return true
     if (row.children?.length && row.estimate !== row.children.reduce((sum, child) => sum + (child.estimate ?? NaN), 0)) return false
     return version === 9 || (row.estimate ?? 0) <= 1440
   }
-  if (!isObject(value) || (value.version !== 3 && value.version !== 4 && value.version !== 5 && value.version !== 6 && value.version !== 7 && value.version !== 8 && value.version !== 9 && value.version !== 10)
+  if (!isObject(value) || (value.version !== 3 && value.version !== 4 && value.version !== 5 && value.version !== 6 && value.version !== 7 && value.version !== 8 && value.version !== 9 && value.version !== 10 && value.version !== 11)
       || !Array.isArray(value.tasks) || !value.tasks.every(validRow)
       || !Array.isArray(value.records) || !value.records.every(isRecord)
       || (value.timer !== null && !isTimer(value.timer))) {
@@ -1000,7 +1006,7 @@ function settle(state: Plan, timer: Timer, end: number): Plan {
   const record: TimeRecord = {
     planDay: timerDay(state, timer), id: timer.id, kind: timer.kind, type: null, title: timer.kind === 'focus' ? timer.title : '',
     ...(timer.kind === 'focus' && timer.links?.length ? { links: timer.links } : {}),
-    ...(timer.kind === 'focus' && timer.planTask ? { planTasks: [timer.planTask] } : {}),
+    ...(timer.kind === 'focus' && timer.tasks ? { tasks: timer.tasks } : {}),
     ...(timer.kind === 'focus' && timer.activityName ? { activityName: timer.activityName } : {}),
     ...(timer.kind === 'focus' ? { folder: timer.folder ?? null, note: timer.note ?? null } : {}),
     ...(timer.kind === 'focus' && end < deadline(timer) && end - timer.startedAt < EARLY_FINISH_MS ? { partial: true as const } : {}),
@@ -1082,16 +1088,15 @@ function renameNote(state: Plan, from: string, to: string): Plan {
     const module = planModuleForFocus(state.days[day] ?? [], entry)
     const renameTask = (task: TaskAssignment) => {
       const child = module?.children?.find(child => child.id === task.id)
-      const path = child?.path && renamed(child.path)
-      return path && path !== child?.path ? { ...task, title: path.split('/').at(-1)! } : task
+      const oldPath = task.path ?? child?.path
+      const path = oldPath && renamed(oldPath)
+      if (!path || path === oldPath) return task
+      const title = child || task.title === oldPath.split('/').at(-1) ? path.split('/').at(-1)! : task.title
+      return { ...task, title, path }
     }
-    if ('planTask' in entry && entry.planTask) {
-      const task = renameTask(entry.planTask)
-      if (task !== entry.planTask) return { ...next, planTask: task }
-    }
-    if ('planTasks' in entry && entry.planTasks) {
-      const tasks = entry.planTasks.map(renameTask)
-      if (tasks.some((task, index) => task !== entry.planTasks![index])) return { ...next, planTasks: tasks }
+    if (entry.tasks) {
+      const tasks = entry.tasks.map(renameTask)
+      if (tasks.some((task, index) => task !== entry.tasks![index])) return { ...next, tasks: tasks }
     }
     return next
   }
@@ -1150,6 +1155,21 @@ export function focusRecordDay(state: Plan, start: number, known?: TimeRecord): 
   return known?.kind === 'focus' && start === known.start ? recordDay(state, known) : activePlanDay(state, start)
 }
 
+function sessionTasks(selected: TaskAssignment[], children: PlanTask[], previous: TaskAssignment[]) {
+  const saved = new Map<string, TaskAssignment>()
+  for (const input of selected) {
+    const child = children.find(task => task.id === input.id)
+    const prior = previous.find(task => task.id === input.id)
+    let task = child ? taskSnapshot(child) : prior
+    if (!task && input.standalone && input.path) task = taskForPath(input.path, children, [...previous, ...saved.values()])
+    if (!task) throw new Error('Choose a task from the plan for this date.')
+    const comment = input.comment ?? prior?.comment
+    if (comment && comment !== prior?.comment && comment.length > NOTES_LIMIT) throw new Error('Keep the notes under ' + NOTES_LIMIT + ' characters.')
+    bindSessionTask(saved, { ...task, ...(comment !== undefined && { comment }) })
+  }
+  return [...saved.values()]
+}
+
 function recordInput(state: Plan, id: string, value: RecordInput, now: number, gap?: SelectedGap): RecordInput & Pick<TimeRecord, 'note'> {
   if (!isKind(value.kind) || !isType(value.type)) throw new Error('Choose what kind of time this was.')
   const known = state.records.find(record => record.id === id)
@@ -1170,39 +1190,23 @@ function recordInput(state: Plan, id: string, value: RecordInput, now: number, g
   const selected = focus && !prior ? dailyPlan(state, day).find(row => row.id === taskId) : undefined
   if (focus && !prior && !selected) throw new Error('Choose a task from the plan for this date.')
   const module = selected ?? (prior && planModuleForFocus(dailyPlan(state, day), prior))
-  const children = new Map(module?.children?.map(task => [task.id, task]))
-  const retained = new Map(prior?.planTasks?.map(task => [task.id, task]))
-  const planTasks = focus ? (value.planTasks ?? prior?.planTasks)?.map(({ id }) => {
-    const task = children.get(id) ?? retained.get(id)
-    if (!task) throw new Error('Choose a task from the plan for this date.')
-    return { id, title: task.title }
-  }) : undefined
-  if (planTasks && new Set(planTasks.map(task => task.id)).size !== planTasks.length)
-    throw new Error('Choose a task from the plan for this date.')
+  const tasks = focus ? sessionTasks(value.tasks ?? prior?.tasks ?? [], module?.children ?? [], prior?.tasks ?? []) : []
   const folder = focus ? prior?.folder ?? selected?.folder ?? null : undefined
-  const note = focus && value.taskFile !== undefined ? value.taskFile : prior?.note ?? selected?.note ?? null
-  let title = prior?.title ?? (selected ? taskName(selected) : value.title.trim())
-  if (folder && oldFocus && (selected || value.taskFile !== undefined)) {
-    title = taskName({ title: '', folder, note })
-  }
+  const note = prior?.note ?? null
+  const moduleTitle = selected?.folder ? categoryName(selected) : selected && taskName(selected)
+  const title = prior?.title ?? moduleTitle ?? value.title.trim()
   if (title.length > NOTES_LIMIT) throw new Error('Keep the notes under ' + NOTES_LIMIT + ' characters.')
   const activityName = focus ? prior?.activityName : value.kind === 'other' && known?.kind === 'other' && known.type === value.type ? known.activityName : undefined
   if (activityName && activityName.length > NOTES_LIMIT) throw new Error('Keep the notes under ' + NOTES_LIMIT + ' characters.')
   if (value.kind !== 'break' && !activityName && !title && !value.type && taskId === null && !(known && known.kind === value.kind && known.type === value.type && !known.title && !known.activityName)) throw new Error('Say what this time was, or choose a type.')
   const comment = value.comment === undefined || value.comment === oldFocus?.comment ? oldFocus?.comment : value.comment.trim()
-  const additionalTasks = oldFocus?.additionalTasks?.map((task, index) => {
-    const edit = value.additionalTasks?.[index]
-    return { ...task, ...(edit?.note === null ? { note: null } : {}),
-      ...(edit?.comment !== undefined && edit.comment !== task.comment ? { comment: edit.comment.trim() } : {}) }
-  })
-  if (additionalTasks?.some(task => !task.title.trim() || task.title.length > NOTES_LIMIT)) throw new Error('Enter a task name.')
-  if ((comment && comment.length > NOTES_LIMIT) || additionalTasks?.some(task => (task.comment?.length ?? 0) > NOTES_LIMIT)) throw new Error('Keep the notes under ' + NOTES_LIMIT + ' characters.')
-  const links = value.links ?? known?.links
+  if (comment && comment !== oldFocus?.comment && comment.length > NOTES_LIMIT) throw new Error('Keep the notes under ' + NOTES_LIMIT + ' characters.')
+  const paths = new Set(tasks.map(task => task.path))
+  const links = (value.links ?? known?.links)?.filter(link => !('path' in link) || !paths.has(link.path))
   if (links && !links.every(isRecordLink)) throw new Error('Choose a vault item or a web address.')
   const focusType = prior?.type ?? (oldFocus?.type === 'pomodoro' ? 'pomodoro' : null)
-  return { note, ...(planTasks?.length ? { planTasks } : {}), ...(activityName ? { activityName } : {}), ...(links?.length ? { links } : {}), ...(folder !== undefined ? { folder } : {}), ...(focus && comment !== undefined ? { comment } : {}),
+  return { note, ...(focus && (!oldFocus || value.tasks || prior?.tasks) ? { tasks } : {}), ...(activityName ? { activityName } : {}), ...(links?.length ? { links } : {}), ...(folder !== undefined ? { folder } : {}), ...(focus && comment !== undefined ? { comment } : {}),
     ...(additionalTypes ? { additionalTypes } : {}),
-    ...(additionalTasks?.length ? { additionalTasks } : {}),
     kind: value.kind, type: focus ? focusType : value.kind === 'break' ? null : value.type, title, taskId, start, end }
 }
 
@@ -1391,7 +1395,11 @@ function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-modul
       const task = suggestedModule(state, today, row => available(row, state))
       if (!task || task.id !== action.taskId) throw new Error('Choose a module from the plan for this date.')
       const note = task.folder ? action.note ?? null : task.note
-      const title = task.folder ? taskName({ ...task, note, title: '' }) : taskName(task)
+      const selected = [...(action.tasks ?? [])]
+      if (note) selected.push(taskForPath(note, task.children ?? [], selected))
+      const tasks = sessionTasks(selected, task.children ?? [], [])
+      const references = (action.links ?? []).filter(link => !('path' in link) || !tasks.some(task => task.path === link.path))
+      const title = task.folder ? categoryName(task) : taskName(task)
       if (state.tasks.some(item => item.id === action.id) || state.records.some(record => record.id === action.id)) {
         throw new Error('This focus was already started.')
       }
@@ -1400,8 +1408,9 @@ function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-modul
       return {
         ...base,
         days: base.days[today] ? base.days : { ...base.days, [today]: dailyPlan(base, today) },
-        timer: { kind: 'focus', planDay: today, id: action.id, taskId: task.id, folder: task.folder, note,
-          ...(action.links?.length ? { links: action.links } : {}),
+        timer: { kind: 'focus', planDay: today, id: action.id, taskId: task.id, folder: task.folder, note: null,
+          tasks,
+          ...(references.length ? { links: references } : {}),
           title, startedAt: now, planned: action.minutes },
       }
     }
@@ -1476,12 +1485,11 @@ function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-modul
       const planDay = input.kind === 'focus' ? focusRecordDay(state, input.start, known) : move ? recordDay(state, input) : owner
       requireOpenDay(state, planDay, now)
       const next = { ...known, ...input, planDay }
-      if (!input.planTasks) delete next.planTasks
+      if (!input.tasks) delete next.tasks
       if (!input.activityName) delete next.activityName
       if (!input.links) delete next.links
       if (!input.additionalTypes) delete next.additionalTypes
-      if (!input.additionalTasks) delete next.additionalTasks
-      if (next.kind !== 'focus') { delete next.folder; delete next.comment }
+      if (next.kind !== 'focus') { delete next.folder; delete next.comment; delete next.additionalTasks }
       return { ...state, records: state.records.map(record => record === known ? next : record) }
     }
     case 'delete-record': {
