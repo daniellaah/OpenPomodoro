@@ -623,7 +623,8 @@ export class DailyPlanList {
       if (!children.length && !editable) childList.createDiv({ cls: 'op-plan-no-tasks', text: t('No tasks', '没有任务') })
       if (editable) {
         // Laid out like a task row: the grip's slot, then the plus where checkboxes sit, then the label.
-        const addLine = childList.createDiv({ cls: 'op-child-line op-child-add' })
+        const addLine = details.createDiv({ cls: 'op-child-line op-child-add', attr: { role: 'listitem' } })
+        if (completedCount) details.insertBefore(addLine, details.querySelector('.op-completed-row'))
         addLine.createSpan({ cls: 'op-child-spacer', attr: { 'aria-hidden': 'true' } })
         const addTask = addLine.createEl('button', { cls: 'op-plan-add-task', attr: { type: 'button' } })
         drawIcon(addTask.createSpan({ cls: 'op-button-icon' }), 'plus')

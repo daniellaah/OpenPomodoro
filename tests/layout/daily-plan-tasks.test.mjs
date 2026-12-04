@@ -57,7 +57,6 @@ async function menu(page, selector, label) {
   await page.$$eval('.menu-item', (items, label) => items.find(item => item.textContent === label).click(), label)
   await settled(page)
 }
-// A module's tasks are added from the last row of its open task list.
 async function addTasks(page, moduleId) {
   await expand(page, moduleId)
   await click(page, 'add-task-' + moduleId)
@@ -471,6 +470,7 @@ test('inline targets, typed/file/folder tasks, persistent pointer and keyboard o
   }
   assert.deepEqual(await order(page), [research, email, writing])
   assert.ok(await page.$('.op-plan-module[data-sort-id="' + writing + '"] .op-module-line.op-task-done'))
+  assert.ok(await page.$('.op-task-viewport > .op-child-add:first-child + .op-completed-row'))
   await click(page, 'done-' + text)
   assert.deepEqual(await childOrder(page), [text, file, folder])
   assert.equal(await page.$('.op-module-line.op-task-done'), null)
