@@ -277,11 +277,23 @@ test('expanding a tall plan keeps both card edges aligned and the timer start bu
   const toggle = '[data-op-focus="completed-Writing"]'
   assert.equal(await page.$eval(toggle, el => el.textContent), 'Completed (8)')
   assert.equal(await page.$('.op-child-line[data-done="true"]'), null)
-  const geometry = () => page.evaluate(() => ['.op-module-line', '.op-child-add', '.op-plan-footer', '.op-now',
+  const add = '[data-op-focus="add-task-Writing"]'
+  const checkAdd = async () => {
+    const placement = await page.$eval(add, button => {
+      const row = button.parentElement
+      const box = button.getBoundingClientRect()
+      return [row.previousElementSibling?.dataset.done, row.nextElementSibling?.className,
+        button.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))]
+    })
+    assert.deepEqual(placement, ['false', 'op-completed-row', true])
+  }
+  await checkAdd()
+  const geometry = () => page.evaluate(() => ['.op-module-line', '.op-plan-footer', '.op-now',
     '[data-op-focus="now-main"]'].map(selector => document.querySelector(selector).getBoundingClientRect().top))
   const original = await geometry()
   const offset = await page.$eval('.op-task-viewport', el => { el.scrollTop = el.scrollHeight; return el.scrollTop })
   assert.ok(offset > 0)
+  await checkAdd()
   assert.deepEqual(await geometry(), original)
   if (process.env.OPENPOMODORO_TASK_VIEWPORT_SCREENSHOT) {
     await (await page.$('.op-columns')).screenshot({ path: process.env.OPENPOMODORO_TASK_VIEWPORT_SCREENSHOT })
@@ -289,11 +301,13 @@ test('expanding a tall plan keeps both card edges aligned and the timer start bu
   await page.$eval(toggle, button => button.click())
   assert.equal(await page.$$eval('.op-child-line[data-done="true"]', els => els.length), 8)
   assert.equal(await page.$eval('.op-task-viewport', el => el.scrollTop), offset)
+  await checkAdd()
   assert.deepEqual(await geometry(), original)
   await page.$eval('[data-op-focus="done-chapter-21"]', box => box.click())
   await page.waitForFunction(() => !document.querySelector('.op-tasks').inert
     && document.querySelector('.op-plan-completed')?.textContent === 'Completed (9)')
   assert.equal(await page.$eval('.op-task-viewport', el => el.scrollTop), offset)
+  await checkAdd()
   assert.deepEqual(await geometry(), original)
   assert.ok((await bounds()).aligned)
 })

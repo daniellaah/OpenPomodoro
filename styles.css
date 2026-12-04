@@ -1582,10 +1582,14 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
   margin-inline-start: calc(6px - var(--op-tree-indent));
   padding-inline-start: calc(var(--op-tree-indent) - 6px);
 }
+/* Keep Add task reachable while either group scrolls past it. */
+.op-task-viewport:has(.op-child-add) { scroll-padding-block: 34px; }
+.op-task-viewport > .op-child-add {
+  position: sticky; inset-block: 0; z-index: 1; background: var(--op-surface);
+}
 .op-completed-row {
-  border-inline-start: 1px solid var(--op-tree-line);
-  margin-inline-start: calc(var(--op-tree-x) - var(--op-tree-indent) + 6px);
-  padding-inline-start: calc(var(--op-tree-indent) - var(--op-tree-x) - 1px);
+  position: relative;
+  padding-inline-start: 6px;
 }
 .op-view .op-tasks button.op-plan-completed {
   display: inline-flex; align-items: center; gap: 8px; padding: 2px 6px;
@@ -1595,10 +1599,10 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-view .op-tasks button.op-plan-completed:hover { background: var(--op-row-hover); color: var(--op-ink); }
 .op-plan-completed[aria-expanded="true"] svg { transform: rotate(90deg); }
 .op-child-line { position: relative; min-height: 34px; padding: 1px 6px; gap: 8px; }
-.op-child-line::before, .op-child-line::after { content: ''; position: absolute; pointer-events: none; }
-.op-child-line::before { top: 0; bottom: 0; left: calc(var(--op-tree-x) - var(--op-tree-indent) + 6px); border-left: 1px solid var(--op-tree-line); }
-.op-child-line::after { top: 50%; left: calc(var(--op-tree-x) - var(--op-tree-indent) + 6px); width: calc(var(--op-tree-indent) - var(--op-tree-x) - 6px); border-top: 1px solid var(--op-tree-line); }
-.op-child-list > .op-child-line:last-child::before { bottom: 50%; }
+:is(.op-child-line, .op-completed-row)::before, :is(.op-child-line, .op-completed-row)::after { content: ''; position: absolute; pointer-events: none; }
+:is(.op-child-line, .op-completed-row)::before { top: 0; bottom: 0; left: calc(var(--op-tree-x) - var(--op-tree-indent) + 6px); border-left: 1px solid var(--op-tree-line); }
+:is(.op-child-line, .op-completed-row)::after { top: 50%; left: calc(var(--op-tree-x) - var(--op-tree-indent) + 6px); width: calc(var(--op-tree-indent) - var(--op-tree-x) - 6px); border-top: 1px solid var(--op-tree-line); }
+:is(.op-child-list, .op-task-viewport) > :is(.op-child-line, .op-completed-row):last-child::before { bottom: 50%; }
 .op-child-line input[type="checkbox"] { margin: 0; }
 /* Task controls sit at the row's end so the tree and the checkboxes stay clean. */
 .op-child-line .op-grip { order: 1; }
