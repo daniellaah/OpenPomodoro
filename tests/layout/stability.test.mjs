@@ -439,7 +439,7 @@ function timelineSnapshot() {
 }
 
 for (const language of ['en', 'zh']) {
-  test('timeline prioritizes focus, follows the saved alignment and preserves the saved fixture · ' + language, async t => {
+  test('timeline prioritizes focus, compares by clock and preserves the saved fixture · ' + language, async t => {
     const { page, vault } = await openTestVault(t)
     await page.setViewport({ width: 1024, height: 1300 })
     const pluginDir = join(vault, '.obsidian', 'plugins', 'open-pomodoro')
@@ -493,21 +493,10 @@ for (const language of ['en', 'zh']) {
     const sleep = '.op-record[data-activity="sleep"] .op-record-time'
     assert.match(await page.$eval(sleep, el => el.textContent), /23:00–06:30/)
     await screenshot('timeline-readability-after')
-    // The comparison line follows the saved alignment; switching it to clock time removes the one-hour wake offset.
-    await page.evaluate(() => app.plugins.plugins['open-pomodoro'].act({ type: 'set-best-alignment', value: 'clock' }))
-    await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.settings.bestAlignment === 'clock')
-    await page.waitForFunction(best => document.querySelector('.op-curve-best')?.getAttribute('d') !== best, {}, baseline.best)
-    const bestStart = await page.$eval('.op-curve-best', path => path.getAttribute('d'))
-    assert.notEqual(bestStart, baseline.best, 'By clock must remove the one-hour wake offset')
+    // The comparison lines up clock time even though this older fixture saved wake alignment, and the setting is kept.
     const firstX = path => Number(path.replace(/^M/, '').split(' L')[0].split(',')[0])
-    assert.equal(Number(bestStart.split(' L')[1].split(',')[0]), firstX(baseline.today), 'both fictional focus series start at 08:00 in clock alignment')
-    const current = await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state)
-    const clockState = structuredClone(state)
-    clockState.settings.bestAlignment = 'clock'
-    assert.deepEqual(current, clockState, 'choosing alignment must change only that setting')
-    assert.equal(await page.$eval('.op-curve-line', path => path.getAttribute('d')), baseline.today)
-    await reopen()
-    assert.equal(await page.$eval('.op-curve-best', path => path.getAttribute('d')), bestStart, 'alignment choice survives reopening')
+    assert.equal(Number(baseline.best.split(' L')[1].split(',')[0]), firstX(baseline.today), 'both fictional focus series start at 08:00 by clock')
+    assert.equal(await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.settings.bestAlignment), 'wake')
     if (process.env.OPENPOMODORO_EVIDENCE_DIR && language === 'en') await writeFile(join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'timeline-fixture-baseline.json'), JSON.stringify(baseline, null, 2) + '\n')
 
     // Exercise the existing controls on 08:25–09:00; restore the same fixture between actions.
@@ -1014,9 +1003,9 @@ test('Past days summarize their saved goals independently of live progress', asy
   await page.waitForFunction(() => document.querySelector('.op-summary-total')?.textContent === '25m')
   // Today's plan is one 60-minute module, so 35 minutes are left whatever the daily goal says.
   assert.equal(await page.$eval('.op-remaining', el => el.textContent), '35m to go')
-  // The 7-day average at 10:25 is 205 minutes over 7 days when aligned by wake time (the 19th woke an hour earlier),
-  // and 265 minutes by clock time.
-  for (const [mode, pace] of [['wake', '4m'], ['clock', '12m']]) {
+  // The 7-day average at 10:25 is 265 minutes over 7 days by clock time. A saved wake alignment (the 19th woke an hour
+  // earlier) no longer changes it.
+  for (const [mode, pace] of [['wake', '12m'], ['clock', '12m']]) {
     await page.evaluate(value => app.plugins.plugins['open-pomodoro'].act({ type: 'set-best-alignment', value }), mode)
     await page.waitForFunction(value => app.plugins.plugins['open-pomodoro'].store.state.settings.bestAlignment === value, {}, mode)
     await page.waitForFunction(pace => document.querySelector('.op-pace-week strong.op-behind')?.textContent === pace, {}, pace)
@@ -1067,7 +1056,7 @@ test('same-day and overnight legacy cutoffs close today and lock the day', async
   assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), { ...JSON.parse(upgraded), settings: { ...JSON.parse(upgraded).settings, bestAlignment: 'clock' } })
 })
 
-test('wake alignment moves the average curve, cursor and pace together and restores the saved choice', async t => {
+test('a saved wake alignment no longer moves the average curve, cursor or pace', async t => {
   const desktop = await openTestVault(t)
   const { vault } = desktop
   let page = desktop.page
@@ -1080,7 +1069,7 @@ test('wake alignment moves the average curve, cursor and pace together and resto
   state.records = [currentSleep, priorSleep, { ...state.records[0], start: at(yesterday, '14:00'), end: at(yesterday, '15:00') }]
   await page.evaluate(measure, state)
   await page.evaluate(state => app.plugins.plugins['open-pomodoro'].saveData(state), state)
-  // The timeline no longer has an alignment switch; the saved setting still decides how the 7-day average lines up.
+  // The timeline has no alignment switch; the setting can still be stored by older versions.
   const align = value => page.evaluate(value => app.plugins.plugins['open-pomodoro'].act({ type: 'set-best-alignment', value }), value)
   const sample = async () => {
     await page.$eval('.op-focus-curve', svg => svg.focus({ preventScroll: true }))
@@ -1101,27 +1090,14 @@ test('wake alignment moves the average curve, cursor and pace together and resto
   assert.equal(clock.best, '8m')
   assert.equal(clock.delta, '8m behind the 7-day average')
   assert.equal(clock.pace, '8m')
+  // A saved wake alignment from an older version is kept but no longer shifts the average, even after a restart.
   await align('wake')
-  await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.settings.bestAlignment === 'wake' && document.querySelector('.op-pace-week strong').textContent === 'Level')
+  await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.settings.bestAlignment === 'wake')
   page = await desktop.restart()
   await openPlanner(page, vault, 'en', now)
-  // Yesterday woke an hour earlier, so by wake time its focus hour starts at 15:00 and nothing is done yet.
-  const wake = await sample()
   assert.equal(clock.startMinute, 14 * 60)
-  assert.equal(wake.startMinute, 15 * 60)
-  assert.equal(wake.best, '0m')
-  assert.equal(wake.delta, 'Level with the 7-day average')
-  assert.equal(wake.pace, 'Level')
-  state.settings.bestAlignment = 'wake'
-  const all = state.records
-  // Without today's sleep there is no wake time to align by, so the clock is used and the setting is kept.
-  state.records = all.filter(r => r !== currentSleep)
-  await page.evaluate(measure, state)
   assert.deepEqual(await sample(), clock)
   assert.equal(await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.settings.bestAlignment), 'wake')
-  state.records = all
-  await page.evaluate(measure, state)
-  assert.deepEqual(await sample(), wake)
 })
 
 test('the interval advances until the first timer starts, with a combined marker at wake time', async t => {

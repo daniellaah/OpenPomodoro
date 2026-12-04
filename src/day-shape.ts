@@ -1,4 +1,4 @@
-import { accountedSpans, activePlanDay, bestDay, dayDeadline, midnight, recordsOn, shiftDay, sleepOn, timerDay, type Plan, type TimeRecord } from './model.ts'
+import { accountedSpans, activePlanDay, dayDeadline, midnight, recordsOn, shiftDay, sleepOn, timerDay, type Plan, type TimeRecord } from './model.ts'
 
 export function dayShape(state: Plan, day: string, now: number, records = recordsOn(state, day)) {
   const sleep = sleepOn(state, day)
@@ -30,31 +30,16 @@ export function wakeGap({ sleep, first, today }: DayShape, now: number) {
   return { kind: 'none', wake } as const
 }
 
-export function bestAlignment(state: Plan, day: string, best: string) {
-  const wake = sleepOn(state, day)?.end
-  const bestWake = sleepOn(state, best)?.end
-  const available = wake !== undefined && bestWake !== undefined
-  const aligned = available && state.settings.bestAlignment === 'wake'
-  const offset = aligned ? wake - bestWake : midnight(day, state.settings) - midnight(best, state.settings)
-  return { available, aligned, offset }
-}
-
-export function bestComparison(state: Plan, day: string) {
-  const best = bestDay(state, day)
-  if (!best) return null
-  return { ...best, ...bestAlignment(state, day, best.day),
-    spans: accountedSpans(recordsOn(state, best.day)).filter(record => record.kind === 'focus' && record.end > record.start) }
-}
-
-export type BestComparison = ReturnType<typeof bestComparison>
-
 export function focusThrough(spans: TimeRecord[], stamp: number) {
   return spans.reduce((sum, span) => sum + Math.max(0, Math.min(stamp, span.end) - span.start), 0)
 }
 
-/** Another day's focus spans, shifted the same way as the personal best so "this moment" lines up. */
+/**
+ * Another day's focus spans, shifted by whole days so the same wall-clock time lines up. The stored `bestAlignment`
+ * setting is kept in the vault for older versions but no longer changes the comparison.
+ */
 export function dayComparison(state: Plan, day: string, other: string) {
-  return { day: other, ...bestAlignment(state, day, other),
+  return { day: other, offset: midnight(day, state.settings) - midnight(other, state.settings),
     spans: accountedSpans(recordsOn(state, other)).filter(record => record.kind === 'focus' && record.end > record.start) }
 }
 

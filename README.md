@@ -59,7 +59,7 @@ The summary above today's plan shows today's focus against the total budget for 
 
 **Start** uses the first runnable module. After at least 90 minutes of recorded timer focus on its turn, that module moves behind the other runnable modules. Three 25-minute sessions leave it first. The fourth moves it to the back. Breaks preserve the turn.
 
-To reuse module budgets and order on future days, edit **Default plan** in the OpenPomodoro settings. Each new day starts with an empty checklist.
+To reuse module budgets and order on future days, edit **Default plan** in the OpenPomodoro settings. Today's plan no longer offers **Save as default plan**. Each new day starts with an empty checklist.
 
 </details>
 
@@ -109,6 +109,7 @@ Back up `plugins/open-pomodoro/data.json` inside your vault's configuration dire
 
 - **Upgrades.** Existing plans, records, and active timers migrate on load. Plan folders populate the module list. Dated tasks stay with their day. Unscheduled open tasks and additional open tasks in the same dated module move to Later. Older records use saved deadlines to determine their plan day. Existing dated deadlines keep their original cutoff, including overnight deadlines. A new focus window starts empty. If the active plan has a saved deadline, the first window you set applies from the next planner day.
 - **Module budgets.** Existing module targets become the starting budgets for dated and default plans, including targets above 1,440 minutes. Tasks retain their identity, order, status, links and saved completion times. Existing single-task records keep their assignment, including a focus already running on upgrade. Older records with only a module keep that attribution. History shows **time unavailable** for checked tasks without a saved completion mark.
+- **Chart comparison.** The summary and chart compare today with the 7-day average at the same clock time. A saved wake-alignment preference stays in `data.json` but no longer shifts the comparison.
 - **Renames and removals.** Renaming a planned task updates its focus records and running timer for that day. Removing it preserves the last title, recorded time, and linked file. Renaming a vault file updates linked paths. Deleting the file keeps the recorded title visible.
 
 ## Install a development build

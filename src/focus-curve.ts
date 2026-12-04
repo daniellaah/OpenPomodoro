@@ -13,10 +13,10 @@ const hours = (time: number) => Math.round(time / HOUR * 10) / 10 + 'h'
 type Interval = { start: number; end: number }
 type LinkedRow = Interval & { row: HTMLElement; label: string }
 
-/** Cumulative focus over the day: this day as a filled line, the best earlier day dashed, the goal dotted.
+/** Cumulative focus over the day: this day as a filled line, the 7-day average dashed, the goal dotted.
  *  An open interval ends at the live cursor. All positions use the selected planner day's bounds. */
 export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, shape: DayShape, past: boolean, period: ChartRange | null,
-  goal: number, comparison: WeekAverage | null, initialStamp: number, setWakeLabel: (value: string) => void) {
+  goal: number, comparison: WeekAverage | null, initialStamp: number) {
   const { settings } = state
   const { focus } = shape
   const { begin } = period ?? shape
@@ -218,7 +218,6 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
     const right = width - 8
 
     const labels = wakeLabels(shape, day, settings, stamp, dayLocked(state, day, stamp))
-    setWakeLabel(labels.detailValue)
     const summary = [
       labels.sleepText ? t('Sleep ', '睡眠 ') + labels.sleepText : '',
       labels.description,

@@ -1388,8 +1388,7 @@ export class PlannerView extends ItemView implements HoverParent {
     const goalHours = day === today ? settings.goalHours : state.goalHoursByDay[day] ?? 0
     const goal = goalHours * 60 * MINUTE
     const curve = day <= today || records.length || shape.timer
-      ? renderFocusCurve(panel.createDiv(), state, day, shape, day < today, this.chartRange === 'recorded' ? period : null, goal, best, now,
-        () => {})
+      ? renderFocusCurve(panel.createDiv(), state, day, shape, day < today, this.chartRange === 'recorded' ? period : null, goal, best, now)
       : undefined
     if (curve) this.resizeCurve = () => curve.refresh(Date.now())
     if (!records.length && !sleep && day <= today && !shape.timer) panel.createDiv({ cls: 'op-hint', text: t('No records for this day.', '当天无记录。') })

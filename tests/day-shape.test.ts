@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { bestAlignment, dayShape, wakeGap } from '../src/day-shape.ts'
+import { dayComparison, dayShape, wakeGap } from '../src/day-shape.ts'
 import { emptyPlan, MINUTE, readSettings, type TimeRecord } from '../src/model.ts'
 
 const day = '2026-12-01'
@@ -80,20 +80,16 @@ test('starting a focus timer fixes the interval immediately, including at wake t
   }
 })
 
-test('wake alignment shifts the best curve by one hour and preserves the preference when either sleep is missing', () => {
+test('the 7-day comparison lines up wall-clock time even when an older vault chose wake alignment', () => {
   const previous = '2026-11-30'
   const a = record('sleep', at('00:00'), at('07:00'))
   const b = record('sleep', at('00:00', previous), at('06:00', previous))
   const state = plan(a, b)
   const dayOffset = at('00:00') - at('00:00', previous)
-  assert.equal(bestAlignment(state, day, previous).offset, dayOffset)
+  assert.equal(dayComparison(state, day, previous).offset, dayOffset)
   state.settings.bestAlignment = 'wake'
-  for (const records of [[a], [b], [a, b]]) {
-    state.records = records
-    const enabled = records.length === 2
-    assert.deepEqual(bestAlignment(state, day, previous), { available: enabled, aligned: enabled, offset: dayOffset + (enabled ? 60 * MINUTE : 0) })
-    assert.equal(state.settings.bestAlignment, 'wake')
-  }
+  assert.equal(dayComparison(state, day, previous).offset, dayOffset)
+  // The stored preference itself is still read and written unchanged.
   assert.equal(readSettings({}).bestAlignment, 'clock')
   assert.equal(readSettings({ bestAlignment: 'x' }).bestAlignment, 'clock')
   assert.equal(readSettings(JSON.parse(JSON.stringify(state.settings))).bestAlignment, 'wake')
