@@ -153,6 +153,7 @@ test('a zero-record saved plan keeps mark times across reopen and reload, using 
     module([], 'Reading')], [], stamp('23:45'))
   await openModule(page)
   await mark(page, 'Later', true)
+  await page.locator(key('completed-Writing')).click()
   await mark(page, 'Later', false)
   assert.equal(JSON.parse(await read()).days[day][0].children.find(task => task.id === 'Later').completedAt, undefined)
   await tick(page, stamp('23:50'))
