@@ -543,8 +543,6 @@
 .op-goal-progress { position: relative; height: 8px; margin: 14px 0 0; border-radius: 999px; background: var(--background-modifier-border); overflow: hidden; }
 .op-goal-progress > div { position: absolute; inset-block: 0; inset-inline-start: 0; border-radius: inherit; transition: width 400ms ease; }
 .op-goal-best { background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--op-muted) 30%, transparent) 0 3px, transparent 3px 6px); box-shadow: inset -2px 0 0 color-mix(in srgb, var(--op-muted) 70%, transparent); }
-.op-goal-fill { background: linear-gradient(90deg, var(--op-timer-progress), var(--op-solid)); }
-.op-goal-progress.op-reached .op-goal-fill { background: color-mix(in srgb, var(--text-success) 75%, var(--op-ink)); }
 .op-summary-detail { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 16px; margin-top: 8px; color: var(--op-muted); font-size: 12px; line-height: 1.4; }
 .op-focus-hours { display: flex; flex-wrap: wrap; gap: 0 6px; }
 .op-focus-hours-left::before { content: '·'; margin-inline-end: 6px; }
@@ -1440,8 +1438,6 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-plan-spent { white-space: nowrap; justify-self: end; }
 .op-plan-spent strong { color: var(--op-ink); font-size: var(--font-ui-medium); font-weight: 600; }
 .op-plan-amount .op-target-track { width: 200px; height: 6px; margin: 0; border-radius: 999px; }
-.op-plan-amount .op-target-track span { background: linear-gradient(90deg, var(--op-timer-progress), var(--op-solid)); }
-.op-plan-amount .op-target-track.op-target-met span { background: color-mix(in srgb, var(--text-success) 75%, var(--op-ink)); }
 .op-plan-amount .op-plan-over { white-space: nowrap; }
 .op-view .op-tasks button.op-plan-expand { color: var(--op-muted); }
 @media (hover: hover) {
@@ -1864,10 +1860,10 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
   --op-coral-track: color-mix(in srgb, var(--op-coral) 12%, var(--op-surface, var(--background-primary)));
   --op-coral-ink: color-mix(in srgb, var(--op-coral) 72%, var(--op-ink, var(--text-normal)));
 }
-.op-goal-progress { background: var(--op-coral-track); }
-.op-goal-fill { background: var(--op-coral); }
+.op-goal-progress,
 .op-plan-amount .op-target-track { background: var(--op-coral-track); }
-.op-plan-amount .op-target-track:not(.op-target-met) span { background: var(--op-coral); }
+.op-goal-fill,
+.op-plan-amount .op-target-track span { background: var(--op-coral); }
 .op-plan-check { color: var(--op-coral); }
 .op-plan-check::before { background: transparent; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--op-coral) 60%, var(--op-surface, var(--background-primary))); }
 :is(.op-view, .op-form, .op-settings) button:is(.mod-cta, .op-solid) {
