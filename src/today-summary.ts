@@ -1,15 +1,13 @@
 import { setIcon } from 'obsidian'
-import { dayComparison, focusThrough, type DayComparison } from './day-shape.ts'
+import { weekAverage } from './day-shape.ts'
 import { t } from './locale.ts'
 import {
   dayDeadline, floorMinute, focusOpensAt, focusWindowLeft, MINUTE,
-  recordsOn, shiftDay, timerDay, totals, type Plan,
+  recordsOn, timerDay, totals, type Plan,
 } from './model.ts'
 import { renderMinutes } from './timeline-duration.ts'
 import { tomatoRow } from './tomato-count.ts'
 import { minutesText } from './ui.ts'
-
-const WEEK = 7
 
 /**
  * Today's headline: focus so far against the day's planned total and one tomato per Pomodoro, with the past week's
@@ -22,9 +20,7 @@ export function renderTodaySummary(page: HTMLElement, state: Plan, day: string, 
   const recorded = totals(records)
   const timer = state.timer?.kind === 'focus' && timerDay(state, state.timer) === day ? state.timer : null
   const goal = planned
-  const week = Array.from({ length: WEEK }, (_, i) => dayComparison(state, day, shiftDay(day, -1 - i)))
-  const through = (other: DayComparison, stamp: number) => focusThrough(other.spans, stamp - other.offset)
-  const whole = (other: DayComparison) => other.spans.reduce((sum, span) => sum + span.end - span.start, 0)
+  const week = weekAverage(state, day)
 
   const hero = head.createDiv({ cls: 'op-summary-hero op-total' })
   const heroLabel = hero.createDiv({ cls: 'op-summary-eyebrow', text: t('Focus today', '今日专注') })
@@ -52,7 +48,7 @@ export function renderTodaySummary(page: HTMLElement, state: Plan, day: string, 
   const detail = panel.createDiv({ cls: 'op-summary-detail op-summary-meta' })
   const remaining = goal ? detail.createDiv({ cls: 'op-remaining' }) : null
   const weekCell = detail.createDiv({ cls: 'op-pace op-pace-week' })
-  const weekTotal = week.reduce((sum, other) => sum + whole(other), 0) / WEEK
+  const weekTotal = week.total
   weekCell.setAttr('title', t('Past 7 days: ' + minutesText(weekTotal) + ' a day on average, compared at the same moment',
     '近 7 天日均 ' + minutesText(weekTotal) + '，按同一时刻对比'))
   // The full label, and a short one for narrow panes, where the line under the bar must stay on one line.
@@ -84,7 +80,7 @@ export function renderTodaySummary(page: HTMLElement, state: Plan, day: string, 
     const focus = recorded.focus + (timer ? Math.max(0, stamp - timer.startedAt) : 0)
     const minutes = Math.floor(focus / MINUTE)
     renderMinutes(total, minutes)
-    const weekNow = week.reduce((sum, other) => sum + through(other, stamp), 0) / WEEK
+    const weekNow = week.through(stamp)
     if (goal && bar && fill && ghost) {
       const ratio = Math.min(focus / goal, 1)
       fill.style.width = ratio * 100 + '%'

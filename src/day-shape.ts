@@ -1,4 +1,4 @@
-import { accountedSpans, activePlanDay, dayDeadline, midnight, recordsOn, shiftDay, sleepOn, timerDay, type Plan, type TimeRecord } from './model.ts'
+import { accountedSpans, activePlanDay, dayDeadline, floorMinute, HOUR, midnight, MINUTE, resolveWallMinute, recordsOn, shiftDay, sleepOn, timerDay, wallStamp, type Plan, type TimeRecord } from './model.ts'
 
 export function dayShape(state: Plan, day: string, now: number, records = recordsOn(state, day)) {
   const sleep = sleepOn(state, day)
@@ -34,25 +34,52 @@ export function focusThrough(spans: TimeRecord[], stamp: number) {
   return spans.reduce((sum, span) => sum + Math.max(0, Math.min(stamp, span.end) - span.start), 0)
 }
 
-/**
- * Another day's focus spans, shifted by whole days so the same wall-clock time lines up. The stored `bestAlignment`
- * setting is kept in the vault for older versions but no longer changes the comparison.
- */
-export function dayComparison(state: Plan, day: string, other: string) {
-  return { day: other, offset: midnight(day, state.settings) - midnight(other, state.settings),
-    spans: accountedSpans(recordsOn(state, other)).filter(record => record.kind === 'focus' && record.end > record.start) }
+type ComparisonSpan = { start: number; end: number; duration: number }
+
+/** Align elapsed focus to the planner's local clock. A repeated target minute uses its first
+ * occurrence. Focus from missing target minutes becomes due at the first instant after the gap. */
+function alignFocus(start: number, end: number, dateShift: number, zone: string, spans: ComparisonSpan[]) {
+  function alignMinute(time: number) {
+    const wall = wallStamp(time, zone) + dateShift
+    const stamp = resolveWallMinute(wall, zone)
+    return { stamp, missing: wallStamp(stamp, zone) !== wall }
+  }
+
+  function project(from: number, to: number) {
+    const first = floorMinute(from), last = floorMinute(to - 1)
+    const a = alignMinute(first), b = first === last ? a : alignMinute(last)
+    const duration = to - from
+    if (a.missing && b.missing && a.stamp === b.stamp) {
+      spans.push({ start: a.stamp, end: a.stamp, duration })
+    } else if (!a.missing && !b.missing && a.stamp - first === b.stamp - last) {
+      const offset = a.stamp - first
+      spans.push({ start: from + offset, end: to + offset, duration })
+    } else {
+      const middle = floorMinute((first + last) / 2) + MINUTE
+      project(from, middle)
+      project(middle, to)
+    }
+  }
+
+  // Limit the interval probed for clock changes, including for multi-day records.
+  for (let from = start; from < end; from += 12 * HOUR) project(from, Math.min(end, from + 12 * HOUR))
 }
 
-export type DayComparison = ReturnType<typeof dayComparison>
-
-/**
- * The past `days` days' cumulative focus, averaged and aligned to this day the same way as the summary's 7-day pace.
- * `edges` are the instants where the average changes slope, so a polyline through them is exact.
- */
 export function weekAverage(state: Plan, day: string, days = 7) {
-  const week = Array.from({ length: days }, (_, i) => dayComparison(state, day, shiftDay(day, -1 - i)))
-  const through = (stamp: number) => week.reduce((sum, other) => sum + focusThrough(other.spans, stamp - other.offset), 0) / days
-  const edges = [...new Set(week.flatMap(other => other.spans.flatMap(span => [span.start + other.offset, span.end + other.offset])))]
+  const spans: ComparisonSpan[] = []
+  for (let i = 1; i <= days; i++) {
+    const other = shiftDay(day, -i)
+    const dateShift = Date.parse(day) - Date.parse(other)
+    for (const record of accountedSpans(recordsOn(state, other))) {
+      if (record.kind === 'focus') alignFocus(record.start, record.end, dateShift, state.settings.timeZone, spans)
+    }
+  }
+  const through = (stamp: number) => spans.reduce((sum, span) => {
+    if (stamp >= span.end) return sum + span.duration
+    return sum + Math.max(0, stamp - span.start)
+  }, 0) / days
+  // Include both sides of a skipped hour's jump when drawing the cumulative line.
+  const edges = [...new Set(spans.flatMap(s => s.start === s.end ? [s.start - 1, s.end] : [s.start, s.end]))]
     .sort((a, b) => a - b)
   return { through, edges, total: through(Infinity) }
 }
