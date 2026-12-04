@@ -284,6 +284,9 @@ test('expanding a tall plan keeps both card edges aligned and the timer start bu
   const offset = await page.$eval('.op-task-viewport', el => { el.scrollTop = el.scrollHeight; return el.scrollTop })
   assert.ok(offset > 0)
   assert.deepEqual(await geometry(), original)
+  if (process.env.OPENPOMODORO_TASK_VIEWPORT_SCREENSHOT) {
+    await (await page.$('.op-columns')).screenshot({ path: process.env.OPENPOMODORO_TASK_VIEWPORT_SCREENSHOT })
+  }
   await page.$eval(toggle, button => button.click())
   assert.equal(await page.$$eval('.op-child-line[data-done="true"]', els => els.length), 8)
   assert.equal(await page.$eval('.op-task-viewport', el => el.scrollTop), offset)
