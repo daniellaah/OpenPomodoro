@@ -135,7 +135,7 @@ export type FocusHours = { start: string; end: string }
 type FocusHoursChange = { from: string; hours: FocusHours | null; timeZone: string }
 export type Plan = {
   version: 10
-  turn?: { day: string; holder: string; id: string; elapsed: number; rotatedFrom?: string }
+  turn?: { day: string; holder: string; id: string; elapsed: number; rotatedFrom?: string; unavailable?: string[] }
   /** Most recent first. Each setting applies until the next change, including days the vault was closed. */
   focusHoursChanges: FocusHoursChange[]
   days: DayPlans
@@ -175,6 +175,7 @@ export type Action =
   | { type: 'set-task-folder'; id: string; folder: string | null }
   | { type: 'plan-task'; id: string; day: string | null }
   | { type: 'move-task'; id: string; target: string; after: boolean }
+  | { type: 'refresh-module-availability' }
   | { type: 'rename-note'; from: string; to: string }
   | { type: 'start-focus'; links?: RecordLink[]; id: string; taskId: string | null; activityName?: string; title?: string; note?: string | null; minutes: number }
   | { type: 'stop-focus' | 'add-overtime'; id: string; breakId: string }
@@ -689,9 +690,11 @@ function readSnapshot(value: unknown): StoredPlan {
   if (value.turn !== undefined) {
     const turn = value.turn
     if (!isObject(turn) || !isDay(turn.day) || !isText(turn.holder) || !isText(turn.id)
+      || (turn.unavailable !== undefined && (!Array.isArray(turn.unavailable)
+        || !turn.unavailable.every(isText) || new Set(turn.unavailable).size !== turn.unavailable.length))
       || !isWhole(turn.elapsed, 0, 90 * MINUTE) || (turn.rotatedFrom !== undefined && !isText(turn.rotatedFrom))) throw new Error(UNREADABLE)
     state.turn = { day: turn.day, holder: turn.holder, id: turn.id, elapsed: turn.elapsed,
-      ...(turn.rotatedFrom ? { rotatedFrom: turn.rotatedFrom } : {}) }
+      ...(turn.rotatedFrom ? { rotatedFrom: turn.rotatedFrom } : {}), ...(turn.unavailable?.length ? { unavailable: turn.unavailable } : {}) }
   }
   if (value.pendingTarget !== undefined) {
     if (!isText(value.pendingTarget)) throw new Error(UNREADABLE)
@@ -1212,7 +1215,10 @@ function restAfter(state: Plan, id: string, now: number): Plan {
 }
 
 export function reduce(state: Plan, action: Action, now: number, available = allModules): Plan {
+  if (action.type === 'refresh-module-availability') return restoreAvailableModules(state, activePlanDay(state, now), available)
+  if (action.type === 'start-focus') state = restoreAvailableModules(state, activePlanDay(state, now), available)
   let next = applyAction(state, action, now, available)
+  if (action.type === 'settings') next = restoreAvailableModules(next, activePlanDay(next, now), available)
   // Undoing a Later move supplies the original module order, including its place among completed modules.
   if (action.type === 'save-plan' && action.laterTransfer?.restoreAt === undefined)
     next = orderChangedDay(state, next, action.day, action.restoreModulePosition)
@@ -1232,7 +1238,7 @@ export function reduce(state: Plan, action: Action, now: number, available = all
   return { ...next, goalHoursByDay: { ...next.goalHoursByDay, [day]: goal } }
 }
 
-function applyAction(state: Plan, action: Action, now: number, available = allModules): Plan {
+function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-module-availability' }>, now: number, available = allModules): Plan {
   const { timer, settings } = state
   const today = activePlanDay(state, now)
   if ((action.type === 'edit-record' || action.type === 'delete-record') && action.expected &&
@@ -1601,12 +1607,20 @@ export function moduleDone(row: Task, stats: ReturnType<typeof moduleStats>, run
 
 function orderChangedDay(previous: Plan, next: Plan, day: string, restore?: { id: string; indexInGroup: number }): Plan {
   const rows = next.days[day]
-  if (!rows || rows.length < 2) return next
+  if (!rows?.length) return next
   const stats = moduleStats(recordsOn(next, day))
   const oldStats = previous.records === next.records ? stats : moduleStats(recordsOn(previous, day))
   const wasRunning = runningModuleId(previous, day), running = runningModuleId(next, day)
   const wasDone = new Map(dailyPlan(previous, day).map(row => [row.id, moduleDone(row, oldStats, wasRunning)]))
   const done = (row: Task) => moduleDone(row, stats, running)
+  const turn = next.turn
+  if (turn?.day === day && turn.holder !== running && wasDone.get(turn.holder) !== false
+      && rows.some(row => row.id === turn.holder && !done(row))) {
+    // Re-entry starts a new turn even when the holder is the only module.
+    next = { ...next }
+    delete next.turn
+  }
+  if (rows.length === 1) return next
   const changed = (row: Task) => wasDone.has(row.id) && wasDone.get(row.id) !== done(row)
   if (previous.days[day] === rows && !rows.some(changed)) return next
   let sorted = groupRows(rows, done, changed)
@@ -1622,11 +1636,37 @@ export function suggestedModule(state: Plan, day: string, available: (row: Task)
 function eligibleModules(state: Plan, day: string, available: (row: Task) => boolean) {
   const stats = moduleStats(recordsOn(state, day))
   const running = runningModuleId(state, day)
-  return dailyPlan(state, day).filter(row => available(row) && (row.id === running || ((row.estimate ?? 0) > 0 && !moduleDone(row, stats))))
+  const open = dailyPlan(state, day).filter(row => available(row) && (row.id === running || ((row.estimate ?? 0) > 0 && !moduleDone(row, stats))))
+  const absent = state.turn?.day === day ? state.turn.unavailable : undefined
+  if (!absent?.length) return open
+  const returning = new Set(absent)
+  return [...open.filter(row => !returning.has(row.id)), ...open.filter(row => returning.has(row.id))]
 }
 
 type AvailableModule = (row: Task, state: Plan) => boolean
 const allModules: AvailableModule = () => true
+
+/** Write back the eligible queue without moving hidden, zero-budget or ended slots. */
+function queueOrder(state: Plan, day: string, queue: Task[]) {
+  const slots = new Set(queue.map(row => row.id))
+  let index = 0
+  const rows = dailyPlan(state, day).map(row => slots.has(row.id) ? queue[index++] : row)
+  return { ...state.days, [day]: rows }
+}
+
+function restoreAvailableModules(state: Plan, day: string, available: AvailableModule): Plan {
+  const turn = state.turn
+  if (turn?.day !== day || !turn.unavailable?.length) return state
+  const rows = new Map(dailyPlan(state, day).map(row => [row.id, row]))
+  const waiting = turn.unavailable.filter(id => {
+    const row = rows.get(id)
+    return row && !available(row, state)
+  })
+  if (waiting.length === turn.unavailable.length) return state
+  const queue = eligibleModules(state, day, row => available(row, state))
+  const { unavailable, ...counters } = turn
+  return { ...state, days: queueOrder(state, day, queue), turn: waiting.length ? { ...counters, unavailable: waiting } : counters }
+}
 
 /** Only a start or a saved timer interval changes the turn. Plan edits between those boundaries retain the counter. */
 function updateTurn(previous: Plan, next: Plan, day: string, available: AvailableModule): Plan {
@@ -1635,7 +1675,14 @@ function updateTurn(previous: Plan, next: Plan, day: string, available: Availabl
   const record = next.records.at(-1)
   const saved = timer?.kind === 'focus' && record?.id === timer.id && next.records !== previous.records ? record : undefined
   if (!starting && !saved) return next
+  next = restoreAvailableModules(next, day, available)
   const open = eligibleModules(next, day, row => available(row, next))
+  // A folder can disappear and return between sessions. Only absences observed during a turn affect queue order.
+  const unavailable = dailyPlan(next, day).filter(row => !available(row, next)).map(row => row.id)
+  function checkpoint(turn: NonNullable<Plan['turn']>): NonNullable<Plan['turn']> {
+    const { unavailable: _old, ...counters } = turn
+    return unavailable.length ? { ...counters, unavailable } : counters
+  }
   const holder = open[0]
   const prior = previous.turn?.day === day ? previous.turn : undefined
   if (!holder) {
@@ -1645,27 +1692,21 @@ function updateTurn(previous: Plan, next: Plan, day: string, available: Availabl
   }
   if (starting) {
     const turn = prior?.holder === holder.id ? prior : { day, holder: holder.id, id: starting.id, elapsed: 0 }
-    return { ...next, turn, timer: { ...starting, turnId: turn.id } }
+    return { ...next, turn: checkpoint(turn), timer: { ...starting, turnId: turn.id } }
   }
 
   if (!saved || timer?.kind !== 'focus') return next
   if (prior?.holder !== holder.id) {
-    return { ...next, turn: { day, holder: holder.id, id: 'after-' + saved.id, elapsed: 0 } }
+    return { ...next, turn: checkpoint({ day, holder: holder.id, id: 'after-' + saved.id, elapsed: 0 }) }
   }
-  if (timer.taskId !== holder.id || timer.turnId !== prior.id) return next
+  if (timer.taskId !== holder.id || timer.turnId !== prior.id) return { ...next, turn: checkpoint(prior) }
   const elapsed = prior.elapsed + saved.end - saved.start
-  if (elapsed < 90 * MINUTE) return { ...next, turn: { ...prior, elapsed } }
+  if (elapsed < 90 * MINUTE) return { ...next, turn: checkpoint({ ...prior, elapsed }) }
 
   const following = open[1]
   const turn = { day, holder: following?.id ?? holder.id, id: 'after-' + timer.id, elapsed: 0,
     ...(following ? { rotatedFrom: holder.folder ?? holder.title } : {}) }
-  if (!following) return { ...next, turn }
-  // Rotate eligible slots only. Zero-target, hidden and completed rows keep their positions.
-  const slots = new Set(open)
-  const rotated = [...open.slice(1), holder]
-  let index = 0
-  const rows = dailyPlan(next, day).map(row => slots.has(row) ? rotated[index++] : row)
-  return { ...next, turn, days: { ...next.days, [day]: rows } }
+  return { ...next, turn: checkpoint(turn), days: following ? queueOrder(next, day, [...open.slice(1), holder]) : next.days }
 }
 
 /** Checked tasks belong in the picker only if their latest completion mark falls inside the saved focus. */

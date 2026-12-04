@@ -167,6 +167,26 @@ test('a temporarily unavailable folder keeps its turn if another module never st
 })
 
 const round = '.op-round-tasks'
+for (const source of ['Settings', 'vault']) test('restoring a folder from ' + source + ' preserves the current module’s new 90-minute turn', async t => {
+  const desktop = await fixture(t, [research(), row('Email', 300)])
+  const { page } = desktop
+  const availability = visible => page.evaluate(async (source, visible) => {
+    if (source === 'Settings') {
+      await app.plugins.plugins['open-pomodoro'].run({ type: 'settings', value: { moduleFolders: visible ? ['Writing', 'Research'] : ['Writing'] } })
+    } else if (visible) await app.vault.createFolder('Research')
+    else await app.vault.delete(app.vault.getFolderByPath('Research'))
+  }, source, visible)
+  await availability(false)
+  for (let i = 0; i < 4; i++) await session(page)
+  assert.equal((await read(page)).turn.elapsed, 0)
+  await availability(true)
+  await page.waitForFunction(() => [...document.querySelectorAll('.op-plan-module')].map(el => el.dataset.sortId).join(',') === 'Email,Research')
+  const reopened = await restartAtCurrentTime(desktop)
+  assert.match(await panel(reopened), /Next · Email/)
+  for (let i = 0; i < 4; i++) await session(reopened)
+  assert.match(await panel(reopened), /Next · Research/)
+})
+
 const boxes = '.op-record-plan-choice input'
 async function moduleOnly(page) {
   await page.$eval(round + ' .modal-button-container button', el => el.click())

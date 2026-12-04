@@ -93,7 +93,10 @@ export default class OpenPomodoro extends Plugin {
   }
 
   async retryLoad() {
-    if (!this.store) await this.loadPlan(true)
+    if (!this.store) {
+      await this.loadPlan(true)
+      if (this.store) await this.act({ type: 'refresh-module-availability' })
+    }
     this.renderViews()
     this.tick()
   }
@@ -135,11 +138,15 @@ export default class OpenPomodoro extends Plugin {
     // changing. Moving or deleting a folder reports each file inside it, so the redraws are combined into one.
     const redraw = debounce(() => this.renderViews(), 50, true)
     this.register(() => redraw.cancel())
+    const refreshAvailability = () => {
+      if (this.store) void this.act({ type: 'refresh-module-availability' }).then(() => this.renderViews())
+    }
+    this.app.workspace.onLayoutReady(refreshAvailability)
     // The configured folders, not just those still present: a deleted folder has already left the vault.
     const inModule = (path: string) => (this.store?.state.settings.moduleFolders ?? [])
       .some(folder => folder === path || folder === '/' || path.startsWith(folder + '/'))
     const refreshPath = (file: TAbstractFile) => {
-      if (file instanceof TFolder && this.store?.state.settings.moduleFolders.includes(file.path)) this.renderViews()
+      if (file instanceof TFolder && this.store?.state.settings.moduleFolders.includes(file.path)) refreshAvailability()
       else if (this.store && inModule(file.path)) redraw()
     }
     this.registerEvent(this.app.vault.on('delete', refreshPath))
@@ -149,7 +156,8 @@ export default class OpenPomodoro extends Plugin {
       if (!store) return
       const before = store.state
       void this.act({ type: 'rename-note', from, to: file.path }).then(() => {
-        if (store.state === before && (inModule(file.path) || inModule(from))) redraw()
+        if (file instanceof TFolder && store.state.settings.moduleFolders.includes(file.path)) refreshAvailability()
+        else if (store.state === before && (inModule(file.path) || inModule(from))) redraw()
       })
     }))
     this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
@@ -169,6 +177,7 @@ export default class OpenPomodoro extends Plugin {
         if (raw == null) throw new Error('OpenPomodoro could not reload data.json. Your current plan is still open.')
         return this.persistence.load(raw)
       })
+      await this.store.dispatch({ type: 'refresh-module-availability' })
       this.tick()
     } catch (error) {
       new Notice(error instanceof Error ? errorText(error.message) : 'OpenPomodoro could not read the changed data.')

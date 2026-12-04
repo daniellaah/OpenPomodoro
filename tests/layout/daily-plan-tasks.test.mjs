@@ -73,7 +73,7 @@ async function addModule(page, name, minutes = 25) {
   await page.keyboard.press('Enter')
   await page.waitForSelector('.op-plan-picker', { hidden: true })
   const title = name === 'Other' ? 'Email' : name
-  await page.waitForFunction(title => [...document.querySelectorAll('.op-module-line .op-plan-label')].some(el => el.textContent === title), {}, title)
+  await page.waitForFunction(title => [...document.querySelectorAll('.op-module-line .op-task-title')].some(el => el.textContent === title), {}, title)
   return (await rows(page)).find(row => (row.folder ?? row.title) === title).id
 }
 async function switchToSingle(page) {

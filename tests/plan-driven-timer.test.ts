@@ -332,3 +332,58 @@ test('undoing the last checked task removal restores the original ended position
   assert.deepEqual(reopened.days[day].map(row => row.id), ['B','A','closed'])
   assert.equal(plannedTime([reopened.days[day][1]], stats, null)(now), 45 * MINUTE)
 })
+
+test('a holder that ends during its break and re-enters starts a fresh turn, even when it is still first', () => {
+  const a = { ...row('A'), children: [task] }
+  const base = save(plan(), [a])
+  const resting = reduce(focus(base), { type: 'start-break', id: 'rest' }, now + 25 * MINUTE)
+  assert.equal(resting.turn?.elapsed, 25 * MINUTE)
+  for (const ended of [{ ...a, children: [{ ...task, done: true }] }, { ...a, estimate: 25 }]) {
+    const finished = save(resting, [ended])
+    assert.equal(suggestedModule(finished, day), undefined)
+    const reopened = save(readPlan(finished), [a])
+    const withSecond = save(reopened, [a, row('B')])
+    const next = reduce(readPlan(withSecond), { type: 'start-focus', id: 'next', minutes: 25, taskId: 'A' }, now + 30 * MINUTE)
+    assert.deepEqual([next.turn?.holder, next.turn?.elapsed], ['A', 0])
+  }
+})
+
+test('a folder missing or hidden at a turn checkpoint rejoins after the current head', () => {
+  const [b, a] = ['B', 'A'].map(id => ({ ...row(id), folder: id, title: '' }))
+  for (const source of ['settings', 'vault']) {
+    for (const sessions of [1, 4]) {
+      let bExists = source === 'settings'
+      const available = (row: Task, state: Plan) => !!row.folder && state.settings.moduleFolders.includes(row.folder)
+        && (row.folder !== 'B' || bExists)
+      const initial = emptyPlan()
+      initial.settings.timeZone = 'UTC'
+      initial.settings.moduleFolders = source === 'settings' ? ['A'] : ['B', 'A']
+      let state = save(initial, [b, a]), time = now
+      for (let i = 0; i < sessions; i++) {
+        state = reduce(state, { type: 'start-focus', id: 'focus' + i, taskId: 'A', minutes: 25 }, time, available)
+        time += 25 * MINUTE
+        state = reduce(state, { type: 'start-break', id: 'rest' + i }, time, available)
+        time += 5 * MINUTE
+      }
+      assert.deepEqual(state.days[day].map(row => row.id), ['B', 'A'])
+      state = readPlan(JSON.parse(JSON.stringify(state)))
+      bExists = true
+      state = reduce(state, source === 'settings'
+        ? { type: 'settings', value: { moduleFolders: ['B', 'A'] } }
+        : { type: 'refresh-module-availability' }, time, available)
+      assert.deepEqual(state.days[day].map(row => row.id), ['A', 'B'])
+      assert.equal(state.turn?.elapsed, (sessions === 1 ? 25 : 0) * MINUTE)
+      assert.equal(reduce(state, { type: 'refresh-module-availability' }, time, available), state)
+      assert.deepEqual(readPlan(state), state)
+      const remainingRounds = sessions === 1 ? 3 : 4
+      for (let i = 0; i < remainingRounds; i++) {
+        assert.equal(suggestedModule(state, day, row => available(row, state))?.id, 'A')
+        state = reduce(state, { type: 'start-focus', id: 'again' + i, taskId: 'A', minutes: 25 }, time, available)
+        time += 25 * MINUTE
+        state = reduce(state, { type: 'start-break', id: 'pause' + i }, time, available)
+        time += 5 * MINUTE
+      }
+      assert.equal(suggestedModule(state, day, row => available(row, state))?.id, 'B')
+    }
+  }
+})
