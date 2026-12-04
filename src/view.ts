@@ -4,7 +4,7 @@ import { DailyPlanList } from './daily-plan-list.ts'
 import { TaskPathPicker } from './task-path-picker.ts'
 import { carriedLink, recentLinks, type RecentLink } from './recent-links.ts'
 import { dayText, longDay, locale, t } from './locale.ts'
-import { renderHistoryModules } from './history-modules.ts'
+import { renderHistoryModules, renderHistoryTasks } from './history-modules.ts'
 import { renderHistoryWeek } from './history-week.ts'
 import { openHistoryCalendar } from './history-calendar.ts'
 import { type HoverParent, type HoverPopover, ItemView, Keymap, Menu, Notice, Scope, type TAbstractFile, TFile, TFolder, type WorkspaceLeaf } from 'obsidian'
@@ -203,7 +203,7 @@ type Kept = {
   page: number
   row?: { key: string; offset: number }
   panes: { selector: string; top: number; left: number }[]
-  openHistoryDay?: string
+  openHistoryDisclosures: string[]
 }
 type GapRange = { start: number; end: number }
 
@@ -527,6 +527,7 @@ export class PlannerView extends ItemView implements HoverParent {
   }
 
   private show(day: string | null) {
+    this.historicalPlan = undefined
     this.expandedRecords.clear()
     this.expandedGap = undefined
     this.gapSelection = undefined
@@ -589,13 +590,15 @@ export class PlannerView extends ItemView implements HoverParent {
       this.renderTimeline(page, state, day, today, now, best)
       this.renderNotices(page, state, day)
     } else {
-      if (this.historicalPlan === day || state.days[day]?.some(row => row.children?.length)) this.renderTasks(page, state, day, today, now)
-      else if (day < today && state.days[day]?.length && !dayLocked(state, day, now)) {
+      if (this.historicalPlan === day) this.renderTasks(page, state, day, today, now)
+      else if (state.days[day]?.some(row => row.children?.length)
+        || (day < today && state.days[day]?.length && !dayLocked(state, day, now))) {
         textButton(page, t('Show daily plan', '显示每日计划'), () => {
           this.historicalPlan = day
           this.render()
-          this.focusControl('plan-add')?.focus()
-        })
+          const control = this.focusControl('plan-add') ?? this.contentEl.querySelector<HTMLElement>('.op-tasks [aria-expanded]')
+          control?.focus()
+        }).dataset.opFocus = 'show-daily-plan'
       }
       this.renderHistory(page, state, day, today, now)
     }
@@ -639,14 +642,15 @@ export class PlannerView extends ItemView implements HoverParent {
       selection: deferred?.selection ?? (field && field.selectionStart !== null && field.selectionEnd !== null
         ? [field.selectionStart, field.selectionEnd, field.selectionDirection ?? 'none'] : undefined),
       row: row?.dataset.opFocus && root.contains(row) ? { key: row.dataset.opFocus, offset: row.getBoundingClientRect().top - bounds.top } : undefined,
-      openHistoryDay: root.querySelector<HTMLElement>('details[data-history-day][open]')?.dataset.historyDay,
+      openHistoryDisclosures: Array.from(root.querySelectorAll<HTMLElement>('details[data-history-disclosure][open]'),
+        details => details.dataset.historyDisclosure!),
     }
   }
 
   private restore(kept: Kept) {
     const root = this.contentEl
-    if (kept.openHistoryDay) {
-      const details = root.querySelector<HTMLDetailsElement>('details[data-history-day="' + CSS.escape(kept.openHistoryDay) + '"]')
+    for (const key of kept.openHistoryDisclosures) {
+      const details = root.querySelector<HTMLDetailsElement>('details[data-history-disclosure="' + CSS.escape(key) + '"]')
       if (details) details.open = true
     }
     for (const { selector, top, left } of kept.panes) {
@@ -1194,6 +1198,7 @@ export class PlannerView extends ItemView implements HoverParent {
       for (const task of saved) {
         const item = list.createEl('li', { text: planTaskLabel(task) })
         if (task.estimate) item.createSpan({ text: t(' · Target ', ' · 目标 ') + minutesText(task.estimate * MINUTE) })
+        renderHistoryTasks(item, state, day, task, planTaskLabel(task))
       }
       const goal = state.goalHoursByDay[day]
       if (goal) panel.createEl('p', { text: t('Daily goal ', '每日目标 ') + minutesText(goal * 60 * MINUTE) })
@@ -1284,6 +1289,7 @@ export class PlannerView extends ItemView implements HoverParent {
     if (holes.length) {
       const details = missing.createEl('details')
       details.dataset.historyDay = day
+      details.dataset.historyDisclosure = day
       const summary = details.createEl('summary', { text: gapSummary })
       const body = details.createDiv()
       expandDetails(summary, body)

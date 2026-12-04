@@ -1208,6 +1208,20 @@
 .op-history-modules h2 { font-size: 15px; }
 .op-history-modules table { width: 100%; margin-top: 12px; border-collapse: collapse; font-size: 13px; }
 .op-history-modules :is(td, th) { padding: 8px; text-align: start; border-bottom: 1px solid var(--op-border); }
+.op-history-tasks { margin-block: 4px; font-size: 13px; }
+.op-history-tasks summary { width: fit-content; max-width: 100%; cursor: pointer; color: var(--text-accent); }
+.op-history-tasks summary:focus-visible { outline: 2px solid var(--text-accent); outline-offset: 2px; }
+.op-history-tasks ul {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; column-gap: 12px;
+  list-style: none; margin: 6px 0 0; padding: 0; padding-inline-start: 1em; border-inline-start: 2px solid var(--op-border);
+}
+.op-history-tasks li {
+  display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline;
+  row-gap: 2px; padding-block: 4px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
+}
+.op-history-tasks li > :last-child { text-align: end; }
+.op-history-task-status { color: var(--text-muted); }
+.op-history-task-remainder span:first-child { grid-column: span 2; }
 .op-history-modules tfoot { font-weight: 600; }
 .op-view button.op-module-link {
   max-width: 100%; height: auto; padding: 2px 0; background: transparent; box-shadow: none;
@@ -1229,6 +1243,10 @@
   .op-history-modules :is(td, th) { padding: 0; border: 0; }
   .op-history-modules td { font-variant-numeric: tabular-nums; }
   .op-history-modules td:nth-child(even) { text-align: end; }
+  .op-history-modules .op-history-task-details td { grid-column: 1 / -1; }
+  .op-history-tasks ul { grid-template-columns: minmax(0, 1fr) auto; }
+  .op-history-tasks li strong { grid-column: 1 / -1; }
+  .op-history-task-remainder span:first-child { grid-column: auto; }
   .op-history-modules td:nth-child(n+3) { color: var(--op-muted); font-size: 12px; }
 }
 .op-timeline-heading { min-block-size: var(--input-height); justify-content: flex-start; flex-wrap: wrap; }

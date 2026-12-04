@@ -417,6 +417,7 @@ test('version 8 disposable vault upgrades once, preserves both days and survives
       await recordFormClosed(page)
     }
     await page.evaluate(earlier => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(earlier),earlier)
+    await click(page, 'show-daily-plan')
     await expand(page,'Writing')
     assert.deepEqual(await order(page), ['Email','Writing'])
     assert.match(await page.$eval('.op-plan-module[data-sort-id=Writing]', el => el.textContent), /30 \/ 30 min.*Draft the cover letter0 \/ 30 min/)
@@ -529,6 +530,7 @@ async function checkPrior(page, seed, legacy = false) {
   assert.equal(await page.$('.op-plan-budget'), null)
   assert.match(await page.$eval('.op-history-metrics', el => el.textContent), legacy ? /^20m1 pomodoro/ : /^2h 5m3 pomodoros/)
   if (legacy) {
+    await click(page, 'show-daily-plan')
     await expand(page, 'Writing')
     assert.match(await page.$eval('.op-child-line', el => el.textContent), /Chapter 3 outline.md20 \/ 50 min/)
     const [writing, email] = state.days[earlier]

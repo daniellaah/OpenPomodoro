@@ -1,7 +1,7 @@
 /** The planner's rules, with no Obsidian in them: what a day is, what a timer means at a moment, and every change
  *  a user can make. `reduce` answers with the next state or throws the sentence the user is shown. */
 
-import { groupRows, withTasks, type PlanTask, type TaskAssignment } from './plan-list.ts'
+import { groupRows, markPlanTask, withTasks, type PlanTask, type TaskAssignment } from './plan-list.ts'
 import { isGapLabel, MAX_GAP_LABELS } from './activity-types.ts'
 
 export const MINUTE = 60_000
@@ -480,6 +480,7 @@ function isAssignment(value: unknown): value is TaskAssignment {
 function isPlanTask(value: unknown): value is PlanTask {
   return isObject(value) && isText(value.id) && isText(value.title) && (value.path === null || isText(value.path))
     && isWhole(value.estimate, 0, 1440) && typeof value.done === 'boolean'
+    && (value.completedAt === undefined || (value.done && isTime(value.completedAt)))
 }
 
 function isTask(value: unknown): value is Task {
@@ -1372,7 +1373,7 @@ function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-modul
       const { module, task } = target
       if (action.answer === 'extend' && !isWhole(action.minutes, 1, 1440 - task.estimate))
         throw new Error('Enter a whole target of 0 to 1,440 minutes.')
-      const changed = action.answer === 'done' ? { ...task, done: true } : { ...task, estimate: task.estimate + action.minutes! }
+      const changed = action.answer === 'done' ? markPlanTask(task, true, now) : { ...task, estimate: task.estimate + action.minutes! }
       const children = module.children!.map(child => child.id === task.id ? changed : child)
       const rows = dailyPlan(state, today).map(row => row.id === module.id
         ? withTasks(module, groupRows(children, child => child.done, child => child === changed && changed.done)) : row)

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { dailyPlan, dayDeadline, defaultPlanOn, focusOpensAt, focusWindowLeft, plannedTime, MINUTE, moduleDone, moduleStats, planBasis, readPlan, recordsOn, reduce, taskRecordedTimes, totals,
   type Plan, type Task, type TimeRecord } from '../src/model.ts'
-import { groupRows, moveRow, restoreRow, withTasks } from '../src/plan-list.ts'
+import { groupRows, markPlanTask, moveRow, restoreRow, withTasks } from '../src/plan-list.ts'
 
 const day = '2026-12-02', earlier = '2026-11-30'
 const now = Date.parse(day + 'T12:00Z')
@@ -35,6 +35,7 @@ test('v8 fixture preserves both timelines across upgrade and two reloads, with e
       assert.deepEqual(assigned.map(record => [record.id, record.planTask]), date === day
         ? [[day + '-09:30', { id: task.id, title: task.title }]] : [])
       assert.equal(task.done, date === earlier)
+      assert.equal(task.completedAt, undefined)
       const recorded = taskRecordedTimes(records).get('Writing')?.get(task.id) ?? 0
       assert.equal(recorded / MINUTE, date === day ? 25 : 0)
       if (!task.done) assert.equal(task.estimate - recorded / MINUTE, 25)
@@ -92,6 +93,22 @@ test('targets, completion transitions, boundary moves and restoring a group ordi
   const restored = readPlan(save(state, [large], true))
   assert.equal(dailyPlan(restored, day)[0].estimate, 2880)
   assert.equal(defaultPlanOn(restored, day)[0].estimate, 2880)
+})
+
+test('marked time survives target edits, reordering and reload; reopening clears the previous mark', () => {
+  let state = readPlan(fixture())
+  const module = dailyPlan(state, day)[0]
+  const marked = markPlanTask(child('Draft'), true, now)
+  const children = [marked, child('Outline', true)]
+  state = save(state, [withTasks(module, children)])
+  const moved = moveRow(children, 'Draft', 'Outline', task => task.done)
+  state = save(state, [withTasks(module, moved.map(task => ({ ...task, estimate: 15 })))])
+  const [legacy, draft] = readPlan(JSON.parse(JSON.stringify(state))).days[day][0].children!
+  assert.equal(legacy.completedAt, undefined)
+  assert.equal(draft.completedAt, now)
+  const reopened = markPlanTask(draft, false, now + MINUTE)
+  assert.equal(reopened.completedAt, undefined)
+  assert.equal(markPlanTask(reopened, true, now + 2 * MINUTE).completedAt, now + 2 * MINUTE)
 })
 
 test('saving a task aggregate as default preserves next-day remove and undo without raising the manual limit', () => {
