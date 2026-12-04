@@ -215,7 +215,8 @@ test('an open batch follows renamed notes and discards removed, moved or concurr
   }, synced)
   await page.locator('.op-batch-picker .prompt-input').fill('synced')
   await page.waitForFunction(path => document.querySelector('[data-path="' + path + '"]')?.textContent.includes('Already in plan'), {}, synced)
-  await page.locator('.op-batch-picker .prompt-input').fill('')
+  await page.$eval('.op-batch-picker .prompt-input', input => input.select())
+  await page.keyboard.press('Backspace')
   await page.waitForSelector(result(gone))
   const renamed = 'Writing/draft-renamed.md'
   for (const path of ['Writing/existing-renamed.md', synced]) {
