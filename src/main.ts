@@ -1,6 +1,7 @@
 import { CATEGORIES } from './catalog.ts'
 import { errorText, t } from './locale.ts'
-import { debounce, type Modal, Notice, Plugin, type TAbstractFile, TFolder } from 'obsidian'
+import { addIcon, debounce, type Modal, Notice, Plugin, type TAbstractFile, TFolder } from 'obsidian'
+import { TOMATO_ICON, TOMATO_ICON_SVG } from './tomato-icon.ts'
 import { DeviceTimerStorage } from './device-timer.ts'
 import { promptRecordTasks } from './modals.ts'
 import { PlanStore } from './store.ts'
@@ -116,7 +117,8 @@ export default class OpenPomodoro extends Plugin {
     this.registerHoverLinkSource(VIEW_TYPE, { display: 'OpenPomodoro', defaultMod: true })
     this.settingsTab = new SettingsTab(this.app, this)
     this.addSettingTab(this.settingsTab)
-    this.addRibbonIcon(CATEGORIES.focus.icons[0], t('Open Daily Plan', '打开每日计划'), () => void this.open())
+    addIcon(TOMATO_ICON, TOMATO_ICON_SVG)
+    this.addRibbonIcon(TOMATO_ICON, t('Open OpenPomodoro', '打开 OpenPomodoro'), () => void this.open())
     this.addCommands()
 
     this.status = this.addStatusBarItem()

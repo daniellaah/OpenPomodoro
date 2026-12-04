@@ -9,11 +9,11 @@ function span(type: string, start: number, end: number): TimeRecord {
     title: '', taskId: null, planned: null }
 }
 
-test('recorded period uses displayed naps and other activities, including sub-minute records', () => {
+test('recorded period covers sleep, naps and other activities, including sub-minute records', () => {
   const sleep = span('sleep', 2, 400), empty = span('meal', 20, 20)
-  assert.equal(recordedPeriod(full, [sleep, empty]), null)
+  assert.deepEqual(recordedPeriod(full, [sleep, empty]), { begin: 0, end: 415 * MINUTE })
   const displayed = [sleep, span('meal', 800, 800.5), empty, span('nap', 500, 520)]
-  assert.deepEqual(recordedPeriod(full, displayed), { begin: 485 * MINUTE, end: 815.5 * MINUTE })
+  assert.deepEqual(recordedPeriod(full, displayed), { begin: 0, end: 815.5 * MINUTE })
   assert.deepEqual(recordedPeriod(full, [span('nap', 1438, 1439)]), { begin: 1380 * MINUTE, end: full.end })
   assert.equal(recordedPeriod({ begin: 0, end: 60 * MINUTE }, [span('meal', 20, 21)]), null)
 })

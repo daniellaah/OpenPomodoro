@@ -65,7 +65,7 @@ function snapshot(page) {
   return page.evaluate(() => ({
     rows: [...document.querySelectorAll('.op-record')].map(el => ['.op-record-time', '.op-record-length, .op-running-marker']
       .map(s => el.querySelector(s).textContent)),
-    totals: [...document.querySelectorAll('.op-focus-summary dd, .op-history-summary dd, .op-history-metrics > *, .op-timeline-details')].map(el => el.textContent),
+    totals: [...document.querySelectorAll('.op-today-summary :is(.op-summary-figure, .op-summary-meta), .op-history-summary dd, .op-history-metrics > *')].map(el => el.textContent),
     chart: [...document.querySelectorAll('.op-activity-segment[aria-label]')].map(el => el.ariaLabel),
   }))
 }
@@ -85,58 +85,77 @@ test('passive timeline browsing preserves existing records, charts and daily fig
   }
 })
 
+// Wide rows read time, duration, icon, activity and the row's action from left to right. Compact rows put the icon and
+// activity on top, the time and duration below, and keep the action at the end.
 async function checkLayout(page, day, wide) {
-  const result = await page.$eval('.op-record-grid', grid => {
-    const header = grid.querySelector('.op-record-header')
-    const list = grid.querySelector('ol')
+  const result = await page.$eval('.op-records', list => {
     const bounds = el => el.getBoundingClientRect()
     const ink = el => {
       const range = document.createRange()
       range.selectNodeContents(el)
       return range.getBoundingClientRect()
     }
-    const wide = header.checkVisibility()
     const issues = []
     const check = (ok, message) => { if (!ok) issues.push(message) }
     const rows = [...list.querySelectorAll(':scope > .op-record')]
     const times = [], ends = []
+    const layoutOf = row => ink(row.querySelector('.op-record-time')).top < bounds(row.querySelector('summary') ?? row.querySelector('.op-record-title')).bottom - 1
+    const wide = layoutOf(rows.find(row => row.dataset.opFocus?.endsWith('-writing')))
     for (const row of rows) {
       const time = row.querySelector('.op-record-time')
       const title = row.querySelector('summary') ?? row.querySelector('.op-record-title')
-      const length = row.querySelector('.op-record-length, .op-running-marker')
-      const action = row.querySelector(':scope > button')
+      const length = row.querySelector('.op-record-length')
+      const icon = row.querySelector(':scope > .op-record-icon')
+      const action = row.querySelector(':scope > button, :scope > .op-gap-row-actions')
       const name = title.textContent
       times.push(bounds(time).left)
-      ends.push(ink(length).right)
+      ends.push(bounds(length).right)
       check(getComputedStyle(time).fontVariantNumeric.includes('tabular-nums'), name + ' time figures')
-      for (const el of [time, title, length, action, row.querySelector('.op-long-other-tag')].filter(Boolean)) {
-        const text = ink(el)
-        check(text.left >= bounds(row).left - 1 && text.right <= bounds(row).right + 1, name + ' outside list')
+      for (const el of [time, title, length, icon, action, row.querySelector('.op-long-mark')].filter(Boolean)) {
+        const box = bounds(el)
+        check(box.left >= bounds(row).left - 1 && box.right <= bounds(row).right + 1, name + ' outside list')
       }
-      check(ink(title).right <= ink(length).left + 1, name + ' activity/duration')
-      check(!action || ink(length).right <= bounds(action).left, name + ' duration/action')
-      check(ink(time).right <= (wide ? bounds(title) : bounds(length)).left + 1, name + ' time width')
-      check(wide || ink(time).top >= ink(title).bottom - 1, name + ' compact order')
-      if (/^\d\d:\d\d–\d\d:\d\d$/.test(time.textContent)) check(ink(time).height < 20, name + ' range wrapped')
+      check(Math.min(ink(title).right, bounds(title).right) <= (action ? bounds(action).left : bounds(row).right) + 1, name + ' activity/action')
+      check(!action || bounds(length).right <= bounds(action).left + 1, name + ' duration/action')
+      const apart = (a, b) => a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1
+      check(wide ? ink(time).right <= bounds(length).left + 1 : apart(ink(time), bounds(length)), name + ' time/duration')
+      check(bounds(icon).right <= bounds(title).left + 1, name + ' icon/activity')
+      if (wide) check(bounds(length).right <= bounds(icon).left + 1, name + ' duration/icon')
+      else {
+        check(ink(time).top >= bounds(title).bottom - 1, name + ' compact order')
+        // The activity starts right after the icon, so it gets the row's width rather than a squeezed column.
+        check(bounds(title).left - bounds(icon).right <= 12, name + ' activity width')
+      }
+      // The time sits in a chip, so count its text lines rather than its box height.
+      const lines = el => {
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), tops = new Set()
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const range = document.createRange()
+          range.selectNodeContents(node)
+          for (const rect of range.getClientRects()) if (rect.width > 1) tops.add(Math.round(rect.top))
+        }
+        return tops.size
+      }
+      // A range that starts or ends on another day ("Previous day 23:10–06:36") may wrap inside its chip; others stay on one line.
+      const otherDay = /Previous day|Next day|前一日|次日|\d{4}-\d{2}-\d{2}/.test(time.textContent)
+      check(lines(time) <= (otherDay ? 2 : 1), name + ' range wrapped')
     }
-    check(Math.max(...ends) - Math.min(...ends) < 1, 'duration alignment: ' + ends)
-    check(new Set(times).size === 1, 'time alignment: ' + times)
     if (wide) {
-      check(Math.abs(ink(header.firstElementChild).left - times[0]) < 1, 'time header')
-      check(Math.abs(ink(header.lastElementChild).right - ends[0]) < 1, 'duration header')
+      check(Math.max(...ends) - Math.min(...ends) < 1, 'duration alignment: ' + ends)
+      check(new Set(times).size === 1, 'time alignment: ' + times)
     }
     check(list.scrollWidth <= list.clientWidth + 1, 'horizontal scroll')
-    const name = rows.find(row => row.dataset.opFocus?.endsWith('-writing')).querySelector('.op-activity-name')
-    const range = document.createRange()
-    range.selectNodeContents(name)
-    return { wide, issues, lines: range.getClientRects().length, name: name.textContent,
-      headers: [...header.children].map(el => el.textContent) }
+    // A caption with linked items stays on one line and ends in an ellipsis inside the activity cell.
+    const writing = rows.find(row => row.dataset.opFocus?.endsWith('-writing'))
+    const caption = writing.querySelector('.op-record-caption')
+    const name = writing.querySelector('.op-activity-name')
+    return { wide, issues, name: name.textContent, truncated: caption.scrollWidth > caption.clientWidth
+      && getComputedStyle(caption).textOverflow === 'ellipsis' && bounds(caption).right <= bounds(writing.querySelector('summary')).right + 1 }
   })
   assert.equal(result.wide, wide, day)
-  assert.deepEqual(result.headers, ['Time', 'Activity', 'Duration'])
   assert.deepEqual(result.issues, [], day)
   assert.equal(result.name, title)
-  if (day !== locked || !wide) assert.ok(result.lines > 1, day + ' title wraps')
+  assert.ok(result.truncated, day + ' title truncates')
 }
 
 async function press(page, selector, keyName = 'Enter') {
@@ -159,12 +178,10 @@ async function disclosure(page, day, from, to) {
     const rect = el => el.getBoundingClientRect()
     const body = rect(row.querySelector('.op-record-expanded'))
     const summary = rect(row.querySelector('summary'))
-    const time = rect(row.querySelector('.op-record-time'))
-    return { full: body.width >= rect(row).width - 20, under: body.top >= time.bottom,
-      inActivity: body.left >= summary.left && body.right <= rect(row.querySelector('.op-record-length')).left }
+    // The linked items open inside the activity cell, before the row's edit button, at both widths.
+    return { inActivity: body.left >= summary.left && body.right <= rect(row.querySelector(':scope > button')).left + 1 }
   })
-  if (to === 360) assert.ok(detail.full && detail.under, JSON.stringify(detail))
-  else assert.ok(detail.inActivity, JSON.stringify(detail))
+  assert.ok(detail.inActivity, JSON.stringify(detail))
   await page.keyboard.press('Tab')
   assert.ok(await page.$eval(focus + ' a', el => el === document.activeElement))
   await page.keyboard.press('Tab')
@@ -182,11 +199,14 @@ async function gapActions(page, day) {
   await resize(page, 800)
   await resize(page, 360)
   assert.ok(await page.$eval(trigger, el => el === document.activeElement && el.ariaExpanded === 'true'))
+  // Merging stays on the row's icon buttons; the opened panel holds the labels, multiple selection and Other….
+  assert.deepEqual(await page.$$eval(gap + ' .op-gap-row-actions button:not(:disabled)', buttons => buttons.map(el => el.dataset.opFocus)),
+    ['merge-previous-' + start, 'merge-next-' + start, 'gap-actions-' + start])
   const controls = () => page.$$eval(gap + ' .op-gap-actions button:not(:disabled)', buttons => buttons.map(el => el.dataset.opFocus))
   const walk = async () => {
     await page.focus(trigger)
     const ids = await controls()
-    assert.ok(['multiple-labels-', 'merge-previous-', 'merge-next-', 'gap-'].every(prefix => ids.includes(prefix + start)))
+    assert.ok(['multiple-labels-', 'gap-'].every(prefix => ids.includes(prefix + start)), ids.join())
     for (const id of ids) {
       await page.keyboard.press('Tab')
       const fits = await page.$eval(key(id), el => {
@@ -200,7 +220,9 @@ async function gapActions(page, day) {
   }
   await walk()
   await page.keyboard.press('Escape')
-  assert.ok(await page.$eval(trigger, el => el === document.activeElement && el.ariaExpanded === 'false'))
+  // The panel folds up over the shared motion before focus returns to the toggle.
+  await page.waitForFunction(trigger => { const el = document.querySelector(trigger)
+    return el === document.activeElement && el.ariaExpanded === 'false' }, {}, trigger)
   await page.keyboard.press('Enter')
   await press(page, key('multiple-labels-' + start))
   await press(page, key('label-meal-' + start))
@@ -215,7 +237,7 @@ test('Today and editable History reflow in place and preserve keyboard and drag 
   const { page, file } = await fixture(t)
   for (const day of [today, history]) {
     if (day === history) await page.click(key('previous-day'))
-    for (const [width, wide] of [[800, true], [360, false], [480, false], [600, true]]) {
+    for (const [width, wide] of [[800, true], [360, false], [480, false], [600, false], [700, true]]) {
       await resize(page, width)
       await checkLayout(page, day, wide)
       if (day === today && [360, 800].includes(width) && process.env.OPENPOMODORO_EVIDENCE_DIR) {
@@ -224,37 +246,38 @@ test('Today and editable History reflow in place and preserve keyboard and drag 
         })
       }
     }
-    // Find planner widths immediately either side of the list's container query.
-    const inset = await page.$eval('.op-record-list', el => el.closest('.op-view').getBoundingClientRect().width - el.clientWidth)
+    // Find pane widths immediately either side of the planner's 600px container query.
+    const inset = await page.$eval('.op-view', el => { const style = getComputedStyle(el)
+      return el.getBoundingClientRect().width - (el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)) })
     for (const extra of [0, 1]) {
-      await resize(page, 480 + inset + extra)
+      await resize(page, 600 + inset + extra)
       await checkLayout(page, day, Boolean(extra))
     }
     await disclosure(page, day, 360, 800)
     await disclosure(page, day, 800, 360)
     await gapActions(page, day)
     if (day === today) {
-      assert.equal(await page.$eval('.op-running-marker', el => el.textContent), 'Running · 20 min')
+      assert.equal(await page.$eval('.op-running-marker', el => el.textContent), '20m')
       assert.equal(await page.$('.op-running-record button'), null)
       await page.evaluate(() => { window.plannerTestTime += 60000 })
-      await page.waitForFunction(() => document.querySelector('.op-running-marker').textContent === 'Running · 21 min')
+      await page.waitForFunction(() => document.querySelector('.op-running-marker').textContent === '21m')
     } else {
-      for (const width of [360, 800]) {
+      // Times are adjusted in the record editor (the drag-to-scrub time handles were removed with the chip layout).
+      for (const [width, expected] of [[360, '10:31'], [800, '10:30']]) {
         await resize(page, width)
-        for (const [delta, expected] of [[6, '10:31'], [-6, '10:30']]) {
-          const edge = await page.$(row(day, 'research') + ' .op-scrub')
-          await edge.scrollIntoView()
-          const box = await edge.boundingBox()
-          const x = box.x + box.width / 2, y = box.y + box.height / 2
-          await page.mouse.move(x, y)
-          await page.mouse.down()
-          await page.mouse.move(x, y + delta)
-          await page.mouse.up()
-          await page.waitForFunction((id, stamp) => app.plugins.plugins['open-pomodoro'].store.state.records.find(r => r.id === id).start === stamp,
-            {}, day + '-research', at(day, expected))
-          const saved = JSON.parse(await readFile(file, 'utf8')).records.find(r => r.id === day + '-research')
-          assert.equal(saved.start, at(day, expected))
-        }
+        await press(page, row(day, 'research') + ' > button')
+        const start = '.op-record-form input[aria-label="Start time"]'
+        await page.waitForSelector(start, { visible: true })
+        await page.$eval(start, (field, value) => {
+          field.value = value
+          field.dispatchEvent(new Event('input', { bubbles: true }))
+        }, day + 'T' + expected)
+        await page.$eval('.op-record-form .mod-cta', button => button.click())
+        await page.waitForFunction((id, stamp) => app.plugins.plugins['open-pomodoro'].store.state.records.find(r => r.id === id).start === stamp,
+          {}, day + '-research', at(day, expected))
+        await page.waitForFunction(() => !document.querySelector('.op-record-form'))
+        const saved = JSON.parse(await readFile(file, 'utf8')).records.find(r => r.id === day + '-research')
+        assert.equal(saved.start, at(day, expected))
       }
     }
   }
@@ -283,7 +306,7 @@ test('locked history keeps aligned rows and keyboard links at both pane widths',
   }
 })
 
-test('an unbroken task title wraps beside a localized sub-minute duration', async t => {
+test('an unbroken task title truncates beside a localized sub-minute duration', async t => {
   const word = 'SpringNewsletter'.repeat(8)
   const start = at(today, '13:10')
   const { page, unchanged } = await fixture(t, { language: 'zh', extraRecords: [{
@@ -292,18 +315,18 @@ test('an unbroken task title wraps beside a localized sub-minute duration', asyn
   }] })
   for (const width of [800, 360]) {
     await resize(page, width)
-    const values = await page.$eval(key('timeline-record-brief'), row => {
-      const range = document.createRange()
+    const values = await page.$eval(key('timeline-record-brief'), (row, wide) => {
       const name = row.querySelector('.op-activity-name'), duration = row.querySelector('.op-record-length')
-      range.selectNodeContents(name)
+      const caption = row.querySelector('.op-record-caption')
       const activity = row.querySelector('.op-record-title').getBoundingClientRect()
-      const aligned = [...row.closest('ol').querySelectorAll('.op-record-length, .op-running-marker')]
+      // Durations line up in the wide grid; compact rows follow each time range with its duration.
+      const aligned = !wide || [...row.closest('ol').querySelectorAll('.op-record-length')]
         .every(el => Math.abs(el.getBoundingClientRect().right - duration.getBoundingClientRect().right) <= 1)
       return { title: name.textContent, duration: duration.textContent, aligned,
-        wraps: range.getClientRects().length > 1 && range.getBoundingClientRect().right <= activity.right + 1,
+        truncates: caption.scrollWidth > caption.clientWidth && caption.getBoundingClientRect().right <= activity.right + 1,
         fits: row.scrollWidth <= row.clientWidth + 1 }
-    })
-    assert.deepEqual(values, { title: word, duration: '不足 1 分钟', aligned: true, wraps: true, fits: true })
+    }, width === 800)
+    assert.deepEqual(values, { title: word, duration: '不足 1 分钟', aligned: true, truncates: true, fits: true })
   }
   await unchanged()
 })

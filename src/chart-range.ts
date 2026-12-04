@@ -6,7 +6,8 @@ export function recordedPeriod(full: ChartRange, records: TimeRecord[]): ChartRa
   if (full.end - full.begin <= 60 * MINUTE) return null
   let first = Infinity, last = -Infinity
   for (const record of records) {
-    if (record.end <= record.start || (record.kind === 'other' && record.type === 'sleep')) continue
+    // Sleep counts too, so the night before the first record is shown whole.
+    if (record.end <= record.start) continue
     first = Math.min(first, record.start)
     last = Math.max(last, record.end)
   }

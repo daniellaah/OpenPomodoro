@@ -59,7 +59,11 @@ async function assertNavigation(page, id, range, duration) {
   const label = await page.$eval(strip, rect => rect.getAttribute('aria-label'))
   assert.ok(label.includes(range) && label.endsWith(duration), label)
   for (const method of ['pointer', 'keyboard']) {
-    if (method === 'pointer') await page.click(strip)
+    // Keep the segment clear of the desktop status bar, which floats over the bottom right of the window.
+    if (method === 'pointer') {
+      await page.$eval(strip, rect => rect.scrollIntoView({ block: 'center' }))
+      await page.click(strip)
+    }
     else {
       await page.$eval(strip, rect => rect.focus())
       await page.keyboard.press('Enter')
@@ -157,16 +161,17 @@ test('past chart ranges preserve legacy days, cumulative values, navigation and 
   let page = desktop.page
   await show(page, 20)
   assert.equal(await mode(page), 'Recorded period')
-  await assertRange(page, '08:45', '14:40', 355)
-  assert.equal(await page.$(key('strip-record-sleep-A')), null)
+  // The recorded period includes the night's sleep, so it opens at the start of that sleep.
+  await assertRange(page, 'Previous day 23:00', '14:40', 940, [[0, 480]])
   assert.ok(await page.$(key('timeline-record-sleep-A')))
-  assert.equal(await page.$('.op-mark-wake, .op-mark-sleep'), null)
+  // The night's sleep is now inside the recorded period, so both its markers are drawn.
+  assert.equal((await page.$$('.op-mark-wake, .op-mark-sleep')).length, 2)
   await assertNavigation(page, 'break-A', '09:25–09:30', '5m')
   const a = await figures(page)
   assert.deepEqual([a.history, a.goal, a.durations], ['1h 45m', 'Goal 2h', ['25m', '25m', '55m']])
   assert.match(a.chart, /Cumulative focus 105 minutes/)
-  await assertCumulative(page, at(20, '08:45'), at(20, '09:30'), 25)
-  await assertCumulative(page, at(20, '08:45'), at(20, '14:00'), 80)
+  await assertCumulative(page, at(19, '23:00'), at(20, '09:30'), 25)
+  await assertCumulative(page, at(19, '23:00'), at(20, '14:00'), 80)
   await narrow(page)
   if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
     await page.focus(key('range-recorded'))
@@ -186,7 +191,7 @@ test('past chart ranges preserve legacy days, cumulative values, navigation and 
   await narrow(page)
   await show(page, 22)
   assert.equal(await mode(page), 'Full day')
-  assert.match(await page.$eval('.op-cutoff', el => el.textContent), /Ended at Next day 01:00/)
+  // The timeline heading no longer repeats the cutoff; the full-day range below still ends at it.
   await assertRange(page, 'Previous day 23:30', 'Next day 01:00', 1530, [[0, 450], [1500, 1530]])
   await tabToSleep(page, 'sleep-B')
   const b = await figures(page)
@@ -195,19 +200,22 @@ test('past chart ranges preserve legacy days, cumulative values, navigation and 
   await assertCumulative(page, at(21, '23:30'), at(23, '00:00'), 35)
   await assertNavigation(page, 'late-B', '23:50–Next day 00:15', '25m')
   await select(page, 'recorded')
-  await assertRange(page, '09:45', 'Next day 00:30', 885)
-  assert.equal(await page.$(key('strip-record-sleep-B')), null)
+  await assertRange(page, 'Previous day 23:30', 'Next day 00:30', 1500, [[0, 450]])
   await tabToSleep(page, 'sleep-B')
   assert.deepEqual(await figures(page), b)
-  await assertCumulative(page, at(22, '09:45'), at(23, '00:00'), 35)
+  await assertCumulative(page, at(21, '23:30'), at(23, '00:00'), 35)
   await assertNavigation(page, 'late-B', '23:50–Next day 00:15', '25m')
   await show(page, 21)
-  await assertRange(page, '14:32', '15:32', 60)
+  await assertRange(page, 'Previous day 23:40', '15:20', 940, [[0, 450]])
   await assertNavigation(page, 'short-D', '15:00–15:05', '5m')
   await show(page, 23)
-  assert.equal(await mode(page), null)
+  // A day with only sleep now has a recorded period: the sleep itself.
+  assert.equal(await mode(page), 'Recorded period')
   assert.equal(await page.$(key('timeline-record-late-B')), null)
+  await assertRange(page, '00:30', '07:45', 435, [[0, 420]])
+  await select(page, 'full')
   await assertRange(page, '00:30', 'Next day 00:00', 1410, [[0, 420]])
+  await select(page, 'recorded')
   await show(page, 24)
   await assertRange(page, '00:00', '01:00', 60)
   await assertNavigation(page, 'edge-F', '00:05–00:10', '5m')
@@ -222,7 +230,8 @@ test('past chart ranges preserve legacy days, cumulative values, navigation and 
   assert.deepEqual(await checksums(desktop.vault), before)
   await show(page, null)
   assert.equal(await mode(page), null)
-  assert.deepEqual(await ticks(page), ['0h', '0.7h', '1.3h', '2h'])
+  // Today's chart now compares against the 7-day average rather than the personal best, so its scale is lower.
+  assert.deepEqual(await ticks(page), ['0h', '0.3h', '0.7h', '1h'])
   assert.equal(await page.$eval(chart, svg => svg.getAttribute('aria-valuenow')), '720')
   assert.ok(await page.$('.op-mark-now'))
   await assertRange(page, '00:00', 'Next day 00:00', 1440)
@@ -253,7 +262,7 @@ test('history chart fits a narrow pane and preserves either choice across a 45-m
     await select(page, choice)
     assert.deepEqual(await ticks(page), ['0m', '20m', '40m', '60m', '80m'])
     if (choice === 'recorded') {
-      const times = await page.$$eval(chart + ' text[y="198"]', els => els.map(el => el.textContent))
+      const times = await page.$$eval(chart + ' text[y="258"]', els => els.map(el => el.textContent))
       assert.deepEqual(times.sort(), ['09:45', '10:00', '10:30', '11:00', '11:30', '11:40'])
     }
     await narrow(page)

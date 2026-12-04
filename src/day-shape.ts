@@ -1,4 +1,4 @@
-import { accountedSpans, activePlanDay, bestDay, dayDeadline, midnight, recordsOn, shiftDay, sleepOn, timerDay, type Plan, type TimeRecord } from './model.ts'
+import { accountedSpans, activePlanDay, dayDeadline, floorMinute, HOUR, midnight, MINUTE, resolveWallMinute, recordsOn, shiftDay, sleepOn, timerDay, wallStamp, type Plan, type TimeRecord } from './model.ts'
 
 export function dayShape(state: Plan, day: string, now: number, records = recordsOn(state, day)) {
   const sleep = sleepOn(state, day)
@@ -30,24 +30,58 @@ export function wakeGap({ sleep, first, today }: DayShape, now: number) {
   return { kind: 'none', wake } as const
 }
 
-export function bestAlignment(state: Plan, day: string, best: string) {
-  const wake = sleepOn(state, day)?.end
-  const bestWake = sleepOn(state, best)?.end
-  const available = wake !== undefined && bestWake !== undefined
-  const aligned = available && state.settings.bestAlignment === 'wake'
-  const offset = aligned ? wake - bestWake : midnight(day, state.settings) - midnight(best, state.settings)
-  return { available, aligned, offset }
-}
-
-export function bestComparison(state: Plan, day: string) {
-  const best = bestDay(state, day)
-  if (!best) return null
-  return { ...best, ...bestAlignment(state, day, best.day),
-    spans: accountedSpans(recordsOn(state, best.day)).filter(record => record.kind === 'focus' && record.end > record.start) }
-}
-
-export type BestComparison = ReturnType<typeof bestComparison>
-
 export function focusThrough(spans: TimeRecord[], stamp: number) {
   return spans.reduce((sum, span) => sum + Math.max(0, Math.min(stamp, span.end) - span.start), 0)
 }
+
+type ComparisonSpan = { start: number; end: number; duration: number }
+
+/** Align elapsed focus to the planner's local clock. A repeated target minute uses its first
+ * occurrence. Focus from missing target minutes becomes due at the first instant after the gap. */
+function alignFocus(start: number, end: number, dateShift: number, zone: string, spans: ComparisonSpan[]) {
+  function alignMinute(time: number) {
+    const wall = wallStamp(time, zone) + dateShift
+    const stamp = resolveWallMinute(wall, zone)
+    return { stamp, missing: wallStamp(stamp, zone) !== wall }
+  }
+
+  function project(from: number, to: number) {
+    const first = floorMinute(from), last = floorMinute(to - 1)
+    const a = alignMinute(first), b = first === last ? a : alignMinute(last)
+    const duration = to - from
+    if (a.missing && b.missing && a.stamp === b.stamp) {
+      spans.push({ start: a.stamp, end: a.stamp, duration })
+    } else if (!a.missing && !b.missing && a.stamp - first === b.stamp - last) {
+      const offset = a.stamp - first
+      spans.push({ start: from + offset, end: to + offset, duration })
+    } else {
+      const middle = floorMinute((first + last) / 2) + MINUTE
+      project(from, middle)
+      project(middle, to)
+    }
+  }
+
+  // Limit the interval probed for clock changes, including for multi-day records.
+  for (let from = start; from < end; from += 12 * HOUR) project(from, Math.min(end, from + 12 * HOUR))
+}
+
+export function weekAverage(state: Plan, day: string, days = 7) {
+  const spans: ComparisonSpan[] = []
+  for (let i = 1; i <= days; i++) {
+    const other = shiftDay(day, -i)
+    const dateShift = Date.parse(day) - Date.parse(other)
+    for (const record of accountedSpans(recordsOn(state, other))) {
+      if (record.kind === 'focus') alignFocus(record.start, record.end, dateShift, state.settings.timeZone, spans)
+    }
+  }
+  const through = (stamp: number) => spans.reduce((sum, span) => {
+    if (stamp >= span.end) return sum + span.duration
+    return sum + Math.max(0, stamp - span.start)
+  }, 0) / days
+  // Include both sides of a skipped hour's jump when drawing the cumulative line.
+  const edges = [...new Set(spans.flatMap(s => s.start === s.end ? [s.start - 1, s.end] : [s.start, s.end]))]
+    .sort((a, b) => a - b)
+  return { through, edges, total: through(Infinity) }
+}
+
+export type WeekAverage = ReturnType<typeof weekAverage>

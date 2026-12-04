@@ -78,6 +78,15 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
       (choice !== recordedDayChoice && note !== primary.note && linkedItems().has(note)))
     selectionDay = day
     assignments = new Map(choice && choice === recordedDayChoice ? previous?.planTasks?.map(task => [task.id, task]) : [])
+    // Task files belong to a module's folder: switching module drops those outside the new one (and the old one's).
+    const before = selected?.folder ?? null, after = choice?.folder ?? null
+    if (before !== after) {
+      const inside = (path: string, folder: string | null) => folder !== null && (path === folder || path.startsWith(folder.replace(/\/$/, '') + '/'))
+      const keep = (path: string) => after !== null ? inside(path, after) : !inside(path, before)
+      // Web addresses belong to no folder, so they stay with the record.
+      links = links.filter(link => 'path' in link ? keep(link.path) : true)
+      for (const task of additionalTasks) if (task.note && !keep(task.note)) task.note = null
+    }
     selected = choice
     primary.title = omitFile ? '' : choice?.title ?? ''
     primary.note = omitFile ? null : note ?? null
@@ -184,19 +193,15 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
     })
   })
   pickFolder.setAttribute('aria-describedby', moduleError.id)
+  // The first task file of a focus record becomes its task; any further ones are extra links.
   const setFile = (path: string) => {
     excludedDefaults.delete(path)
     primary.note = path
     primary.title = label(path)
     refresh()
     announce()
-    const next = chooseFile.hidden ? pickFolder : chooseFile
-    next.focus({ preventScroll: true })
+    addLink.focus({ preventScroll: true })
   }
-  const chooseFile = textButton(header, '', () => {
-    if (selected?.folder) new TaskPathPicker(app, selected.folder, setFile, { excluded: [...linkedItems().keys()] }).open()
-  })
-  chooseFile.setAttribute('aria-haspopup', 'dialog')
   task.controlEl.addClass('op-record-task-list')
   const renderTasks = () => {
     task.controlEl.empty()
@@ -216,6 +221,8 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   memo.value = record && record.kind !== 'focus' ? record.title : ''
 
   const linked = new Setting(parent).setName(t('Linked items', '关联项目'))
+  // Linked files sit right under the type and module they belong to, above the notes.
+  taskChoice.settingEl.after(linked.settingEl)
   const chips = linked.controlEl.createDiv({ cls: 'op-record-links' })
   function linkedItems() {
     return previous && kind === 'focus'
@@ -256,7 +263,17 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
     renderLinks(); announce(); addLink.focus({ preventScroll: true })
     revealGrowth(height, linked.settingEl)
   }
-  const addLink = textButton(linked.controlEl, t('＋ Link an item or web address', '＋ 关联文件或网址'), () => {
+  const addLink = textButton(linked.controlEl, '', () => {
+    if (kind === 'focus' && selected?.folder) {
+      // A focus record in a module with a folder links only to items inside that folder: files or subfolders, several allowed.
+      const height = parent.offsetHeight
+      new TaskPathPicker(app, selected.folder, path => {
+        if (previous && !primary.note) setFile(path)
+        else add({ path })
+        revealGrowth(height, linked.settingEl)
+      }, { excluded: [...linkedItems().keys()] }).open()
+      return
+    }
     const picker = new TaskPathPicker(app, '/', path => add({ path }), {
       excluded: [...linkedItems().keys()],
       folderAction: t('Link this folder', '关联此目录'),
@@ -292,11 +309,10 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
     pickFolder.hidden = kind !== 'focus'
     renderTasks()
     renderLinks()
-    const editFile = previous && kind === 'focus' && selected
-    chooseFile.hidden = !editFile || !selected?.folder
-    chooseFile.setText(t('Choose task file', '选择任务文件'))
-    chooseFile.setAttribute('aria-label', [t('Choose task file', '选择任务文件'), primary.note].filter(Boolean).join(' · '))
-    chooseFile.title = primary.note ?? ''
+    const inFolder = kind === 'focus' && !!selected?.folder
+    linked.setName(inFolder ? t('Task files', '任务文件') : t('Linked items', '关联项目'))
+    addLink.setText(inFolder ? t('＋ Add task file', '＋ 添加任务文件') : t('＋ Link an item or web address', '＋ 关联文件或网址'))
+    addLink.setAttribute('aria-haspopup', 'dialog')
     const selectedLabel = previous && selected && !selected.folder
       ? [...new Set([selected.label, primary.title].filter(Boolean))].join(' · ') : selected?.label ?? ''
     pickFolder.setText(selectedLabel || t('Choose planned task', '选择计划任务'))
@@ -309,6 +325,11 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   }
   refresh()
   return {
+    /** Everything the form would save, read without validating, so a caller can tell whether anything changed. */
+    snapshot() {
+      return JSON.stringify([kind, links, activities, otherType, memo.value, selected?.id, primary.note, primary.title,
+        primary.comment, [...assignments.entries()], additionalTasks])
+    },
     dateChanged() {
       const day = planDay()
       if (selectionDay === day) return

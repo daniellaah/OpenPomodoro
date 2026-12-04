@@ -34,8 +34,5 @@ export function wakeLabels(shape: DayShape, day: string, settings: Settings, now
       value = t('Elapsed ', '已 ') + durationText(gap.duration) + t(' · In progress', ' · 进行中') + range(gap.wake, gap.end)
       description = t('Wake ', '起床 ') + clock(gap.wake) + t(', now ', '，现在 ') + clock(gap.end) + t(', no focus yet · ', '，尚未开始专注 · ') + value
   }
-  // Keep the clock ranges in chart descriptions; the legend only needs the duration.
-  const detailValue = gap.kind === 'fixed' ? durationText(gap.duration)
-    : gap.kind === 'ongoing' ? t('Elapsed ', '已 ') + durationText(gap.duration) + t(' · In progress', ' · 进行中') : value
-  return { gap, sleepText, value, detailValue, description }
+  return { gap, sleepText, value, description }
 }
