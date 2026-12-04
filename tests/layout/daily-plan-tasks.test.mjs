@@ -258,6 +258,7 @@ test('inline targets, typed/file/folder tasks, persistent pointer and keyboard o
   await setTarget(page, writing, 60, 'blur')
   assert.equal(await target(), 60)
   await drag(page, text, file)
+  await settled(page)
   await page.focus(key('grip-' + research)); await page.keyboard.press('ArrowUp')
   await page.waitForFunction(id => document.querySelector('.op-plan-module').dataset.sortId === id, {}, research)
   await openPlanner(page, vault, 'en', now)
