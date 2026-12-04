@@ -88,7 +88,6 @@ export function renderTodaySummary(page: HTMLElement, state: Plan, day: string, 
       ghost.style.left = Math.min(weekNow / goal, 1) * 100 + '%'
       ghost.hidden = weekNow <= 0
       bar.setAttr('aria-valuenow', Math.min(minutes, Math.round(goal / MINUTE)))
-      bar.toggleClass('op-reached', ratio >= 1)
     }
     if (remaining) {
       const goalLeft = goal - minutes * MINUTE

@@ -543,8 +543,6 @@
 .op-goal-progress { position: relative; height: 8px; margin: 14px 0 0; border-radius: 999px; background: var(--background-modifier-border); overflow: hidden; }
 .op-goal-progress > div { position: absolute; inset-block: 0; inset-inline-start: 0; border-radius: inherit; transition: width 400ms ease; }
 .op-goal-best { background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--op-muted) 30%, transparent) 0 3px, transparent 3px 6px); box-shadow: inset -2px 0 0 color-mix(in srgb, var(--op-muted) 70%, transparent); }
-.op-goal-fill { background: linear-gradient(90deg, var(--op-timer-progress), var(--op-solid)); }
-.op-goal-progress.op-reached .op-goal-fill { background: color-mix(in srgb, var(--text-success) 75%, var(--op-ink)); }
 .op-summary-detail { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 16px; margin-top: 8px; color: var(--op-muted); font-size: 12px; line-height: 1.4; }
 .op-focus-hours { display: flex; flex-wrap: wrap; gap: 0 6px; }
 .op-focus-hours-left::before { content: '·'; margin-inline-end: 6px; }

@@ -638,7 +638,9 @@ test('Timeline shows whole-minute progress and historical goals without writing 
   await page.evaluate(measure, state)
   // measure creates the module folders, so the three 60-minute modules now make up today's plan, already met.
   assert.deepEqual(await values(), ['4小时50分', '/ 3小时', 1, '今日计划已完成', '4小时14分'])
-  assert.equal(await page.$eval('.op-goal-progress', bar => bar.classList.contains('op-reached') && bar.getAttribute('aria-valuenow')), '180')
+  assert.equal(await page.$eval('.op-goal-progress', bar => bar.getAttribute('aria-valuenow')), '180')
+  assert.equal(await page.$eval('.op-goal-fill', el => getComputedStyle(el).background),
+    await page.$eval('.op-module-line .op-target-track > span', el => getComputedStyle(el).background))
   assert.equal(await page.$('.op-curve-goal, .op-goal-label'), null)
   await show(prior)
   assert.deepEqual(await historyMetrics(), ['5小时', '1 个番茄'])
