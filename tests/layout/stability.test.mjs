@@ -778,7 +778,7 @@ test("Today's summary follows the running focus, saved records and editable esti
     planned: minutes, start: at(date, time), end: at(date, time) + minutes * MINUTE,
   })
   state.records = [record(prior, '10:00', 'Writing', 68), record(prior, '18:00', 'Reading', 60),
-    ...['09:00', '10:00', '11:00', '12:00'].map((time, index) => record(today, time, index < 3 ? 'Writing' : 'Reading', 20))]
+    ...['09:00', '10:00', '11:00'].map(time => record(today, time, 'Writing', 21)), record(today, '12:00', 'Reading', 17)]
   await page.evaluate(async folders => {
     for (const folder of folders) await app.vault.createFolder(folder)
   }, state.settings.moduleFolders)
@@ -812,7 +812,10 @@ test("Today's summary follows the running focus, saved records and editable esti
     row.querySelector('.op-task-title').innerText, row.querySelector('.op-plan-amount').textContent.trim(),
     row.querySelector('.op-target-track > span').style.width,
   ]))
-  assert.deepEqual(rows.sort(), [['Reading', '20 / 60 min', '33.3333%'], ['Writing', '60 / 60 min', '100%']])
+  assert.deepEqual(rows.sort(), [['Reading', '17 / 60 min', '28.3333%'], ['Writing', '63 / 60 min', '100%']])
+  const summaryFill = await page.$eval('.op-goal-fill', el => getComputedStyle(el).background)
+  const moduleFills = await page.$$eval('.op-module-line .op-target-track > span', els => els.map(el => getComputedStyle(el).background))
+  assert.deepEqual(moduleFills, [summaryFill, summaryFill])
   // The total is named by its label, and the arrow says which way the pace goes.
   const named = await page.$eval('.op-summary-total', total => document.getElementById(total.getAttribute('aria-labelledby'))?.textContent)
   assert.equal(named, 'Focus today')

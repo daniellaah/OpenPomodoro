@@ -522,11 +522,7 @@ export class DailyPlanList {
       if (!editing && row.estimate) {
         const target = row.estimate * MINUTE
         const track = amount.createDiv({ cls: 'op-target-track' })
-        track.toggleClass('op-target-met', time >= target)
         track.createSpan().style.width = Math.min(100, time / target * 100) + '%'
-        if (time > target) {
-          amount.createSpan({ cls: 'op-plan-over', text: '+' + minutesText(time - target) + t(' over target', ' 超出目标') })
-        }
       } else if (!editing && editable) {
         amount.createSpan({ cls: 'op-plan-over', text: t('No target', '未设时长') })
       }
