@@ -177,8 +177,8 @@ export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
   const initial = record ?? draft
   let start = initial.start, end = initial.end
   const tooShort = () => !record && !isGap && end >= start && end - start < MINUTE
-  const shortMessage = t('A new record needs at least one free minute. Adjust the times or choose another gap.',
-    '补录至少需要 1 分钟空闲时间。请调整起止时间，或选择其他空档。')
+  const shortMessage = t('A new record needs at least 1m of free time. Adjust the times or choose another gap.',
+    '补录至少需要 1m 空闲时间。请调整起止时间，或选择其他空档。')
   const times: Record<TimeField, string> = {
     length: intervalText(start, end, true), start: localDateTime(start, settings), end: localDateTime(end, settings),
   }
@@ -259,7 +259,7 @@ export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
     text.inputEl.setAttribute('aria-label', t('Minutes', '分钟'))
     text.setValue(times.length).onChange(value => setTime('length', value))
   })
-  time.controlEl.createSpan({ text: t('min', '分钟'), cls: 'op-form-unit' })
+  time.controlEl.createSpan({ text: 'm', cls: 'op-form-unit' })
   for (const field of ['start', 'end'] as const) {
     const label = field === 'start' ? t('Start time', '开始时间') : t('End time', '结束时间')
     if (field === 'end') timeGrid.createSpan({ cls: 'op-time-arrow', text: '→', attr: { 'aria-hidden': 'true' } })

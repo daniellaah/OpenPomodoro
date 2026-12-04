@@ -48,15 +48,15 @@ export function intervalRange(start: number, end: number, day: string, settings:
   return dayClock(start, day, settings, precise) + '–' + dayClock(end, day, settings, precise)
 }
 
-export function minutesText(ms: number, unitSpace = '') {
+export function minutesText(ms: number) {
   const minutes = Math.floor(ms / MINUTE)
-  if (minutes < 60) return minutes + unitSpace + t('m', '分')
-  return Math.floor(minutes / 60) + unitSpace + t('h', '小时') + (minutes % 60 ? ' ' + minutes % 60 + unitSpace + t('m', '分') : '')
+  if (minutes < 60) return minutes + 'm'
+  return Math.floor(minutes / 60) + 'h' + (minutes % 60 ? ' ' + minutes % 60 + 'm' : '')
 }
 
 /** Row labels use the two displayed minute boundaries. Reports format their summed elapsed time once. */
 export function intervalText(start: number, end: number, numeric = false) {
-  if (end > start && end - start < MINUTE) return numeric ? '<1' : t('Under 1 min', '不足 1 分钟')
+  if (end > start && end - start < MINUTE) return numeric ? '<1' : t('Under 1m', '不足 1m')
   const range = floorMinute(end) - floorMinute(start)
   return numeric ? String(range / MINUTE) : minutesText(range)
 }

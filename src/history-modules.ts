@@ -11,7 +11,7 @@ import { dayClock, displayCategory, textButton } from './ui.ts'
 function focusTime(ms: number) {
   const minutes = Math.floor(ms / MINUTE)
   const seconds = (ms % MINUTE) / 1000
-  const whole = minutes + t(' min', ' 分钟')
+  const whole = minutes + 'm'
   if (!seconds) return whole
   return (minutes ? whole + ' ' : '') + seconds + t(' s', ' 秒')
 }

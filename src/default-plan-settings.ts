@@ -10,7 +10,7 @@ export function defaultPlanSetting(setting: Setting, plugin: OpenPomodoro) {
   const refresh = () => {
     const state = plugin.store!.state
     const rows = defaultPlanOn(state, activePlanDay(state, Date.now()))
-    const summary = rows.map(row => planTaskLabel(row) + ' · ' + (row.estimate ?? 0) + t(' min', ' 分钟')).join('\n')
+    const summary = rows.map(row => planTaskLabel(row) + ' · ' + (row.estimate ?? 0) + 'm').join('\n')
       || t('No default modules yet.', '尚未设置默认模块。')
     if (setting.descEl.textContent !== summary) setting.setDesc(summary)
   }
@@ -28,7 +28,7 @@ function editDefaultPlan(plugin: OpenPomodoro) {
   const modal = new Modal(plugin.app)
   modal.setTitle(t('Edit default plan', '编辑默认计划'))
   const body = modal.contentEl
-  body.createEl('p', { cls: 'setting-item-description', text: t('New plans inherit these modules, their order and their target minutes.', '新计划会沿用这些模块、排列顺序和目标分钟。') })
+  body.createEl('p', { cls: 'setting-item-description', text: t('New plans inherit these modules, their order and their target durations.', '新计划会沿用这些模块、排列顺序和目标时长。') })
   const list = body.createDiv({ cls: 'op-default-rows' })
   const available = () => plugin.moduleFolders().filter(path => !rows.some(row => row.folder === path))
   const search = folderSearch(plugin.app.keymap, body, available, async folder => {
@@ -81,7 +81,7 @@ function editDefaultPlan(plugin: OpenPomodoro) {
         field.setAttribute('aria-invalid', String(!field.validity.valid))
         updateSave()
       }
-      setting.controlEl.createSpan({ text: t('min', '分钟') })
+      setting.controlEl.createSpan({ text: 'm' })
       const move = (step: number) => {
         rows.splice(index + step, 0, ...rows.splice(index, 1))
         render()

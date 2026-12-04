@@ -32,7 +32,7 @@ export function renderHistoryWeek(page: HTMLElement, state: Plan, selected: stri
     const records = day === selected ? selectedRecords : recordsOn(state, day)
     const focus = totals(records).focus
     const value = focus > 0 ? intervalText(0, focus)
-      : records.length ? t('0m focus · Has activity', '0 分钟专注，有活动') : t('No records', '无记录')
+      : records.length ? t('0m focus · Has activity', '专注 0m，有活动') : t('No records', '无记录')
     const button = textButton(grid, '', () => show(day, end))
     button.dataset.opFocus = 'week-' + day
     button.setAttribute('aria-label', dayText(day, longDay) + t(', ', '，') + value)

@@ -3,7 +3,7 @@ import { t } from './locale.ts'
 import { historyTicks, recordedTicks, type ChartRange } from './chart-range.ts'
 import { focusThrough as at, type DayShape, type WeekAverage } from './day-shape.ts'
 import { dayLocked } from './model.ts'
-import { durationText, wakeLabels } from './wake-labels.ts'
+import { wakeLabels } from './wake-labels.ts'
 import { drawAnnotations } from './curve-annotations.ts'
 import { MINUTE, floorMinute, wallClock, type Plan, type TimeRecord } from './model.ts'
 
@@ -154,7 +154,7 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
     highlight(link)
     const range = intervalRange(link.start, link.end, day, settings)
     tipStats.hidden = true
-    const detail = link.label + ' · ' + durationText(link.end - link.start)
+    const detail = link.label + ' · ' + minutesText(link.end - link.start)
     showTip(range, detail, x((link.start + link.end) / 2))
     const text = range + ' · ' + detail
     if (rowStatus.textContent !== text) rowStatus.setText(text)
@@ -299,7 +299,7 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
     // Label the endpoints inside the plot. Keep a separate row for the date and
     // move the blocks apart when the goal and the best curve end at similar heights.
     const endpoints = []
-    // Same duration wording as the record rows ("8小时 2分"); the best day's date shares its line.
+    // Same duration wording as the record rows ("8h 2m"); the best day's date shares its line.
     if (goal) endpoints.push({ y: y(goal), lines: [t('Goal ', '目标 ') + minutesText(goal)], cls: 'op-goal-label' })
     if (average) endpoints.push({ y: y(averageAt(end)),
       lines: [t('7-day avg ', '近 7 天平均 ') + minutesText(bestTotal)], cls: 'op-best-label' })
@@ -349,7 +349,7 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
     // A hairline gap between neighbouring segments, so the strip reads as separate blocks like the record rows.
     const span = Math.max(0, x(link.end) - x(link.start))
     rect.setAttribute('width', String(span > 3 ? span - 1.5 : span))
-    rect.setAttribute('aria-label', intervalRange(link.start, link.end, day, settings) + ' · ' + link.label + ' · ' + durationText(link.end - link.start))
+    rect.setAttribute('aria-label', intervalRange(link.start, link.end, day, settings) + ' · ' + link.label + ' · ' + minutesText(link.end - link.start))
   }
   function addSegment(link: LinkedRow, key: string, kind: string | undefined, activity?: string, running = false) {
     const rect = strip.createSvg('rect', { cls: 'op-activity-segment', attr: { height: 6, rx: 3, tabindex: 0, role: 'button' } })

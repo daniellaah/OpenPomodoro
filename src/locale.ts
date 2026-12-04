@@ -19,7 +19,7 @@ const errors: Record<string, string> = {
   'Select a record adjacent to this gap.': '请选择与空档相邻的记录。',
   'Keep the entry within the selected gap.': '请将起止时间设在所选空档内。',
   'The plan changed. Reload the draft.': '计划已变化，请重新载入草稿。',
-  'Choose unique modules and valid minute targets.': '请检查重复的模块目录和目标分钟。',
+  'Choose unique modules and valid minute targets.': '请检查重复的模块目录和目标时长。',
   'Enter a thought of 1–300 characters.': '请填写 1 至 300 字的想法。',
   'Enter a thought.': '请填写稍后处理的想法。',
   'This note has changed.': '这条速记已更改。',
@@ -27,23 +27,16 @@ const errors: Record<string, string> = {
   'The start must be earlier than the end on the same day.': '开始时间必须早于同一天的结束时间。',
   'Enter a time as HH:MM.': '请按 HH:MM 填写时间。',
   'Choose what kind of time this was.': '请选择时间类别。',
-  'Choose a break of 5 to 60 minutes in five-minute steps.': '休息时长可选 5 至 60 分钟，每档 5 分钟。',
-  'Choose a focus of 25 to 60 minutes.': '请选择 25 至 60 分钟的专注时长。',
-  'Focus for at least 15 minutes before recording. To end earlier, choose Discard.': '满 15 分钟即可记录，提前结束可选择「放弃本次」。',
   'This break was already started.': '这次休息已经开始。',
   'This focus was already started.': '这次专注已经开始。',
   'This task was already added.': '此任务已添加。',
   'This record was already added.': '此记录已添加。',
   'Sleep is already recorded for this day.': '当天已有睡眠记录。',
   'Choose a wake time on the selected date.': '请选择当天的起床时间。',
-  'Enter a length of 1 to 1,440 minutes.': '请输入 1 至 1440 的整数分钟。',
-  'Enter a whole target of 0 to 1,440 minutes.': '目标时长须为 0 至 1440 的整数分钟。',
   'The end time must be after the start time.': '结束时间须晚于开始时间。',
   'Enter a valid date and time.': '请输入有效的日期和时间。',
   'That local time does not exist on this day. Choose another time.': '当天没有这个本地时间，请另选时间。',
-  'A record must last at least one minute.': '记录至少需要 1 分钟。',
   'A record cannot end in the future.': '结束时间不能晚于现在。',
-  'A record can be at most 24 hours long.': '单条记录最长 24 小时。',
   'That time overlaps the running timer.': '此时段与正在进行的计时重叠。',
   'End the running timer before changing when a day starts.': '请先结束当前计时，再更改日界或时区。',
   'Say what this time was, or choose a type.': '请填写说明或选择活动类型。',
@@ -63,11 +56,23 @@ const errors: Record<string, string> = {
   'OpenPomodoro could not reload data.json. Your current plan is still open. Check the file and retry the reload.': '无法重新读取 data.json。请检查文件并重试，当前已打开的计划仍可查看。',
 }
 
+const durationErrors: Record<string, string> = {
+  'Choose a break of 5 to 60 minutes in five-minute steps.': t('Choose a break from 5m to 60m in 5m steps.', '休息时长可选 5m 至 60m，每档 5m。'),
+  'Choose a focus of 25 to 60 minutes.': t('Choose a focus from 25m to 60m.', '请选择 25m 至 60m 的专注时长。'),
+  'Focus for at least 15 minutes before recording. To end earlier, choose Discard.': t('Focus for at least 15m before recording. To end earlier, choose Discard.', '满 15m 即可记录，提前结束可选择「放弃本次」。'),
+  'Enter a length of 1 to 1,440 minutes.': t('Enter a length from 1m to 1,440m.', '请输入 1m 至 1440m 之间的整数时长。'),
+  'Enter a whole target of 0 to 1,440 minutes.': t('Enter a whole number from 0m to 1,440m.', '目标时长须为 0m 至 1440m 之间的整数。'),
+  'A record must last at least one minute.': t('A record must last at least 1m.', '记录至少需要 1m。'),
+  'A record can be at most 24 hours long.': t('A record can be at most 24h long.', '单条记录最长 24h。'),
+}
+
 export function errorText(message: string) {
+  if (durationErrors[message]) return durationErrors[message]
+  const focus = /^This focus is long enough to count\. Choose “Record (\d+) min & rest”\.$/.exec(message)
+  if (focus) return t(`This focus is long enough to count. Choose “Record ${focus[1]}m & rest”.`,
+    `本次专注已满 15m，请选择「记录 ${focus[1]}m 并休息」。`)
   if (!chinese) return message
   if (errors[message]) return errors[message]
-  const focus = /^This focus is long enough to count\. Choose “Record (\d+) min & rest”\.$/.exec(message)
-  if (focus) return `本次专注已满 15 分钟，请选择「记录 ${focus[1]} 分钟并休息」。`
   const overlap = /^That time overlaps the record from (.+) to (.+)\.$/.exec(message)
   if (overlap) return '此时段与已有记录 ' + overlap[1] + '–' + overlap[2] + ' 重叠。'
   const limit = message.match(/([0-9]+) characters\.$/)

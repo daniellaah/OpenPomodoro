@@ -134,7 +134,7 @@ test('all seven daily reports match the readable, keyboard-operated 360px histor
   const baseline = await snapshot()
   await pick(page, march(13))
   await page.$eval('.op-view', pane => { pane.style.width = '360px' })
-  const values = ['15m', 'Under 1 min', '50m', '1h 15m', '0m focus · Has activity', 'No records', '25m']
+  const values = ['15m', 'Under 1m', '50m', '1h 15m', '0m focus · Has activity', 'No records', '25m']
   for (const theme of ['light', 'dark']) {
     await page.evaluate(theme => {
       document.body.classList.remove('theme-light', 'theme-dark')

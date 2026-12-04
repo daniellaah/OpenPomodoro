@@ -326,7 +326,7 @@ test('an unbroken task title truncates beside a localized sub-minute duration', 
         truncates: caption.scrollWidth > caption.clientWidth && caption.getBoundingClientRect().right <= activity.right + 1,
         fits: row.scrollWidth <= row.clientWidth + 1 }
     }, width === 800)
-    assert.deepEqual(values, { title: word, duration: '不足 1 分钟', aligned: true, truncates: true, fits: true })
+    assert.deepEqual(values, { title: word, duration: '不足 1m', aligned: true, truncates: true, fits: true })
   }
   await unchanged()
 })

@@ -1,5 +1,3 @@
-import { t } from './locale.ts'
-
 /** Timeline values share whole minutes. Keep unit glyphs separate for the summary typography. */
 export function renderMinutes(value: HTMLElement, minutes: number, sign = '') {
   value.empty()
@@ -9,8 +7,8 @@ export function renderMinutes(value: HTMLElement, minutes: number, sign = '') {
     pair.createEl('small', { text: unit })
     sign = ''
   }
-  if (minutes >= 60) part(Math.floor(minutes / 60), t('h', '小时'))
-  if (minutes < 60 || minutes % 60) part(minutes % 60, t('m', '分'))
+  if (minutes >= 60) part(Math.floor(minutes / 60), 'h')
+  if (minutes < 60 || minutes % 60) part(minutes % 60, 'm')
 }
 
 export function compactMinutes(minutes: number) {

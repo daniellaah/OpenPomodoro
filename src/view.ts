@@ -348,7 +348,7 @@ export class PlannerView extends ItemView implements HoverParent {
     if (dayLocked(state, day, now)) { new Notice(t('This plan day is locked.', '当天计划已截止，记录已锁定。')); return }
     const range = draft ?? suggestRecordRange(state, day, now)
     if (!range) {
-      new Notice(t('This day has no free minute for a new record.', '当天没有可供补录的完整一分钟。'))
+      new Notice(t('This day has less than 1m free for a new record.', '当天可供补录的空闲时间不足 1m。'))
       return
     }
     this.openRecordEditor(state, { ...range, kind: draft?.kind ?? 'focus' }, draft ? 'gap-' + draft.start : 'new', undefined, trigger)
@@ -476,13 +476,13 @@ export class PlannerView extends ItemView implements HoverParent {
     }
   }
 
-  /** End the running focus: recorded once it has run 15 minutes, given up (after asking) before that. */
+  /** End the running focus: recorded once it has run 15m, given up (after asking) before that. */
   async stopFocus() {
     const timer = this.plugin.store?.state.timer
     if (timer?.kind !== 'focus') return
     const counts = () => Date.now() - timer.startedAt >= EARLY_FINISH_MS
     if (!counts() && !await confirm(this.app, {
-      title: t('Discard this focus?', '放弃本次专注？'), message: t('Elapsed: ', '本次已用 ') + clockText(Date.now() - timer.startedAt) + t('. Discarding a focus under 15 minutes leaves no record.', '。放弃不足 15 分钟的专注将不会生成记录。'), action: t('Discard', '放弃本次'), keep: t('Keep focusing', '继续专注'),
+      title: t('Discard this focus?', '放弃本次专注？'), message: t('Elapsed: ', '本次已用 ') + clockText(Date.now() - timer.startedAt) + t('. Discarding a focus under 15m leaves no record.', '。放弃不足 15m 的专注将不会生成记录。'), action: t('Discard', '放弃本次'), keep: t('Keep focusing', '继续专注'),
     })) return
     // The answer may have taken long enough for the focus to count after all.
     if (counts()) {
@@ -853,7 +853,7 @@ export class PlannerView extends ItemView implements HoverParent {
     // The dial only ever shows a length: what is left, what will run, or how far over. Other states show the face alone.
     if (appearance === 'near' && cutoff !== null) {
       const left = Math.ceil((cutoff - now) / MINUTE)
-      this.paintClock(t(left + ' min left', '剩 ' + left + ' 分'), 0, 'near')
+      this.paintClock(t(left + 'm left', '剩 ' + left + 'm'), 0, 'near')
     } else if (appearance === 'done') {
       this.ring.setCssProps({ '--op-progress': '1' })
     }
@@ -875,8 +875,8 @@ export class PlannerView extends ItemView implements HoverParent {
       }
       const noun = current.name === 'break' ? 'break' : 'focus'
       // Minus and plus flank the tomato on its left and right.
-      const shorter = iconButton(dial, UI_ICONS.subtract, t('Shorten the ' + noun + ' by 5 minutes', '缩短 5 分钟'), () => change(-1), 'op-duration op-shorter')
-      const longer = iconButton(dial, UI_ICONS.add, t('Lengthen the ' + noun + ' by 5 minutes', '延长 5 分钟'), () => change(1), 'op-duration op-longer')
+      const shorter = iconButton(dial, UI_ICONS.subtract, t('Shorten the ' + noun + ' by 5m', '缩短 5m'), () => change(-1), 'op-duration op-shorter')
+      const longer = iconButton(dial, UI_ICONS.add, t('Lengthen the ' + noun + ' by 5m', '延长 5m'), () => change(1), 'op-duration op-longer')
       shorter.dataset.opFocus = 'shorter'
       longer.dataset.opFocus = 'longer'
       const preview = () => {
@@ -885,7 +885,7 @@ export class PlannerView extends ItemView implements HoverParent {
         if (current.name !== 'idle') return
         const minutes = value()
         const label = card.querySelector('.op-start-label')
-        if (label) label.setText(t(`Start ${minutes} min`, `开始 ${minutes} 分钟`))
+        if (label) label.setText(t(`Start ${minutes}m`, `开始 ${minutes}m`))
         this.paintClock(clockText(minutes * MINUTE), minutes / 60, 'idle', minutes)
         if (this.knob) this.knob.style.transform = 'rotate(' + minutes * 6 + 'deg)'
       }
@@ -947,7 +947,7 @@ export class PlannerView extends ItemView implements HoverParent {
       this.stop = press('', () => this.plugin.act({ type: 'add-overtime', id: timer.id, breakId: crypto.randomUUID() }), true)
       const options = iconButton(actions, UI_ICONS.expand, t('More recording options', '更多记录方式'), () => {
         const { left, bottom } = options.getBoundingClientRect()
-        new Menu().addItem(item => item.setTitle(t('Record only ', '仅记录原定 ') + timer.planned + t(' min & rest', ' 分钟并休息')).onClick(() => {
+        new Menu().addItem(item => item.setTitle(t('Record only ', '仅记录原定 ') + timer.planned + t('m & rest', 'm 并休息')).onClick(() => {
           void this.plugin.act({ type: 'start-break', id: crypto.randomUUID(), focusId: timer.id })
         })).showAtPosition({ x: left, y: bottom }, options.ownerDocument)
       }, 'op-record-options')
@@ -960,8 +960,8 @@ export class PlannerView extends ItemView implements HoverParent {
     } else if (appearance === 'near') {
       restButton(true)
     } else if (task && available.length) {
-      startButton(t(`Start ${Math.min(this.nextFocusMinutes ?? settings.focusMinutes, available.at(-1)!)} min`,
-        `开始 ${Math.min(this.nextFocusMinutes ?? settings.focusMinutes, available.at(-1)!)} 分钟`))
+      startButton(t(`Start ${Math.min(this.nextFocusMinutes ?? settings.focusMinutes, available.at(-1)!)}m`,
+        `开始 ${Math.min(this.nextFocusMinutes ?? settings.focusMinutes, available.at(-1)!)}m`))
       restButton()
     } else {
       // Plan met or not yet made: the next step is more plan.
@@ -1053,7 +1053,7 @@ export class PlannerView extends ItemView implements HoverParent {
     if ((current.name === 'focus' || current.name === 'overtime') && this.stop) {
       const early = current.name === 'focus' && now - current.timer.startedAt < EARLY_FINISH_MS
       const minutes = Math.floor((now - current.timer.startedAt) / MINUTE)
-      const label = early ? t('Record after 15 min', '满 15 分钟可记录') : t(`Record ${minutes} min & rest`, `记录 ${minutes} 分钟并休息`)
+      const label = early ? t('Record after 15m', '满 15m 可记录') : t(`Record ${minutes}m & rest`, `记录 ${minutes}m 并休息`)
       if (this.stop.dataset.early !== String(early)) { this.stop.dataset.early = String(early); this.stop.disabled = early }
       if (this.stop.textContent !== label) this.stop.setText(label)
       // A focus that counts can no longer be given up.
@@ -1065,7 +1065,7 @@ export class PlannerView extends ItemView implements HoverParent {
     }
     if (current.name === 'break-overtime' && this.stop) {
       const minutes = Math.floor((now - current.timer.startedAt) / MINUTE)
-      const label = t(`End break · ${minutes} min elapsed`, `结束休息 · 已休 ${minutes} 分钟`)
+      const label = t(`End break · ${minutes}m elapsed`, `结束休息 · 已休 ${minutes}m`)
       if (this.stop.textContent !== label) this.stop.setText(label)
     }
   }
@@ -1164,7 +1164,7 @@ export class PlannerView extends ItemView implements HoverParent {
       .createEl('small', { text: manual.length + t(manual.length === 1 ? ' record' : ' records', ' 条') })
     const holes = dayGaps(state, day)
     const duration = gapDuration(holes)
-    const gapTime = duration > 0 && duration < MINUTE ? intervalText(0, duration) : minutesText(duration, t('', ' '))
+    const gapTime = duration > 0 && duration < MINUTE ? intervalText(0, duration) : minutesText(duration)
     const count = t(holes.length === 1 ? '1 gap' : holes.length + ' gaps', holes.length + ' 段')
     const gapSummary = gapTime + ' · ' + count
     const missing = fact(t('Gaps between records', '记录间空档'), holes.length ? '' : gapSummary)
