@@ -473,13 +473,6 @@
 .op-now-detail form input { width: 100%; margin-block-start: 4px; }
 .op-now:is([data-face="ready"], [data-face="limited"], [data-face="empty"], [data-face="done"]) .op-fruit-body { scale: .86; }
 .op-now-detail .op-note-link { margin-inline-start: 4px; vertical-align: middle; }
-.op-view input.op-target-minutes {
-  width: 76px; max-width: 100%; height: 32px; border: 1px solid var(--op-border);
-  border-radius: 8px; background: var(--op-surface); box-shadow: var(--op-lip);
-  color: var(--op-ink); text-align: center; font-variant-numeric: tabular-nums;
-  appearance: textfield;
-}
-.op-target-minutes::-webkit-inner-spin-button { appearance: none; }
 .op-task-spent { display: block; margin-top: 3px; font-size: 12px; }
 .op-table-footer { min-height: 44px; }
 .op-plan-total { white-space: nowrap; display: inline-flex; align-items: baseline; gap: 5px; }
@@ -835,7 +828,6 @@
   .op-table :is(th,td) { padding-inline: 4px; }
   .op-table :is(th,td):first-child { padding-left: 6px; }
   .op-table :is(th,td):last-child { padding-right: 6px; }
-  .op-view input.op-target-minutes { width: 50px; }
   .op-columns > .op-now { padding: 16px; }
   .op-now-title { font-size: 17px; }
   .op-now-header { min-block-size: max(112px, 7em); }
@@ -1437,14 +1429,12 @@
 .op-plan-label .op-task-title { max-width: 100%; height: auto; white-space: normal; text-align: start; overflow-wrap: anywhere; }
 .op-plan-dots { color: var(--op-accent); font-size: 9px; letter-spacing: 2px; }
 .op-plan-amount { flex: 0 0 auto; font-variant-numeric: tabular-nums; font-size: var(--font-ui-small); }
-.op-view button.op-inline-target { padding: 2px; background: transparent; border: none; box-shadow: none; color: var(--text-accent); }
 .op-child-list { margin-inline-start: 16px; }
 .op-child-line { background: var(--op-surface); }
 .op-child-line .op-plan-label { font-size: var(--font-ui-small); }
 .op-task-done .op-plan-label { color: var(--op-muted); }
 .op-plan-add-task { margin: 4px 12px 8px 30px; }
 .op-plan-module.op-lifted, .op-child-line.op-lifted { position: relative; z-index: 1; box-shadow: var(--op-lip); }
-.op-plan-amount .op-target-minutes { width: 5em; }
 .op-record-plan-task { color: var(--op-muted); font-size: var(--font-ui-small); overflow-wrap: anywhere; }
 .op-record-plan-choice { display: grid; gap: 4px; max-width: 100%; min-width: 0; }
 .op-record-plan-choice label { display: flex; align-items: baseline; gap: 8px; overflow-wrap: anywhere; cursor: pointer; }
@@ -1462,7 +1452,6 @@
   .op-module-line { min-height: 68px; }
 }
 .op-view .op-plan-label button.op-task-title { height: auto; padding: 0; line-height: 1.4; }
-.op-view button.op-inline-target { height: auto; }
 .op-plan-over { color: var(--op-muted); font-size: var(--font-ui-smaller); }
 .op-plan-locked { display: flex; align-items: center; min-height: var(--input-height); color: var(--op-muted); }
 

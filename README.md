@@ -29,7 +29,7 @@ Requires **Obsidian Desktop 1.9.10 or later**.
 ## Start your first Pomodoro
 
 1. **Pick a folder.** In **Settings → OpenPomodoro → Task modules**, select a vault folder such as **Writing**. For a standalone task, skip ahead and use **Other** in the plan.
-2. **Set a target.** Open **Daily Plan** from the timer ribbon icon or run **OpenPomodoro: Open daily plan** from the command palette. Click **+** in the plan header, select your folder or name an **Other** module, then click its target to change the minutes.
+2. **Set a target.** Open **Daily Plan** from the timer ribbon icon or run **OpenPomodoro: Open daily plan** from the command palette. Click **+** in the plan header, select your folder or name an **Other** module, then enter the planned minutes.
 3. **Start focusing.** Choose **Start 25 min** to focus on the first unfinished item in your plan. The status bar shows the countdown while you work in other notes. When the timer rings, choose **Record & rest**. Your plan updates and the session appears on the timeline.
 
 > [!NOTE]
@@ -47,7 +47,7 @@ Requires **Obsidian Desktop 1.9.10 or later**.
 <details>
 <summary><strong>Tasks, targets, and default plans</strong></summary>
 
-Add module folders under **Settings → OpenPomodoro → Task modules**. In Daily Plan, click **+** in the plan header, select a folder or name an **Other** module, and enter a budget from 0 to 1,440 whole minutes. Click the budget to edit it later. A zero-minute module stays in the plan and becomes eligible for focus when it has time budgeted and work left.
+Add module folders under **Settings → OpenPomodoro → Task modules**. In Daily Plan, click **+** in the plan header, select a folder or name an **Other** module, and enter a budget from 0 to 1,440 whole minutes. To change the minutes later, open the module's three-dot menu and choose **Edit planned duration**. A zero-minute module stays in the plan and becomes eligible for focus when it has time budgeted and work left.
 
 Open a module's **...** menu and choose **Add task**. In a folder module, press Enter on a note to select it. To add a folder as one task, open it and choose **Use this folder as task** beside its path. You can select the folder and individual notes together. Press Cmd+Enter on macOS or Ctrl+Enter on Windows and Linux to add the selection. Choose **Add one task...** to enter a text task.
 

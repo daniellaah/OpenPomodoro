@@ -23,7 +23,6 @@ type UndoMove = {
   focusHours: Plan['focusHoursChanges']
   defaults: Plan['defaults']
 }
-type TargetEdit = { day: string; id: string; value: string; basis: string; saving: boolean }
 
 function canUndoMove(undo: UndoMove, state: Plan, day: string, records: DailyRecord[]) {
   return undo.day === day && undo.focusHours === state.focusHoursChanges && undo.defaults === state.defaults
@@ -40,7 +39,7 @@ function menuAt(button: HTMLElement, fill: (menu: Menu) => void) {
 export class DailyPlanList {
   private expanded = new Set<string>()
   private undoMove?: UndoMove
-  private edit?: TargetEdit
+  private durationModal?: Modal
   private picker?: CategoryPicker
   private childPicker?: TaskPathPicker
   private cancelSort: (() => void)[] = []
@@ -57,7 +56,7 @@ export class DailyPlanList {
     this.cancelLaterDrag?.()
   }
 
-  close() { this.reset(); this.picker?.close(); this.childPicker?.close() }
+  close() { this.reset(); this.picker?.close(); this.childPicker?.close(); this.durationModal?.close() }
 
   move(key: string | undefined, step: number) {
     const move = key && this.moves.get(key)
@@ -261,49 +260,30 @@ export class DailyPlanList {
     open(false)
   }
 
-  private target(parent: HTMLElement, day: string, basis: string, id: string, label: string, minutes: number, recorded: number,
-    change?: (minutes: number) => Promise<boolean>) {
-    parent.createSpan({ text: Math.floor(recorded / MINUTE) + ' / ' })
-    const text = minutes + t(' min', ' 分钟')
-    if (!change) { parent.createSpan({ text }); return }
-    const fieldLabel = t('Budget minutes · ', '预算分钟 · ') + label
-    const edit = this.edit
-    if (edit?.day !== day || edit.id !== id) {
-      const button = textButton(parent, text, () => {
-        this.edit = { day, id, value: String(minutes), basis, saving: false }
-        this.redraw()
-        this.focus('minutes-' + id)
-        this.root.querySelector<HTMLInputElement>('.op-target-minutes')?.select()
-      }, 'op-inline-target')
-      button.ariaLabel = fieldLabel
-      button.dataset.opFocus = 'target-' + id
-      return
+  private editDuration(row: Task, change: (minutes: number) => Promise<boolean>) {
+    const modal = new Modal(this.plugin.app)
+    this.durationModal = modal
+    modal.setTitle(t('Edit planned duration', '编辑计划时长'))
+    const form = modal.contentEl.createEl('form')
+    const label = form.createEl('label', { text: planTaskLabel(row) + t(' (minutes)', ' (分钟)') })
+    const input = label.createEl('input', { type: 'number', attr: { min: 0, max: 1440, step: 1, required: '' } })
+    input.value = String(row.estimate ?? 0)
+    const actions = form.createDiv({ cls: 'modal-button-container' })
+    actions.createEl('button', { type: 'button', text: t('Cancel', '取消') }).onclick = () => modal.close()
+    const save = actions.createEl('button', { type: 'submit', text: t('Save', '保存'), cls: 'mod-cta' })
+    form.onsubmit = event => {
+      event.preventDefault()
+      if (save.disabled) return
+      save.disabled = true
+      runUiAction(async () => {
+        try {
+          if (input.valueAsNumber === (row.estimate ?? 0) || await change(input.valueAsNumber)) modal.close()
+        } finally { save.disabled = false }
+      })
     }
-    const input = parent.createEl('input', { cls: 'op-target-minutes', type: 'number',
-      attr: { min: 0, max: 1440, step: 1, required: '', 'aria-label': fieldLabel } })
-    input.dataset.opFocus = 'minutes-' + id
-    input.value = edit.value
-    input.disabled = edit.saving
-    input.oninput = () => { edit.value = input.value }
-    const finish = (commit: boolean, focus: boolean) => runUiAction(async () => {
-      if (this.edit !== edit || edit.saving) return
-      if (commit && (!input.validity.valid || !Number.isInteger(input.valueAsNumber))) { input.reportValidity(); return }
-      if (commit && input.valueAsNumber !== minutes) {
-        edit.saving = true
-        try { if (!await change(input.valueAsNumber)) return }
-        finally { edit.saving = false; this.redraw() }
-      }
-      this.edit = undefined
-      this.redraw()
-      const active = this.root.ownerDocument.activeElement
-      if (focus && this.root.ownerDocument.hasFocus() && (!active || active === this.root.ownerDocument.body || active === input)) this.focus('target-' + id)
-    })
-    input.onblur = () => { if (input.isConnected) finish(true, false) }
-    input.onkeydown = event => {
-      if (event.key === 'Enter' || event.key === 'Escape') {
-        event.preventDefault(); finish(event.key === 'Enter', true)
-      }
-    }
+    modal.onClose = () => { this.durationModal = undefined; this.focus('menu-' + row.id) }
+    modal.open()
+    input.select()
   }
 
   private sortable<T extends { id: string }>(parent: HTMLElement, rows: T[], done: (row: T) => boolean,
@@ -340,8 +320,6 @@ export class DailyPlanList {
     const running = runningModuleId(state, day)
     const done = (row: Task) => moduleDone(row, stats, running)
     const rows = groupRows(saved, done)
-    const basis = planBasis(state, day)
-    if (this.edit && (!editable || this.edit.day !== day || this.edit.basis !== basis)) this.edit = undefined
     if (this.undoMove && !canUndoMove(this.undoMove, state, day, records)) this.undoMove = undefined
     const panel = parent.createEl('section', { cls: 'op-panel op-tasks' })
     panel.inert = this.pending
@@ -384,8 +362,7 @@ export class DailyPlanList {
       const amount = line.createDiv({ cls: 'op-plan-amount' })
       const updateRow = (next: Task) => this.save(state, day, rows.map(item => item.id === row.id ? next : item))
       const children = row.children ?? []
-      this.target(amount, day, basis, row.id, name, row.estimate ?? 0, time,
-        editable ? estimate => updateRow({ ...row, estimate }) : undefined)
+      amount.createSpan({ text: Math.floor(time / MINUTE) + ' / ' + (row.estimate ?? 0) + t(' min', ' 分钟') })
       if (row.estimate) {
         const target = row.estimate * MINUTE
         amount.createDiv({ cls: 'op-target-track' }).createSpan().style.width = Math.min(100, time / target * 100) + '%'
@@ -398,6 +375,8 @@ export class DailyPlanList {
       if (editable) {
         const menu = iconButton(line, 'ellipsis', t('Module options · ', '模块选项 · ') + name, () => menuAt(menu, menu => {
           menu.addItem(item => item.setTitle(t('Add task', '添加任务')).onClick(() => this.addChildren(row, day)))
+          menu.addItem(item => item.setTitle(t('Edit planned duration', '编辑计划时长')).onClick(() =>
+            this.editDuration(row, estimate => updateRow({ ...row, estimate }))))
           if (!row.folder) menu.addItem(item => item.setTitle(t('Rename', '重命名')).onClick(() =>
             this.askName(t('Other module name', '其他模块名称'), title => void updateRow({ ...row, title }), name)))
           menu.addItem(item => item.setTitle(t('Remove module', '移除模块')).onClick(() => {
@@ -450,13 +429,6 @@ export class DailyPlanList {
     }
     const budget = metric('op-plan-budget', t('Planned', '计划总时长'))
     renderMinutes(budget, target / MINUTE)
-    const input = panel.querySelector<HTMLInputElement>('.op-target-minutes')
-    if (this.edit && input) {
-      const original = saved.find(item => item.id === this.edit?.id)?.estimate ?? 0
-      const preview = () => renderMinutes(budget, target / MINUTE + (input.valueAsNumber || 0) - original)
-      input.addEventListener('input', preview)
-      preview()
-    }
     const workLeft = metric('op-plan-remaining', t('Plan remaining', '待投入'))
     const warning = footer.createSpan({ cls: 'op-plan-warning' })
     const undo = editable ? this.undoMove : undefined
