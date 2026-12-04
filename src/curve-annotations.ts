@@ -1,11 +1,11 @@
 import type { ChartRange } from './chart-range.ts'
 import { t } from './locale.ts'
 import type { DayShape, wakeGap } from './day-shape.ts'
-import { compactMinutes } from './timeline-duration.ts'
+import { intervalText } from './ui.ts'
 import { MINUTE } from './model.ts'
 
 export function drawAnnotations(plot: SVGGElement, shape: DayShape, gap: ReturnType<typeof wakeGap>,
-  now: number | null, clock: (stamp: number) => string, x: (stamp: number) => number, width: number, bottom: number, period: ChartRange | null) {
+  now: number | null, clock: (stamp: number) => string, x: (stamp: number) => number, width: number, bottom: number, period: ChartRange | null, top = 56) {
   const rows: { left: number; right: number }[][] = [[], []]
   // Place the most important labels first. Let close markers label opposite sides of their lines.
   function marker(stamp: number, name: string, kind: string) {
@@ -36,16 +36,22 @@ export function drawAnnotations(plot: SVGGElement, shape: DayShape, gap: ReturnT
     const a = x(start), b = x(end)
     if (b <= a) return
     const head = Math.min(4, (b - a) / 3)
-    const y = 42
+    // Span arrows sit halfway down the plot, inside the spans they measure, clear of the time labels at the top.
+    const y = Math.round((top + bottom) / 2)
     let d = `M ${a} ${y} H ${b}`
     if (!period || start >= period.begin) d += ` M ${a + head} ${y - 3} l ${-head} 3 l ${head} 3`
     if (!period || end <= period.end) d += ` M ${b - head} ${y - 3} l ${head} 3 l ${-head} 3`
-    plot.createSvg('path', { attr: { class: 'op-span-arrow op-arrow-' + kind, d } })
+    // Arrow and label take the colour of the activity that fills the span, as its strip segment and record row do.
+    const group = plot.createSvg('g', { cls: 'op-span-group' })
+    group.dataset.start = String(start)
+    group.dataset.end = String(end)
+    if (kind === 'sleep') { group.dataset.kind = 'other'; group.dataset.activity = 'sleep' }
+    group.createSvg('path', { attr: { class: 'op-span-arrow op-arrow-' + kind, d } })
     const midpoint = (start + end) / 2
     if (period && (midpoint < period.begin || midpoint > period.end)) return
     const labelX = period ? x(midpoint) : (a + b) / 2
-    const text = plot.createSvg('text', { cls: 'op-duration-label', attr: { x: labelX, y: y - 5, 'text-anchor': 'middle' } })
-    text.textContent = compactMinutes(Math.floor((end - start) / MINUTE))
+    const text = group.createSvg('text', { cls: 'op-duration-label', attr: { x: labelX, y: y - 5, 'text-anchor': 'middle' } })
+    text.textContent = intervalText(start, end)
     const half = text.getComputedTextLength() / 2
     const center = Math.max(half + 2, Math.min(width - half - 2, labelX))
     text.setAttribute('x', String(center))

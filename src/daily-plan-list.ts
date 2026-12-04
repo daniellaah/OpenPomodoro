@@ -4,15 +4,17 @@ import { CategoryPicker } from './module-picker.ts'
 import { openPlanPicker } from './modals.ts'
 import { TaskPathPicker } from './task-path-picker.ts'
 import { renderMinutes } from './timeline-duration.ts'
+import { tomatoCount } from './tomato-count.ts'
 import { bindRowSort } from './row-sort.ts'
+import { closeMotion, isClosing, openMotion, turnChevron } from './motion.ts'
 import { t } from './locale.ts'
 import {
-  activePlanDay, dailyPlan, dayDeadline, dayLocked, focusOpensAt, focusWindowLeft, MINUTE, moduleDone, moduleCompletion,
+  activePlanDay, dailyPlan, dayDeadline, dayLocked, MINUTE, moduleDone,
   moduleStats, planBasis, planModuleKey, planProgress, plannedTime, recordsOn, runningModuleId, timerDay, TITLE_LIMIT,
   type Action, type DailyRecord, type LaterNote, type LaterTransfer, type Plan, type Task,
 } from './model.ts'
 import { groupRows, markPlanTask, moveRow, withTasks, type PlanTask } from './plan-list.ts'
-import { dayClock, iconButton, minutesText, planTaskLabel, textButton, runUiAction } from './ui.ts'
+import { dayClock, drawIcon, iconButton, minutesText, planTaskLabel, textButton } from './ui.ts'
 
 type UndoMove = {
   day: string
@@ -39,7 +41,7 @@ function menuAt(button: HTMLElement, fill: (menu: Menu) => void) {
 export class DailyPlanList {
   private expanded = new Set<string>()
   private undoMove?: UndoMove
-  private durationModal?: Modal
+  private editing = false
   private picker?: CategoryPicker
   private childPicker?: TaskPathPicker
   private cancelSort: (() => void)[] = []
@@ -47,7 +49,8 @@ export class DailyPlanList {
   private pending = false
   private cancelLaterDrag?: () => void
 
-  constructor(private plugin: OpenPomodoro, private root: HTMLElement, private redraw: () => void, private movedLater: () => void) {}
+  constructor(private plugin: OpenPomodoro, private root: HTMLElement, private redraw: () => void, private movedLater: () => void,
+    private openNote: (path: string, event: MouseEvent) => void) {}
 
   reset() {
     for (const cancel of this.cancelSort) cancel()
@@ -56,13 +59,19 @@ export class DailyPlanList {
     this.cancelLaterDrag?.()
   }
 
-  close() { this.reset(); this.picker?.close(); this.childPicker?.close(); this.durationModal?.close() }
+  close() { this.reset(); this.picker?.close(); this.childPicker?.close() }
 
   move(key: string | undefined, step: number) {
     const move = key && this.moves.get(key)
     if (!move) return false
     move(step)
     return true
+  }
+
+  /** One module open at a time: opening a module closes the others on that day. */
+  private expandOnly(day: string, id: string) {
+    for (const key of this.expanded) if (key.startsWith(day + '/')) this.expanded.delete(key)
+    this.expanded.add(day + '/' + id)
   }
 
   private focus(key: string) {
@@ -179,7 +188,7 @@ export class DailyPlanList {
         transfer: { ...transfer, restoreAt: state.later.findIndex(item => item.id === note.id) },
         defaults: saved.defaults, focusHours: saved.focusHoursChanges,
       }
-      this.expanded.add(day + '/' + row.id)
+      this.expandOnly(day, row.id)
       this.movedLater()
       this.focus('plan-undo')
     }
@@ -212,12 +221,12 @@ export class DailyPlanList {
       const picker = new CategoryPicker(this.plugin.app, paths, state.settings.focusMinutes, (folder, title, estimate) => {
         if (folder !== null && !paths().includes(folder)) return
         const row = { id: crypto.randomUUID(), folder, title, day, note: null, estimate, completedAt: null }
-        this.expanded.add(day + '/' + row.id)
+        this.expandOnly(day, row.id)
         void this.save(state, day, [...rows, row], { addFolder: folder && all ? folder : undefined })
           .then(ok => { if (ok) this.focus('expand-' + row.id) })
       }, () => { if (this.picker === picker) this.picker = undefined })
       this.picker = picker
-      if (!all) textButton(picker.modalEl, t('Browse all vault folders', '浏览仓库中的所有目录'), () => { picker.close(); pick(true) })
+      if (!all) textButton(picker.modalEl, t('Browse all vault folders', '浏览仓库中的所有目录'), () => { picker.close(); pick(true) }, 'op-picker-browse')
       openPlanPicker(picker, anchor)
     }
     pick(false)
@@ -236,7 +245,7 @@ export class DailyPlanList {
       const fresh = additions.filter(child => !child.path?.toLowerCase().endsWith('.md') || this.plugin.app.vault.getFolderByPath(child.path) || !paths.has(child.path))
       if (!fresh.length) return
       const next = withTasks(current, groupRows([...children, ...fresh], task => task.done))
-      this.expanded.add(day + '/' + row.id)
+      this.expandOnly(day, row.id)
       void this.save(state, day, rows.map(item => item === current ? next : item), {
         addedTaskModule: fresh.some(child => child.path) ? current.id : undefined,
       })
@@ -258,32 +267,6 @@ export class DailyPlanList {
       picker.open()
     }
     open(false)
-  }
-
-  private editDuration(row: Task, change: (minutes: number) => Promise<boolean>) {
-    const modal = new Modal(this.plugin.app)
-    this.durationModal = modal
-    modal.setTitle(t('Edit planned duration', '编辑计划时长'))
-    const form = modal.contentEl.createEl('form')
-    const label = form.createEl('label', { text: planTaskLabel(row) + t(' (minutes)', ' (分钟)') })
-    const input = label.createEl('input', { type: 'number', attr: { min: 0, max: 1440, step: 1, required: '' } })
-    input.value = String(row.estimate ?? 0)
-    const actions = form.createDiv({ cls: 'modal-button-container' })
-    actions.createEl('button', { type: 'button', text: t('Cancel', '取消') }).onclick = () => modal.close()
-    const save = actions.createEl('button', { type: 'submit', text: t('Save', '保存'), cls: 'mod-cta' })
-    form.onsubmit = event => {
-      event.preventDefault()
-      if (save.disabled) return
-      save.disabled = true
-      runUiAction(async () => {
-        try {
-          if (input.valueAsNumber === (row.estimate ?? 0) || await change(input.valueAsNumber)) modal.close()
-        } finally { save.disabled = false }
-      })
-    }
-    modal.onClose = () => { this.durationModal = undefined; this.focus('menu-' + row.id) }
-    modal.open()
-    input.select()
   }
 
   private sortable<T extends { id: string }>(parent: HTMLElement, rows: T[], done: (row: T) => boolean,
@@ -324,18 +307,38 @@ export class DailyPlanList {
     const panel = parent.createEl('section', { cls: 'op-panel op-tasks' })
     panel.inert = this.pending
     const header = panel.createDiv({ cls: 'op-plan-header' })
-    header.createEl('h2', { text: day === today ? t("Today's plan", '今日计划') : t('Daily plan', '每日计划') })
-    if (editable) {
-      const add = iconButton(header, 'plus', t('Add module', '添加模块'), () => this.addModule(state, day, add), 'op-add-category')
-      add.dataset.opFocus = 'plan-add'
-    } else {
-      header.createSpan({ cls: 'op-plan-locked', text: t('Read-only', '只读') })
+    const heading = header.createDiv({ cls: 'op-plan-heading' })
+    heading.createEl('h2', { text: day === today ? t("Today's plan", '今日计划') : t('Daily plan', '每日计划') })
+    const addButton = (parent: HTMLElement, cls: string) => {
+      const button = parent.createEl('button', { cls: 'op-add-category ' + cls, attr: { type: 'button', 'aria-label': t('Add module', '添加模块') } })
+      drawIcon(button.createSpan({ cls: 'op-button-icon' }), 'plus')
+      button.createSpan({ cls: 'op-add-label', text: t('Add module', '添加模块') })
+      button.onclick = () => this.addModule(state, day, button)
+      return button
     }
+    // Edit mode only turns every module's planned minutes into a field; everything else works the same in both modes.
+    if (!editable || !rows.length) this.editing = false
+    const editing = this.editing
+    panel.toggleClass('op-plan-editing', editing)
+    // Adding sits at the top right; the edit toggle sits at the bottom right, in the footer.
+    if (editable) {
+      const add = addButton(header, 'op-plan-add')
+      add.dataset.opFocus = 'plan-add'
+      add.title = t('Add module', '添加模块')
+    }
+    else header.createSpan({ cls: 'op-plan-locked', text: t('Read-only', '只读') })
     const list = panel.createDiv({ cls: 'op-plan-modules', attr: { role: 'list', 'aria-label': t('Modules', '模块') } })
     const move = editable && this.sortable(list, rows, done, next => this.save(state, day, next))
-    const firstEnded = rows.find(done)
+    if (!rows.length) {
+      const empty = list.createDiv({ cls: 'op-plan-empty' })
+      drawIcon(empty.createDiv({ cls: 'op-plan-empty-icon' }), 'list-plus', 'plus')
+      empty.createDiv({ cls: 'op-plan-empty-title', text: editable ? t('Nothing planned yet', '还没有安排模块') : t('No modules on this day', '当天没有安排模块') })
+      if (editable) {
+        empty.createDiv({ cls: 'op-plan-empty-hint', text: t('Pick a folder or name a module, then give it a planned duration.', '选择一个目录或自定义名称，并设定计划时长。') })
+        addButton(empty, 'op-plan-empty-add mod-cta')
+      }
+    }
     for (const row of rows) {
-      if (row === firstEnded) list.createEl('h3', { cls: 'op-plan-ended', text: t('Finished modules', '已结束模块') })
       const name = planTaskLabel(row), expandedKey = day + '/' + row.id
       const expanded = this.expanded.has(expandedKey)
       const block = list.createDiv({ cls: 'op-plan-module', attr: { role: 'listitem' } })
@@ -344,46 +347,123 @@ export class DailyPlanList {
       const line = block.createDiv({ cls: 'op-module-line' })
       line.toggleClass('op-task-done', done(row))
       line.toggleClass('op-task-current', selected === row.id)
-      if (move) move(line, row, name)
-      const expand = iconButton(line, expanded ? 'chevron-down' : 'chevron-right', t('Show tasks · ', '显示任务 · ') + name, () => {
-        if (expanded) this.expanded.delete(expandedKey); else this.expanded.add(expandedKey)
+      line.toggleClass('op-expanded', expanded)
+      // A finished module shows a check where the grip would be.
+      if (done(row)) {
+        const check = line.createSpan({ cls: 'op-plan-lead op-plan-check', attr: { role: 'img', 'aria-label': t('Finished', '已结束') } })
+        drawIcon(check, 'check')
+      } else if (move) move(line, row, name)
+      else line.createSpan({ cls: 'op-plan-lead', attr: { 'aria-hidden': 'true' } })
+      const expand = iconButton(line, 'chevron-right', t('Show tasks · ', '显示任务 · ') + name, () => {
+        const own = block.querySelector<HTMLElement>(':scope > .op-child-list')
+        if (expanded) {
+          if (own && isClosing(own)) return
+          this.expanded.delete(expandedKey)
+          expand.setAttribute('aria-expanded', 'false')
+          line.removeClass('op-expanded')
+          if (own) void closeMotion(own, () => { own.remove(); this.redraw() })
+          else this.redraw()
+          return
+        }
+        // Only one module shows its tasks at a time: the one that was open folds up as this one unfolds.
+        const folding = Array.from(this.root.querySelectorAll<HTMLElement>('.op-plan-module > .op-child-list'))
+          .filter(list => list.parentElement !== block && !isClosing(list))
+          .map(list => ({ list, id: (list.parentElement as HTMLElement).dataset.sortId ?? '' }))
+        this.expandOnly(day, row.id)
         this.redraw()
+        const moduleBlock = (id: string) => this.root.querySelector<HTMLElement>('.op-plan-module[data-sort-id="' + CSS.escape(id) + '"]')
+        for (const { list, id } of folding) {
+          const target = moduleBlock(id)
+          if (!target || target.querySelector(':scope > .op-child-list')) continue
+          list.inert = true
+          target.appendChild(list)
+          turnChevron(target.querySelector<HTMLElement>('.op-plan-expand'), false)
+          void closeMotion(list, () => list.remove())
+        }
+        const opened = moduleBlock(row.id)
+        const tasks = opened?.querySelector<HTMLElement>(':scope > .op-child-list')
+        turnChevron(opened?.querySelector<HTMLElement>('.op-plan-expand'), true)
+        if (opened && tasks) openMotion(tasks, 0, opened)
       })
       expand.dataset.opFocus = 'expand-' + row.id
       expand.setAttribute('aria-expanded', String(expanded))
+      expand.addClass('op-plan-expand')
+      // The whole row toggles its tasks; buttons and fields inside it keep their own clicks.
+      line.addEventListener('click', event => {
+        if ((event.target as Element).closest('button, input, a, textarea')) return
+        expand.click()
+      })
+      const children = row.children ?? []
+      // Title, task tally and status share one line, so rows keep one height with or without tasks.
       const label = line.createDiv({ cls: 'op-plan-label' })
-      label.createSpan({ cls: 'op-task-title', text: name })
-      const reason = moduleCompletion(row, stats, running)
-      if (reason) label.createSpan({ cls: 'op-plan-reason', text: reason === 'budget' ? t('Budget used', '预算用完') : t('Tasks done', '任务全做完') })
+      const titleLine = label.createDiv({ cls: 'op-plan-title-line' })
+      titleLine.createSpan({ cls: 'op-task-title', text: name })
+      const updateRow = (next: Task) => this.save(state, day, rows.map(item => item.id === row.id ? next : item))
+      if (editing && !row.folder) {
+        // A module typed by name (no folder) can be renamed while editing.
+        const rename = iconButton(titleLine, 'pencil', t('Rename · ', '重命名 · ') + name, () =>
+          this.askName(t('Other module name', '其他模块名称'), title => void updateRow({ ...row, title }), name), 'op-plan-rename')
+        rename.dataset.opFocus = 'rename-' + row.id
+      }
       const actual = stats.get(planModuleKey(row))
       const time = actual?.time ?? 0
-      const dots = label.createDiv({ cls: 'op-plan-dots', attr: { 'aria-label': (actual?.pomodoros ?? 0) + t(' Pomodoros', ' 个番茄') } })
-      dots.setText('●'.repeat(actual?.pomodoros ?? 0))
+      // Pomodoros get their own column between the title and the minutes, so the counts line up row to row.
+      tomatoCount(line, actual?.pomodoros ?? 0, 'op-plan-poms')
       const amount = line.createDiv({ cls: 'op-plan-amount' })
-      const updateRow = (next: Task) => this.save(state, day, rows.map(item => item.id === row.id ? next : item))
-      const children = row.children ?? []
-      amount.createSpan({ text: Math.floor(time / MINUTE) + ' / ' + (row.estimate ?? 0) + t(' min', ' 分钟') })
-      if (row.estimate) {
+      if (editing) {
+        // Planned minutes are typed straight in; the value is saved when the field is left or Enter is pressed.
+        const field = amount.createEl('label', { cls: 'op-plan-minutes' })
+        const input = field.createEl('input', { type: 'number', attr: {
+          min: 0, max: 1440, step: 1, inputmode: 'numeric', 'aria-label': t('Planned minutes · ', '计划分钟 · ') + name,
+        } })
+        input.value = String(row.estimate ?? 0)
+        input.dataset.opFocus = 'minutes-' + row.id
+        field.createSpan({ text: t('min', '分钟') })
+        input.onfocus = () => input.select()
+        input.onkeydown = event => {
+          if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); input.blur(); this.focus('minutes-' + row.id) }
+          else if (event.key === 'Escape') { input.value = String(row.estimate ?? 0); input.blur() }
+        }
+        input.onchange = () => {
+          const minutes = input.valueAsNumber
+          if (!Number.isInteger(minutes) || minutes < 0 || minutes > 1440) { input.value = String(row.estimate ?? 0); return }
+          if (minutes === (row.estimate ?? 0)) return
+          // Let focus settle on whatever was clicked next, so it can be found again after the list redraws.
+          window.setTimeout(() => {
+            const doc = input.ownerDocument
+            const next = (doc.activeElement as HTMLElement | null)?.dataset?.opFocus
+            // Put focus back only if the redraw dropped it; if the user has moved on meanwhile, leave it where they are.
+            void updateRow({ ...row, estimate: minutes }).then(ok => {
+              if (ok && next && (!doc.activeElement || doc.activeElement === doc.body)) this.focus(next)
+            })
+          })
+        }
+      }
+      if (!editing) {
+        const spent = amount.createSpan({ cls: 'op-plan-spent' })
+        spent.createEl('strong', { text: String(Math.floor(time / MINUTE)) })
+        spent.appendText(' / ' + (row.estimate ?? 0) + t(' min', ' 分钟'))
+      }
+      if (!editing && row.estimate) {
         const target = row.estimate * MINUTE
-        amount.createDiv({ cls: 'op-target-track' }).createSpan().style.width = Math.min(100, time / target * 100) + '%'
+        const track = amount.createDiv({ cls: 'op-target-track' })
+        track.toggleClass('op-target-met', time >= target)
+        track.createSpan().style.width = Math.min(100, time / target * 100) + '%'
         if (time > target) {
           amount.createSpan({ cls: 'op-plan-over', text: '+' + minutesText(time - target) + t(' over target', ' 超出目标') })
         }
+      } else if (!editing && editable) {
+        amount.createSpan({ cls: 'op-plan-over', text: t('No target', '未设时长') })
       }
       const update = (items: PlanTask[]) => updateRow(withTasks(row, items))
       const childDone = (child: PlanTask) => child.done
-      if (editable) {
-        const menu = iconButton(line, 'ellipsis', t('Module options · ', '模块选项 · ') + name, () => menuAt(menu, menu => {
-          menu.addItem(item => item.setTitle(t('Add task', '添加任务')).onClick(() => this.addChildren(row, day)))
-          menu.addItem(item => item.setTitle(t('Edit planned duration', '编辑计划时长')).onClick(() =>
-            this.editDuration(row, estimate => updateRow({ ...row, estimate }))))
-          if (!row.folder) menu.addItem(item => item.setTitle(t('Rename', '重命名')).onClick(() =>
-            this.askName(t('Other module name', '其他模块名称'), title => void updateRow({ ...row, title }), name)))
-          menu.addItem(item => item.setTitle(t('Remove module', '移除模块')).onClick(() => {
-            void this.save(state, day, rows.filter(item => item !== row)).then(ok => { if (ok) this.focus('plan-add') })
-          }))
-        }))
-        menu.dataset.opFocus = 'menu-' + row.id
+      if (editing) {
+        // In edit mode each module ends with a trash button that removes it from the day.
+        // Inside the minutes block, whose width is fixed, so nothing else on the row moves when edit mode toggles.
+        const remove = iconButton(amount, 'trash-2', t('Remove module · ', '移除模块 · ') + name, () => {
+          void this.save(state, day, rows.filter(item => item !== row)).then(ok => { if (ok) this.focus('plan-add') })
+        }, 'op-plan-delete')
+        remove.dataset.opFocus = 'delete-' + row.id
       }
       if (!expanded) continue
       const childList = block.createDiv({ cls: 'op-child-list', attr: { role: 'list', 'aria-label': name + t(' tasks', '任务') } })
@@ -401,58 +481,75 @@ export class DailyPlanList {
           const changed = children.map(item => item === child ? markPlanTask(item, checkbox.checked, Date.now()) : item)
           void update(groupRows(changed, childDone, item => item.id === child.id))
         }
-        const name = line.createSpan({ cls: 'op-plan-label', attr: { title: child.path ?? child.title } })
-        name.setText(child.title)
+        if (child.path) {
+          // A task picked from the vault opens its note; Cmd/Ctrl-click or a middle click opens it in a new tab.
+          const name = line.createDiv({ cls: 'op-plan-label' })
+          const link = name.createEl('button', { cls: 'op-plan-task-link', text: child.title.replace(/\.md$/i, ''),
+            attr: { type: 'button', title: child.path, 'aria-label': t('Open ', '打开 ') + child.path } })
+          link.dataset.opFocus = 'open-' + child.id
+          const open = (event: MouseEvent) => { event.preventDefault(); this.openNote(child.path!, event) }
+          link.addEventListener('click', open)
+          link.addEventListener('auxclick', event => { if (event.button === 1) open(event) })
+        } else {
+          line.createSpan({ cls: 'op-plan-label', attr: { title: child.title } }).setText(child.title)
+        }
         if (child.done && child.completedAt !== undefined)
           line.createEl('time', { cls: 'op-plan-reason', text: dayClock(child.completedAt, day, state.settings),
             attr: { datetime: new Date(child.completedAt).toISOString(), 'aria-label': t('Completed at ', '完成于 ') + dayClock(child.completedAt, day, state.settings) } })
         if (editable) {
           const remove = iconButton(line, 'trash-2', t('Remove task · ', '移除任务 · ') + child.title, () => {
-            void update(children.filter(item => item !== child)).then(ok => { if (ok) this.focus('menu-' + row.id) })
-          })
+            void update(children.filter(item => item !== child)).then(ok => { if (ok) this.focus('add-task-' + row.id) })
+          }, 'op-plan-remove')
           remove.dataset.opFocus = 'remove-' + child.id
         }
       }
+      if (!children.length && !editable) childList.createDiv({ cls: 'op-plan-no-tasks', text: t('No tasks', '没有任务') })
+      if (editable) {
+        // Laid out like a task row: the grip's slot, then the plus where checkboxes sit, then the label.
+        const addLine = childList.createDiv({ cls: 'op-child-line op-child-add' })
+        addLine.createSpan({ cls: 'op-child-spacer', attr: { 'aria-hidden': 'true' } })
+        const addTask = addLine.createEl('button', { cls: 'op-plan-add-task', attr: { type: 'button' } })
+        drawIcon(addTask.createSpan({ cls: 'op-button-icon' }), 'plus')
+        addTask.createSpan({ text: children.length ? t('Add task', '添加任务') : t('Add the first task', '添加第一项任务') })
+        addTask.onclick = () => this.addChildren(row, day)
+        addTask.dataset.opFocus = 'add-task-' + row.id
+      }
     }
-    const { focus, target } = planProgress(saved, stats)
-    const footer = panel.createEl('footer', { cls: day === today ? 'op-plan-footer' : 'op-table-footer' })
     if (day !== today) {
-      footer.createSpan({ cls: 'op-plan-total', text: t('Plan progress ', '计划进度 ') + minutesText(focus) + ' / ' + (target ? minutesText(target) : t('No target', '未设目标')) })
+      const { focus, target } = planProgress(saved, stats)
+      panel.createEl('footer', { cls: 'op-table-footer' }).createSpan({ cls: 'op-plan-total',
+        text: t('Plan progress ', '计划进度 ') + minutesText(focus) + ' / ' + (target ? minutesText(target) : t('No target', '未设目标')) })
       return
     }
-
-    const metrics = footer.createEl('dl', { cls: 'op-plan-metrics' })
-    const metric = (cls: string, label: string) => {
-      const item = metrics.createDiv({ cls })
-      item.createEl('dt', { text: label })
-      return item.createEl('dd')
-    }
-    const budget = metric('op-plan-budget', t('Planned', '计划总时长'))
-    renderMinutes(budget, target / MINUTE)
-    const workLeft = metric('op-plan-remaining', t('Plan remaining', '待投入'))
-    const warning = footer.createSpan({ cls: 'op-plan-warning' })
+    // Today's footer holds undoing a move from Later on the left and the edit toggle on the right.
     const undo = editable ? this.undoMove : undefined
+    if (!undo && !rows.length) return
+    const footer = panel.createEl('footer', { cls: 'op-plan-footer' })
     if (undo) {
       textButton(footer, t('Undo move', '撤销移动'), () => void this.save(state, day, undo.before, {
         restoredModule: undo.before.find(row => row.id === undo.transfer.moduleId), laterTransfer: undo.transfer,
       })).dataset.opFocus = 'plan-undo'
     }
-    const timer = state.timer?.kind === 'focus' && timerDay(state, state.timer) === day ? state.timer : null
-    const remaining = plannedTime(saved, stats, timer)
-    const opens = focusOpensAt(state, day), cutoff = dayDeadline(state, day)
-    let lastMinutes: number
-    const update = (now: number) => {
-      const minutes = Math.ceil(remaining(now) / MINUTE)
-      if (minutes !== lastMinutes) {
-        renderMinutes(workLeft, minutes)
-        lastMinutes = minutes
-      }
-      const left = focusWindowLeft(opens, cutoff, now)
-      const over = left === null ? 0 : minutes * MINUTE - left
-      const label = over > 0 ? t('Over by ', '超出可用时间 ') + minutesText(over) : ''
-      if (warning.textContent !== label) warning.setText(label)
+    if (!rows.length) return
+    if (!editable) {
+      // After the cutoff the plan is read-only: the edit button stays, disabled, so the plan keeps its height.
+      const locked = footer.createEl('button', { cls: 'op-plan-edit', attr: { type: 'button', title: t('Read-only', '只读') } })
+      drawIcon(locked.createSpan({ cls: 'op-button-icon' }), 'pencil')
+      locked.createSpan({ text: t('Edit plan', '编辑计划') })
+      locked.disabled = true
+      locked.dataset.opFocus = 'plan-edit'
+      return
     }
-    update(Date.now())
-    return update
+    if (editing) {
+      const doneButton = footer.createEl('button', { cls: 'op-plan-edit op-solid mod-cta', text: t('Done', '完成'), attr: { type: 'button' } })
+      doneButton.dataset.opFocus = 'plan-edit'
+      doneButton.onclick = () => { this.editing = false; this.redraw(); this.focus('plan-edit') }
+    } else {
+      const editButton = footer.createEl('button', { cls: 'op-plan-edit', attr: { type: 'button' } })
+      drawIcon(editButton.createSpan({ cls: 'op-button-icon' }), 'pencil')
+      editButton.createSpan({ text: t('Edit plan', '编辑计划') })
+      editButton.dataset.opFocus = 'plan-edit'
+      editButton.onclick = () => { this.editing = true; this.redraw(); this.focus('plan-edit') }
+    }
   }
 }

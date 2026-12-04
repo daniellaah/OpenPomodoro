@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { copyFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { emptyPlan, MINUTE, moduleStats, planBasis, readPlan, recordsOn, shiftDay, totals } from '../../src/model.ts'
+import { activePlanDay, dayDeadline, emptyPlan, MINUTE, moduleStats, planBasis, readPlan, recordsOn, shiftDay, totals, wallClock } from '../../src/model.ts'
 import { recentLinks } from '../../src/recent-links.ts'
 import { openPlanner, openTestVault } from './obsidian.mjs'
 
@@ -10,15 +10,16 @@ const day = '2026-11-28'
 const now = Date.parse(day + 'T15:00:00Z')
 const widths = [1512, 1024, 768, 640, 480, 360]
 const cases = [
-  { name: 'ready', badge: ['Ready', '准备专注'] },
+  { name: 'ready', badge: ['Ready', '准备'] },
   { name: 'focus', action: ['Record 20 min & rest', '记录 20 分钟并休息'], badge: ['Focusing', '专注中'] },
-  { name: 'focus overtime', action: ['Record 62 min & rest', '记录 62 分钟并休息'], badge: ['Focus overtime', '专注超时'] },
+  { name: 'focus overtime', action: ['Record 62 min & rest', '记录 62 分钟并休息'], badge: ['Overtime', '超时'] },
   { name: 'break', action: ['End break', '结束休息'], badge: ['On break', '休息中'] },
-  { name: 'break overtime', action: ['End break · 7 min elapsed', '结束休息 · 已休 7 分钟'], badge: ['Break overtime', '休息超时'] },
-  { name: 'past deadline', badge: ['Closed', '今日已截止'] },
-  { name: 'limited', badge: ['Near cutoff', '临近截止'] },
-  { name: 'near deadline', badge: ['Under 25 min', '不足一个番茄'] },
-  { name: 'targets met', action: ['Start', '开始'], badge: ['Targets met', '计划已达标'] },
+  { name: 'break overtime', action: ['End break · 7 min elapsed', '结束休息 · 已休 7 分钟'], badge: ['Overtime', '超时'] },
+  { name: 'past deadline', badge: ['Closed', '已截止'] },
+  { name: 'limited', badge: ['Ready', '准备'] },
+  { name: 'near deadline', badge: ['Ready', '准备'] },
+  // With every target met the next step is more plan: the main button adds a module.
+  { name: 'targets met', action: ['Add module', '添加模块'], badge: ['Ready', '准备'] },
 ]
 
 function fixture(name) {
@@ -66,6 +67,8 @@ async function measure(state) {
   for (const selector of ['.op-toolbar', '.op-now', '.op-now-header', '.op-dial', '.op-now-actions',
     '.op-tasks', '.op-plan-header', '.op-timeline', '.op-focus-curve', '.op-records', '.op-status']) {
     const element = selector === '.op-status' ? document.querySelector(selector) : view.querySelector(selector)
+    // A closed day, and a day before its focus hours open, have nothing to press, so the card has no action row.
+    if (!element && selector === '.op-now-actions' && view.querySelector('.op-now:is([data-face="closed"], [data-face="waiting"])')) continue
     if (!element) throw new Error('Missing ' + selector)
     const { x, y, width, height } = element.getBoundingClientRect()
     bounds[selector] = { x, y, width }
@@ -73,7 +76,7 @@ async function measure(state) {
     if (selector !== '.op-timeline' && selector !== '.op-records') bounds[selector].height = height
   }
   const actions = view.querySelector('.op-now-actions')
-  const buttons = [...actions.querySelectorAll('button')]
+  const buttons = [...actions?.querySelectorAll('button') ?? []].filter(button => !button.hidden)
   const actionBoxes = buttons.map(button => button.getBoundingClientRect())
   return {
     sameRow: actionBoxes.every(box => Math.abs(box.top - actionBoxes[0].top) <= 1),
@@ -83,7 +86,7 @@ async function measure(state) {
     cardText: view.querySelector('.op-now').textContent,
     cardLabel: view.querySelector('.op-now').getAttribute('aria-label'),
     closedHeading: view.querySelector('.op-now-title').textContent,
-    firstAction: buttons[0]?.textContent, firstDisabled: buttons[0]?.disabled, overtimeOptions: !!actions.querySelector('[aria-haspopup="menu"]'),
+    actions: buttons.map(button => button.textContent), firstAction: buttons[0]?.textContent, firstDisabled: buttons[0]?.disabled, overtimeOptions: !!actions?.querySelector('[aria-haspopup="menu"]'),
     overflowing: buttons.filter(button => button.scrollWidth > button.clientWidth + 1 || button.scrollHeight > button.clientHeight + 1).map(button => button.innerText),
   }
 }
@@ -97,16 +100,38 @@ async function focusWindow(target) {
   await target.waitForFunction(() => document.hasFocus())
 }
 
+// A gap's "log time" control: "Other…" in the unfolded labels, or the + button itself when there are no labels.
+const GAP_ADD = '.op-record-gap [data-op-focus^="gap-"]:not([data-op-focus^="gap-actions-"])'
+
 async function openGapActions(page, start) {
-  const selector = start === undefined ? '.op-record-gap > button' : '[data-op-focus="gap-actions-' + start + '"]'
+  // The + button unfolds suggested labels when there are any; without labels it is the log button and stays shut.
+  const selector = start === undefined
+    ? '.op-record-gap .op-gap-add'
+    : '[data-op-focus="gap-actions-' + start + '"], [data-op-focus="gap-' + start + '"].op-gap-add'
   const entry = await page.waitForSelector(selector)
   await entry.evaluate(button => {
     button.scrollIntoView({ block: 'center', behavior: 'instant' })
-    if (button.getAttribute('aria-expanded') === 'false') button.click()
+    if (button.dataset.opFocus.startsWith('gap-actions-') && button.getAttribute('aria-expanded') === 'false') button.click()
+  })
+  // The labels unfold over a short motion; wait for it so pointer clicks land where the buttons end up.
+  await page.evaluate(async () => {
+    await new Promise(resolve => requestAnimationFrame(resolve))
+    await Promise.allSettled(document.getAnimations().filter(a => a.effect?.getTiming().iterations !== Infinity).map(a => a.finished))
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
   })
 }
 
 // A newly inserted editor can still be resizing and scrolling its controls into view.
+// Panels open and close over a short motion; wait for every running one before clicking by position.
+async function motionSettled(page) {
+  await page.evaluate(async () => {
+    await new Promise(resolve => requestAnimationFrame(resolve))
+    await Promise.allSettled(document.getAnimations().filter(animation => animation.effect?.getTiming().iterations !== Infinity)
+      .map(animation => animation.finished))
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  })
+}
+
 async function waitForEditor(page) {
   const editor = await page.waitForSelector('.op-record-form')
   await editor.evaluate(async el => {
@@ -133,7 +158,8 @@ for (const [index, language] of ['en', 'zh'].entries()) {
         let baseline
         for (const { name, badge, action } of cases) {
           const result = await page.evaluate(measure, fixture(name))
-          if (action) assert.equal(result.firstAction, action[index], name + ' action')
+          // A break also offers the next Pomodoro first when one is planned; the named action is one of the buttons.
+          if (action) assert.ok(result.actions.includes(action[index]), name + ' action: ' + result.actions.join(' | '))
           assert.equal(result.viewport, width)
           assert.equal(result.cardLabel, ['Pomodoro timer', '番茄钟'][index])
           assert.equal(result.badge, badge[index], name + ' phase')
@@ -143,11 +169,12 @@ for (const [index, language] of ['en', 'zh'].entries()) {
           assert.equal(result.overtimeOptions, name === 'focus overtime', name + ' recording options')
           if (name === 'near deadline') assert.equal(result.firstAction, ['Break', '休息'][index])
           if (name === 'ready') assert.equal(result.firstDisabled, false)
-          if (name === 'targets met') assert.equal(result.firstDisabled, true)
+          if (name === 'targets met') assert.equal(result.firstDisabled, false)
           assert.ok(result.sameRow, name + ' action buttons split across rows')
           assert.deepEqual(result.overflowing, [], name + ' action text overflow')
           baseline ??= result.bounds
           for (const [selector, rect] of Object.entries(result.bounds)) {
+            if (!baseline[selector]) continue
             assert.ok(rect.width > 0 && (rect.height ?? 1) > 0, name + ' hidden ' + selector)
             for (const [axis, actual] of Object.entries(rect)) {
               const expected = baseline[selector][axis]
@@ -181,7 +208,9 @@ test('stacking the timer card preserves its wide layout in every timer state', a
         view.style.width = width + (width - box('.op-page').width) + 'px'
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
         const card = box('.op-now'), plan = box('.op-tasks'), header = box('.op-now-header'), pill = box('.op-phase')
-        const title = box('.op-now-title'), dial = box('.op-dial'), actions = box('.op-now-actions')
+        // Closed and waiting cards have no action row; the dial is then the last part of the card.
+        const title = box('.op-now-title'), dial = box('.op-dial')
+        const actions = view.querySelector('.op-now-actions') ? box('.op-now-actions') : { top: dial.bottom }
         return {
           pane: box('.op-page').width, face: view.querySelector('.op-now').dataset.face,
           stacked: card.bottom <= plan.top,
@@ -201,7 +230,7 @@ test('stacking the timer card preserves its wide layout in every timer state', a
       const context = stateName + ' at ' + width + 'px: ' + JSON.stringify(layout)
       assert.equal(layout.pane, width, context)
       assert.equal(layout.face, face, context)
-      assert.equal(layout.buttons === 0, face === 'closed', context)
+      assert.equal(layout.buttons === 0, face === 'closed' || face === 'waiting', context)
       assert.equal(layout.stacked, width <= 1000, context)
       if (!layout.stacked) assert.ok(layout.aligned, context)
       assert.ok(layout.headerFits && layout.ordered && Math.abs(layout.offset) <= 1, context)
@@ -230,30 +259,37 @@ test('expanding a tall plan keeps both card edges aligned and the timer start bu
   const bounds = () => page.evaluate(() => {
     const rect = selector => document.querySelector(selector).getBoundingClientRect()
     const plan = rect('.op-tasks'), timer = rect('.op-now')
-    const start = rect('[data-op-focus="now-main"]')
-    return { height: timer.height, startOffset: start.top - timer.top,
+    const start = rect('[data-op-focus="now-main"]'), pane = rect('.op-view')
+    return { height: timer.height, startInView: start.top >= pane.top && start.bottom <= pane.bottom,
       aligned: plan.right <= timer.left && Math.abs(plan.top - timer.top) <= 1 && Math.abs(plan.bottom - timer.bottom) <= 1 }
   })
   const before = await bounds()
   assert.ok(before.aligned)
   await page.locator('[data-op-focus="expand-Writing"]').click()
   await page.waitForSelector('.op-child-line')
+  // The task list unfolds over a short motion; measure once it has settled.
+  await page.$eval('.op-child-list', async list => {
+    await Promise.allSettled(list.getAnimations().map(animation => animation.finished))
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  })
   const after = await bounds()
-  assert.ok(after.aligned && after.height > before.height)
-  assert.ok(Math.abs(after.startOffset - before.startOffset) <= 1)
+  assert.ok(after.aligned && after.height > before.height, JSON.stringify({ before, after }))
+  // The card's buttons sit on its bottom edge; beside a plan taller than the pane they stay pinned in view.
+  assert.ok(before.startInView && after.startInView, JSON.stringify({ before, after }))
 })
 
-test('timer pills share one icon box and respect both reduced-motion settings', async t => {
+test('timer pills share one dot and respect both reduced-motion settings', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'en', now)
-  const icons = {
-    ready: 'play', focus: 'circle-dot', overtime: 'timer', break: 'coffee', 'break-overtime': 'alarm-clock',
-    empty: 'circle-dashed', limited: 'contrast', near: 'hourglass', done: 'circle-check', waiting: 'sunrise', closed: 'moon',
+  // The pill names the phase only; every face maps to one of six phases, each drawn as a dot of the same size.
+  const phases = {
+    ready: 'ready', focus: 'focus', overtime: 'overtime', break: 'break', 'break-overtime': 'overtime',
+    empty: 'ready', limited: 'ready', near: 'ready', done: 'ready', waiting: 'waiting', closed: 'closed',
   }
   const animations = { focus: 'op-lamp-breathe', overtime: 'op-double-pulse', break: 'op-wave', 'break-overtime': 'op-wave' }
   const pillCases = [...cases,
-    { name: 'empty', badge: ['Choose module', '待选模块'] },
-    { name: 'waiting', badge: ['Resting', '休眠中'] },
+    { name: 'empty', badge: ['Ready', '准备'] },
+    { name: 'waiting', badge: ['Not started', '未开始'] },
   ]
   const motion = value => page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value }])
   const readMotion = () => page.$eval('.op-phase-icon', el => getComputedStyle(el, '::after').animationName)
@@ -261,13 +297,13 @@ test('timer pills share one icon box and respect both reduced-motion settings', 
     const result = await page.evaluate(measure, fixture(name))
     assert.equal(result.badge, badge[0], name)
     const face = await page.$eval('.op-now', el => el.dataset.face)
-    const geometry = await page.$eval('.op-phase', (pill, iconName) => {
-      const icon = pill.querySelector('.op-phase-icon[aria-hidden="true"] > svg.lucide-' + iconName)
-      const box = icon.getBoundingClientRect(), badge = pill.getBoundingClientRect()
-      return [pill.querySelectorAll('svg').length, box.width, box.height, badge.height,
-        box.top - badge.top, icon.getAttribute('viewBox'), getComputedStyle(pill).borderTopWidth]
-    }, icons[face])
-    assert.deepEqual(geometry, [1, 14, 14, 26, 6, '0 0 24 24', '1px'], face)
+    const geometry = await page.$eval('.op-phase', pill => {
+      const dot = pill.querySelector('.op-phase-icon.op-phase-dot[aria-hidden="true"]')
+      const box = dot.getBoundingClientRect(), badge = pill.getBoundingClientRect()
+      return [pill.dataset.phase, pill.querySelectorAll('svg').length, box.width, box.height, badge.height,
+        box.top - badge.top, getComputedStyle(pill).borderTopWidth]
+    })
+    assert.deepEqual(geometry, [phases[face], 0, 8, 8, 26, 9, '1px'], face)
     await page.evaluate(() => document.body.classList.remove('mod-reduce-motion'))
     await motion('no-preference')
     assert.equal(await readMotion(), animations[face] ?? 'none', face)
@@ -295,7 +331,6 @@ for (const language of ['en', 'zh']) {
       record('focus', '09:44', '10:09'), record('break', '10:09', '10:14'), record('nap', '13:00', '13:30'),
     ]
     await page.evaluate(measure, state)
-    await page.click('.op-timeline-disclosure')
     const zh = language === 'zh'
     const times = zh ? ['入睡 00:21', '起床 07:17', '首个专注 09:44'] : ['Asleep 00:21', 'Wake 07:17', 'First focus 09:44']
     const durations = zh ? ['6小时56分', '2小时27分'] : ['6h 56m', '2h 27m']
@@ -319,23 +354,24 @@ for (const language of ['en', 'zh']) {
         const section = chart.closest('.op-timeline')
         const wakeX = chart.querySelector('.op-mark-wake').getBoundingClientRect().left
         const sleepBand = section.querySelector('.op-activity-segment[data-activity="sleep"]').getBoundingClientRect()
-        if (Math.abs(sleepBand.right - wakeX) > 1) issues.push('sleep band ends away from the wake marker')
+        // Strip segments end a 1.5px hairline short of the next one, so they read as separate blocks.
+        if (Math.abs(sleepBand.right - wakeX) > 2) issues.push('sleep band ends away from the wake marker')
         return { width: bounds.width, labels: labels.map(label => label.text), issues,
           marks: chart.querySelectorAll('.op-mark-sleep, .op-mark-wake, .op-mark-first').length, arrows: chart.querySelectorAll('.op-span-arrow').length,
-          overflow: section.scrollWidth - section.clientWidth, summaryText: document.querySelector('.op-focus-summary').innerText,
+          overflow: section.scrollWidth - section.clientWidth, summaryText: document.querySelector('.op-today-summary').innerText,
           summary: chart.getAttribute('aria-label'), count: section.querySelectorAll('.op-activity-segment[tabindex="0"]').length }
       }, viewport)
       assert.deepEqual(sample.issues, [], language + ' ' + viewport)
-      assert.ok(sample.overflow <= 1)
+      assert.ok(sample.overflow <= 1, language + ' ' + viewport + ' overflow ' + sample.overflow)
       assert.equal(sample.marks, 3)
       assert.equal(sample.arrows, 2)
       assert.ok(sample.count > state.records.length) // Includes recorded gaps.
       if (viewport === 1024) assert.equal(sample.width, 720)
-      if (sample.width >= 720) for (const label of [...times, '6h56m', '2h27m']) assert.ok(sample.labels.includes(label), label)
+      // Span labels use the same duration wording as the record rows.
+      if (sample.width >= 720) for (const label of [...times, ...(zh ? ['6小时 56分', '2小时 27分'] : durations)]) assert.ok(sample.labels.includes(label), label + ' in ' + sample.labels.join(' | '))
       assert.ok(!sample.summaryText.includes('00:21–07:17'))
       assert.ok(!sample.summaryText.includes('07:17–09:44'))
       assert.ok(!sample.summaryText.includes(durations[0]))
-      assert.match(await page.$eval('.op-wake-legend strong', el => el.textContent), new RegExp('^' + durations[1] + '$'))
       for (const value of ['07:17', '09:44', ...durations]) assert.ok(sample.summary.includes(value), value)
     }
     const meal = '.op-activity-segment[data-activity="meal"]'
@@ -390,7 +426,7 @@ function timelineSnapshot() {
   const chart = document.querySelector('.op-focus-curve')
   return {
     records: state.records,
-    focus: document.querySelector('.op-total dd, .op-legend-focus strong').textContent,
+    focus: document.querySelector('.op-summary-total').textContent,
     ranges: [...document.querySelectorAll('.op-record')].map(row => ({
       time: row.querySelector('.op-record-time').textContent,
       kind: row.dataset.kind ?? 'gap',
@@ -403,7 +439,7 @@ function timelineSnapshot() {
 }
 
 for (const language of ['en', 'zh']) {
-  test('timeline prioritizes focus, discloses details by keyboard and preserves the saved fixture · ' + language, async t => {
+  test('timeline prioritizes focus, follows the saved alignment and preserves the saved fixture · ' + language, async t => {
     const { page, vault } = await openTestVault(t)
     await page.setViewport({ width: 1024, height: 1300 })
     const pluginDir = join(vault, '.obsidian', 'plugins', 'open-pomodoro')
@@ -443,40 +479,24 @@ for (const language of ['en', 'zh']) {
     const zh = language === 'zh'
     assert.equal(baseline.focus, zh ? '1小时' : '1h')
     assert.deepEqual(baseline.ranges.map(row => row.time), ['Previous day 23:00–06:30', '06:30–08:00', '08:00–08:25', '08:25–09:00', '09:00–09:35'].map(time => zh ? time.replace('Previous day', '前一日') : time))
-    const disclosure = '.op-timeline-disclosure'
-    assert.ok(await page.$(disclosure), 'one labeled disclosure must expose comparison and wake details')
-    const details = '.op-timeline-details'
-    const clockButton = '[data-op-focus="align-clock"]'
-    const visibility = () => page.evaluate(() => ({
-      collapsed: document.querySelector('.op-timeline-disclosure').getAttribute('aria-expanded') === 'false',
-      hidden: !document.querySelector('.op-timeline-details').checkVisibility(),
-      labels: [...document.querySelectorAll('.op-focus-summary :is(.op-total, .op-pomodoros, .op-remaining, .op-pace) dt')].map(el => el.textContent),
-      goal: document.querySelector('.op-remaining dd').textContent,
-      focusSize: parseFloat(getComputedStyle(document.querySelector('.op-total dd')).fontSize),
-      goalSize: parseFloat(getComputedStyle(document.querySelector('.op-remaining dd')).fontSize),
+    // The summary card leads with today's focus; the timeline heading carries no stats disclosure or alignment switch.
+    const summary = await page.evaluate(() => ({
+      eyebrow: document.querySelector('.op-summary-eyebrow').textContent,
+      focusSize: parseFloat(getComputedStyle(document.querySelector('.op-summary-total')).fontSize),
+      metaSize: parseFloat(getComputedStyle(document.querySelector('.op-summary-meta')).fontSize),
+      pace: document.querySelector('.op-pace-week').checkVisibility(),
+      removed: ['.op-timeline-disclosure', '.op-timeline-details', '.op-alignment', '.op-legend'].filter(selector => document.querySelector(selector)),
     }))
-    const defaults = await visibility()
-    assert.ok(defaults.collapsed && defaults.hidden)
-    assert.equal(await page.$eval('.op-pace', el => el.checkVisibility()), true)
-    assert.deepEqual(defaults.labels, zh ? ['累计专注', '番茄数', '距目标 2 小时', '比最佳同一时刻'] : ['Cumulative focus', 'Pomodoros', 'To 2h goal', 'Vs. best at this time'])
-    assert.equal(defaults.goal, zh ? '1小时' : '1h')
-    assert.ok(defaults.focusSize > defaults.goalSize)
-    assert.equal(await page.$('.op-legend'), null)
-    assert.equal(await page.$eval('[data-op-awake-focus]', el => el.checkVisibility()), false)
-    assert.equal(await page.$eval(disclosure, el => el.getAttribute('aria-controls') === document.querySelector('.op-timeline-details').id), true)
+    assert.deepEqual(summary.removed, [])
+    assert.equal(summary.eyebrow, zh ? '今日专注' : 'Focus today')
+    assert.ok(summary.pace && summary.focusSize > summary.metaSize)
     const sleep = '.op-record[data-activity="sleep"] .op-record-time'
-    assert.match(await page.$eval(sleep, el => el.innerText), /23:00–06:30/)
+    assert.match(await page.$eval(sleep, el => el.textContent), /23:00–06:30/)
     await screenshot('timeline-readability-after')
-    await focusWindow(page)
-    await page.focus(disclosure)
-    await page.keyboard.press('Enter')
-    assert.equal(await page.$eval(details, el => el.checkVisibility()), true)
-    assert.match(await page.$eval('.op-best-details', el => el.innerText.replace(/\s+/g, ' ')), zh ? /3小时.*11月27日/ : /3h.*Nov 27/)
-    assert.equal(await page.$eval('.op-wake-legend strong', el => el.innerText), zh ? '1小时30分' : '1h 30m')
-    assert.match(await page.$eval('[data-op-awake-focus]', el => el.innerText), /12%/)
-    await page.focus(clockButton)
-    await page.keyboard.press('Space')
+    // The comparison line follows the saved alignment; switching it to clock time removes the one-hour wake offset.
+    await page.evaluate(() => app.plugins.plugins['open-pomodoro'].act({ type: 'set-best-alignment', value: 'clock' }))
     await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.settings.bestAlignment === 'clock')
+    await page.waitForFunction(best => document.querySelector('.op-curve-best')?.getAttribute('d') !== best, {}, baseline.best)
     const bestStart = await page.$eval('.op-curve-best', path => path.getAttribute('d'))
     assert.notEqual(bestStart, baseline.best, 'By clock must remove the one-hour wake offset')
     const firstX = path => Number(path.replace(/^M/, '').split(' L')[0].split(',')[0])
@@ -485,16 +505,9 @@ for (const language of ['en', 'zh']) {
     const clockState = structuredClone(state)
     clockState.settings.bestAlignment = 'clock'
     assert.deepEqual(current, clockState, 'choosing alignment must change only that setting')
-    await screenshot('timeline-readability-details')
-    await page.focus(disclosure)
-    await page.keyboard.press('Space')
-    assert.ok((await visibility()).hidden)
-    assert.equal(await page.$eval('.op-curve-best', path => path.getAttribute('d')), bestStart)
     assert.equal(await page.$eval('.op-curve-line', path => path.getAttribute('d')), baseline.today)
-    await page.keyboard.press('Tab')
-    assert.equal(await page.evaluate(() => document.activeElement.matches('.op-focus-curve')), true, 'collapsed details must leave the tab order')
     await reopen()
-    assert.equal(await page.$eval(clockButton, el => el.getAttribute('aria-pressed')), 'true', 'alignment choice survives reopening')
+    assert.equal(await page.$eval('.op-curve-best', path => path.getAttribute('d')), bestStart, 'alignment choice survives reopening')
     if (process.env.OPENPOMODORO_EVIDENCE_DIR && language === 'en') await writeFile(join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'timeline-fixture-baseline.json'), JSON.stringify(baseline, null, 2) + '\n')
 
     // Exercise the existing controls on 08:25–09:00; restore the same fixture between actions.
@@ -546,14 +559,22 @@ test('Timeline shows whole-minute progress and historical goals without writing 
   const modified = async () => (await stat(path, { bigint: true })).mtimeNs
   const before = await modified()
   await openPlanner(page, vault, 'zh', clock)
-  const values = () => page.$$eval('.op-focus-summary :is(.op-total, .op-pomodoros, .op-remaining, .op-pace) dd', els => els.map(el => el.textContent))
+  // Today's summary: focus, the planned total, one tomato per Pomodoro, what is left of the plan and the 7-day pace.
+  const values = () => page.$$eval('.op-today-summary', panels => panels.map(panel => [
+    panel.querySelector('.op-summary-total').textContent, panel.querySelector('.op-summary-goal')?.textContent ?? null,
+    panel.querySelectorAll('.op-summary-tomatoes .op-tomato').length, panel.querySelector('.op-remaining')?.textContent ?? null,
+    panel.querySelector('.op-pace-week strong').textContent,
+  ]).flat())
   const show = day => page.evaluate(day => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(day), day)
-  assert.deepEqual(await values(), ['4小时50分', '1', '2小时10分', '+40分'])
-  assert.equal(await page.$eval('.op-cutoff', el => el.textContent), '截止 21:00')
+  // No module folder exists yet, so nothing is planned: no planned total and nothing left to do.
+  assert.deepEqual(await values(), ['4小时50分', null, 1, null, '4小时14分'])
+  // Today carries no cutoff chip; only a locked past day says when it ended.
+  assert.equal(await page.$('.op-cutoff'), null)
   assert.ok(await page.$('.op-pace .op-ahead'))
-  assert.deepEqual(await page.$$eval('.op-end-label', els => els.map(el => el.textContent)), ['目标 7h', '最佳 5h11/27'])
+  // The dashed line is the 7-day average: one 5-hour day in the last week averages 42 minutes.
+  assert.deepEqual(await page.$$eval('.op-end-label', els => els.map(el => el.textContent)), ['目标 7小时', '近 7 天平均 42分'])
   assert.ok(await page.$('.op-arrow-focus'))
-  assert.ok((await page.$$eval('.op-duration-label', els => els.map(el => el.textContent))).includes('45m'))
+  assert.ok((await page.$$eval('.op-duration-label', els => els.map(el => el.textContent))).includes('45分'))
 
   for (const theme of ['light', 'dark']) {
     await page.evaluate(theme => {
@@ -574,12 +595,13 @@ test('Timeline shows whole-minute progress and historical goals without writing 
           overlap: labels.some((b, i) => labels.slice(i + 1).some(c => c.left < b.right && b.left < c.right && c.top < b.bottom && b.top < c.bottom)),
           overflow: panel.scrollWidth - panel.clientWidth,
           plotGap: chart.top - box('.op-timeline-heading').bottom,
-          unit: parseFloat(getComputedStyle(document.querySelector('.op-total small')).fontSize),
+          unit: parseFloat(getComputedStyle(document.querySelector('.op-summary-total small')).fontSize),
           markers: panel.querySelectorAll('.op-mark-label').length,
         }
       })
       assert.deepEqual([layout.clipped, layout.overlap], [false, false], theme + ' at ' + width)
-      assert.ok(layout.overflow <= 1 && layout.plotGap >= 0 && layout.plotGap <= 20 && layout.unit < 20 && layout.markers === 4, JSON.stringify(layout))
+      // At 360px the plot is about 230px wide: a marker label that cannot fit in either row is left out.
+      assert.ok(layout.overflow <= 1 && layout.plotGap >= 0 && layout.plotGap <= 20 && layout.unit < 20 && layout.markers >= (width === 360 ? 3 : 4), theme + ' at ' + width + ' ' + JSON.stringify(layout))
       if (process.env.OPENPOMODORO_EVIDENCE_DIR && (theme === 'light' && width === 1024 || theme === 'dark' && width === 360)) {
         await mkdir(process.env.OPENPOMODORO_EVIDENCE_DIR, { recursive: true })
         await page.$eval('.op-timeline', el => el.scrollIntoView({ block: 'start' }))
@@ -593,11 +615,6 @@ test('Timeline shows whole-minute progress and historical goals without writing 
     }
   }
 
-  await page.focus('.op-timeline-disclosure')
-  await page.keyboard.press('Enter')
-  assert.equal(await page.$eval('[data-op-awake-focus]', el => el.checkVisibility()), true)
-  await page.focus('.op-timeline-disclosure')
-  await page.keyboard.press('Enter')
   await show(prior)
   const historyMetrics = () => page.$$eval('.op-history-metrics > *', els => els.map(el => el.textContent))
   assert.deepEqual(await historyMetrics(), ['5小时', '1 个番茄', '每日目标 6小时'])
@@ -610,26 +627,24 @@ test('Timeline shows whole-minute progress and historical goals without writing 
   state.settings.goalHours = 0
   delete state.goalHoursByDay[prior]
   await page.evaluate(measure, state)
-  assert.deepEqual(await values(), ['4小时50分', '1', '+40分'])
+  // measure creates the module folders, so the three 60-minute modules now make up today's plan, already met.
+  assert.deepEqual(await values(), ['4小时50分', '/ 3小时', 1, '今日计划已完成', '4小时14分'])
+  assert.equal(await page.$eval('.op-goal-progress', bar => bar.classList.contains('op-reached') && bar.getAttribute('aria-valuenow')), '180')
   assert.equal(await page.$('.op-curve-goal, .op-goal-label'), null)
   await show(prior)
   assert.deepEqual(await historyMetrics(), ['5小时', '1 个番茄'])
   assert.deepEqual(await page.$$eval('.op-focus-curve :is(.op-curve-goal, .op-goal-label, .op-best-label)', els => els.map(el => el.outerHTML)), [])
   await show(null)
-  state.settings.goalHours = 5
+  // A goal equal to the 7-day average total (300 minutes over 7 days) ends at the same height as the dashed line.
+  state.settings.goalHours = 300 / 7 / 60
   await page.evaluate(measure, state)
   assert.ok(await page.$eval('.op-goal-label', goal => {
     const best = document.querySelector('.op-best-label').getBoundingClientRect()
     const box = goal.getBoundingClientRect()
     return box.bottom <= best.top || best.bottom <= box.top
-  }), 'labels stay separate when the goal equals the best total')
-  state.settings.goalHours = 4
-  await page.evaluate(measure, state)
-  assert.equal(await page.$eval('.op-remaining dd', el => el.textContent), '已达成')
-  assert.equal(await page.$eval('.op-goal-progress', bar => bar.position), 1)
+  }), 'labels stay separate when the goal equals the average total')
   await page.evaluate(measure, JSON.parse(bytes))
-  await page.focus('[data-op-focus="align-wake"]')
-  await page.keyboard.press('Space')
+  await page.evaluate(() => app.plugins.plugins['open-pomodoro'].act({ type: 'set-best-alignment', value: 'wake' }))
   await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.settings.bestAlignment === 'wake')
   const saved = JSON.parse(await readFile(path, 'utf8'))
   const expected = JSON.parse(bytes)
@@ -767,32 +782,32 @@ test("Today's summary follows the running focus, saved records and editable esti
     app.plugins.plugins['open-pomodoro'].tick()
   }, at(today, time))
   const click = key => page.locator('[data-op-focus="' + key + '"]').click()
+  // The summary: focus so far, the planned total, one tomato per Pomodoro, what is left and the 7-day pace.
   const snapshot = () => page.$eval('.op-today-summary', panel => ({
-    values: [...panel.querySelectorAll(':is(.op-total, .op-pomodoros, .op-remaining, .op-pace) dd')].map(cell => cell.textContent),
-    bar: panel.querySelector('progress')?.position ?? null,
-    hours: panel.querySelector('.op-focus-hours')?.innerText ?? null,
+    values: [panel.querySelector('.op-summary-total').textContent, panel.querySelector('.op-summary-goal')?.textContent ?? null,
+      panel.querySelectorAll('.op-summary-tomatoes .op-tomato').length, panel.querySelector('.op-remaining')?.textContent ?? null,
+      panel.querySelector('.op-pace-week strong').textContent],
+    pace: ['op-ahead', 'op-behind', 'op-even'].find(cls => panel.querySelector('.op-pace-week strong').classList.contains(cls)),
+    bar: panel.querySelector('.op-goal-fill') ? parseFloat(panel.querySelector('.op-goal-fill').style.width) / 100 : null,
+    outOfReach: !!panel.querySelector('.op-remaining-dot'),
   }))
-  const check = async (values, focus, hours) => assert.deepEqual(await snapshot(), {
-    values, bar: focus / 180, hours: 'Focus hours 08:00–22:30 · ' + hours,
+  // The bar fills against the planned total (two 60-minute modules); the 7-day average comes from yesterday alone.
+  const check = async (values, pace, focus, outOfReach = false) => assert.deepEqual(await snapshot(), {
+    values, pace, bar: Math.round(focus / 120 * 1e6) / 1e6, outOfReach,
   })
-  const baseline = ['1h20m', '4', '1h40m', '+12m']
-  await check(baseline, 80, '6h 10m left')
+  const baseline = ['1h20m', '/ 2h', 4, '40m to go', '1h10m']
+  await check(baseline, 'op-ahead', 80)
   assert.ok(await page.$('.op-toolbar + .op-today-summary + .op-columns'))
-  assert.equal(await page.$('.op-timeline .op-focus-summary, .op-tasks :is(.op-plan-total, .op-plan-budget, .op-plan-remaining, .op-plan-warning)'), null)
+  assert.equal(await page.$('.op-timeline .op-today-summary, .op-tasks :is(.op-plan-total, .op-plan-budget, .op-plan-remaining, .op-plan-warning)'), null)
   const rows = await page.$$eval('.op-module-line', rows => rows.map(row => [
     row.querySelector('.op-task-title').innerText, row.querySelector('.op-plan-amount').textContent.trim(),
     row.querySelector('.op-target-track > span').style.width,
   ]))
   assert.deepEqual(rows.sort(), [['Reading', '20 / 60 min', '33.3333%'], ['Writing', '60 / 60 min', '100%']])
-  for (const cell of await page.$$('.op-focus-summary > div')) {
-    const label = await cell.$eval('dt', term => term.textContent)
-    const value = await cell.$eval('dd', element => element.textContent)
-    const tree = await page.accessibility.snapshot({ root: cell, interestingOnly: false })
-    const definition = tree.children.find(node => node.role === 'definition')
-    assert.equal(definition.name, label)
-    const spokenText = node => node.role === 'StaticText' ? node.name : (node.children ?? []).map(spokenText).join('')
-    assert.equal(spokenText(definition).replaceAll(' ', ''), value)
-  }
+  // The total is named by its label, and the arrow says which way the pace goes.
+  const named = await page.$eval('.op-summary-total', total => document.getElementById(total.getAttribute('aria-labelledby'))?.textContent)
+  assert.equal(named, 'Focus today')
+  assert.equal(await page.$eval('.op-pace-arrow', arrow => arrow.getAttribute('aria-label')), 'Ahead by')
   await page.setViewport({ width: 1400, height: 900 })
   for (const width of [1024, 360]) {
     const layout = await page.$eval('.op-view', async (pane, width) => {
@@ -802,11 +817,9 @@ test("Today's summary follows the running focus, saved records and editable esti
       const panel = pane.querySelector('.op-today-summary')
       const box = panel.getBoundingClientRect()
       const viewport = pane.getBoundingClientRect()
-      const cells = [...panel.querySelectorAll('dd')]
       return {
         width: viewport.width, visible: box.top >= viewport.top && box.bottom <= viewport.bottom,
-        wrapped: cells[2].offsetTop > cells[0].offsetTop + cells[0].offsetHeight,
-        fits: [...panel.querySelectorAll('dt, dd, small, .op-focus-hours')].every(el => {
+        fits: [...panel.querySelectorAll('.op-summary-eyebrow, .op-summary-figure, .op-remaining, .op-pace-week, small')].every(el => {
           const span = document.createRange()
           span.selectNodeContents(el)
           const text = span.getBoundingClientRect()
@@ -815,7 +828,7 @@ test("Today's summary follows the running focus, saved records and editable esti
         }),
       }
     }, width)
-    assert.deepEqual(layout, { width, visible: true, wrapped: width === 360, fits: true })
+    assert.deepEqual(layout, { width, visible: true, fits: true })
     if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
       const clip = await page.evaluate(() => {
         const top = document.querySelector('.op-toolbar').getBoundingClientRect()
@@ -826,12 +839,15 @@ test("Today's summary follows the running focus, saved records and editable esti
     }
   }
   await page.$eval('.op-view', pane => pane.style.removeProperty('width'))
-  await click('target-Reading')
-  const footer = () => page.$eval('.op-plan-total', el => el.innerText)
-  assert.equal(await footer(), 'Planned 2h')
+  // Edit mode turns planned minutes into fields; Escape restores a typed value without saving it.
+  await click('plan-edit')
+  await page.waitForSelector('[data-op-focus="minutes-Reading"]')
   await page.locator('[data-op-focus="minutes-Reading"]').fill('90')
-  assert.equal(await footer(), 'Planned 2h 30m')
   await page.keyboard.press('Escape')
+  assert.equal(await page.$eval('[data-op-focus="minutes-Reading"]', input => input.value), '60')
+  await check(baseline, 'op-ahead', 80)
+  await click('plan-edit')
+  await page.waitForSelector('[data-op-focus="minutes-Reading"]', { hidden: true })
   await click('previous-day')
   assert.deepEqual(await page.$$eval('.op-history-metrics > *', els => els.map(el => el.innerText)),
     ['2h 8m', '2 pomodoros', 'Daily goal 2h'])
@@ -845,25 +861,26 @@ test("Today's summary follows the running focus, saved records and editable esti
     await click('now-main')
     await page.waitForSelector('.op-now[data-face="focus"]')
     await tick('16:30')
-    await check(['1h30m', '4', '1h30m', '+22m'], 90, '6h left')
+    await check(['1h30m', '/ 2h', 4, '30m to go', '1h20m'], 'op-ahead', 90)
   }
   await start()
   await click('now-other')
   await page.locator('.modal .mod-warning').click()
   await page.waitForSelector('.op-now[data-face="ready"]')
-  await check(baseline, 80, '6h left')
+  await check(baseline, 'op-ahead', 80)
   await tick('16:20')
   await start()
   await tick('16:45')
-  await check(['1h45m', '4', '1h15m', '+37m'], 105, '5h 45m left')
+  await check(['1h45m', '/ 2h', 4, '15m to go', '1h35m'], 'op-ahead', 105)
   await click('now-main')
   await page.waitForSelector('.op-now[data-face="break"]')
-  await check(['1h45m', '5', '1h15m', '+37m'], 105, '5h 45m left')
+  await check(['1h45m', '/ 2h', 5, '15m to go', '1h35m'], 'op-ahead', 105)
   await tick('16:47')
-  await check(['1h45m', '5', '1h15m', '+37m'], 105, '5h 43m left')
+  await check(['1h45m', '/ 2h', 5, '15m to go', '1h35m'], 'op-ahead', 105)
   await tick('22:31')
   await page.waitForSelector('.op-now[data-face="closed"]')
-  await check(['1h45m', '5', '1h15m', '−23m'], 105, 'Ended')
+  // After the cutoff the 15 minutes left can no longer fit in today's focus hours.
+  await check(['1h45m', '/ 2h', 5, '15m to go', '1h26m'], 'op-ahead', 105, true)
 
   state.records = state.records.filter(record => record.planDay === prior)
   await page.evaluate(measure, state)
@@ -872,7 +889,8 @@ test("Today's summary follows the running focus, saved records and editable esti
   state.focusHoursChanges = []
   state.records = []
   await page.evaluate(measure, state)
-  assert.deepEqual(await snapshot(), { values: ['0m', '0'], bar: null, hours: null })
+  // With no records the summary still shows the plan, and the pace is level.
+  assert.deepEqual(await snapshot(), { values: ['0m', '/ 2h', 0, '2h to go', 'Level'], pace: 'op-even', bar: 0, outOfReach: false })
 })
 
 test('Past days summarize their saved goals independently of live progress', async t => {
@@ -993,17 +1011,19 @@ test('Past days summarize their saved goals independently of live progress', asy
   assert.match(await page.$eval(live, el => el.getAttribute('aria-label')), /10:00–10:10/)
   await tick('10:25')
   await page.locator('[data-op-focus="now-main"]').click()
-  await page.waitForFunction(() => document.querySelector('.op-total dd')?.textContent === '25m')
-  assert.equal(await page.$eval('.op-remaining dd', el => el.textContent), '3h35m')
-  for (const [mode, pace] of [['wake', '0m'], ['clock', '−1h']]) {
-    const button = '[data-op-focus="align-' + mode + '"]'
-    await page.locator(button).click()
-    await page.waitForFunction(selector => document.querySelector(selector).getAttribute('aria-pressed') === 'true', {}, button)
-    assert.equal(await page.$eval('.op-pace dd', el => el.textContent), pace)
+  await page.waitForFunction(() => document.querySelector('.op-summary-total')?.textContent === '25m')
+  // Today's plan is one 60-minute module, so 35 minutes are left whatever the daily goal says.
+  assert.equal(await page.$eval('.op-remaining', el => el.textContent), '35m to go')
+  // The 7-day average at 10:25 is 205 minutes over 7 days when aligned by wake time (the 19th woke an hour earlier),
+  // and 265 minutes by clock time.
+  for (const [mode, pace] of [['wake', '4m'], ['clock', '12m']]) {
+    await page.evaluate(value => app.plugins.plugins['open-pomodoro'].act({ type: 'set-best-alignment', value }), mode)
+    await page.waitForFunction(value => app.plugins.plugins['open-pomodoro'].store.state.settings.bestAlignment === value, {}, mode)
+    await page.waitForFunction(pace => document.querySelector('.op-pace-week strong.op-behind')?.textContent === pace, {}, pace)
   }
 })
 
-test('Timeline keeps same-day and overnight legacy cutoff tags through lock', async t => {
+test('same-day and overnight legacy cutoffs close today and lock the day', async t => {
   const { page, vault } = await openTestVault(t)
   const prior = shiftDay(day, -1)
   const sameDay = shiftDay(day, 1)
@@ -1017,29 +1037,37 @@ test('Timeline keeps same-day and overnight legacy cutoff tags through lock', as
   await openPlanner(page, vault, 'zh', stamp(day, '00:30'))
   const upgraded = await readFile(path, 'utf8')
   assert.deepEqual(JSON.parse(upgraded), readPlan(legacy))
-  const tag = () => page.$eval('.op-cutoff', el => el.textContent)
   const tick = stamp => page.evaluate(stamp => {
     window.plannerTestTime = stamp
     app.plugins.plugins['open-pomodoro'].tick()
   }, stamp)
-  assert.equal(await tag(), '截止 次日 01:00')
+  // Today carries no cutoff chip: the timer card closes at the cutoff, and only a locked day names when it ended.
+  const face = () => page.$eval('.op-now', el => el.dataset.face)
+  assert.equal(await page.$('.op-cutoff'), null)
+  assert.notEqual(await face(), 'closed')
+  // At 00:30 the overnight cutoff has not passed, so the earlier plan is still today's and takes new records.
+  assert.ok(await page.$('.op-timeline .op-add-record'))
   await tick(stamp(day, '01:01'))
   await page.click('[data-op-focus="previous-day"]')
-  assert.equal(await tag(), '已截止 次日 01:00')
+  // Past 01:00 that day is locked and takes no new records; a day with records shows no cutoff chip either.
+  await page.waitForSelector('.op-history-summary')
+  assert.equal(await page.$('.op-timeline .op-add-record'), null)
+  assert.equal(await page.$('.op-cutoff'), null)
   await page.evaluate(() => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(null))
   assert.equal(await page.$('.op-cutoff'), null)
   await tick(stamp(sameDay, '20:00'))
-  assert.equal(await tag(), '截止 22:30')
+  assert.notEqual(await face(), 'closed')
   await tick(stamp(sameDay, '22:31'))
-  assert.equal(await tag(), '已截止 22:30')
+  await page.waitForFunction(() => document.querySelector('.op-now')?.dataset.face === 'closed')
+  assert.equal(await page.$('.op-cutoff'), null)
   assert.equal(await readFile(path, 'utf8'), upgraded)
   await tick(stamp(day, '15:00'))
-  await page.click('[data-op-focus="align-clock"]')
+  await page.evaluate(() => app.plugins.plugins['open-pomodoro'].act({ type: 'set-best-alignment', value: 'clock' }))
   await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.settings.bestAlignment === 'clock')
   assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), { ...JSON.parse(upgraded), settings: { ...JSON.parse(upgraded).settings, bestAlignment: 'clock' } })
 })
 
-test('wake alignment moves the best curve, cursor and pace together and restores the saved choice', async t => {
+test('wake alignment moves the average curve, cursor and pace together and restores the saved choice', async t => {
   const desktop = await openTestVault(t)
   const { vault } = desktop
   let page = desktop.page
@@ -1052,8 +1080,8 @@ test('wake alignment moves the best curve, cursor and pace together and restores
   state.records = [currentSleep, priorSleep, { ...state.records[0], start: at(yesterday, '14:00'), end: at(yesterday, '15:00') }]
   await page.evaluate(measure, state)
   await page.evaluate(state => app.plugins.plugins['open-pomodoro'].saveData(state), state)
-  const wakeButton = '[data-op-focus="align-wake"]'
-  const clockButton = '[data-op-focus="align-clock"]'
+  // The timeline no longer has an alignment switch; the saved setting still decides how the 7-day average lines up.
+  const align = value => page.evaluate(value => app.plugins.plugins['open-pomodoro'].act({ type: 'set-best-alignment', value }), value)
   const sample = async () => {
     await page.$eval('.op-focus-curve', svg => svg.focus({ preventScroll: true }))
     await page.keyboard.press('ArrowLeft')
@@ -1065,34 +1093,34 @@ test('wake alignment moves the best curve, cursor and pace together and restores
         return Math.round(1440 * (start - grid.x1.baseVal.value) / (grid.x2.baseVal.value - grid.x1.baseVal.value))
       })(),
       best: document.querySelector('.op-tip-best strong').textContent,
-      delta: document.querySelector('.op-tip-delta').textContent, pace: document.querySelector('.op-pace dd').textContent,
+      delta: document.querySelector('.op-tip-delta').textContent, pace: document.querySelector('.op-pace-week strong').textContent,
     }))
   }
+  // By clock, yesterday's 14:00–15:00 hour is all done by 15:00: 60 minutes over 7 days is 8 minutes.
   const clock = await sample()
-  assert.equal(clock.best, '1h')
-  assert.equal(clock.delta, '1h behind best')
-  assert.equal(clock.pace, '−1h')
-  await page.click(wakeButton)
-  await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.settings.bestAlignment === 'wake' && document.querySelector('.op-pace dd').textContent === '0m')
+  assert.equal(clock.best, '8m')
+  assert.equal(clock.delta, '8m behind the 7-day average')
+  assert.equal(clock.pace, '8m')
+  await align('wake')
+  await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.settings.bestAlignment === 'wake' && document.querySelector('.op-pace-week strong').textContent === 'Level')
   page = await desktop.restart()
   await openPlanner(page, vault, 'en', now)
-  assert.equal(await page.$eval(wakeButton, el => el.getAttribute('aria-pressed')), 'true')
+  // Yesterday woke an hour earlier, so by wake time its focus hour starts at 15:00 and nothing is done yet.
   const wake = await sample()
   assert.equal(clock.startMinute, 14 * 60)
   assert.equal(wake.startMinute, 15 * 60)
   assert.equal(wake.best, '0m')
-  assert.equal(wake.delta, 'Level with best')
-  assert.equal(wake.pace, '0m')
+  assert.equal(wake.delta, 'Level with the 7-day average')
+  assert.equal(wake.pace, 'Level')
   state.settings.bestAlignment = 'wake'
   const all = state.records
+  // Without today's sleep there is no wake time to align by, so the clock is used and the setting is kept.
   state.records = all.filter(r => r !== currentSleep)
   await page.evaluate(measure, state)
-  assert.equal(await page.$eval(clockButton, el => el.getAttribute('aria-pressed') === 'true' && el.nextElementSibling.disabled && !!el.parentElement.title), true)
   assert.deepEqual(await sample(), clock)
   assert.equal(await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.settings.bestAlignment), 'wake')
   state.records = all
   await page.evaluate(measure, state)
-  assert.equal(await page.$eval(wakeButton, el => el.getAttribute('aria-pressed')), 'true')
   assert.deepEqual(await sample(), wake)
 })
 
@@ -1103,20 +1131,26 @@ test('the interval advances until the first timer starts, with a combined marker
   const state = fixture('ready')
   state.records = [{ ...state.records[0], kind: 'other', type: 'sleep', id: 'sleep', planned: null, start: at('00:21'), end: at('07:17') }]
   await page.evaluate(measure, state)
-  const legend = () => page.$eval('.op-wake-legend', el => el.textContent)
-  assert.match(await legend(), /已 1小时13分 · 进行中/)
+  // The wake-to-first-focus interval is spoken in the chart's label and drawn as a span with its length.
+  const legend = () => page.$eval('.op-focus-curve', svg => svg.getAttribute('aria-label'))
+  const spans = () => page.$$eval('.op-duration-label', els => els.map(el => el.textContent))
+  assert.match(await legend(), /已 1小时13分 · 进行中（07:17–08:30）/)
+  assert.deepEqual(await spans(), ['6小时 56分', '1小时 13分'])
   await page.evaluate(stamp => {
     window.plannerTestTime = stamp
     app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.paintTimer(stamp)
   }, at('08:31'))
-  assert.match(await legend(), /已 1小时14分 · 进行中/)
+  assert.match(await legend(), /已 1小时14分 · 进行中（07:17–08:31）/)
+  assert.deepEqual(await spans(), ['6小时 56分', '1小时 14分'])
   state.timer = { kind: 'focus', id: 'live', planned: 25, taskId: null, title: '', startedAt: at('08:31') }
   await page.evaluate(measure, state)
-  assert.match(await legend(), /1小时14分$/)
+  assert.match(await legend(), /首个专注 08:31，间隔 1小时14分/)
+  assert.deepEqual(await spans(), ['6小时 56分', '1小时 14分'])
   assert.ok(await page.$('.op-mark-first'))
   state.timer.startedAt = at('07:17')
   await page.evaluate(measure, state)
-  assert.match(await legend(), /0分钟$/)
+  assert.match(await legend(), /首个专注 07:17，间隔 0分钟/)
+  assert.deepEqual(await spans(), ['6小时 56分'])
   assert.equal(await page.$('.op-mark-first, .op-arrow-focus'), null)
   const live = '.op-activity-segment[data-kind="focus"]'
   const width = await page.$eval(live, el => el.width.baseVal.value)
@@ -1157,10 +1191,10 @@ test('the running strip follows its owning day beyond midnight', async t => {
     start: Date.parse(date + 'T00:00Z'), end: Date.parse(date + 'T07:00Z') }]
   state.timer = { ...state.timer, planDay: date, startedAt: Date.parse(date + 'T23:55Z'), planned: 25 }
   await page.evaluate(measure, state)
-  assert.equal(await page.$eval('.op-total dd', el => el.textContent), '0m', 'yesterday owns the open focus')
+  assert.equal(await page.$eval('.op-summary-total', el => el.textContent), '0m', 'yesterday owns the open focus')
   await page.evaluate(date => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(date), date)
   const selector = '.op-activity-segment[data-kind="focus"]'
-  assert.ok(await page.$('.op-mark-first'))
+  assert.ok(await page.$('.op-mark-first'), 'the open focus is the first focus of yesterday')
   assert.ok(await page.$(selector), 'the timer belongs to yesterday’s strip')
   for (const minute of [5, 6]) {
     await page.evaluate(time => {
@@ -1190,7 +1224,7 @@ test('keyboard focus stays on the same activity when a timer enters overtime', a
   await page.$eval(meal, el => el.focus({ preventScroll: true }))
   assert.ok(await page.$eval(meal, el => el === document.activeElement))
   await page.evaluate(time => { window.plannerTestTime = time; app.plugins.plugins['open-pomodoro'].tick() }, now + 2 * MINUTE)
-  await page.waitForFunction(() => document.querySelector('.op-phase')?.textContent === 'Focus overtime')
+  await page.waitForFunction(() => document.querySelector('.op-phase')?.textContent === 'Overtime')
   assert.ok(await page.$eval(meal, el => el === document.activeElement), 'overtime redraw lost the focused meal')
   await page.keyboard.press('Tab')
   assert.ok(await page.evaluate(() => document.activeElement.matches('.op-activity-segment')))
@@ -1201,7 +1235,7 @@ test('keyboard focus stays on the same activity when a timer enters overtime', a
   assert.ok(await page.evaluate(() => document.activeElement.matches('.op-record[data-activity="meal"]')))
 })
 
-test('the missing sleep legend opens the selected day until its plan is locked', async t => {
+test('the missing sleep slot opens the selected day until its plan is locked', async t => {
   const { page, vault } = await openTestVault(t)
   const date = '2026-12-01'
   const stamp = Date.parse(date + 'T19:00:00Z')
@@ -1213,10 +1247,9 @@ test('the missing sleep legend opens the selected day until its plan is locked',
     planned: null, title: '', taskId: null }]
   state.stops[date] = stamp + 60 * MINUTE
   await page.evaluate(measure, state)
-  await page.focus('.op-timeline-disclosure')
-  await page.keyboard.press('Enter')
-  await page.waitForSelector('.op-log-sleep', { visible: true })
-  await page.focus('.op-log-sleep')
+  // Missing sleep sits at the top of the record list; on an open day it is a button that logs it.
+  const slot = '.op-records .op-sleep-slot'
+  await page.focus(slot + ' [data-op-focus="sleep-' + date + '"]')
   await page.keyboard.press('Enter')
   assert.equal(await page.$eval('.op-sleep-times input[readonly]', el => el.value), date)
   await page.keyboard.press('Escape')
@@ -1225,10 +1258,11 @@ test('the missing sleep legend opens the selected day until its plan is locked',
     window.plannerTestTime = stamp + 24 * 60 * 60000
     app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(date)
   }, { date, stamp })
-  assert.equal(await page.$('.op-wake-legend :is(button, a, [tabindex])'), null)
-  assert.match(await page.$eval('.op-wake-legend', el => el.textContent), /未记录睡眠/)
+  // Once the day is locked the slot is plain text.
+  assert.equal(await page.$(slot + ' :is(button, a, [tabindex])'), null)
+  assert.match(await page.$eval(slot, el => el.textContent), /未记录睡眠/)
   assert.match(await page.$eval('.op-focus-curve', el => el.getAttribute('aria-label')), /未记录睡眠，当天计划已锁定/)
-  await page.click('.op-wake-legend')
+  await page.click(slot)
   assert.equal(await page.$('.op-sleep-times'), null)
 })
 
@@ -1240,8 +1274,10 @@ test('the focus button shows whole elapsed minutes in the saved record before an
   state.records = []
   state.timer.startedAt = at('09:00:30')
   state.timer.planned = 25
+  // Before 15 minutes the main button waits to record and the round can only be discarded.
   const initial = await page.evaluate(measure, state)
-  assert.equal(initial.firstAction, 'Discard')
+  assert.deepEqual(initial.actions, ['Record after 15 min', 'Discard'])
+  assert.equal(initial.firstDisabled, true)
   const labelAt = clock => page.evaluate(time => {
     window.plannerTestTime = time
     app.plugins.plugins['open-pomodoro'].tick()
@@ -1410,11 +1446,13 @@ test('open Later notes can be edited in place after an upgrade', async t => {
   const rows = () => page.$$eval('.op-later-list li > span:first-child', spans => spans.map(span => span.textContent))
   const stored = async () => JSON.parse(await readFile(join(pluginDir, 'data.json'), 'utf8'))
   const checkRows = async expected => {
+    await motionSettled(page)
     assert.deepEqual(await rows(), expected.filter(row => row.state === 'open').map(row => row.text))
     assert.deepEqual((await stored()).later, expected)
   }
   const edit = async (id, from, to) => {
     await page.click(key('later-edit-' + id))
+    await motionSettled(page)
     assert.equal(await page.$eval(input, el => el.value), from)
     await page.keyboard.type(to)
   }
@@ -1460,6 +1498,7 @@ test('open Later notes can be edited in place after an upgrade', async t => {
   await ime.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 })
   assert.equal(await page.$eval(input, el => el.value), 'Unsaved draft')
   await page.keyboard.press('Escape')
+  await motionSettled(page)
   assert.equal(await page.$(input), null)
   await checkRows(expected)
   await ime.detach()
@@ -1473,6 +1512,7 @@ test('open Later notes can be edited in place after an upgrade', async t => {
   await checkRows(expected)
 
   await page.click(key('later-edit-long'))
+  await motionSettled(page)
   assert.equal(await page.$eval(input, el => el.value), long)
   await page.keyboard.press('ArrowRight')
   await page.keyboard.type(' Revised.')
@@ -1485,6 +1525,8 @@ test('open Later notes can be edited in place after an upgrade', async t => {
   await page.evaluate(() => app.plugins.plugins['open-pomodoro'].run({
     type: 'edit-park', id: 'first', expected: 'Buy milk', text: 'Newer wording',
   }))
+  await motionSettled(page)
+  assert.equal(await page.$eval(input, el => el.value), 'Stale draft', 'a redraw keeps the open draft')
   await page.click(key('later-save-first'))
   await page.waitForFunction(() => [...document.querySelectorAll('.notice')].some(el => el.textContent.includes('This note has changed.')))
   await page.focus(input)
@@ -1637,20 +1679,30 @@ test('pending plan, Later and time zone changes survive redraw, failure and retr
   const press = id => page.$eval(key(id), el => el.click())
   const activate = async id => { await page.focus(key(id)); await page.keyboard.press('Enter') }
   const focused = () => page.evaluate(() => document.activeElement.dataset.opFocus)
-  await activate('target-Reading')
-  await page.$eval(key('minutes-Reading'), el => { el.value = '90'; el.dispatchEvent(new Event('input')) })
+  // Planned minutes are edited in the plan's edit mode; Enter commits the typed value.
+  await activate('plan-edit')
+  await page.waitForSelector(key('minutes-Reading'))
+  await page.focus(key('minutes-Reading'))
+  await page.$eval(key('minutes-Reading'), el => el.select())
+  await page.keyboard.type('90')
   await page.keyboard.press('Enter')
+  await page.waitForFunction(() => window.uiCalls.length > 0)
   await redraw()
   assert.equal(await calls(), 1)
   await finish('reject')
-  assert.equal(await page.$eval(key('minutes-Reading'), el => [el.value, el.disabled].join()), '90,false')
+  // The inline minutes field shows the saved value again after a failed write; retrying means typing it again.
+  assert.equal(await page.$eval(key('minutes-Reading'), el => [el.value, el.disabled].join()), '60,false')
   await page.focus(key('minutes-Reading'))
+  await page.$eval(key('minutes-Reading'), el => el.select())
+  await page.keyboard.type('90')
   await page.keyboard.press('Enter')
+  await page.waitForFunction(() => window.uiCalls.length > 1)
   await press('later')
   await page.type(key('later-add'), 'keep typing')
   await redraw()
   await finish('save')
-  await page.waitForSelector(key('target-Reading'))
+  await page.waitForSelector(key('minutes-Reading'))
+  // A finished write must not pull focus back from the field the user moved to.
   assert.equal(await focused(), 'later-add')
   assert.equal(await page.$eval(key('later-add'), el => el.value), 'keep typing')
   assert.equal(await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.days['2026-11-28'].find(row => row.id === 'Reading').estimate), 90)
@@ -1753,7 +1805,7 @@ test('minute range labels and manual handoffs ignore accidental timers', async t
   await page.keyboard.press('Escape')
   await page.waitForSelector('.op-record-form', { hidden: true })
   await openGapActions(page)
-  await page.$eval('.op-record-gap .op-gap-add', button => button.click())
+  await page.$eval(GAP_ADD, button => button.click())
   await waitForEditor(page)
   await page.click('.op-record-form .mod-cta')
   await page.waitForFunction(() => !document.querySelector('.op-record-form'))
@@ -1845,7 +1897,7 @@ test('the visually hidden timer status exposes its overtime announcement', async
     window.plannerTestTime = time
     app.plugins.plugins['open-pomodoro'].tick()
   }, now + 2 * MINUTE)
-  await page.waitForFunction(() => document.querySelector('.op-phase')?.textContent === 'Focus overtime')
+  await page.waitForFunction(() => document.querySelector('.op-phase')?.textContent === 'Overtime')
   assert.deepEqual(await page.$eval(status, el => {
     const style = getComputedStyle(el)
     return [style.position, style.clip, style.overflow]
@@ -1924,13 +1976,15 @@ test('scoped menu and record styles preserve host, keyboard and accessibility be
   await page.focus(summary)
   await page.keyboard.press('Enter')
   const link = await page.waitForSelector('.op-record-open .op-file-link', { visible: true })
+  // Linked files follow the host's internal-link decoration (Obsidian's --link-decoration-thickness, auto by default).
   assert.deepEqual(await link.evaluate(el => {
     const style = getComputedStyle(el)
-    return [style.textDecorationLine, style.textDecorationThickness]
-  }), ['underline', '1px'])
-  assert.ok(await page.$eval('.op-record-header', el => el.checkVisibility()))
+    const host = getComputedStyle(el).getPropertyValue('--link-decoration-thickness').trim() || 'auto'
+    return [style.textDecorationLine, style.textDecorationThickness === host]
+  }), ['underline', true])
+  // The redesigned record list has no column header row at any width.
+  assert.equal(await page.$('.op-record-header'), null)
   await page.setViewport({ width: 360, height: 900 })
-  await page.waitForFunction(() => !document.querySelector('.op-record-header').checkVisibility())
 
   const session = await page.createCDPSession()
   const { root } = await session.send('DOM.getDocument')
@@ -1990,17 +2044,17 @@ test('timeline durations stay on one line in the duration column and wash-up fil
         range.selectNodeContents(el)
         const box = el.getBoundingClientRect()
         const text = range.getBoundingClientRect()
-        return { lines: range.getClientRects().length,
+        return { lines: range.getClientRects().length, text: el.textContent, box: [box.left, box.right, box.top, box.bottom].map(Math.round), inner: [text.left, text.right, text.top, text.bottom].map(n => Math.round(n * 10) / 10),
           fits: text.left >= box.left && text.right <= box.right && text.top >= box.top && text.bottom <= box.bottom }
       }))
       assert.ok(pills.length >= 5)
       for (const pill of pills) {
         assert.equal(pill.lines, 1)
-        assert.ok(pill.fits, language + ' duration overflow at ' + width)
+        assert.ok(pill.fits, language + ' duration overflow at ' + width + ' ' + JSON.stringify(pills))
       }
     }
     await openGapActions(page)
-    await page.$eval('.op-record-gap .op-gap-add', button => button.click())
+    await page.$eval(GAP_ADD, button => button.click())
     await page.waitForSelector('.op-record-form .setting-item')
     for (const width of [1512, 360]) {
       await page.setViewport({ width, height: 900 })
@@ -2108,24 +2162,21 @@ test('timeline selects real vault targets, saves remarks and renders historical 
   assert.equal(await page.$eval(summary, el => el.ariaLabel), '专注 · Outline · Projects · 1 个关联项目')
   assert.equal(await page.$eval(disclosure, el => el.open), false)
   assert.equal(await page.$eval(summary + ' .op-record-link-count', el => el.innerText), '1')
+  // Disclosures open and close over a short motion; read their state once it has settled.
+  const isOpen = async () => { await motionSettled(page); return page.$eval(disclosure, el => el.open) }
   const recordRow = '.op-record:has(.op-record-disclosure)'
   await page.$eval(recordRow, el => el.scrollIntoView({ block: 'center' }))
   const titleBox = await (await page.$(recordRow + ' .op-record-title')).boundingBox()
   await page.mouse.click(titleBox.x + titleBox.width - 4, titleBox.y + 5)
-  assert.equal(await page.$eval(disclosure, el => el.open), true)
+  assert.equal(await isOpen(), true)
   await page.click(recordRow + ' .op-record-length')
-  assert.equal(await page.$eval(disclosure, el => el.open), false)
-  const edge = await (await page.$(recordRow + ' .op-scrub')).boundingBox()
-  await page.mouse.move(edge.x + 3, edge.y + 3)
-  await page.mouse.down()
-  await page.mouse.move(edge.x + 3, edge.y + 15)
-  await page.mouse.move(edge.x + 3, edge.y + 3)
-  await page.mouse.up()
-  assert.equal(await page.$eval(disclosure, el => el.open), false)
-  await page.click(recordRow + ' .op-scrub')
-  assert.equal(await page.$eval(disclosure, el => el.open), true)
+  assert.equal(await isOpen(), false)
+  // Record edges can no longer be dragged; a click on the time range toggles the row like the rest of it.
+  assert.equal(await page.$(recordRow + ' .op-scrub'), null)
+  await page.click(recordRow + ' .op-record-time')
+  assert.equal(await isOpen(), true)
   await page.click(summary)
-  assert.equal(await page.$eval(disclosure, el => el.open), false)
+  assert.equal(await isOpen(), false)
   await page.focus(summary)
   await page.keyboard.press('Enter')
   assert.equal(await page.$(disclosure + ' .op-path-context'), null)
@@ -2135,7 +2186,7 @@ test('timeline selects real vault targets, saves remarks and renders historical 
   assert.deepEqual(await shownNotes(), ['第一稿'])
   const edit = () => page.$eval(disclosure, el => el.closest('.op-record').querySelector('button.clickable-icon').click())
   await edit()
-  assert.equal(await page.$eval(disclosure, el => el.open), true)
+  assert.equal(await isOpen(), true)
   assert.equal(await page.$(form + ' .op-add-linked-task'), null)
   await page.evaluate(async () => {
     const plugin = window.app.plugins.plugins['open-pomodoro']
@@ -2306,7 +2357,7 @@ test('gap entries require saving, absorb eligible remainders and support adjacen
     { ...state.records[0], id: 'rest', start: stamp('10:30'), end: stamp('10:35'), planned: null, kind: 'break', taskId: null, title: '' },
   ]
   const read = () => page.evaluate(() => window.app.plugins.plugins['open-pomodoro'].store.state.records)
-  const gap = '.op-record-gap .op-gap-add'
+  const gap = GAP_ADD
   const open = async () => { await openGapActions(page); await page.click(gap); await waitForEditor(page) }
   const closed = () => page.waitForFunction(() => !document.querySelector('.op-record-form'))
   await page.setViewport({ width: 390, height: 900 })
@@ -2415,7 +2466,7 @@ test('the timeline and locked history show unassigned gaps and preserve recorded
   assert.deepEqual(await page.$$eval('[data-history-day] button', els => els.map(el => el.textContent)), expected)
 })
 
-test('scrubbing a sub-minute partial focus fill preserves its bounds until an endpoint moves', async t => {
+test('a sub-minute partial focus fill preserves its bounds until an endpoint moves', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'en', now)
   const state = fixture('ready')
@@ -2427,7 +2478,7 @@ test('scrubbing a sub-minute partial focus fill preserves its bounds until an en
   ]
   await page.evaluate(measure, state)
   await openGapActions(page)
-  await page.click('.op-gap-add')
+  await page.click(GAP_ADD)
   await waitForEditor(page)
   await page.$eval('input[aria-label="Start time"]', (field, value) => {
     field.value = value
@@ -2440,34 +2491,33 @@ test('scrubbing a sub-minute partial focus fill preserves its bounds until an en
   await page.click('.op-record-form .mod-cta')
   await page.waitForSelector('.op-record-form', { hidden: true })
 
+  // Drag-scrubbing record edges was removed with the timeline redesign; the record form is the only way to move an edge.
   const id = await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.records.at(-1).id)
   const row = '[data-op-focus="timeline-record-' + id + '"]'
-  const scrub = async (side, offsets) => {
-    const edge = row + ' .op-scrub:' + (side === 'start' ? 'first-child' : 'last-child')
-    const { x, y } = await page.$eval(edge, el => {
-      el.scrollIntoView({ block: 'center' })
-      const rect = el.getClientRects()[0]
-      return { x: rect.left + 2, y: rect.top + rect.height / 2 }
-    })
-    await page.mouse.move(x, y)
-    await page.mouse.down()
-    for (const offset of offsets) await page.mouse.move(x + 1, y + offset)
-    await page.mouse.up()
-    return page.evaluate(async id => {
-      const { store } = app.plugins.plugins['open-pomodoro']
-      await store.dispatch()
-      const record = store.state.records.find(record => record.id === id)
-      return [record.start, record.end]
-    }, id)
+  const bounds = () => page.evaluate(async id => {
+    const { store } = app.plugins.plugins['open-pomodoro']
+    await store.dispatch()
+    const record = store.state.records.find(record => record.id === id)
+    return [record.start, record.end]
+  }, id)
+  const save = async startValue => {
+    await page.$eval('[data-op-focus="record-' + id + '"]', button => { button.scrollIntoView({ block: 'center' }); button.click() })
+    await waitForEditor(page)
+    if (startValue) await page.$eval('input[aria-label="Start time"]', (field, value) => {
+      field.value = value
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    }, startValue)
+    await page.click('.op-record-form .mod-cta')
+    await page.waitForSelector('.op-record-form', { hidden: true })
+    return bounds()
   }
-  for (const side of ['start', 'end']) {
-    assert.deepEqual(await scrub(side, [0]), [start, end])
-    const expand = side === 'start' ? -6 : 6
-    assert.deepEqual(await scrub(side, [expand, 0]), [start, end])
-    assert.deepEqual(await scrub(side, [-expand]), [start, end])
-    assert.equal(await page.$eval(row + ' .op-record-time', el => el.textContent), '10:03:00–10:03:15.111')
-  }
-  assert.deepEqual(await scrub('start', [-6]), [stamp('10:02'), end])
+  assert.equal(await page.$(row + ' .op-scrub'), null)
+  assert.deepEqual(await bounds(), [start, end])
+  assert.equal(await page.$eval(row + ' .op-record-time', el => el.textContent), '10:03:00–10:03:15.111')
+  // Saving the form with unchanged endpoints keeps the sub-minute bounds.
+  assert.deepEqual(await save(), [start, end])
+  assert.equal(await page.$eval(row + ' .op-record-time', el => el.textContent), '10:03:00–10:03:15.111')
+  assert.deepEqual(await save(day + 'T10:02'), [stamp('10:02'), end])
   assert.equal(await page.$eval('.op-record-gap .op-record-time', el => el.textContent), '10:00–10:02')
 })
 
@@ -2488,8 +2538,10 @@ test('curve tooltip compares the selected minute and stays inside a narrow chart
   await page.keyboard.press('ArrowRight')
   assert.equal(await value('.op-tip-time'), '15:37')
   assert.equal(await value('.op-tip-focus strong'), '0分')
-  assert.equal(await value('.op-tip-best strong'), '2小时 41分')
-  assert.match(await value('.op-tip-delta'), /2小时 41分.*落后/)
+  // The comparison line is the 7-day average: yesterday's 2小时 41分 by 15:37, over seven days.
+  assert.ok((await page.$eval(tip + ' .op-tip-best', el => el.textContent)).startsWith('近 7 天均值'))
+  assert.equal(await value('.op-tip-best strong'), '23分')
+  assert.equal(await value('.op-tip-delta'), '23分 落后近 7 天均值')
   const marks = await page.$$eval('.op-curve-guide, .op-curve-best-point, .op-curve-cursor', els =>
     els.filter(el => el.getAttribute('visibility') === 'visible').map(el => el.getAttribute('cx') ?? el.getAttribute('x1')))
   assert.equal(marks.length, 3)
@@ -2543,7 +2595,9 @@ test('planner controls and focus follow the view into a popout window', async t 
 
     await target.$eval('.op-add-record-link', button => button.click())
     await target.waitForSelector('.op-path-nav')
-    assert.ok(await target.$('.op-path-nav + .op-path-limit + .prompt-results + .op-path-actions'))
+    // A focus record in a folder module links task files from that folder only, so there is no web-address action.
+    assert.ok(await target.$('.op-path-nav + .op-path-limit + .prompt-results'))
+    assert.equal(await target.$('.op-path-actions'), null)
     await target.keyboard.press('Escape')
     await target.waitForSelector('.op-path-nav', { hidden: true })
     await target.$eval('.op-record-form input', input => input.focus())
@@ -2572,6 +2626,18 @@ test('planner controls and focus follow the view into a popout window', async t 
   await popout.waitForFunction(selector => document.activeElement === document.querySelector(selector), {}, replacement)
 })
 
+// Open a new focus record for the Coding module and its folder-scoped task file picker.
+async function openCodingTaskFiles(page, module = 'Coding') {
+  await page.$eval('.op-add-record', button => { button.scrollIntoView({ block: 'center' }); button.click() })
+  await waitForEditor(page)
+  await page.click('.op-record-form .op-record-kinds label:has(input[value="focus"])')
+  await page.$eval('.op-record-form button[aria-label^="Activity type"], .op-record-form button[aria-label^="活动类型"]', button => button.click())
+  await page.waitForSelector('.op-focus-menu-option')
+  await page.$$eval('.menu-item', (items, module) => items.find(el => el.textContent === module).click(), module)
+  await page.waitForSelector('.op-focus-menu-option', { hidden: true })
+  await page.$eval('.op-add-record-link', button => button.click())
+}
+
 test('Coding task picker browses direct folders and finds nested problems by number or name', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'zh', now)
@@ -2597,7 +2663,8 @@ test('Coding task picker browses direct folders and finds nested problems by num
   state.tasks = [...state.tasks, { ...state.tasks[0], id: 'old-coding', day: null, folder: 'Attachments/Coding' }]
   await page.evaluate(measure, state)
   assert.equal(await page.$eval('.op-plan-module[data-sort-id="Coding"] .op-task-title', el => el.textContent), 'Coding')
-  await page.click('[data-op-focus="now-task"]')
+  // The timer card no longer links a task before Start; the same folder picker now opens from a focus record's task files.
+  await openCodingTaskFiles(page)
   const row = path => '.op-path-result[data-path="' + path + '"]'
   const paths = () => page.$$eval('.op-path-result', els => els.map(el => el.dataset.path))
   await page.waitForSelector(row(problems))
@@ -2619,14 +2686,16 @@ test('Coding task picker browses direct folders and finds nested problems by num
   assert.equal((await paths())[0], file)
   await page.keyboard.press('Enter')
   await page.waitForSelector('.op-path-picker', { hidden: true })
-  assert.match(await page.$eval('[data-op-focus="now-task"]', el => el.textContent), /112 · Path Sum/)
-  await page.click('.op-now-actions .op-solid')
-  await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.timer?.kind === 'focus')
+  assert.deepEqual(await page.$$eval('.op-record-form .op-record-link-chip > span', els => els.map(el => el.title)), [file])
+  assert.equal(await page.$eval('.op-record-form .op-record-link-chip > span', el => el.textContent), 'LeetCode_0112_Path_Sum')
+  await page.click('.op-record-form .mod-cta')
+  await page.waitForSelector('.op-record-form', { hidden: true })
   const selected = await page.evaluate(day => {
-    const { timer, days } = app.plugins.plugins['open-pomodoro'].store.state
-    return [timer.note, days[day].find(row => row.id === 'Coding').note]
+    const { records, days } = app.plugins.plugins['open-pomodoro'].store.state
+    const record = records.at(-1)
+    return [[record.note, ...(record.links ?? []).map(link => link.path)].filter(Boolean), days[day].find(row => row.id === 'Coding').note]
   }, day)
-  assert.deepEqual(selected, [file, null])
+  assert.deepEqual(selected, [[file], null])
 })
 
 test('task link searches show a narrowing hint only above 100 file or folder matches', async t => {
@@ -2635,7 +2704,8 @@ test('task link searches show a narrowing hint only above 100 file or folder mat
   const state = fixture('ready')
   state.tasks[0].estimate = 250
   await page.evaluate(measure, state)
-  const link = '[data-op-focus="now-task"]'
+  // Task links are chosen in a focus record's task file picker, which searches the module folder.
+  const chips = () => page.$$eval('.op-record-form .op-record-link-chip > span', els => els.map(el => el.title))
   for (const [kind, prefix, extension] of [['file', 'Note', '.md'], ['folder', 'Shelf', '']]) {
     const paths = Array.from({ length: 101 }, (_, i) =>
       `Coding/${prefix}-${i < 100 ? 'A' : 'B'}-${i < 10 ? 'X' : 'Y'}-${String(i + 1).padStart(3, '0')}${extension}`)
@@ -2645,7 +2715,8 @@ test('task link searches show a narrowing hint only above 100 file or folder mat
         else await app.vault.create(path, '')
       }
     }, { kind, paths })
-    await page.click(link)
+    if (await page.$('.op-record-form')) await page.$eval('.op-add-record-link', button => button.click())
+    else await openCodingTaskFiles(page)
     const search = async (query, expected, truncated = false) => {
       await page.locator('.op-path-picker input').fill(query)
       await page.waitForFunction((last, count) => {
@@ -2674,12 +2745,13 @@ test('task link searches show a narrowing hint only above 100 file or folder mat
       await page.click('.op-path-use')
     }
     await page.waitForSelector('.op-path-picker', { hidden: true })
-    assert.ok((await page.$eval(link, el => el.getAttribute('aria-label'))).endsWith(paths[0]))
+    assert.ok((await chips()).includes(paths[0]))
   }
 })
 
 for (const lang of ['en', 'zh']) {
-  test('carried and manually selected tasks look alike at 360px · ' + lang, async t => {
+  // The timer card's "Link task" button and its carried-over task were removed: tasks are chosen when the round ends.
+  test('the timer card starts without a carried-over task at 360px · ' + lang, async t => {
     const { page, vault } = await openTestVault(t)
     await page.setViewport({ width: 360, height: 900 })
     await openPlanner(page, vault, lang, now)
@@ -2692,88 +2764,32 @@ for (const lang of ['en', 'zh']) {
     }, path)
     Object.assign(state.records[0], { planDay: day, folder: 'Coding', note: path })
     await page.evaluate(measure, state)
-    const button = '[data-op-focus="now-task"]'
-    const snapshot = async () => {
-      await page.mouse.move(0, 0)
-      await page.$eval(button, el => {
-        el.blur()
-        delete window.taskButtonSample
-      })
-      const sample = await page.waitForFunction(selector => {
-        const el = document.querySelector(selector)
-        const label = el.firstElementChild
-        const icon = el.querySelector('svg')
-        const labelBox = label.getBoundingClientRect()
-        const iconBox = icon.getBoundingClientRect()
-        const box = el.getBoundingClientRect()
-        const card = el.closest('.op-now').getBoundingClientRect()
-        const geometry = {
-          buttonX: box.x, buttonY: box.y - card.y, buttonWidth: box.width, buttonHeight: box.height,
-          labelX: labelBox.x, labelY: labelBox.y - box.y, labelWidth: labelBox.width, labelHeight: labelBox.height,
-          iconX: iconBox.x, iconY: iconBox.y - box.y, iconWidth: iconBox.width, iconHeight: iconBox.height,
-        }
-        const key = Object.values(geometry).join('/')
-        if (window.taskButtonSample?.key !== key) window.taskButtonSample = { key, since: performance.now() }
-        if (performance.now() - window.taskButtonSample.since < 150) return false
-        return {
-          text: el.textContent, title: el.title, name: el.getAttribute('aria-label'),
-          structure: [el.className, el.innerHTML], geometry,
-          fits: card.left >= 0 && card.right <= innerWidth && card.left <= box.left && box.right <= card.right
-            && box.left <= labelBox.left && labelBox.right <= iconBox.left && iconBox.right <= box.right
-            && labelBox.top <= iconBox.bottom && iconBox.top <= labelBox.bottom,
-        }
-      }, { polling: 'raf' }, button)
-      const result = await sample.jsonValue()
-      await sample.dispose()
-      return result
-    }
-    const carried = await snapshot()
-    const link = lang === 'en' ? 'Link task' : '关联任务'
-    const source = lang === 'en' ? 'Continuing' : '沿用'
-    assert.equal(carried.text, '56 · Merge Intervals')
-    assert.ok(carried.fits, 'label and arrow fit on the same row inside the card')
-    assert.match(carried.title, lang === 'en' ? /latest focus today/ : /本模块今天最近一次/)
-    assert.equal(carried.name, [link, 'Coding', source, path].join(' · '))
-
-    await page.focus(button)
-    await page.keyboard.press('Enter')
-    await page.click('.op-path-result[data-group="today"]')
-    await page.waitForSelector('.op-path-picker', { hidden: true })
-    const manual = await snapshot()
-    assert.deepEqual(manual.structure, carried.structure)
-    assert.ok(manual.fits, 'manually selected label and arrow fit on the same row inside the card')
-    for (const [property, expected] of Object.entries(carried.geometry)) {
-      const actual = manual.geometry[property]
-      assert.ok(Math.abs(actual - expected) <= 1, property + ' changed from ' + expected + ' to ' + actual)
-    }
-    assert.equal(manual.text, carried.text)
-    assert.equal(manual.title, '')
-    assert.equal(manual.name, [link, 'Coding', path].join(' · '))
-
-    const startAndCheck = async expected => {
-      await page.click('.op-now-actions .op-solid')
-      await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.timer?.kind === 'focus')
-      assert.equal(await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.timer.note), expected)
-    }
-    await startAndCheck(path)
-    await page.evaluate(measure, state)
-    await page.click(button)
-    await page.click('.op-path-actions button')
-    await page.waitForSelector('.op-path-picker', { hidden: true })
-    await startAndCheck(null)
+    assert.equal(await page.$('.op-now :is([data-op-focus="now-task"], .op-task-detail, .op-path-picker)'), null)
+    assert.ok(await page.$eval('.op-now', card => {
+      const box = card.getBoundingClientRect()
+      return box.left >= 0 && box.right <= innerWidth && card.scrollWidth <= card.clientWidth + 1
+    }), 'the timer card fits at 360px')
+    await page.click('.op-now-actions .op-solid')
+    await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.timer?.kind === 'focus')
+    assert.deepEqual(await page.evaluate(() => {
+      const { timer } = app.plugins.plugins['open-pomodoro'].store.state
+      return [timer.taskId, timer.note]
+    }), ['Coding', null])
   })
 }
 
-test('a folder module carries over today’s latest task and lists recent tasks above its folders', async t => {
+// Carrying today's latest task over to the next focus, and the picker's recent-task groups, were removed with the
+// timer card's "Link task" button. A folder module now starts unlinked, and deleting its folder still drops it.
+test('a folder module starts unlinked after earlier linked focus and leaves the plan with its folder', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'zh', now)
   const root = 'Coding'
-  const a = root + '/Problems/A.md', b = root + '/Problems/Arrays/B.md', old = root + '/Old.md'
+  const a = root + '/Problems/A.md', old = root + '/Old.md'
   await page.evaluate(async files => {
     const vault = window.app.vault
-    for (const folder of ['Coding', 'Coding/Problems', 'Coding/Problems/Arrays']) await vault.createFolder(folder)
+    for (const folder of ['Coding', 'Coding/Problems']) await vault.createFolder(folder)
     for (const file of files) await vault.create(file, '')
-  }, [a, b, old])
+  }, [a, old])
   const focus = (id, note, start, planDay = day) => ({
     id, planDay, kind: 'focus', type: null, title: '', taskId: 'Coding', folder: root, note, planned: 25, start, end: start + 25 * MINUTE,
   })
@@ -2782,84 +2798,20 @@ test('a folder module carries over today’s latest task and lists recent tasks 
   state.records.push(focus('a1', a, now - 100 * MINUTE), focus('a2', a, now - 60 * MINUTE),
     focus('old', old, now - 26 * 60 * MINUTE, '2026-11-27'))
   await page.evaluate(measure, state)
-  const button = '[data-op-focus="now-task"]'
-  const label = () => page.$eval(button, el => el.textContent)
-  assert.equal(await label(), 'A')
-
-  // Recent tasks come first under readable headings, and the arrows move across groups.
-  await page.click(button)
-  await page.waitForSelector('.op-path-group')
-  assert.deepEqual(await page.$$eval('.op-path-picker .prompt-results > *', els => els.map(el =>
-    el.classList.contains('op-path-group') ? [el.getAttribute('role'), el.textContent] : [el.dataset.group, el.dataset.path])), [
-    ['heading', '今天'], ['today', a], ['heading', '最近 7 天'], ['earlier', old], ['heading', '全部'], ['browse', root + '/Problems'], ['browse', old],
-  ])
-  assert.equal(await page.$eval(`.op-path-result[data-group="today"]`, el =>
-    document.getElementById(el.getAttribute('aria-describedby'))?.textContent + ' | ' + el.querySelector('.op-path-context').textContent), '今天 | Problems · 2 个番茄 · 50分')
-  await page.keyboard.press('ArrowDown')
-  assert.equal(await page.$eval('.suggestion-item.is-selected', el => el.dataset.path), old)
-  await page.keyboard.press('Enter')
-  await page.waitForSelector('.op-path-picker', { hidden: true })
-  assert.equal(await label(), 'Old')
-
-  // Typing hides the groups.
-  await page.click(button)
-  await page.waitForSelector('.op-path-group')
-  await page.type('.prompt-input', 'A')
-  await page.waitForFunction(() => !document.querySelector('.op-path-group'))
-  assert.equal(await page.$('.op-path-result[data-group]'), null)
-  await page.$eval('.prompt-input', el => { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })) })
-
-  // Unlinking holds until the focus starts.
-  await page.click('.op-path-actions button')
-  await page.waitForSelector('.op-path-picker', { hidden: true })
-  assert.equal(await label(), '关联任务')
-
-  // The picker reopens in the folder it was left in, still showing today’s tasks.
-  await page.click(button)
-  await page.click(`.op-path-result[data-path="${root}/Problems"]`)
-  await page.waitForSelector(`.op-path-result[data-path="${root}/Problems/Arrays"]`)
-  await page.click(`.op-path-result[data-path="${root}/Problems/Arrays"]`)
-  await page.waitForSelector(`.op-path-result[data-path="${b}"]:not([data-group])`)
-  await page.click(`.op-path-result[data-path="${b}"]:not([data-group])`)
-  await page.waitForSelector('.op-path-picker', { hidden: true })
+  assert.equal(await page.$('[data-op-focus="now-task"]'), null)
   await page.click('.op-now-actions .op-solid')
   await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.timer?.kind === 'focus')
-  assert.equal(await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.timer.note), b)
+  assert.equal(await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.timer.note), null)
 
-  // Giving that focus up leaves no record, yet the card carries over B rather than the earlier A.
+  // Giving that focus up leaves no record.
+  const records = state.records.length
   await page.click('.op-now-actions [data-op-focus="now-other"]')
   await page.waitForSelector('.modal .mod-warning')
   await page.click('.modal .mod-warning')
   await page.waitForFunction(() => !app.plugins.plugins['open-pomodoro'].store.state.timer)
-  assert.equal(await label(), 'B')
-  const rename = (from, to) => page.evaluate(async (from, to) => {
-    await app.fileManager.renameFile(app.vault.getAbstractFileByPath(from), to)
-  }, from, to)
-  const renamed = root + '/Problems/Arrays/B2.md'
-  await rename(b, renamed)
-  await page.waitForFunction(selector => document.querySelector(selector)?.textContent === 'B2', { polling: 50 }, button)
-  await rename(renamed, b)
-  await page.waitForFunction(selector => document.querySelector(selector)?.textContent === 'B', { polling: 50 }, button)
+  assert.equal(await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.records.length), records)
 
-  state.records.push(focus('b1', b, now - 30 * MINUTE))
-  await page.evaluate(measure, state)
-  assert.equal(await label(), 'B')
-  await page.click(button)
-  await page.waitForSelector('.op-path-group')
-  assert.equal(await page.$eval('.op-path-trail', el => el.textContent), 'CodingProblemsArrays')
-  assert.deepEqual(await page.$$eval('.op-path-result[data-group="today"]', els => els.map(el => el.dataset.path)), [b, a])
-  await page.keyboard.press('Escape')
-
-  // A deleted folder or task falls back to the module root and is no longer offered.
-  await page.evaluate(async folder => { await app.vault.delete(app.vault.getFolderByPath(folder), true) }, root + '/Problems/Arrays')
-  await page.waitForFunction(selector => document.querySelector(selector)?.textContent === '关联任务', { polling: 50 }, button)
-  await page.click(button)
-  await page.waitForSelector('.op-path-group')
-  assert.equal(await page.$eval('.op-path-trail', el => el.textContent), 'Coding')
-  assert.deepEqual(await page.$$eval('.op-path-result[data-group="today"]', els => els.map(el => el.dataset.path)), [a])
-  await page.keyboard.press('Escape')
-
-  // Deleting a module folder itself drops it from the card once the folder has left the vault.
+  // Deleting a module folder itself drops it from the plan once the folder has left the vault.
   assert.ok(await page.$('.op-plan-module[data-sort-id="Reading"]'))
   await page.evaluate(async () => { await app.vault.delete(app.vault.getFolderByPath('Reading'), true) })
   await page.waitForSelector('.op-plan-module[data-sort-id="Reading"]', { hidden: true })
@@ -2925,14 +2877,16 @@ test('a saved overnight plan accepts the last edit and exposes its read-only his
   const date = key('date')
   const status = '.op-history-edit-status'
   const read = async () => JSON.parse(await readFile(dataFile, 'utf8'))
+  // The date's "Closed · Read-only" / "Open for edits" label was removed; a locked day shows no add or edit controls.
   const assertStatus = async expected => {
-    assert.equal(await page.$eval(status, el => el.innerText), expected)
-    const button = await page.$(date)
-    const accessible = await page.accessibility.snapshot({ root: button })
-    assert.equal(accessible.description, expected)
+    const locked = expected === '已截止 · 只读' || expected === 'Closed · Read-only'
+    assert.equal(await page.$(status), null)
+    assert.equal(await page.$eval(date, el => el.hasAttribute('aria-describedby')), false)
+    assert.equal(await page.$('.op-timeline .op-add-record, .op-timeline .op-record .op-row-action') === null, locked, expected)
   }
   assert.equal(await page.$(status), null)
-  assert.ok(await page.$(key('today') + ':disabled'))
+  // "Today" is only offered while another day is shown.
+  assert.equal(await page.$(key('today')), null)
   const edit = async title => {
     await page.click(key('record-overnight'))
     await waitForEditor(page)
@@ -3059,7 +3013,14 @@ test('daily focus hours in Settings preserve a legacy cutoff and reopen today on
     window.plannerTestTime = now
     app.plugins.plugins['open-pomodoro'].tick()
   }, stamp(date, time))
-  const heading = () => page.$eval('.op-timeline-heading', el => el.querySelector('.op-cutoff')?.textContent ?? '')
+  // Today's heading no longer shows the cutoff, so read the active day's deadline from the saved plan and pair it with
+  // the timer card's closed face, in the wording the heading used.
+  const heading = async () => {
+    const [state, at, closed] = await page.evaluate(() => [app.plugins.plugins['open-pomodoro'].store.state, Date.now(),
+      document.querySelector('.op-now').dataset.face === 'closed'])
+    const stop = dayDeadline(state, activePlanDay(state, at))
+    return stop === null ? '' : (closed ? 'Ended at ' : 'Deadline ') + wallClock(stop, state.settings)
+  }
   await assertSteadyRow()
   assert.deepEqual(await values(), ['', ''])
   assert.equal(await settings.$(controls + ' select'), null)
@@ -3078,7 +3039,9 @@ test('daily focus hours in Settings preserve a legacy cutoff and reopen today on
   assert.match(await heading(), /22:30/)
   await tick(date, '07:30')
   assert.match(await page.$eval('.op-now-title', el => el.textContent), /Focus opens at 08:00/)
-  assert.deepEqual(await page.$$eval('.op-now-actions button', buttons => buttons.map(el => el.disabled)), [false])
+  // Before focus hours open the card shows the face alone, with nothing to press.
+  assert.deepEqual(await page.$$eval('.op-now-actions button', buttons => buttons.map(el => el.disabled)), [])
+  assert.equal(await page.$eval('.op-now', el => el.dataset.face), 'waiting')
   assert.ok(await page.$('.op-add-record'))
   await tick(date, '08:00')
   assert.equal(await page.$eval('.op-now-actions button', el => el.disabled), false)
@@ -3096,18 +3059,18 @@ test('daily focus hours in Settings preserve a legacy cutoff and reopen today on
   const card = () => page.$eval('.op-now', el => el.textContent)
   await fill('08:00', '21:00')
   await button('Save')
-  await page.waitForFunction(() => document.querySelector('.op-now-title').textContent === 'Focus ended at 21:00')
+  await page.waitForFunction(() => document.querySelector('.op-now-title').textContent === 'Done for today')
   assert.match(await heading(), /Ended at 21:00/)
   await fill('08:00', '23:00')
   await button('Save')
   await page.waitForFunction(() => !document.querySelector('.op-now-closed'))
-  assert.match(await card(), /Until 23:00/)
+  assert.equal(await page.$eval('.op-phase', el => el.textContent), 'Ready')
   assert.match(await heading(), /Deadline 23:00$/)
   await page.$eval('.op-now-actions .op-solid', el => el.click())
   await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.timer?.kind === 'focus')
   await tick(date, '23:00')
   await page.waitForSelector('.op-now-closed')
-  assert.match(await card(), /Focus ended at 23:00/)
+  assert.match(await card(), /Done for today/)
   assert.match(await heading(), /Ended at 23:00/)
 
   await tick('2026-03-12', '09:00')
@@ -3220,13 +3183,17 @@ test('module settings control plan choices and survive reload, rename and remova
   await page.focus('.op-module-budget input[type=number]')
   await page.keyboard.press('Enter')
   assert.equal(await page.$('.op-tasks .op-task-detail'), null)
-  await page.waitForSelector('[data-op-focus="now-task"]')
-  await page.click('[data-op-focus="now-task"]')
+  // A focus record's task files come from the new module's folder only, not from a similarly named sibling.
+  await openCodingTaskFiles(page, 'System Design')
   await page.waitForSelector('.op-path-result')
   assert.deepEqual(await page.$$eval('.op-path-result', els => els.map(el => el.dataset.path)), ['System Design/Cache.md'])
   await page.type('.prompt-input', 'Other')
   assert.equal(await page.$('.op-path-actions button'), null)
   await page.keyboard.press('Escape')
+  await page.waitForSelector('.op-path-picker', { hidden: true })
+  await page.$eval('.op-record-form input', input => input.focus())
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('.op-record-form', { hidden: true })
   await page.evaluate(async () => {
     await app.fileManager.renameFile(app.vault.getFolderByPath('System Design'), 'Design')
   })
@@ -3406,9 +3373,14 @@ test('Edit record Now keeps exact instants, pending edits and existing validatio
   const snapshot = () => page.evaluate(() => structuredClone(app.plugins.plugins['open-pomodoro'].store.state))
   const setClock = time => page.evaluate(time => { window.plannerTestTime = time }, time)
   const open = async () => {
-    await page.click('[data-op-focus="date"]')
     const owner = state.records.find(row => row.id === 'fictional-now').planDay
-    await page.click(`.op-calendar [data-day="${owner}"]`)
+    const day = `.op-calendar [data-day="${owner}"]`
+    // A minute tick can redraw the toolbar between finding the button and clicking it, so retry until the calendar opens.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await page.click('[data-op-focus="date"]').catch(() => {})
+      if (await page.waitForSelector(day, { timeout: 2000 }).catch(() => null)) break
+    }
+    await page.click(day)
     await page.$eval('[data-op-focus="record-fictional-now"]', button => button.click())
     await waitForEditor(page)
   }
@@ -3576,10 +3548,12 @@ test('Daily Plan discloses unique focus files without changing the records', asy
       const caption = title.querySelector('.op-record-caption')
       const fits = title.scrollWidth <= title.clientWidth + 1 && caption.getBoundingClientRect().right <= title.getBoundingClientRect().right + 1
       return { fits, height: row.getBoundingClientRect().height, left: title.getBoundingClientRect().left,
-        title: title.querySelector('.op-record-caption').innerText, count: title.querySelector('.op-record-link-count')?.innerText ?? '',
+        // The kind is drawn as a tag whose separator is hidden, so read the caption's text rather than its rendering.
+        title: title.querySelector('.op-record-caption').textContent, tag: !!caption.querySelector('.op-time-kind'), count: title.querySelector('.op-record-link-count')?.innerText ?? '',
         controls: title.querySelectorAll('summary').length }
     }))
     assert.deepEqual(boxes.map(box => box.title), ['Focus · Coding', 'Focus · Coding', 'Focus · Writing', 'Focus · Coding', 'Focus · Example Note F · Coding'])
+    assert.deepEqual(boxes.map(box => box.tag), [true, true, true, true, true])
     assert.deepEqual(boxes.map(box => box.controls), [1, 1, 1, 0, 1])
     assert.deepEqual(boxes.map(box => box.count), ['3', '5', '1', '', '1'])
     for (const box of boxes) {
@@ -3635,6 +3609,7 @@ test('Daily Plan discloses unique focus files without changing the records', asy
     await page.click('[data-op-focus="record-' + id + '"]')
     await waitForEditor(page)
     assert.equal(await page.$eval('.op-record-form input[type="datetime-local"]', input => input.value), day + 'T' + hour + ':00')
+    // Pressing Cancel must not fold the record's own details above the form and move the button away mid-click.
     await page.click('.op-record-form ::-p-aria(Cancel)')
     await page.waitForSelector('.op-record-form', { hidden: true })
   }
@@ -3729,12 +3704,16 @@ test('focus file details retain remarks and missing paths in a narrow pane', asy
       const count = el.querySelector('.op-record-link-count')
       const title = el.closest('.op-record-title').getBoundingClientRect()
       const box = el.getBoundingClientRect()
+      const caption = el.closest('.op-record-title').querySelector('.op-record-caption')
+      const cs = getComputedStyle(caption)
       return { label: el.ariaLabel, count: count.innerText, height: box.height,
+        ellipsis: cs.textOverflow === 'ellipsis' && cs.whiteSpace === 'nowrap' && caption.scrollWidth > caption.clientWidth,
         fits: box.left >= title.left - 1 && box.right <= title.right + 1 && count.scrollWidth <= count.clientWidth + 1 }
     })
     assert.ok(layout.label.endsWith(language === 'zh' ? '12 个关联项目' : '12 linked items'))
     assert.equal(layout.count, '12')
-    assert.ok(layout.fits && layout.height > 27, JSON.stringify(layout))
+    // Record captions stay on one line and end in an ellipsis; the summary's name keeps the full text.
+    assert.ok(layout.fits && layout.ellipsis && layout.height < 30, JSON.stringify(layout))
   }
   await page.click('.op-record-disclosure summary')
   const list = '.op-record-expanded'
@@ -3768,7 +3747,8 @@ test('Edit focus attribution in the Daily Plan', async t => {
   })
   const form = '.op-record-form'
   const pickModule = form + ' button[aria-haspopup="menu"]'
-  const pickFile = form + ' button[aria-label^="Choose task file"]'
+  // The separate "Choose task file" button was merged into the module's task file picker under Linked items.
+  const pickFile = form + ' .op-add-record-link'
   const activate = async selector => {
     await page.focus(selector)
     await page.keyboard.press('Enter')
@@ -3820,7 +3800,11 @@ test('Edit focus attribution in the Daily Plan', async t => {
     assert.equal(await page.$eval(primary, el => el.querySelector('.op-record-comment')?.textContent), expected.comment)
   }
   for (const scenario of [
-    { name: 'replace', folder: 'Coding', file: 'Example Task B', edit: () => choose('Example Task B') },
+    // A picked file only becomes the task once the current one is removed; otherwise it is added as a link.
+    { name: 'replace', folder: 'Coding', file: 'Example Task B', links: record.links.slice(1), edit: async () => {
+      await unlink()
+      await choose('Example Task B')
+    } },
     { name: 'unlink', folder: 'Coding', links: record.links.slice(1), edit: unlink },
     { name: 'move', folder: 'Writing', edit: changeModule },
     { name: 'move then choose', folder: 'Writing', file: 'Example Task C', edit: async () => {
@@ -3862,6 +3846,13 @@ test('Edit focus attribution in the Daily Plan', async t => {
       await page.waitForSelector(form, { hidden: true })
       const expected = { ...original, links: scenario.links ?? original.links, folder: scenario.folder, taskId: scenario.folder,
         note: scenario.file ? scenario.folder + '/' + scenario.file + '.md' : null, title: scenario.file ?? scenario.folder }
+      if (scenario.folder !== 'Coding') {
+        // Moving to another folder module keeps only files inside it; other files are dropped, web addresses stay.
+        const inside = path => path.startsWith(scenario.folder + '/')
+        expected.links = expected.links?.filter(link => !link.path || inside(link.path))
+        if (!expected.links?.length) delete expected.links
+        expected.additionalTasks = expected.additionalTasks?.map(task => task.note && !inside(task.note) ? { ...task, note: null } : task)
+      }
       await check(expected)
       await page.evaluate(() => app.workspace.detachLeavesOfType('open-pomodoro-plan'))
       await page.waitForFunction(() => !app.workspace.getLeavesOfType('open-pomodoro-plan').length)
@@ -3885,7 +3876,8 @@ test('Edit focus attribution in the Daily Plan', async t => {
     await page.waitForSelector(form, { hidden: true })
     const saved = await page.evaluate(async () => (await app.plugins.plugins['open-pomodoro'].loadData()).records[0])
     assert.equal(saved.comment, comment)
-    assert.deepEqual(saved.additionalTasks, record.additionalTasks)
+    // The last scenario moved the record to Writing, which cleared the additional task's Coding file.
+    assert.deepEqual(saved.additionalTasks, record.additionalTasks.map(task => ({ ...task, note: null })))
   }
 })
 
@@ -3936,7 +3928,8 @@ test('Edit Record lists and removes each linked path once per session', async t 
       [record, ...(record.additionalTasks ?? [])].map(task => task.comment ?? ''))
   }
   const unlinkPrimary = { note: null, title: folder }
-  const pickTask = form + ' button[aria-label^="Choose task file"]'
+  // Focus records in a folder module have one task file picker, rooted at the module folder: the first file chosen
+  // while the record has no task file becomes its task, later ones become links. Web addresses are not offered there.
   const pickLink = form + ' .op-add-record-link'
   const result = path => '.op-path-result[data-path="' + path + '"]'
   const choose = path => page.locator(result(path)).click()
@@ -3947,7 +3940,6 @@ test('Edit Record lists and removes each linked path once per session', async t 
       input.dispatchEvent(new Event('input', { bubbles: true }))
     }, query)
     await page.locator(picker).click()
-    if (picker === pickLink) await choose(folder)
     await page.waitForSelector(result(other))
     for (const path of excluded) assert.equal(await page.$(result(path)), null)
     for (const path of excluded) {
@@ -3970,11 +3962,11 @@ test('Edit Record lists and removes each linked path once per session', async t 
     ['cancel clearing shared path', shared, [main], {}, true],
     ['save legacy bindings unchanged', shared, [], {}],
     ['both pickers skip existing bindings', distinct, [], {}],
-    ['choose after clearing', distinct, [note], { note, title: 'Note A', links: [{ url }] }],
+    ['choose after clearing', distinct, [main], { note: other, title: 'Other Task' }],
     ['distinct paths with the same name', { ...base, links: [{ path: note }, { path: namesake }] },
       [note], { links: [{ path: namesake }] }],
-    ['add independent file, folder and URL', { ...base, links: [{ path: note }] }, [],
-      { links: [{ path: note }, { path: other }, { path: folder }, { url }] }],
+    ['add independent file and folder', { ...base, links: [{ path: note }] }, [],
+      { links: [{ path: note }, { path: other }, { path: refs }] }],
   ]) {
     await t.test(name, async () => {
       await page.evaluate(async seed => {
@@ -3984,24 +3976,27 @@ test('Edit Record lists and removes each linked path once per session', async t 
       await open()
       await checkForm(original)
       for (const path of remove) await removePath(path)
-      if (name === 'both pickers skip existing bindings') {
-        for (const picker of [pickTask, pickLink]) await checkExclusions(picker, [main, review, note])
-      }
+      if (name === 'both pickers skip existing bindings') await checkExclusions(pickLink, [main, review, note])
       if (name === 'choose after clearing') {
-        await page.click(pickTask)
-        await choose(note)
+        await page.click(pickLink)
+        await choose(other)
       }
-      if (name === 'add independent file, folder and URL') {
-        for (const target of [other, folder, url, url]) {
-          await page.locator(form + ' .op-add-record-link').click()
-          if (target === url) {
-            await page.locator('.op-path-picker input').fill(url)
-            await page.locator('.op-path-actions button').click()
-          } else {
-            await page.locator('.op-path-result[data-path="Example"]').click()
-            assert.equal(await page.$('.op-path-result[data-path="' + note + '"]'), null)
-            await page.locator(target === folder ? '.op-path-use' : result(target)).click()
-          }
+      if (name === 'add independent file and folder') {
+        for (const target of [other, refs]) {
+          await page.locator(pickLink).click()
+          await page.waitForSelector(result(refs))
+          assert.equal(await page.$(result(note)), null)
+          const query = value => page.$eval('.op-path-picker .prompt-input', (input, value) => {
+            input.value = value
+            input.dispatchEvent(new Event('input', { bubbles: true }))
+          }, value)
+          await query(url)
+          await page.waitForSelector(result(refs), { hidden: true })
+          assert.equal(await page.$('.op-path-actions button'), null)
+          await query('')
+          await page.waitForSelector(result(refs))
+          await choose(target)
+          if (target === refs) await page.locator('.op-path-use').click()
           await page.waitForSelector('.op-path-picker', { hidden: true })
         }
       }
@@ -4040,17 +4035,16 @@ test('Edit Record lists and removes each linked path once per session', async t 
         }, day + 'T' + new Date(time).toISOString().slice(11, 16))
       }
     }
-    const relinked = { ...shared, ...unlinkPrimary, additionalTasks: [{ ...shared.additionalTasks[0], note: null }],
-      links: [{ path: note }, { path: main }] }
+    // With no task file left, the first file picked becomes the record's task again rather than an extra link.
+    const relinked = { ...shared, additionalTasks: [{ ...shared.additionalTasks[0], note: null }], links: [{ path: note }] }
     const linkMain = async () => {
       await page.locator(pickLink).click()
-      await choose(folder)
       await choose(main)
     }
     const clearMain = () => removePath(main)
     const chooseAfterClearing = async path => {
       await clearMain()
-      await page.locator(pickTask).click()
+      await page.locator(pickLink).click()
       await choose(path)
     }
     const cleared = { ...base, ...unlinkPrimary }
@@ -4060,7 +4054,7 @@ test('Edit Record lists and removes each linked path once per session', async t 
       { record: base, expected: base, beforeMoving: clearMain, cancel: true },
       { record: base, expected: base, beforeMoving: () => chooseAfterClearing(main) },
       { record: base, expected: { ...base, note: other, title: 'Other Task' }, beforeMoving: () => chooseAfterClearing(other) },
-      { record: base, expected: { ...cleared, links: [{ path: main }] }, onPriorDay: linkMain },
+      { record: base, expected: base, onPriorDay: linkMain },
       { record: shared, expected: shared },
       { record: shared, expected: relinked, onPriorDay: async () => { await clearMain(); await linkMain() } },
     ]) {
@@ -4080,15 +4074,14 @@ test('Edit Record lists and removes each linked path once per session', async t 
     }
   })
 
-  await t.test('choose before Start, add after recording, and reuse paths on another record', async () => {
+  // Choosing a task before Start was removed with the timer card's "Link task" button; task files are added to the record.
+  await t.test('start unlinked, add task files after recording, and reuse paths on another record', async () => {
     const earlier = { ...base, start: stamp('10:00'), end: stamp('10:25'), note: null, title: folder }
     await page.evaluate(measure, { ...state, records: [earlier] })
-    await page.click('[data-op-focus="now-task"]')
-    await choose(main)
+    assert.equal(await page.$('[data-op-focus="now-task"]'), null)
     await page.locator('.op-now-actions .op-solid').click()
-    await page.waitForSelector('[data-op-focus="now-note"]')
-    assert.match(await page.$eval('.op-now-detail', el => el.textContent), /Example Task/)
-    assert.equal(await page.$('.op-now :is([data-op-focus="now-task"],.op-add-record-link,.op-record-links)'), null)
+    await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.timer?.kind === 'focus')
+    assert.equal(await page.$('.op-now :is([data-op-focus="now-task"],[data-op-focus="now-note"],.op-add-record-link,.op-record-links)'), null)
     const end = stamp('12:25')
     await page.evaluate(end => { window.plannerTestTime = end }, end)
     await page.locator('.op-record-options').click()
@@ -4097,14 +4090,14 @@ test('Edit Record lists and removes each linked path once per session', async t 
     const records = () => page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.records)
     const recorded = (await records()).find(row => row.start === noon)
     assert.equal(recorded.end, end)
-    assert.equal(recorded.note, main)
+    assert.equal(recorded.note, null)
     assert.equal(recorded.additionalTasks, undefined)
     assert.equal(recorded.links, undefined)
     const linkInExample = async path => {
       await page.locator(pickLink).click()
-      await choose(folder)
       await choose(path)
       if (path === refs) await page.locator('.op-path-use').click()
+      await page.waitForSelector('.op-path-picker', { hidden: true })
     }
     const saveAndReopen = async expected => {
       await page.$eval(form + ' .mod-cta', button => button.click())
@@ -4115,29 +4108,27 @@ test('Edit Record lists and removes each linked path once per session', async t 
       await checkForm(expected)
     }
     await open(recorded.id)
+    await linkInExample(main)
     await linkInExample(note)
-    await checkExclusions(pickTask, [note])
+    await checkExclusions(pickLink, [main, note])
     await linkInExample(refs)
-    const linked = { ...recorded, links: [{ path: note }, { path: refs }] }
+    const linked = { ...recorded, note: main, title: 'Example Task', links: [{ path: note }, { path: refs }] }
     await saveAndReopen(linked)
     await checkExclusions(pickLink, [main, note])
     await saveAndReopen(linked)
-    for (const picker of [pickTask, pickLink]) {
-      await page.locator(picker).click()
-      if (picker === pickLink) await choose(folder)
-      await choose(refs)
-      await page.waitForSelector(result(source))
-      assert.equal(await page.$('.op-path-use'), null)
-      if (picker === pickTask) await page.keyboard.press('Escape')
-      else await choose(source)
-    }
+    await page.locator(pickLink).click()
+    await choose(refs)
+    await page.waitForSelector(result(source))
+    assert.equal(await page.$('.op-path-use'), null)
+    await choose(source)
+    await page.waitForSelector('.op-path-picker', { hidden: true })
     const complete = { ...linked, links: [...linked.links, { path: source }] }
     await saveAndReopen(complete)
     await page.$eval(form + ' ::-p-aria(Cancel)', button => button.click())
     await open(earlier.id)
     await linkInExample(main)
     await linkInExample(refs)
-    await saveAndReopen({ ...earlier, links: [{ path: main }, { path: refs }] })
+    await saveAndReopen({ ...earlier, note: main, title: 'Example Task', links: [{ path: refs }] })
     await page.$eval(form + ' ::-p-aria(Cancel)', button => button.click())
     await open(recorded.id)
     await checkForm(complete)
@@ -4227,10 +4218,19 @@ test('gap labels rank local activity, save once through the timeline, and reject
   const firstButton = '[aria-label="Label 08:00–09:00 as Commute"]'
   await focusWindow(page)
   await page.focus(firstButton)
-  for (const next of ['Meal', 'Walk', 'Select multiple', 'Merge into previous']) {
+  // The merge and + buttons now sit on the row before the unfolded labels, which end with "Other…".
+  for (const next of ['Meal', 'Walk', 'Select multiple', 'Other…']) {
     await page.keyboard.press('Tab')
-    const label = await page.evaluate(() => document.activeElement.getAttribute('aria-label'))
+    const label = await page.evaluate(() => document.activeElement.getAttribute('aria-label') ?? document.activeElement.textContent)
     assert.ok(label.includes(next), label)
+  }
+  await page.focus(firstButton)
+  for (const previous of ['Fill gap', 'Merge into next', 'Merge into previous']) {
+    await page.keyboard.down('Shift')
+    await page.keyboard.press('Tab')
+    await page.keyboard.up('Shift')
+    const label = await page.evaluate(() => document.activeElement.getAttribute('aria-label') ?? document.activeElement.textContent)
+    assert.ok(label.includes(previous), label)
   }
   assert.ok(await page.$eval('.op-record-gap', row => [...row.querySelectorAll('button')].every(button => {
     const box = button.getBoundingClientRect()
@@ -4369,7 +4369,7 @@ test('gap label defaults, timer boundaries, long gaps and plan ownership survive
   await openGapActions(page, long.records[0].end)
   assert.deepEqual(await timeline.labels(), [])
   assert.deepEqual(await page.$$eval('.op-gap-row-actions button', els => els.map(el => el.disabled)), [true, true, false])
-  await page.click('.op-gap-add')
+  await page.click(GAP_ADD)
   await waitForEditor(page)
   await page.$eval('.op-form-time input', input => { input.value = '30'; input.dispatchEvent(new Event('input', { bubbles: true })) })
   await page.click('.op-record-form .mod-cta')
@@ -4586,7 +4586,8 @@ test('long Other time highlighting follows recorded durations and a vault-local 
   const modified = async () => (await stat(dataFile, { bigint: true })).mtimeNs
   const originalTime = await modified()
   await openPlanner(page, vault, 'en', now)
-  const highlights = () => page.$$eval('.op-long-other', rows => rows.map(row => row.dataset.opFocus.replace('timeline-record-', '')))
+  // A long Other block is now flagged only by a red alert mark beside its time range (no row tint or text tag).
+  const highlights = () => page.$$eval('.op-record:has(.op-long-mark)', rows => rows.map(row => row.dataset.opFocus.replace('timeline-record-', '')))
   const key = name => '[data-op-focus="' + name + '"]'
   const form = '.op-record-form'
   const openEdit = async id => { await page.click(key('record-' + id)); await waitForEditor(page) }
@@ -4594,10 +4595,11 @@ test('long Other time highlighting follows recorded durations and a vault-local 
     await page.click(form + ' ::-p-aria(Cancel)')
     await page.waitForSelector(form, { hidden: true })
   }
-  const figures = () => page.$$eval('.op-total dd, .op-remaining dd', els => els.map(el => el.innerText))
+  const figures = () => page.$$eval('.op-summary-total, .op-remaining', els => els.map(el => el.textContent))
   const originalFigures = await figures()
   assert.match(originalFigures[0], /50m/)
-  assert.equal(originalFigures[1], '1h10m')
+  // "To go" now counts against the planned modules, and this vault has none.
+  assert.equal(originalFigures.length, 1)
   assert.deepEqual(await highlights(), ['wash', 'commute'])
   assert.equal(await readFile(dataFile, 'utf8'), original)
   assert.equal(await modified(), originalTime)
@@ -4609,12 +4611,10 @@ test('long Other time highlighting follows recorded durations and a vault-local 
     }, theme)
     for (const width of [1024, 360]) {
       await page.setViewport({ width, height: 900 })
-      const rows = await page.$$eval('.op-long-other', rows => rows.map(row => {
-        const tag = row.querySelector('.op-long-other-tag')
+      const rows = await page.$$eval('.op-record:has(.op-long-mark)', rows => rows.map(row => {
+        const mark = row.querySelector('.op-long-mark')
         const chip = row.querySelector('.op-record-length')
-        const title = row.querySelector('.op-record-title')
         const edit = row.querySelector('button')
-        const style = getComputedStyle(row)
         const rect = el => el.getBoundingClientRect()
         const pixels = document.createElement('canvas').getContext('2d')
         const luminance = color => {
@@ -4627,20 +4627,25 @@ test('long Other time highlighting follows recorded durations and a vault-local 
           return .2126 * r + .7152 * g + .0722 * b
         }
         const contrast = (a, b) => (Math.max(a, b) + .05) / (Math.min(a, b) + .05)
-        const bar = getComputedStyle(tag, '::before')
+        let surface = row
+        while (surface && ['rgba(0, 0, 0, 0)', 'transparent'].includes(getComputedStyle(surface).backgroundColor)) surface = surface.parentElement
+        const background = getComputedStyle(surface ?? document.body).backgroundColor
         return {
-          tag: tag.innerText, bar: bar.width === '3px' && bar.backgroundColor === getComputedStyle(tag).color,
-          tint: style.backgroundColor !== getComputedStyle(document.querySelector('.op-record-gap')).backgroundColor,
-          chipContrast: contrast(luminance(style.backgroundColor), luminance(getComputedStyle(chip).color)),
-          tagContrast: contrast(luminance(style.backgroundColor), luminance(getComputedStyle(tag).color)),
-          fits: rect(tag).right <= rect(edit).left && rect(edit).right <= rect(row).right &&
-            (rect(title).right <= rect(tag).left || rect(title).bottom <= rect(tag).top),
+          name: mark.getAttribute('aria-label'), role: mark.getAttribute('role'), icon: !!mark.querySelector('svg'),
+          size: [rect(mark).width, rect(mark).height].map(Math.round).join('x'),
+          markContrast: contrast(luminance(background), luminance(getComputedStyle(mark).color)),
+          // The mark sits inside the row without touching the duration chip, which may wrap below it in compact rows.
+          fits: rect(mark).left >= rect(row).left && rect(edit).right <= rect(row).right
+            && (rect(mark).right <= rect(chip).left + 1 || rect(mark).bottom <= rect(chip).top + 1 || rect(chip).right <= rect(mark).left + 1)
+            && rect(mark).top >= rect(row).top && rect(mark).bottom <= rect(row).bottom,
+          boxes: [mark, chip, row].map(el => Object.values(rect(el).toJSON()).slice(0, 4).map(Math.round)),
         }
       }))
       for (const row of rows) {
-        assert.equal(row.tag, 'Long block')
-        assert.ok(row.bar && row.tint && row.fits, JSON.stringify(row))
-        assert.ok(row.chipContrast >= 4.5 && row.tagContrast >= 4.5, JSON.stringify(row))
+        assert.deepEqual([row.name, row.role, row.icon, row.size], ['Long block', 'img', true, '16x16'])
+        assert.ok(row.fits, width + ' ' + JSON.stringify(row))
+        // A non-text mark needs 3:1 against the row.
+        assert.ok(row.markContrast >= 3, theme + ' ' + JSON.stringify(row))
       }
       if (width === 1024 && process.env.OPENPOMODORO_EVIDENCE_DIR) {
         await (await page.$('.op-records')).screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'long-other-' + theme + '.png') })
@@ -4652,9 +4657,9 @@ test('long Other time highlighting follows recorded durations and a vault-local 
 
   const gap = key('timeline-gap-' + at('09:50'))
   assert.equal(await page.$eval(gap + ' .op-record-length', el => el.innerText), '45m')
-  assert.equal(await page.$(gap + ' .op-long-other-tag'), null)
+  assert.equal(await page.$(gap + ' .op-long-mark'), null)
   await openGapActions(page, at('09:50'))
-  await page.click(gap + ' .op-gap-add')
+  await page.click(gap + ' ' + GAP_ADD.replace('.op-record-gap ', ''))
   await waitForEditor(page)
   await cancel()
   assert.equal(await readFile(dataFile, 'utf8'), original)
@@ -4819,7 +4824,8 @@ test('history gap totals link to the same rows on editable and locked days', asy
     if (!expected.length) assert.equal(await page.$(summary), null)
   }
   const locate = async (index, range) => {
-    if (!await page.$(fact + ' details[open]')) await press(summary)
+    // The list unfolds over a short motion that keeps it in view; let it finish before jumping to a row.
+    if (!await page.$(fact + ' details[open]')) { await press(summary); await motionSettled(page) }
     await press(fact + ' button:nth-child(' + (index + 1) + ')')
     const focused = await page.evaluate(() => {
       const row = document.activeElement
@@ -4835,9 +4841,10 @@ test('history gap totals link to the same rows on editable and locked days', asy
   const total = '3 小时 35 分 · 2 段'
   await check(total, ranges)
   await locate(0, ranges[0])
-  await page.keyboard.press('Tab')
+  // The row's merge buttons now come before its + button, which unfolds the labels.
+  for (let i = 0; i < 3 && !await page.$eval(toggle, el => el === document.activeElement); i++) await page.keyboard.press('Tab')
   assert.ok(await page.$eval(toggle, el => el === document.activeElement))
-  assert.equal(await page.$('.op-gap-row-actions'), null)
+  assert.equal(await page.$('.op-gap-actions'), null)
   await page.keyboard.press('Space')
   await page.keyboard.press('Tab')
   assert.ok(await page.evaluate(() => document.activeElement.matches('.op-gap-labels button')))
@@ -4849,8 +4856,10 @@ test('history gap totals link to the same rows on editable and locked days', asy
   await press(key('multiple-labels-' + start))
   await page.keyboard.press('Space')
   await page.keyboard.press('Escape')
+  // The labels fold over a short motion before focus returns to the redrawn + button.
+  await motionSettled(page)
   assert.equal(await page.$eval(toggle, el => el === document.activeElement && el.getAttribute('aria-expanded') === 'false'), true)
-  assert.equal(await page.$('.op-gap-row-actions'), null)
+  assert.equal(await page.$('.op-gap-actions'), null)
   await page.evaluate(loadQuickLabelFixture, { ...state, stops: { [owner]: at('23:00') } })
   await check(total, ranges)
   await locate(1, ranges[1])
@@ -4893,7 +4902,7 @@ test('history gap totals link to the same rows on editable and locked days', asy
     ['meal', ['commute'], owner, at('23:00'), at('23:55')])
 })
 
-test('past rows distinguish recorded activities from gaps and wrap the existing focus caption', async t => {
+test('past rows distinguish recorded activities from gaps and fit the existing focus caption', async t => {
   const { page, vault } = await openTestVault(t)
   const state = emptyPlan()
   state.settings.timeZone = 'UTC'
@@ -4924,42 +4933,54 @@ test('past rows distinguish recorded activities from gaps and wrap the existing 
   await writeFile(file, saved)
   await openPlanner(page, vault, 'en', at(dates[2], '10:00'))
   const checkRows = async (date, past) => {
-    assert.deepEqual(await page.$$eval('.op-long-other-tag', tags => tags.map(tag =>
-      [tag.closest('.op-record').dataset.opFocus, tag.textContent])), [
+    // Long blocks carry an alert mark named for the day; every gap row now reads "Unrecorded".
+    assert.deepEqual(await page.$$eval('.op-long-mark', tags => tags.map(tag =>
+      [tag.closest('.op-record').dataset.opFocus, tag.getAttribute('aria-label')])), [
       ['timeline-record-' + date + '-meal', past ? 'Long activity' : 'Long block'],
     ])
     const gap = key('timeline-gap-' + at(date, past ? '11:30' : '08:30'))
-    assert.equal(await page.$eval(gap + ' .op-record-title', el => el.textContent), past ? 'Gap between records' : 'Unrecorded')
+    assert.equal(await page.$eval(gap + ' .op-record-title', el => el.textContent), 'Unrecorded')
+  }
+  // A minute tick can redraw the toolbar between press and release, which swallows the click, so retry until the day shows.
+  const go = async (control, date) => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await page.click(key(control))
+      if (await page.waitForSelector(key('timeline-record-' + date + '-meal'), { timeout: 2000 }).catch(() => null)) return
+    }
   }
   await checkRows(dates[2], false)
-  await page.click(key('previous-day'))
+  await go('previous-day', dates[1])
   await checkRows(dates[1], true)
   await page.$eval('.op-view', pane => { pane.style.width = '360px' })
   const noon = key('timeline-record-' + dates[1] + '-noon')
+  // Compact rows stack the icon and a one-line, ellipsized caption above the time and duration chips.
   const layout = await page.$eval(noon, row => {
     const box = selector => row.querySelector(selector).getBoundingClientRect()
     const caption = row.querySelector('.op-record-caption')
-    const range = document.createRange()
-    range.selectNodeContents(caption.querySelector('.op-activity-name'))
     const title = box('.op-record-title')
+    const time = box('.op-record-time')
+    const length = box('.op-record-length')
     const edit = box(':scope > button')
+    const bounds = row.getBoundingClientRect()
     return { pane: row.closest('.op-view').getBoundingClientRect().width,
-      lines: range.getClientRects().length, clipped: caption.scrollWidth > caption.clientWidth + 1,
-      timeFits: box('.op-record-time').top >= title.bottom,
-      durationFits: box('.op-record-length').left >= title.right,
-      controlFits: edit.top >= title.bottom || edit.left >= title.right }
+      ellipsis: getComputedStyle(caption).textOverflow === 'ellipsis' && caption.scrollWidth > caption.clientWidth
+        && caption.getBoundingClientRect().height <= 26,
+      timeFits: time.top >= title.bottom - 1 && length.top >= title.bottom - 1,
+      durationFits: length.left >= time.right,
+      controlFits: edit.left >= title.right && edit.right <= bounds.right,
+      inside: [title, time, length].every(rect => rect.left >= bounds.left && rect.right <= bounds.right) }
   })
   assert.equal(layout.pane, 360)
-  assert.ok(layout.lines > 1 && !layout.clipped && layout.timeFits && layout.durationFits && layout.controlFits, JSON.stringify(layout))
+  assert.ok(layout.ellipsis && layout.timeFits && layout.durationFits && layout.controlFits && layout.inside, JSON.stringify(layout))
   await focusWindow(page)
   await page.focus(noon + ' summary')
   await page.keyboard.press('Enter')
   assert.deepEqual(await page.$$eval(noon + ' details[open] li', items => items.map(item => item.innerText)), ['Note A', 'Note B'])
-  await page.click(key('previous-day'))
+  await go('previous-day', dates[0])
   await checkRows(dates[0], true)
   assert.equal(await page.$('.op-records button, .op-sleep-slot button'), null)
-  await page.click(key('today'))
+  await go('today', dates[2])
   await checkRows(dates[2], false)
-  assert.ok(await page.$('.op-today-records .op-record-gap'))
+  assert.ok(await page.$('.op-records .op-record-gap'))
   assert.equal(await readFile(file, 'utf8'), saved)
 })

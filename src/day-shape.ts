@@ -51,3 +51,25 @@ export type BestComparison = ReturnType<typeof bestComparison>
 export function focusThrough(spans: TimeRecord[], stamp: number) {
   return spans.reduce((sum, span) => sum + Math.max(0, Math.min(stamp, span.end) - span.start), 0)
 }
+
+/** Another day's focus spans, shifted the same way as the personal best so "this moment" lines up. */
+export function dayComparison(state: Plan, day: string, other: string) {
+  return { day: other, ...bestAlignment(state, day, other),
+    spans: accountedSpans(recordsOn(state, other)).filter(record => record.kind === 'focus' && record.end > record.start) }
+}
+
+export type DayComparison = ReturnType<typeof dayComparison>
+
+/**
+ * The past `days` days' cumulative focus, averaged and aligned to this day the same way as the summary's 7-day pace.
+ * `edges` are the instants where the average changes slope, so a polyline through them is exact.
+ */
+export function weekAverage(state: Plan, day: string, days = 7) {
+  const week = Array.from({ length: days }, (_, i) => dayComparison(state, day, shiftDay(day, -1 - i)))
+  const through = (stamp: number) => week.reduce((sum, other) => sum + focusThrough(other.spans, stamp - other.offset), 0) / days
+  const edges = [...new Set(week.flatMap(other => other.spans.flatMap(span => [span.start + other.offset, span.end + other.offset])))]
+    .sort((a, b) => a - b)
+  return { through, edges, total: through(Infinity) }
+}
+
+export type WeekAverage = ReturnType<typeof weekAverage>

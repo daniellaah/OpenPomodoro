@@ -70,7 +70,8 @@ test('history selection, paging and an overnight rollover preserve the range and
   const today = async () => {
     assert.ok(await page.$('.op-now'))
     assert.equal(await page.$('.op-history-week'), null)
-    assert.ok(await page.$eval(key('today'), b => b.disabled))
+    // "Today" is offered only while another day is shown.
+    assert.equal(await page.$(key('today')), null)
   }
   await today()
   await pick(page, march(10))
@@ -78,6 +79,8 @@ test('history selection, paging and an overnight rollover preserve the range and
   await page.focus(key('add-record'))
   await page.keyboard.press('Enter')
   assert.ok(await page.$('.op-record-form'))
+  // Let the form finish opening so the click is not aimed at a moving page.
+  await page.$eval('.op-record-form', form => Promise.allSettled(form.getAnimations({ subtree: true }).map(animation => animation.finished)))
   await click(cell(7))
   await range(page, march(10), march(7))
   assert.equal(await page.$('.op-record-form'), null)

@@ -1,8 +1,7 @@
 import { dayClock, intervalRange, minutesText } from './ui.ts'
-import { compactMinutes } from './timeline-duration.ts'
 import { t } from './locale.ts'
 import { historyTicks, recordedTicks, type ChartRange } from './chart-range.ts'
-import { focusThrough as at, type BestComparison, type DayShape } from './day-shape.ts'
+import { focusThrough as at, type DayShape, type WeekAverage } from './day-shape.ts'
 import { dayLocked } from './model.ts'
 import { durationText, wakeLabels } from './wake-labels.ts'
 import { drawAnnotations } from './curve-annotations.ts'
@@ -17,28 +16,30 @@ type LinkedRow = Interval & { row: HTMLElement; label: string }
 /** Cumulative focus over the day: this day as a filled line, the best earlier day dashed, the goal dotted.
  *  An open interval ends at the live cursor. All positions use the selected planner day's bounds. */
 export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, shape: DayShape, past: boolean, period: ChartRange | null,
-  goal: number, comparison: BestComparison, initialStamp: number, setWakeLabel: (value: string) => void) {
+  goal: number, comparison: WeekAverage | null, initialStamp: number, setWakeLabel: (value: string) => void) {
   const { settings } = state
   const { focus } = shape
   const { begin } = period ?? shape
   let renderedAt = initialStamp
   let end = period?.end ?? shape.end
   const initialTime = shape.today ? initialStamp : null
-  const best = comparison?.day
-  const earlier = comparison?.spans ?? []
-  const bestOffset = comparison?.offset ?? 0
-  const total = at(focus, Infinity), bestTotal = at(earlier, Infinity)
+  // The dashed comparison line is the past 7 days' average cumulative focus at each moment.
+  const average = comparison && comparison.total > 0 ? comparison : null
+  const best = !!average
+  const averageAt = (stamp: number) => average ? average.through(stamp) : 0
+  const total = at(focus, Infinity), bestTotal = average?.total ?? 0
   const compared = (diff: number) => {
-    return Math.abs(diff) < MINUTE ? t('Level with best', '与历史最佳持平') : minutesText(Math.abs(diff)) + (diff > 0 ? t(' ahead of best', ' 领先历史最佳') : t(' behind best', ' 落后历史最佳'))
+    return Math.abs(diff) < MINUTE ? t('Level with the 7-day average', '与近 7 天均值持平') : minutesText(Math.abs(diff)) + (diff > 0 ? t(' ahead of the 7-day average', ' 领先近 7 天均值') : t(' behind the 7-day average', ' 落后近 7 天均值'))
   }
   let now = initialTime
   const frame = parent.createDiv({ cls: 'op-curve-frame' })
   const svg = frame.createSvg('svg', { cls: 'op-focus-curve', attr: {
     role: 'slider', tabindex: '0', preserveAspectRatio: 'none', 'aria-valuemin': 0,
   } })
-  const left = past ? 44 : 36, top = 56, bottom = 170
-  const band = svg.createSvg('rect', { cls: 'op-curve-interval', attr: { y: top, height: bottom - top, visibility: 'hidden', 'aria-hidden': 'true' } })
+  const left = past ? 44 : 36, top = 56, bottom = 230
   const plot = svg.createSvg('g', { attr: { 'aria-hidden': 'true' } })
+  // The highlighted span is drawn over the plot (translucent), so the curve's fill cannot hide its lower part.
+  const band = svg.createSvg('rect', { cls: 'op-curve-interval', attr: { y: top, height: bottom - top, visibility: 'hidden', 'aria-hidden': 'true' } })
   const guide = svg.createSvg('line', { cls: 'op-curve-guide', attr: { y1: top, y2: bottom, visibility: 'hidden', 'aria-hidden': 'true' } })
   const bestMarker = svg.createSvg('circle', { cls: 'op-curve-best-point', attr: { r: 5, visibility: 'hidden', 'aria-hidden': 'true' } })
   const marker = svg.createSvg('circle', { cls: 'op-curve-cursor', attr: { r: 4.5, visibility: 'hidden', 'aria-hidden': 'true' } })
@@ -46,7 +47,11 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
   const strip = frame.createSvg('svg', { cls: 'op-activity-strip', attr: { role: 'group', preserveAspectRatio: 'none', 'aria-label': t('Activity timeline', '活动色带') } })
   const hatchId = 'op-gap-' + crypto.randomUUID()
   const hatch = strip.createSvg('defs').createSvg('pattern', { attr: { id: hatchId, width: 5, height: 5, patternUnits: 'userSpaceOnUse' } })
+  hatch.createSvg('rect', { cls: 'op-gap-hatch-bg', attr: { width: 5, height: 5 } })
   hatch.createSvg('path', { cls: 'op-gap-hatch', attr: { d: 'M-1,1l2,-2 M0,5l5,-5 M4,6l2,-2' } })
+  // Unrecorded time from the last row up to now: the same hatched block as a gap, not linked to any row.
+  const tail = strip.createSvg('rect', { cls: 'op-strip-tail', attr: { height: 6, rx: 3, 'aria-hidden': 'true', visibility: 'hidden' } })
+  tail.style.fill = 'url(#' + hatchId + ')'
   const tip = frame.createDiv({ cls: 'op-curve-tooltip', attr: { 'aria-hidden': 'true' } })
   tip.hidden = true
   const tipTime = tip.createEl('strong', { cls: 'op-tip-time' })
@@ -58,7 +63,7 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
     return { row, value: row.createEl('strong') }
   }
   const currentMetric = metric(initialTime === null ? t('Focus', '专注') : t('Today', '今天'), 'op-tip-focus')
-  const bestMetric = metric(t('Personal best', '历史最佳'), 'op-tip-best')
+  const bestMetric = metric(t('7-day average', '近 7 天均值'), 'op-tip-best')
   bestMetric.row.hidden = !best
   const tipDelta = tipStats.createDiv({ cls: 'op-tip-delta' })
   const rowStatus = parent.createDiv({ cls: 'op-sr-only', attr: { role: 'status' } })
@@ -119,12 +124,12 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
     if (elapsed) values.push(t('Cumulative focus ', '累计专注 ') + minutesText(current))
     tipDelta.hidden = !best || !elapsed
     if (best) {
-      const previous = at(earlier, stamp - bestOffset)
+      const previous = averageAt(stamp)
       bestMarker.setAttribute('visibility', 'visible')
       bestMarker.setAttribute('cx', String(px))
       bestMarker.setAttribute('cy', String(y(previous)))
       bestMetric.value.setText(minutesText(previous))
-      values.push(t('Personal best ', '历史最佳 ') + minutesText(previous))
+      values.push(t('7-day average ', '近 7 天均值 ') + minutesText(previous))
       if (elapsed) {
         const delta = compared(current - previous)
         tipDelta.setText(delta)
@@ -223,8 +228,8 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
       goal ? t('Minutes to goal: ', '距目标还差（分钟）') + Math.max(0, goal / MINUTE - Math.floor(total / MINUTE)) : '',
       now !== null ? t('As of ', '截至 ') + wallClock(now, settings) : '',
     ].filter(Boolean).join(' · ')
-    svg.setAttribute('viewBox', '0 -16 ' + width + ' 218')
-    strip.setAttribute('viewBox', '0 0 ' + width + ' 8')
+    svg.setAttribute('viewBox', '0 -16 ' + width + ' 278')
+    strip.setAttribute('viewBox', '0 0 ' + width + ' 6')
     svg.setAttribute('aria-label', summary)
     plot.replaceChildren()
     for (const shade of shape.shades) {
@@ -237,7 +242,7 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
     }
     const step = (width < 420 ? 6 : end - begin > 16 * HOUR || width < 680 ? 4 : 2) * HOUR
     const tickLabel = (stamp: number, anchor: string, label: string) => {
-      const text = plot.createSvg('text', { attr: { x: x(stamp), y: 198, 'text-anchor': anchor } })
+      const text = plot.createSvg('text', { attr: { x: x(stamp), y: 258, 'text-anchor': anchor } })
       text.textContent = label
       return text
     }
@@ -273,10 +278,8 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
       }
       return points
     }
-    if (best && earlier.length) {
-      const points = path(earlier, bestOffset)
-      points.unshift(left + ',' + y(at(earlier, begin - bestOffset)))
-      points.push(right + ',' + y(at(earlier, end - bestOffset)))
+    if (average) {
+      const points = [begin, ...average.edges.filter(edge => edge > begin && edge < end), end].map(stamp => x(stamp) + ',' + y(averageAt(stamp)))
       plot.createSvg('path', { cls: 'op-curve-best', attr: { d: 'M' + points.join(' L') } })
     }
     if (focus.length) {
@@ -292,13 +295,15 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
       plot.createSvg('line', { cls: 'op-curve-line', attr: { x1: left, x2: x(now), y1: bottom, y2: bottom } })
       plot.createSvg('circle', { attr: { cx: x(now), cy: bottom, r: 4 } })
     }
-    drawAnnotations(plot, shape, labels.gap, now, value => dayClock(value, day, settings), x, width, bottom, period)
+    drawAnnotations(plot, shape, labels.gap, now, value => dayClock(value, day, settings), x, width, bottom, period, top)
+    paintSpans()
     // Label the endpoints inside the plot. Keep a separate row for the date and
     // move the blocks apart when the goal and the best curve end at similar heights.
     const endpoints = []
-    if (goal) endpoints.push({ y: y(goal), lines: [t('Goal ', '目标 ') + compactMinutes(goal / MINUTE)], cls: 'op-goal-label' })
-    if (best) endpoints.push({ y: y(at(earlier, end - bestOffset)),
-      lines: [t('Best ', '最佳 ') + compactMinutes(Math.floor(bestTotal / MINUTE)), best.slice(5).replace('-', '/')], cls: 'op-best-label' })
+    // Same duration wording as the record rows ("8小时 2分"); the best day's date shares its line.
+    if (goal) endpoints.push({ y: y(goal), lines: [t('Goal ', '目标 ') + minutesText(goal)], cls: 'op-goal-label' })
+    if (average) endpoints.push({ y: y(averageAt(end)),
+      lines: [t('7-day avg ', '近 7 天平均 ') + minutesText(bestTotal)], cls: 'op-best-label' })
     let firstBaseline = top + 11
     let spaceNeeded = endpoints.reduce((sum, label) => sum + label.lines.length * 14 + 3, 0)
     for (const label of endpoints.sort((a, b) => a.y - b.y)) {
@@ -309,22 +314,52 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
       spaceNeeded -= label.lines.length * 14 + 3
     }
     for (const segment of segments) positionSegment(segment)
+    positionTail()
     if (pointVisible) show(cursor)
     else if (active) showRow(active)
   }
   type Segment = { link: LinkedRow; rect: SVGRectElement; running: boolean }
   const segments: Segment[] = []
+  // Span arrows take the kind and activity of the strip segment covering most of their span (and so its colour).
+  function paintSpans() {
+    for (const group of Array.from(plot.querySelectorAll<SVGGElement>('.op-span-group'))) {
+      const from = Number(group.dataset.start), to = Number(group.dataset.end)
+      let pick: Segment | undefined, most = 0
+      for (const segment of segments) {
+        const overlap = Math.min(to, segment.link.end) - Math.max(from, segment.link.start)
+        if (overlap > most) { most = overlap; pick = segment }
+      }
+      if (!pick || most < (to - from) / 2) continue
+      if (pick.rect.dataset.kind) group.dataset.kind = pick.rect.dataset.kind
+      if (pick.rect.dataset.activity) group.dataset.activity = pick.rect.dataset.activity
+      else delete group.dataset.activity
+    }
+  }
+  function positionTail() {
+    const from = segments.reduce((latest, segment) => Math.max(latest, segment.link.end), begin)
+    const to = now !== null && !shape.timer ? Math.min(now, end) : from
+    const visible = segments.length > 0 && to - from >= MINUTE
+    tail.setAttribute('visibility', visible ? 'visible' : 'hidden')
+    if (!visible) return
+    tail.setAttribute('x', String(x(from)))
+    tail.setAttribute('width', String(x(to) - x(from)))
+  }
   function positionSegment({ rect, link, running }: Segment) {
     if (running) link.end = Math.max(link.start, renderedAt)
     rect.setAttribute('x', String(x(link.start)))
-    rect.setAttribute('width', String(Math.max(0, x(link.end) - x(link.start))))
+    // A hairline gap between neighbouring segments, so the strip reads as separate blocks like the record rows.
+    const span = Math.max(0, x(link.end) - x(link.start))
+    rect.setAttribute('width', String(span > 3 ? span - 1.5 : span))
     rect.setAttribute('aria-label', intervalRange(link.start, link.end, day, settings) + ' · ' + link.label + ' · ' + durationText(link.end - link.start))
   }
   function addSegment(link: LinkedRow, key: string, kind: string | undefined, activity?: string, running = false) {
-    const rect = strip.createSvg('rect', { cls: 'op-activity-segment', attr: { height: 8, tabindex: 0, role: 'button' } })
+    const rect = strip.createSvg('rect', { cls: 'op-activity-segment', attr: { height: 6, rx: 3, tabindex: 0, role: 'button' } })
     rect.dataset.opFocus = 'strip-' + key
     if (kind) rect.dataset.kind = kind
-    else rect.style.fill = 'url(#' + hatchId + ')'
+    else {
+      rect.style.fill = 'url(#' + hatchId + ')'
+      rect.addClass('op-gap-segment')
+    }
     if (activity) rect.dataset.activity = activity
     const next = segments.findIndex(other => other.link.start > link.start)
     const segment = { link, rect, running }
@@ -333,6 +368,8 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
       segments.splice(next, 0, segment)
     } else segments.push(segment)
     positionSegment(segment)
+    positionTail()
+    paintSpans()
     const preview = () => showRow(link)
     rect.addEventListener('focus', preview)
     rect.addEventListener('pointermove', preview)

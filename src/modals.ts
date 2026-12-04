@@ -1,13 +1,13 @@
 import { errorText, t } from './locale.ts'
-import { type App, Modal, Setting } from 'obsidian'
+import { type App, Modal, Setting, setTooltip } from 'obsidian'
 import {
   MINUTE, focusRecordDay, isTimelineRecord, localDateTime, recordDay, parseLocalDateTime, shiftDay, wallClock,
   type Plan, type RecordInput, type RecordKind, type Settings, type TimeRecord,
 } from './model.ts'
 import { recordFields, renderRecordTasks, type OpenModuleMenu } from './record-fields.ts'
 import type { PlanTask, TaskAssignment } from './plan-list.ts'
-import { CATEGORIES } from './catalog.ts'
-import { inFlight, intervalText, textButton } from './ui.ts'
+import { CATEGORIES, UI_ICONS } from './catalog.ts'
+import { drawIcon, inFlight, intervalText, textButton } from './ui.ts'
 
 /** Keep the vault's native searchable list and keyboard controls beside the row that opened it. */
 export function openPlanPicker(picker: Modal, anchor?: HTMLElement) {
@@ -296,6 +296,8 @@ export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
     input.setAttribute('aria-describedby', [input.getAttribute('aria-describedby'), feedback[key].id].filter(Boolean).join(' '))
   }
   if (tooShort()) showError('end', shortMessage)
+  const opened = JSON.stringify([fields.start.value, fields.end.value, fields.length.value]) + subject.snapshot()
+  const dirty = () => JSON.stringify([fields.start.value, fields.end.value, fields.length.value]) + subject.snapshot() !== opened
   footer({ contentEl, close: options.close }, t('Save', '保存'), async () => {
     try {
       resolveTimes()
@@ -327,5 +329,15 @@ export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
     await options.remove?.()
     options.close()
   } })
-  return fields.length
+  // Delete sits apart from Save and Cancel: an outlined trash square beside the form title.
+  const remove = contentEl.querySelector<HTMLButtonElement>('.op-form-remove')
+  if (remove) {
+    header.appendChild(remove)
+    remove.empty()
+    remove.addClass('clickable-icon')
+    drawIcon(remove, UI_ICONS.remove)
+    remove.setAttribute('aria-label', t('Delete record', '删除记录'))
+    setTooltip(remove, t('Delete record', '删除记录'))
+  }
+  return { first: fields.length, dirty }
 }

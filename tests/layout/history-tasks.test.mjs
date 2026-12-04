@@ -165,7 +165,8 @@ test('a zero-record saved plan keeps mark times across reopen and reload, using 
   await openModule(page)
   await mark(page, 'Later', true)
   await openPlanner(page, vault, 'en', now)
-  const budget = await text(page, '.op-plan-budget')
+  // Today's planned total sits in the summary card beside the focus total.
+  const budget = await text(page, '.op-summary-goal')
   const original = await read()
   await show(page, day)
   assert.equal(await text(page, '.op-empty-history h2'), 'Saved plan')
@@ -176,7 +177,7 @@ test('a zero-record saved plan keeps mark times across reopen and reload, using 
     ['Same-day', 'Done · marked at 23:50'], ['Later', 'Done · marked at Next day 00:40'],
   ])
   await page.locator(key('today')).click()
-  assert.equal(await text(page, '.op-plan-budget'), budget)
+  assert.equal(await text(page, '.op-summary-goal'), budget)
   assert.equal(await read(), original)
 })
 

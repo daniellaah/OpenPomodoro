@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  activePlanDay, dailyPlan, defaultPlanOn, planBasis, planModuleKey, planProgress, estimatedFinish, moduleStats, suggestedModule, shiftDay, DEFAULT_SETTINGS, advance, availableFocusMinutes, bestDay, breakAfter, dayStart, emptyPlan, focusByTask, focusTimeOnDate, dayDeadline, dayGaps, gaps, phase, readPlan, readSettings, recordsOn,
+  activePlanDay, dailyPlan, defaultPlanOn, planBasis, planModuleKey, planProgress, moduleStats, suggestedModule, shiftDay, DEFAULT_SETTINGS, advance, availableFocusMinutes, bestDay, breakAfter, dayStart, emptyPlan, focusByTask, focusTimeOnDate, dayDeadline, dayGaps, gaps, phase, readPlan, readSettings, recordsOn,
   focusTypePrefix, isManualRecord, localDateTime, namedFocusKey, parseLocalDateTime, reduce, sleepOn, suggestRecordRange, taskGroup, timeOnDay, totals, wallClock, workDay,
   type Action, type Plan, type RecordInput, type Settings,
 } from '../src/model.ts'
@@ -882,9 +882,6 @@ test('daily focus hours can extend the cutoff or be cleared', () => {
   const cleared = reduce(stop('17:30'), { type: 'set-focus-hours', day, hours: null }, start)
   assert.equal(dayDeadline(readPlan(cleared), day), null)
   assert.equal(dayDeadline(stop('17:30'), shiftDay(day, 1)), at('17:30') + 24 * 60 * minute)
-  assert.equal(estimatedFinish(state, day, state.tasks, start), at('09:55'))
-  assert.equal(estimatedFinish(focus(state), day, state.tasks, at('09:15')), at('09:55'))
-  assert.equal(estimatedFinish(state, day, [{ ...state.tasks[0], estimate: 100 }], start), at('11:05'))
 })
 
 test('the next module follows the plan regardless of weekly allocation or manual records', () => {

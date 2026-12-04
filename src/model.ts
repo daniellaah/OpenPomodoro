@@ -1731,37 +1731,3 @@ export function roundTasks(state: Plan, record: TimeRecord): PlanTask[] {
   return module?.children?.filter(task => !task.done || (task.completedAt !== undefined
     && task.completedAt >= record.start && task.completedAt <= record.end)) ?? []
 }
-
-/** Estimate full focus blocks per module and the breaks between them, keeping an active block at its selected length. */
-export function estimatedFinish(state: Plan, day: string, rows: Task[], now: number, firstMinutes = state.settings.focusMinutes) {
-  const { settings, timer } = state
-  const spent = moduleStats(recordsOn(state, day))
-  const active = timer?.kind === 'focus' ? timer : null
-  const timerEnd = timer ? Math.min(deadline(timer), dayDeadline(state, timerDay(state, timer)) ?? Infinity) : now
-  let clock = Math.max(now, timerEnd)
-  let cycle = recentPomodoros(state, active?.startedAt ?? now) + Number(!!active)
-  if (timer?.kind === 'break' && clock - timer.startedAt >= CYCLE_RESET_MS) cycle = 0
-  let needsRest = !!active
-  const next = suggestedModule(state, day)
-  const ordered = next ? [ ...rows.filter(row => row.id === next.id), ...rows.filter(row => row.id !== next.id) ] : rows
-  let first = !timer
-  for (const row of ordered) {
-    if (moduleDone(row, spent)) continue
-    let left = (row.estimate ?? 0) * MINUTE - (spent.get(planModuleKey(row))?.time ?? 0)
-    if (active && row.id === active.taskId) left -= timerEnd - active.startedAt
-    while (left > 0) {
-      if (needsRest) {
-        const rest = cycle >= settings.longBreakEvery ? settings.longBreak : settings.shortBreak
-        clock += rest * MINUTE
-        if (rest >= CYCLE_RESET_MS / MINUTE) cycle = 0
-      }
-      const length = (first ? firstMinutes : settings.focusMinutes) * MINUTE
-      clock += length
-      left -= length
-      first = false
-      needsRest = true
-      cycle++
-    }
-  }
-  return clock
-}
