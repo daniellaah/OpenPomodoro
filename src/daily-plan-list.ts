@@ -398,6 +398,8 @@ export class DailyPlanList {
     }
     else header.createSpan({ cls: 'op-plan-locked', text: t('Read-only', '只读') })
     const list = panel.createDiv({ cls: 'op-plan-modules', attr: { role: 'list', 'aria-label': t('Modules', '模块') } })
+    const targetDigits = rows.reduce((width, row) => Math.max(width, String(row.estimate ?? 0).length), 1)
+    list.setCssProps({ '--op-plan-target-width': targetDigits + 'ch' })
     const move = editable && this.sortable(list, rows, done, next => this.save(state, day, next))
     if (!rows.length) {
       const empty = list.createDiv({ cls: 'op-plan-empty' })
@@ -512,7 +514,9 @@ export class DailyPlanList {
       if (!editing) {
         const spent = amount.createSpan({ cls: 'op-plan-spent' })
         spent.createEl('strong', { text: String(Math.floor(time / MINUTE)) })
-        spent.appendText(' / ' + (row.estimate ?? 0) + t(' min', ' 分钟'))
+        spent.createSpan({ cls: 'op-plan-slash', text: ' / ' })
+        spent.createSpan({ cls: 'op-plan-target-number', text: String(row.estimate ?? 0) })
+        spent.appendText(t(' min', ' 分钟'))
       }
       if (!editing && row.estimate) {
         const target = row.estimate * MINUTE
