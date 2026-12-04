@@ -148,15 +148,20 @@ for (const action of ['Meal', 'multiple labels', 'merge previous', 'merge next',
     const before = (await read()).records
     await press(key('gap-actions-' + start))
     if (action === 'multiple labels') {
-      await press(key('multiple-labels-' + start))
-      for (const type of ['wash-up', 'meal']) await press(key('label-' + type + '-' + start))
+      for (const type of ['wash-up', 'meal']) {
+        await page.focus(key('label-' + type + '-' + start))
+        await page.keyboard.press('Space')
+      }
       await press(key('apply-labels-' + start))
     } else if (action.startsWith('merge')) {
       await press(key(action.replace(' ', '-') + '-' + start))
     } else if (action === 'log') {
       await press(key('gap-' + start))
       await press('.op-record-form .mod-cta')
-    } else await press(key('label-meal-' + start))
+    } else {
+      await press(key('label-meal-' + start))
+      await press(key('apply-labels-' + start))
+    }
     await page.waitForSelector(key('timeline-gap-' + start), { hidden: true })
     const state = await read()
     assert.deepEqual(state.timer, timer)
