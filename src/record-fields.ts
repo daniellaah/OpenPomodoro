@@ -2,7 +2,7 @@ import { type App, Setting } from 'obsidian'
 import { isGapLabel } from './activity-types.ts'
 import { TaskPathPicker } from './task-path-picker.ts'
 import { t } from './locale.ts'
-import { NOTES_LIMIT, webAddress, specificTask, dailyPlan, recordDay, recordLinkedItems, recordLinkValue, type Plan, type RecordInput, type RecordLink, type RecordKind, type RecordTask, type Task, type TimeRecord } from './model.ts'
+import { NOTES_LIMIT, webAddress, specificTask, dailyPlan, planModuleForFocus, recordDay, recordLinkedItems, recordLinkValue, type Plan, type RecordInput, type RecordLink, type RecordKind, type RecordTask, type Task, type TimeRecord } from './model.ts'
 import { CATEGORIES, RECORD_TYPES, UI_ICONS, recordIcons, typeName } from './catalog.ts'
 import { displayCategory, planTaskLabel, drawIcon, textButton } from './ui.ts'
 import type { PlanTask, TaskAssignment } from './plan-list.ts'
@@ -11,31 +11,40 @@ type Subject = Omit<RecordInput, 'start' | 'end'>
 
 export type OpenModuleMenu = (anchor: HTMLElement, day: string, selected: string | null | undefined, choose: (task: Task) => void) => void
 
+function repeatedLabels(labels: string[]) {
+  const seen = new Set<string>(), repeated = new Set<string>()
+  for (const label of labels) {
+    if (seen.has(label)) repeated.add(label)
+    seen.add(label)
+  }
+  return repeated
+}
+
 /** The checkboxes only edit record attribution. Completion belongs to the plan. */
 export function renderRecordTasks(parent: HTMLElement, tasks: PlanTask[], selected: Map<string, TaskAssignment>) {
   parent.empty()
-  const names = new Set<string>(), duplicates = new Set<string>()
-  for (const task of tasks) {
-    if (names.has(task.title)) duplicates.add(task.title)
-    names.add(task.title)
+  const duplicateTitles = repeatedLabels(tasks.map(task => task.title))
+  const choices = tasks.map(task => ({
+    task: { id: task.id, title: task.title },
+    name: task.path && duplicateTitles.has(task.title) ? task.title + ' · ' + task.path : task.title,
+    status: task.done ? t(' (done)', '（已完成）') : '',
+  }))
+  const present = new Set(tasks.map(task => task.id))
+  for (const task of selected.values()) {
+    if (!present.has(task.id)) choices.push({ task, name: task.title, status: t(' (removed)', '（已移除）') })
   }
-  const option = (task: TaskAssignment, label: string) => {
+  const duplicateNames = repeatedLabels(choices.map(choice => choice.name))
+  choices.forEach(({ task, name, status }, i) => {
+    const label = name + (duplicateNames.has(name) ? ' · #' + (i + 1) : '') + status
     const row = parent.createEl('label')
     const input = row.createEl('input', { type: 'checkbox', value: task.id, attr: { 'aria-label': label } })
     input.checked = selected.has(task.id)
     row.createSpan({ text: label })
     input.onchange = () => {
-      if (input.checked) selected.set(task.id, { id: task.id, title: task.title })
+      if (input.checked) selected.set(task.id, task)
       else selected.delete(task.id)
     }
-  }
-  tasks.forEach((task, index) => {
-    const name = duplicates.has(task.title) ? task.title + ' · ' + (task.path ?? '#' + (index + 1)) : task.title
-    option(task, name + (task.done ? t(' (done)', '（已完成）') : ''))
   })
-  for (const assignment of selected.values()) {
-    if (!tasks.some(task => task.id === assignment.id)) option(assignment, assignment.title + t(' (removed)', '（已移除）'))
-  }
 }
 
 export function recordFields(app: App, parent: HTMLElement, initialKind: RecordKind, record: TimeRecord | undefined,
@@ -122,7 +131,8 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   const taskChoice = new Setting(parent).setName(t('Plan tasks', '计划任务'))
   const childSelect = taskChoice.controlEl.createDiv({ cls: 'op-record-plan-choice', attr: { role: 'group', 'aria-label': t('Plan tasks', '计划任务') } })
   const children = () => {
-    const row = dailyPlan(currentState(), selectionDay).find(row => row.id === selected?.id)
+    const rows = dailyPlan(currentState(), selectionDay)
+    const row = previous && selected === recordedDayChoice ? planModuleForFocus(rows, previous) : rows.find(row => row.id === selected?.id)
     return row?.children ?? []
   }
   const task = new Setting(parent).setName(t('Task', '任务'))
