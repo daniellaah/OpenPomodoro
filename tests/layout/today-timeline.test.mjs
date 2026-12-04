@@ -61,19 +61,21 @@ async function checkRunning(page, time, caption, minutes, title = '') {
     controls: row.querySelectorAll('button, a, summary, input, [tabindex], .op-scrub').length,
     last: row.nextElementSibling.matches('.op-add-record-slot'),
   }))
-  assert.deepEqual(row, { time, caption, marker: 'Running · ' + minutes + ' min', title, controls: 0, last: true })
+  assert.deepEqual(row, { time, caption, marker: minutes + 'm', title, controls: 0, last: true })
 }
 
 test('Today shows quiet gaps and a live focus row without writing the vault', async t => {
   const { page, press, advance, unchanged, focusTotal } = await openFixture(t)
   const toggle = key('gap-actions-' + at('10:40'))
+  // Each gap ends with three icon buttons: merge into the record above, merge into the one below, and fill.
   const gaps = await page.$$eval('.op-record-gap', rows => rows.map(row =>
-    ['.op-record-time', '.op-record-title', '.op-record-length', 'button:only-of-type'].map(s => row.querySelector(s).textContent)))
+    [...['.op-record-time', '.op-record-title', '.op-record-length'].map(s => row.querySelector(s).textContent),
+      row.querySelector('.op-gap-add').getAttribute('aria-label')]))
   assert.deepEqual(gaps, [
-    ['09:25–10:00', 'Unrecorded', '35m', 'Fill'], ['10:40–13:00', 'Unrecorded', '2h 20m', 'Fill'],
-    ['13:25–13:40', 'Unrecorded', '15m', 'Fill'],
+    ['09:25–10:00', 'Unrecorded', '35m', 'Fill gap · 09:25–10:00'], ['10:40–13:00', 'Unrecorded', '2h 20m', 'Fill gap · 10:40–13:00'],
+    ['13:25–13:40', 'Unrecorded', '15m', 'Fill gap · 13:25–13:40'],
   ])
-  assert.equal(await page.$$eval('.op-record-gap button', buttons => buttons.length), 3)
+  assert.equal(await page.$$eval('.op-record-gap button', buttons => buttons.length), 9)
   for (const theme of ['light', 'dark']) {
     await page.evaluate(theme => {
       document.body.classList.remove('theme-light', 'theme-dark')
@@ -101,12 +103,18 @@ test('Today shows quiet gaps and a live focus row without writing the vault', as
         aligned: new Set(rows.map(row => row.querySelector('.op-record-time').getBoundingClientRect().left)).size === 1,
         tabular: rows.every(row => getComputedStyle(row.querySelector('.op-record-time')).fontVariantNumeric.includes('tabular-nums')),
         wraps: range.getClientRects().length > 1,
+        // Narrow rows put the icon and title on top and the time and duration below, with the edit button at the end;
+        // the title takes the row's width after the icon instead of a squeezed grid column.
         fits: title.bottom <= reading.querySelector('.op-record-time').getBoundingClientRect().top
-          && title.right <= reading.querySelector('.op-record-length').getBoundingClientRect().left
+          && title.left - reading.querySelector('.op-record-icon').getBoundingClientRect().right <= 12
+          && title.right <= reading.querySelector('button').getBoundingClientRect().left
           && reading.querySelector('.op-record-length').getBoundingClientRect().right <= reading.querySelector('button').getBoundingClientRect().left,
         hierarchy: parseFloat(getComputedStyle(caption).fontSize) > parseFloat(getComputedStyle(reading.querySelector('.op-record-length')).fontSize),
-        quiet: getComputedStyle(gap).borderTopStyle === 'dashed' && gap.offsetHeight < saved.offsetHeight,
-        running: getComputedStyle(rows.at(-1)).boxShadow !== getComputedStyle(saved).boxShadow,
+        // Gaps share the records' single top rule; they stay quiet through a muted title and an untinted icon.
+        quiet: getComputedStyle(gap.querySelector('.op-record-title')).color !== getComputedStyle(saved.querySelector('.op-record-title')).color
+          && getComputedStyle(gap.querySelector('.op-record-icon')).backgroundColor === 'rgba(0, 0, 0, 0)',
+        // The running row is marked by its live length in the duration chip.
+        running: rows.at(-1).matches('.op-running-record') && !!rows.at(-1).querySelector('.op-record-length.op-running-marker'),
       }
     })
     assert.deepEqual(layout, { width: 360, aligned: true, tabular: true, wraps: true, fits: true, hierarchy: true, quiet: true, running: true })
@@ -120,7 +128,9 @@ test('Today shows quiet gaps and a live focus row without writing the vault', as
     assert.equal(focus, true)
     await page.focus(key('label-meal-' + at('10:40')))
     await page.keyboard.press('Escape')
-    assert.ok(await page.$eval(toggle, el => el === document.activeElement && el.getAttribute('aria-expanded') === 'false'))
+    // The labels fold up over the shared motion before the row redraws and focus returns to the toggle.
+    await page.waitForFunction(toggle => { const el = document.querySelector(toggle)
+      return el === document.activeElement && el.getAttribute('aria-expanded') === 'false' }, {}, toggle)
   }
   await checkRunning(page, '13:40–now', 'Focus · Writing', 8, task)
   await focusTotal(75, 3)
@@ -165,15 +175,16 @@ for (const action of ['Meal', 'multiple labels', 'merge previous', 'merge next',
       assert.deepEqual([record.start, record.end, record.kind], [start, at(end), 'other'])
       if (action.includes('Meal')) assert.equal(record.type, 'meal')
       if (action === 'multiple labels') assert.deepEqual([record.type, ...record.additionalTypes], ['wash-up', 'meal'])
-      const tag = await page.$(key('timeline-record-' + record.id) + ' .op-long-other-tag')
-      if (action === 'Meal') assert.equal(await tag.evaluate(el => el.textContent), 'Long block')
+      // A long block is marked by an alert icon beside its time range.
+      const tag = await page.$(key('timeline-record-' + record.id) + ' .op-long-mark')
+      if (action === 'Meal') assert.equal(await tag.evaluate(el => el.getAttribute('aria-label')), 'Long block')
       if (action === 'short Meal') assert.equal(tag, null)
       await focusTotal(75, 3)
     }
   })
 }
 
-test('Starting focus shows a linked task even when it has the module’s name', async t => {
+test('A running focus shows a linked task even when it has the module’s name', async t => {
   const { page, vault } = await openTestVault(t)
   const plan = emptyPlan()
   plan.settings.timeZone = 'UTC'
@@ -183,26 +194,30 @@ test('Starting focus shows a linked task even when it has the module’s name', 
     await app.vault.createFolder('Writing')
     await app.vault.create('Writing/Writing.md', '')
   })
+  await writeFile(join(vault, '.obsidian', 'plugins', 'open-pomodoro', 'data.json'), JSON.stringify(plan))
   await openPlanner(page, vault, 'en', at('13:40'))
-  await page.evaluate(plan => app.plugins.plugins['open-pomodoro'].store.replace(plan), plan)
-  const start = async () => {
-    await page.locator(key('now-main')).click()
-    await page.waitForSelector('.op-running-record')
-  }
-  await start()
+  await page.locator(key('now-main')).click()
+  await page.waitForSelector('.op-running-record')
   await checkRunning(page, '13:40–now', 'Focus · Writing', 0)
-  await page.locator(timerButton).click()
+  await page.locator(key('now-other')).click()
   await page.locator('.modal .mod-warning').click()
-  await page.locator(key('now-task')).click()
-  await page.locator('.op-path-result[data-path="Writing/Writing.md"]').click()
-  await start()
+  await page.waitForSelector('.op-running-record', { hidden: true })
+  // Tasks are now linked when a round ends; a timer that already carries the module-named note still names it.
+  await page.evaluate(timer => app.saveLocalStorage('open-pomodoro:device-timer', { timer }), {
+    id: 'linked', kind: 'focus', startedAt: at('13:40'), planDay: day, planned: 25, folder: 'Writing', title: 'Writing',
+    taskId: 'writing', note: 'Writing/Writing.md',
+  })
+  await openPlanner(page, vault, 'en', at('13:40'))
+  await page.waitForSelector('.op-running-record')
   await checkRunning(page, '13:40–now', 'Focus · Writing', 0, 'Writing')
 })
 
 test('Discard removes the running focus and its trailing gap', async t => {
   const { page, press, focusTotal, read } = await openFixture(t)
-  assert.deepEqual(await page.$$eval('.op-now-actions button', els => els.map(el => el.textContent)), ['Discard'])
-  await press(timerButton)
+  // Before 15 minutes the main button waits to record and Discard sits beside it.
+  assert.deepEqual(await page.$$eval('.op-now-actions button', els => els.map(el => el.textContent)), ['Record after 15 min', 'Discard'])
+  assert.equal(await page.$eval(key('now-main'), el => el.disabled), true)
+  await press(key('now-other'))
   await press('.modal .mod-warning')
   await page.waitForSelector('.op-running-record', { hidden: true })
   assert.equal(await page.$eval('.op-add-record-slot', el => el.previousElementSibling.dataset.opFocus), 'timeline-record-reading')
@@ -254,7 +269,7 @@ test('A previous plan still bounds its gaps after midnight and keeps its histori
   assert.equal(await page.$('.op-running-record, .op-today-records'), null)
   const gap = key('timeline-gap-' + at('13:25'))
   assert.equal(await page.$eval(gap + ' .op-record-time', el => el.textContent), '13:25–23:50')
-  assert.equal(await page.$eval(gap + ' .op-record-title', el => el.textContent), 'Gap between records')
-  assert.equal(await page.$eval(gap + ' button', el => el.textContent), 'Actions')
+  assert.equal(await page.$eval(gap + ' .op-record-title', el => el.textContent), 'Unrecorded')
+  assert.equal(await page.$eval(gap + ' .op-gap-add', el => el.getAttribute('aria-label')), 'Fill gap · 13:25–23:50')
   await unchanged()
 })

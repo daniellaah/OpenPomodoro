@@ -45,6 +45,8 @@ async function fixture(t, rows, time = '09:00', seed) {
 
 const read = page => page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state)
 const panel = page => page.$eval('.op-now', el => el.innerText)
+// The card's title names the queue head while idle; the phase pill says it is ready.
+const heading = page => page.$eval('.op-now-title', el => el.textContent)
 const order = page => page.$$eval('.op-plan-module', els => els.map(el => el.dataset.sortId))
 const shown = (page, id) => page.waitForSelector(key(id), { visible: true })
 // Obsidian restores focus as its menu closes and the store publishes a replacement panel.
@@ -54,6 +56,9 @@ async function press(page, id) {
   await page.focus(key(id))
   await page.keyboard.press('Enter')
   await painted(page)
+  // An unfolding list moves the rows below it; wait for it so a click lands where it was aimed.
+  await page.waitForFunction(() => !document.getAnimations().some(animation => animation.playState === 'running'
+    && animation.effect?.getTiming().iterations !== Infinity && animation.effect?.target?.closest?.('.op-view')))
 }
 async function tick(page, minutes) {
   await page.evaluate(minutes => {
@@ -65,7 +70,11 @@ async function start(page, length = 25) {
   for (let i = 25; i < length; i += 5) await press(page, 'longer')
   assert.equal(await page.$eval(key('now-main'), el => el.textContent), 'Start ' + length + ' min')
   await press(page, 'now-main')
-  await page.waitForSelector('[data-face="focus"]')
+  // A resize redraw can replace the focused button before Enter arrives; press again if the timer did not start.
+  if (!await page.waitForSelector('[data-face="focus"]', { timeout: 2000 }).catch(() => null)) {
+    if (!(await read(page)).timer) await press(page, 'now-main')
+    await page.waitForSelector('[data-face="focus"]')
+  }
   return (await read(page)).timer
 }
 async function menu(page, trigger, text) {
@@ -77,8 +86,9 @@ async function menu(page, trigger, text) {
 }
 async function record(page, minutes = 25, how = 'bell') {
   await tick(page, minutes)
+  // Early (from 15 minutes) and overtime saves are both the card's main button; Discard only shows before 15 minutes.
   if (how === 'bell') await menu(page, 'now-options', 'Record only ' + minutes + ' min & rest')
-  else await press(page, how === 'early' ? 'now-other' : 'now-main')
+  else await press(page, 'now-main')
   await page.waitForSelector('[data-face="break"]')
 }
 async function endBreak(page) {
@@ -150,11 +160,11 @@ test('a temporarily unavailable folder keeps its turn if another module never st
   await session(page)
   const before = await read(page)
   assert.equal(before.turn.elapsed, 25 * MINUTE)
-  await page.evaluate(() => app.vault.delete(app.vault.getFolderByPath('Research')))
-  await page.waitForFunction(() => document.querySelector('.op-now').innerText.includes('Next · Email'))
-  assert.match(await panel(page), /Next · Email/)
+  await page.evaluate(() => app.vault.delete(app.vault.getFolderByPath('Research'), true))
+  await page.waitForFunction(() => document.querySelector('.op-now-title').textContent === 'Email')
+  assert.equal(await heading(page), 'Email')
   await page.evaluate(() => app.vault.createFolder('Research'))
-  await page.waitForFunction(() => document.querySelector('.op-now').innerText.includes('Next · Research'))
+  await page.waitForFunction(() => document.querySelector('.op-now-title').textContent === 'Research')
 
   const reopened = await restartAtCurrentTime(desktop)
   const after = await read(reopened)
@@ -174,7 +184,7 @@ for (const source of ['Settings', 'vault']) test('restoring a folder from ' + so
     if (source === 'Settings') {
       await app.plugins.plugins['open-pomodoro'].run({ type: 'settings', value: { moduleFolders: visible ? ['Writing', 'Research'] : ['Writing'] } })
     } else if (visible) await app.vault.createFolder('Research')
-    else await app.vault.delete(app.vault.getFolderByPath('Research'))
+    else await app.vault.delete(app.vault.getFolderByPath('Research'), true)
   }, source, visible)
   await availability(false)
   for (let i = 0; i < 4; i++) await session(page)
@@ -182,9 +192,9 @@ for (const source of ['Settings', 'vault']) test('restoring a folder from ' + so
   await availability(true)
   await page.waitForFunction(() => [...document.querySelectorAll('.op-plan-module')].map(el => el.dataset.sortId).join(',') === 'Email,Research')
   const reopened = await restartAtCurrentTime(desktop)
-  assert.match(await panel(reopened), /Next · Email/)
+  assert.equal(await heading(reopened), 'Email')
   for (let i = 0; i < 4; i++) await session(reopened)
-  assert.match(await panel(reopened), /Next · Research/)
+  assert.equal(await heading(reopened), 'Research')
 })
 
 const boxes = '.op-record-plan-choice input'
@@ -215,7 +225,8 @@ for (const width of [360, 1024]) test('record tasks once, edit after dismissal, 
   }
   await page.setViewport({ width: width + 100, height: 900 })
   await page.$eval('.op-view', (el, width) => { el.style.width = width + 'px' }, width)
-  assert.match(await panel(page), /Next · Writing/)
+  assert.equal(await heading(page), 'Writing')
+  assert.match(await panel(page), /Ready/)
   if (width === 360 && process.env.OPENPOMODORO_NOW_SCREENSHOT)
     await (await page.$('.op-now')).screenshot({ path: process.env.OPENPOMODORO_NOW_SCREENSHOT })
   const timer = await start(page)
@@ -333,7 +344,7 @@ test('cutoff saves the running module once with no prompt and preserves the next
   assert.equal(await reopened.$(round), null)
   assert.equal(await reopened.$(key('now-main')), null)
   await tick(reopened, 11 * 60)
-  assert.match(await panel(reopened), /Next · Research/)
+  assert.equal(await heading(reopened), 'Research')
 })
 
 test('legacy removed, module-only and running links keep their IDs and metadata through two restarts', async t => {
@@ -399,16 +410,20 @@ test('legacy removed, module-only and running links keep their IDs and metadata 
 
 test('before opening previews the queue head, and no session fits near cutoff', async t => {
   const { page } = await fixture(t, standard(), '07:30')
-  assert.match(await panel(page), /Focus opens at 08:00/)
-  assert.match(await panel(page), /Up next · Writing/)
+  // Before focus hours the card names the opening time and the pill says it has not started; it has no buttons.
+  assert.equal(await heading(page), 'Focus opens at 08:00')
+  assert.equal(await page.$eval('.op-now .op-phase', el => el.dataset.phase), 'waiting')
   assert.equal(await page.$(key('now-main')), null)
   await tick(page, 14 * 60)
   await press(page, 'longer')
   assert.equal(await page.$eval(key('longer'), el => el.disabled), true)
   assert.match(await panel(page), /Start 30 min/)
   await tick(page, 6)
-  assert.match(await panel(page), /No time for a session before 22:00/)
-  for (const id of ['now-main','shorter','longer']) assert.equal(await page.$(key(id)), null)
+  // No session fits: the dial counts down to the cutoff and a break is the only thing left to start.
+  await page.waitForSelector('.op-now[data-face="near"]')
+  assert.equal(await page.$eval(key('now-main'), el => el.textContent), 'Break')
+  for (const id of ['shorter','longer']) assert.equal(await page.$(key(id)), null)
+  assert.equal(await page.$('.op-start-label'), null)
 })
 
 test('the start command follows the reordered queue, reports an ended queue and opens an empty plan', async t => {
@@ -416,7 +431,7 @@ test('the start command follows the reordered queue, reports an ended queue and 
   const command = () => page.evaluate(() => app.commands.executeCommandById('open-pomodoro:start-focus'))
   assert.equal(await page.$(key('now-choose')), null)
   await page.click('.op-plan-module[data-sort-id=Writing] .op-module-line .op-plan-label')
-  assert.match(await panel(page), /Next · Research/)
+  assert.equal(await heading(page), 'Research')
   await page.focus(key('grip-Writing'))
   await page.keyboard.press('ArrowUp')
   await page.waitForFunction(() => document.querySelector('.op-now-title').textContent.includes('Writing'))
@@ -426,7 +441,7 @@ test('the start command follows the reordered queue, reports an ended queue and 
   assert.equal(timer.taskId, 'Writing')
   assert.equal(timer.planTask, undefined)
   await tick(page, 15)
-  await press(page, 'now-other')
+  await press(page, 'now-main')
   await page.waitForSelector(round)
   await moduleOnly(page)
   await endBreak(page)
@@ -434,17 +449,19 @@ test('the start command follows the reordered queue, reports an ended queue and 
     { type: 'save-plan', day, rows, basis: planBasis(await read(page), day) })
   await tick(page, 100)
   await manual(page, 'spent-research', 'Research', 100)
-  await press(page, 'expand-Writing')
+  // Clicking the label above already opened the module's tasks: a row click toggles them.
+  if (await page.$eval(key('expand-Writing'), el => el.getAttribute('aria-expanded')) !== 'true') await press(page, 'expand-Writing')
   for (const id of [outline, draft]) {
     await page.$eval(key('done-' + id), box => box.click())
     await page.waitForFunction((day, id) => app.plugins.plugins['open-pomodoro'].store.state.days[day]
       .find(row => row.id === 'Writing').children.find(task => task.id === id).done, {}, day, id)
   }
   const count = (await read(page)).records.length
-  assert.equal(await page.$eval('.op-now-title', el => el.textContent), "Today's queue has ended")
-  assert.equal(await page.$eval(key('now-main'), el => el.disabled), true)
+  assert.equal(await page.$eval('.op-now-title', el => el.textContent), 'Queue finished')
+  // With the queue ended the card's next step is more plan.
+  assert.equal(await page.$eval(key('now-main'), el => el.textContent), 'Add module')
   await command()
-  await page.waitForFunction(() => [...document.querySelectorAll('.notice')].some(el => el.innerText.includes("Today's queue has ended")))
+  await page.waitForFunction(() => [...document.querySelectorAll('.notice')].some(el => el.innerText.includes('Queue finished')))
   assert.equal((await read(page)).timer, null)
   assert.equal((await read(page)).records.length, count)
   await replaceRows([])

@@ -6,7 +6,7 @@ import { isGapLabel, MAX_GAP_LABELS } from './activity-types.ts'
 
 export const MINUTE = 60_000
 export const SHORT_GAP_MS = 5 * MINUTE
-const HOUR = 60 * MINUTE
+export const HOUR = 60 * MINUTE
 export const MAX_RECORD_MS = 24 * HOUR
 /** A focus shorter than this is given up and leaves no record; from here on it can be stopped and counts. */
 export const EARLY_FINISH_MS = 15 * MINUTE
@@ -268,18 +268,23 @@ export function dayEnd(day: string, settings: Settings): number {
 /** When focus ends on a day, or null when the day has no limit. */
 function deadlineAt(date: string, minute: number, settings: Pick<Settings, 'timeZone'>): number {
   const target = Date.parse(date + 'T00:00:00Z') + minute * MINUTE
+  return resolveWallMinute(target, settings.timeZone)
+}
+
+/** First occurrence of a wall minute, or the first valid minute after a clock gap. */
+export function resolveWallMinute(target: number, zone: string): number {
   // Try yesterday's offset first so a repeated clock time closes on its first occurrence.
   const before = target - 24 * HOUR
-  const first = before + target - wallStamp(before, settings.timeZone)
-  const correction = target - wallStamp(first, settings.timeZone)
+  const first = before + target - wallStamp(before, zone)
+  const correction = target - wallStamp(first, zone)
   if (!correction) return first
   const second = first + correction
-  if (wallStamp(second, settings.timeZone) === target) return second
+  if (wallStamp(second, zone) === target) return second
   // The deadline fell in a skipped hour. Close at the first minute after the jump.
   let low = Math.min(first, second) / MINUTE, high = Math.max(first, second) / MINUTE
   while (high - low > 1) {
     const mid = Math.floor((high + low) / 2)
-    if (wallStamp(mid * MINUTE, settings.timeZone) < target) low = mid
+    if (wallStamp(mid * MINUTE, zone) < target) low = mid
     else high = mid
   }
   return high * MINUTE
@@ -964,19 +969,6 @@ export function dayGaps(state: Plan, day: string, mergeShortGaps = true, least =
     .map(r => ({ start: Math.max(first, r.start), end: Math.min(last, r.end) }))
   const spans = [...rows, ...occupied].sort((a, b) => a.start - b.start)
   return gaps(spans, until, least).map(gap => ({ ...gap, short: gap.end - gap.start < SHORT_GAP_MS }))
-}
-
-/** Compare the same whole sessions used by each daily report. */
-export function bestDay(state: Plan, before: string): { day: string; focus: number } | null {
-  const sums = new Map<string, number>()
-  for (const record of accountedSpans(state.records)) {
-    if (record.kind !== 'focus') continue
-    const day = recordDay(state, record)
-    if (day < before) sums.set(day, (sums.get(day) ?? 0) + record.end - record.start)
-  }
-  let best: { day: string; focus: number } | null = null
-  for (const [day, focus] of sums) if (focus > 0 && (!best || focus > best.focus)) best = { day, focus }
-  return best
 }
 
 /** Minutes of the break that follows the pomodoro ending at `end`: the long one after enough pomodoros in a row. */
@@ -1730,38 +1722,4 @@ export function roundTasks(state: Plan, record: TimeRecord): PlanTask[] {
   const module = planModuleForFocus(dailyPlan(state, recordDay(state, record)), record)
   return module?.children?.filter(task => !task.done || (task.completedAt !== undefined
     && task.completedAt >= record.start && task.completedAt <= record.end)) ?? []
-}
-
-/** Estimate full focus blocks per module and the breaks between them, keeping an active block at its selected length. */
-export function estimatedFinish(state: Plan, day: string, rows: Task[], now: number, firstMinutes = state.settings.focusMinutes) {
-  const { settings, timer } = state
-  const spent = moduleStats(recordsOn(state, day))
-  const active = timer?.kind === 'focus' ? timer : null
-  const timerEnd = timer ? Math.min(deadline(timer), dayDeadline(state, timerDay(state, timer)) ?? Infinity) : now
-  let clock = Math.max(now, timerEnd)
-  let cycle = recentPomodoros(state, active?.startedAt ?? now) + Number(!!active)
-  if (timer?.kind === 'break' && clock - timer.startedAt >= CYCLE_RESET_MS) cycle = 0
-  let needsRest = !!active
-  const next = suggestedModule(state, day)
-  const ordered = next ? [ ...rows.filter(row => row.id === next.id), ...rows.filter(row => row.id !== next.id) ] : rows
-  let first = !timer
-  for (const row of ordered) {
-    if (moduleDone(row, spent)) continue
-    let left = (row.estimate ?? 0) * MINUTE - (spent.get(planModuleKey(row))?.time ?? 0)
-    if (active && row.id === active.taskId) left -= timerEnd - active.startedAt
-    while (left > 0) {
-      if (needsRest) {
-        const rest = cycle >= settings.longBreakEvery ? settings.longBreak : settings.shortBreak
-        clock += rest * MINUTE
-        if (rest >= CYCLE_RESET_MS / MINUTE) cycle = 0
-      }
-      const length = (first ? firstMinutes : settings.focusMinutes) * MINUTE
-      clock += length
-      left -= length
-      first = false
-      needsRest = true
-      cycle++
-    }
-  }
-  return clock
 }

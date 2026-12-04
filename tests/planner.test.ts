@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
-  activePlanDay, dailyPlan, defaultPlanOn, planBasis, planModuleKey, planProgress, estimatedFinish, moduleStats, suggestedModule, shiftDay, DEFAULT_SETTINGS, advance, availableFocusMinutes, bestDay, breakAfter, dayStart, emptyPlan, focusByTask, focusTimeOnDate, dayDeadline, dayGaps, gaps, phase, readPlan, readSettings, recordsOn,
+  activePlanDay, dailyPlan, defaultPlanOn, planBasis, planModuleKey, planProgress, moduleStats, suggestedModule, shiftDay, DEFAULT_SETTINGS, advance, availableFocusMinutes, breakAfter, dayStart, emptyPlan, focusByTask, focusTimeOnDate, dayDeadline, dayGaps, gaps, phase, readPlan, readSettings, recordsOn,
   focusTypePrefix, isManualRecord, localDateTime, namedFocusKey, parseLocalDateTime, reduce, sleepOn, suggestRecordRange, taskGroup, timeOnDay, totals, wallClock, workDay,
   type Action, type Plan, type RecordInput, type Settings,
 } from '../src/model.ts'
@@ -81,7 +81,6 @@ test('one overnight focus belongs entirely to its start plan, including the pomo
   assert.deepEqual([rows[0].start, rows[0].end], [from, to])
   assert.deepEqual(totals(rows), { focus: 25 * minute, pomodoros: 1, rest: 0, other: 0 })
   assert.deepEqual(recordsOn(state, day), [])
-  assert.deepEqual(bestDay(state, day), { day: yesterday, focus: 25 * minute })
   assert.deepEqual(focusByTask(rows).get('a'), { time: 25 * minute, pomodoros: 1 })
 })
 
@@ -349,7 +348,6 @@ test('overlapping time is credited once across daily totals, modules, tasks, and
   assert.deepEqual(totals(rows), { focus: 50 * minute, pomodoros: 2, rest: 0, other: 0 })
   assert.equal(moduleStats(rows).get('B')?.time, 25 * minute - 51_000)
   assert.equal(focusByTask(rows).get('b')?.time, 25 * minute - 51_000)
-  assert.equal(bestDay(state, shiftDay(day, 1))?.focus, 50 * minute)
 })
 
 test('short gaps extend existing non-focus rows in the daily view without changing source times', () => {
@@ -508,8 +506,6 @@ test('records are written, corrected and deleted without overlapping', () => {
   // Nothing can be written over a running timer.
   const running = focus(state, now, 'f2')
   assert.throws(() => reduce(running, { type: 'add-record', id: 'r3', record: { ...meal, start: at('11:50'), end: at('12:05') } }, now + 10 * minute), /running timer/)
-  assert.equal(bestDay(state, '2026-11-28')?.focus, 70 * minute)
-  assert.equal(bestDay(state, day), null)
 })
 
 test('a saved running timer is restored after a restart and passing time is written once', async () => {
@@ -860,13 +856,12 @@ test('Later edits check the saved text and open state when each queued write run
   }
 })
 
-test('manual focus beyond the deadline remains visible in totals and best-day comparisons', () => {
+test('manual focus beyond the deadline remains visible in daily totals', () => {
   const record: RecordInput = { kind: 'focus', type: 'pomodoro', title: '', taskId: 'a', start: at('19:55'), end: at('20:05') }
   const limited = reduce(plan(), { type: 'set-focus-hours', day, hours: { start: '00:00', end: '20:00' } }, start)
   assert.throws(() => reduce(limited, { type: 'add-record', id: 'late', record }, at('21:00')), /locked/)
   const logged = readPlan({ ...limited, records: [{ ...record, id: 'late', planned: null }] })
   assert.equal(totals(recordsOn(logged, day)).focus, 10 * minute)
-  assert.deepEqual(bestDay(logged, shiftDay(day, 1)), { day, focus: 10 * minute })
   const other = reduce(plan(), { type: 'add-record', id: 'late', record: { ...record, kind: 'other' } }, at('21:00'))
   const prior = { ...other.records[0], id: 'before', start: at('19:05'), end: at('19:35') }
   assert.deepEqual(gaps([prior, other.records[0]], null), [{ start: at('19:35'), end: at('19:55') }])
@@ -882,9 +877,6 @@ test('daily focus hours can extend the cutoff or be cleared', () => {
   const cleared = reduce(stop('17:30'), { type: 'set-focus-hours', day, hours: null }, start)
   assert.equal(dayDeadline(readPlan(cleared), day), null)
   assert.equal(dayDeadline(stop('17:30'), shiftDay(day, 1)), at('17:30') + 24 * 60 * minute)
-  assert.equal(estimatedFinish(state, day, state.tasks, start), at('09:55'))
-  assert.equal(estimatedFinish(focus(state), day, state.tasks, at('09:15')), at('09:55'))
-  assert.equal(estimatedFinish(state, day, [{ ...state.tasks[0], estimate: 100 }], start), at('11:05'))
 })
 
 test('the next module follows the plan regardless of weekly allocation or manual records', () => {

@@ -57,7 +57,6 @@
   gap: 4px;
 }
 .op-history-date { display: grid; justify-items: center; }
-.op-history-edit-status { color: var(--text-muted); font-size: var(--font-ui-smaller); }
 .op-toolbar-actions { margin-inline-start: auto; }
 .op-view .op-date { justify-content: center; font-size: 15px; font-weight: 600; }
 .modal.op-calendar { width: min(360px, 94vw); }
@@ -98,7 +97,6 @@
   display: grid;
   grid-template-columns: minmax(0, 7fr) minmax(0, 4fr);
   gap: 20px;
-  align-items: start;
 }
 .op-panel {
   min-width: 0;
@@ -108,6 +106,8 @@
   box-shadow: var(--op-lip);
 }
 .op-tasks {
+  display: flex;
+  flex-direction: column;
   overflow: clip;
 }
 .op-table {
@@ -229,7 +229,7 @@
   border: 1px solid color-mix(in srgb, var(--op-lamp-color) 30%, var(--op-surface));
   border-radius: 999px;
   background: color-mix(in srgb, var(--op-lamp-color) 12%, var(--op-surface));
-  color: color-mix(in srgb, var(--op-lamp-color) 50%, var(--op-ink));
+  color: color-mix(in srgb, var(--op-lamp-color) var(--op-lamp-ink, 50%), var(--op-ink));
   font-size: var(--font-ui-smaller);
   font-weight: 600;
   line-height: 1;
@@ -461,24 +461,9 @@
 .op-page, .op-panel { box-sizing: border-box; }
 .op-table { font-size: 13px; }
 .op-task-body .op-task-title { font-size: 14px; font-weight: 600; line-height: 1.45; }
-.op-view .op-now-detail .op-task-detail {
-  display: inline-flex; align-items: center; gap: 4px; margin-inline-start: 0.5em; max-width: calc(100% - 0.5em);
-  height: auto; padding: 0; color: var(--op-muted);
-  text-align: left; line-height: 1.45;
-}
 .op-task-detail > span:first-child { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .op-task-detail svg, .op-note-link svg { width: 14px; height: 14px; }
 .op-view .op-note-link { display: inline-flex; gap: 4px; height: auto; padding: 2px; color: var(--op-muted); }
-.op-now-detail form input { width: 100%; margin-block-start: 4px; }
-.op-now:is([data-face="ready"], [data-face="limited"], [data-face="empty"], [data-face="done"]) .op-fruit-body { scale: .86; }
-.op-now-detail .op-note-link { margin-inline-start: 4px; vertical-align: middle; }
-.op-view input.op-target-minutes {
-  width: 76px; max-width: 100%; height: 32px; border: 1px solid var(--op-border);
-  border-radius: 8px; background: var(--op-surface); box-shadow: var(--op-lip);
-  color: var(--op-ink); text-align: center; font-variant-numeric: tabular-nums;
-  appearance: textfield;
-}
-.op-target-minutes::-webkit-inner-spin-button { appearance: none; }
 .op-task-spent { display: block; margin-top: 3px; font-size: 12px; }
 .op-table-footer { min-height: 44px; }
 .op-plan-total { white-space: nowrap; display: inline-flex; align-items: baseline; gap: 5px; }
@@ -486,7 +471,7 @@
 .op-table .op-empty { height: 130px; text-align: center; }
 .op-view .op-empty p + p { margin-top: 6px; }
 .op-now-heading { min-width: 0; }
-.op-now-detail, .op-now-heading > .op-hint { margin-top: 10px; color: var(--op-muted); line-height: 1.5; overflow-wrap: anywhere; }
+.op-now-heading > .op-hint { margin-top: 10px; color: var(--op-muted); line-height: 1.5; overflow-wrap: anywhere; }
 /* The host positions its menu before showAtPosition returns. Match only its fixed section path. */
 .menu:has(> .menu-scroll > .menu-group > [data-section="open-pomodoro-tasks"]) {
   width: max-content;
@@ -540,31 +525,55 @@
 .op-view .op-timeline-controls :is(.op-alignment, .op-chart-range) button { border: 0; height: auto; padding: 3px 6px; border-radius: 4px; background: transparent; color: var(--op-muted); font-size: 12px; box-shadow: none; }
 .op-view .op-timeline-controls :is(.op-alignment, .op-chart-range) button[aria-pressed="true"] { background: var(--op-selection); color: var(--op-ink); font-weight: 600; }
 .op-view .op-timeline-controls :is(.op-alignment, .op-chart-range) button:focus-visible { outline: 2px solid var(--op-accent); }
-.op-today-summary { padding: 18px 20px; }
-.op-focus-summary { display: flex; flex-wrap: wrap; align-items: baseline; margin: 0; gap: 12px 0; }
-.op-focus-summary > div + div { border-inline-start: 1px solid var(--op-border); margin-inline-start: clamp(8px, 2.5cqw, 32px); padding-inline-start: clamp(8px, 2.5cqw, 32px); }
-.op-focus-summary dt, .op-focus-hours { color: var(--op-muted); font-size: 12px; line-height: 1.4; }
-.op-focus-summary dd { margin: 4px 0 0; font-size: 18px; line-height: 1.3; font-weight: 600; font-variant-numeric: tabular-nums; }
-.op-focus-summary .op-total dd { font-size: 24px; }
-.op-today-summary .op-goal-progress { display: block; width: 100%; height: 4px; margin: 12px 0 0; }
-.op-focus-hours { margin-top: 8px; }
-@container (max-width: 540px) {
-  .op-focus-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .op-focus-summary > div:nth-child(odd) { border: 0; margin-inline-start: 0; padding-inline-start: 0; }
+.op-today-summary { padding: 18px 20px 16px; }
+.op-summary-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; }
+.op-summary-hero { min-width: 0; }
+.op-summary-eyebrow { color: var(--op-muted); font-size: 12px; line-height: 1.4; }
+.op-summary-figure { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.op-summary-total { font-size: 32px; line-height: 1.15; font-weight: 700; letter-spacing: -.01em; color: var(--op-ink); }
+.op-summary-total .op-duration-part small { font-size: 15px; font-weight: 600; margin-inline-start: 1px; }
+.op-summary-goal { color: var(--op-muted); font-size: 15px; font-weight: 500; }
+.op-summary-goal .op-duration-part small { font-size: 12px; font-weight: 500; }
+.op-summary-percent { padding: 1px 7px; border-radius: 999px; background: var(--op-selection); color: var(--op-accent); font-size: 12px; font-weight: 600; align-self: center; }
+.op-focus-summary { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin: 0; }
+.op-focus-summary > div { display: flex; flex-direction: column; justify-content: center; min-width: 84px; padding: 6px 12px; border: 1px solid var(--op-border); border-radius: 8px; background: var(--background-secondary); }
+.op-focus-summary dt { color: var(--op-muted); font-size: 11px; line-height: 1.4; }
+.op-focus-summary dd { display: flex; align-items: center; gap: 5px; margin: 1px 0 0; font-size: 16px; line-height: 1.3; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.op-focus-summary dd .op-duration-part small { font-size: 12px; font-weight: 500; }
+.op-goal-progress { position: relative; height: 8px; margin: 14px 0 0; border-radius: 999px; background: var(--background-modifier-border); overflow: hidden; }
+.op-goal-progress > div { position: absolute; inset-block: 0; inset-inline-start: 0; border-radius: inherit; transition: width 400ms ease; }
+.op-goal-best { background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--op-muted) 30%, transparent) 0 3px, transparent 3px 6px); box-shadow: inset -2px 0 0 color-mix(in srgb, var(--op-muted) 70%, transparent); }
+.op-goal-fill { background: linear-gradient(90deg, var(--op-timer-progress), var(--op-solid)); }
+.op-goal-progress.op-reached .op-goal-fill { background: color-mix(in srgb, var(--text-success) 75%, var(--op-ink)); }
+.op-summary-detail { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 16px; margin-top: 8px; color: var(--op-muted); font-size: 12px; line-height: 1.4; }
+.op-focus-hours { display: flex; flex-wrap: wrap; gap: 0 6px; }
+.op-focus-hours-left::before { content: '·'; margin-inline-end: 6px; }
+.op-focus-hours-left.op-ended { color: var(--text-faint); }
+.op-remaining strong { color: var(--op-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.op-remaining.op-warning { color: var(--text-warning); }
+.op-remaining.op-warning strong { color: inherit; }
+.op-remaining.op-done { color: color-mix(in srgb, var(--text-success) 70%, var(--op-ink)); font-weight: 600; }
+.op-plan-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  margin-block-start: auto;
+  padding: 12px 14px;
+  background: var(--background-secondary);
+}
+@container op-planner (max-width: 540px) {
+  .op-summary-head { align-items: flex-start; }
+  .op-summary-total { font-size: 28px; }
 }
 .op-duration-part { display: inline-block; }
 .op-duration-part + .op-duration-part { margin-inline-start: 2px; }
 .op-duration-part small { font-size: 13px; font-weight: 500; }
-.op-pace dd { color: var(--op-muted); }
-.op-pace dd.op-ahead { color: color-mix(in srgb, var(--text-success) 60%, var(--op-ink)); }
-@container (max-width: 245px) {
-  .op-focus-summary { grid-template-columns: minmax(0, 1fr); }
-  .op-focus-summary > div + div { border: 0; margin-inline-start: 0; padding-inline-start: 0; }
-}
+.op-pace { cursor: help; }
 .op-curve-frame { position: relative; margin-block: 8px 12px; }
 .op-end-label, .op-duration-label { paint-order: stroke; stroke: var(--op-surface); stroke-width: 3px; stroke-linejoin: round; }
 .op-focus-curve text.op-goal-label { fill: var(--op-accent); }
-.op-focus-curve { display: block; width: 100%; height: 218px; }
+.op-focus-curve { display: block; width: 100%; height: 278px; }
 .op-curve-tooltip {
   --op-tip-width: min(240px, calc(100% - 12px));
   --op-tip-left: calc(var(--op-cursor-x) - var(--op-tip-width) - 10px);
@@ -594,8 +603,8 @@
 .op-tip-best::before { content: ''; width: 12px; border-top: 2px dashed var(--op-muted); }
 .op-tip-delta { border-top: 1px solid var(--op-border); margin-top: 5px; padding-top: 5px; font-weight: 600; }
 .op-focus-curve.op-curve-locatable { cursor: pointer; }
-.op-curve-interval { fill: var(--op-selection); stroke: var(--op-accent); stroke-opacity: .5; pointer-events: none; }
-.op-focus-curve text { fill: var(--op-muted); font: 11px var(--font-interface); font-variant-numeric: tabular-nums; }
+.op-curve-interval { fill: color-mix(in srgb, var(--op-accent) 9%, transparent); stroke: var(--op-accent); stroke-opacity: .5; pointer-events: none; }
+.op-focus-curve text { fill: var(--op-muted); font: 12px var(--font-interface); font-variant-numeric: tabular-nums; }
 .op-curve-grid { stroke: var(--op-border); }
 .op-timeline-details { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; margin-block: 8px 12px; padding: 10px 12px; border: 1px solid var(--op-border); border-radius: 8px; color: var(--op-muted); font-size: 12px; line-height: 1.5; }
 .op-timeline-details[hidden] { display: none; }
@@ -609,28 +618,34 @@
 .op-sleep-shade { fill: var(--color-purple); opacity: .12; }
 .op-nap-shade { opacity: .07; }
 .op-time-mark { stroke: var(--op-muted); stroke-width: 1; stroke-dasharray: 3 3; }
-.op-mark-wake { stroke: var(--op-ink); }
-.op-span-arrow { fill: none; stroke: var(--op-muted); }
-.op-activity-strip { position: absolute; top: 190px; left: 0; width: 100%; height: 8px; overflow: visible; }
+.op-span-group { --op-record-color: var(--op-muted); --op-record-ink: color-mix(in srgb, var(--op-record-color) 64%, var(--op-ink)); }
+.op-span-arrow { fill: none; stroke: var(--op-record-color); }
+.op-focus-curve .op-span-group text.op-duration-label { fill: var(--op-record-ink); }
+.op-activity-strip { position: absolute; top: 251px; left: 0; width: 100%; height: 6px; overflow: visible; }
 .op-activity-segment { fill: var(--op-record-color, var(--op-muted)); cursor: pointer; }
 .op-activity-segment:focus-visible { stroke: var(--op-ink); stroke-width: 2px; outline: none; }
 .op-gap-hatch { fill: none; stroke: var(--op-muted); }
-.op-mark-now { stroke: var(--op-muted); stroke-dasharray: 2 4; }
-.op-curve-goal { stroke: var(--op-accent); stroke-width: 1.5; stroke-dasharray: 2 4; }
-.op-curve-best { fill: none; stroke: var(--op-muted); stroke-width: 2; stroke-dasharray: 5 4; }
+/* Gaps (and the unrecorded tail up to now) are grey-and-white diagonal stripes with a thin grey outline, rounded like the other blocks. */
+.op-gap-hatch-bg { fill: var(--op-surface); }
+.op-activity-segment.op-gap-segment, .op-strip-tail { stroke: var(--op-muted); stroke-width: .75; }
+.op-strip-tail { pointer-events: none; }
+.op-mark-now { stroke: var(--op-muted); stroke-dasharray: 3 3; }
+.op-curve-goal { stroke: var(--op-accent); stroke-width: 1; stroke-dasharray: 3 3; }
+.op-curve-best { fill: none; stroke: var(--op-muted); stroke-width: 1.5; stroke-dasharray: 3 3; }
 .op-curve-fill { fill: var(--op-selection); }
-.op-curve-line { fill: none; stroke: var(--op-red); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.op-curve-line { fill: none; stroke: var(--op-red); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .op-focus-curve circle { fill: var(--op-red); stroke: var(--op-surface); stroke-width: 2; }
 .op-curve-guide { stroke: var(--op-muted); opacity: .45; pointer-events: none; }
 .op-focus-curve .op-curve-cursor { fill: var(--op-red); stroke: var(--op-surface); pointer-events: none; }
 .op-focus-curve .op-curve-best-point { fill: var(--op-surface); stroke: var(--op-muted); pointer-events: none; }
 .op-records, .op-later-list { list-style: none; padding: 0; margin: 8px 0 0; }
-
+.op-records { --op-duration-width: 90px; }
 .op-record {
   --op-record-color: var(--op-muted);
   --op-record-ink: color-mix(in srgb, var(--op-record-color) 64%, var(--op-ink));
   --op-record-tint: color-mix(in srgb, var(--op-record-color) 13%, var(--op-surface));
   display: grid;
+  grid-template-columns: 100px var(--op-duration-width) 26px minmax(0,1fr) auto;
   align-items: center;
   gap: 10px;
   padding: 8px 4px;
@@ -638,20 +653,38 @@
   border-top: 1px solid var(--op-border);
   font-size: 13px;
 }
-:is(.op-record, .op-activity-segment)[data-kind="focus"] { --op-record-color: var(--op-red); }
-:is(.op-record, .op-activity-segment)[data-kind="break"] { --op-record-color: var(--op-rest); }
-:is(.op-record, .op-activity-segment):is([data-activity="sleep"], [data-activity="nap"], [data-activity="rest"]) { --op-record-color: var(--color-purple); }
-:is(.op-record, .op-activity-segment):is([data-activity="wash-up"], [data-activity="shower"], [data-activity="poop"]) { --op-record-color: var(--color-cyan); }
-:is(.op-record, .op-activity-segment):is([data-activity="meal"], [data-activity="cooking"]) { --op-record-color: var(--color-orange); }
-:is(.op-record, .op-activity-segment):is([data-activity="walk"], [data-activity="exercise"], [data-activity="health"], [data-activity="pet"]) { --op-record-color: var(--color-green); }
-:is(.op-record, .op-activity-segment):is([data-activity="commute"], [data-activity="errand"], [data-activity="work"], [data-activity="reading"]) { --op-record-color: var(--color-blue); }
-:is(.op-record, .op-activity-segment):is([data-activity="chat"], [data-activity="call"], [data-activity="family"], [data-activity="music"]) { --op-record-color: var(--color-pink); }
+:is(.op-record, .op-activity-segment, .op-span-group)[data-kind="focus"] { --op-record-color: var(--op-red); }
+:is(.op-record, .op-activity-segment, .op-span-group)[data-kind="break"] { --op-record-color: var(--op-rest); }
+:is(.op-record, .op-activity-segment, .op-span-group):is([data-activity="sleep"], [data-activity="nap"], [data-activity="rest"]) { --op-record-color: var(--color-purple); }
+:is(.op-record, .op-activity-segment, .op-span-group):is([data-activity="wash-up"], [data-activity="shower"], [data-activity="poop"]) { --op-record-color: var(--color-cyan); }
+:is(.op-record, .op-activity-segment, .op-span-group):is([data-activity="meal"], [data-activity="cooking"]) { --op-record-color: var(--color-orange); }
+:is(.op-record, .op-activity-segment, .op-span-group):is([data-activity="walk"], [data-activity="exercise"], [data-activity="health"], [data-activity="pet"]) { --op-record-color: var(--color-green); }
+:is(.op-record, .op-activity-segment, .op-span-group):is([data-activity="commute"], [data-activity="errand"], [data-activity="work"], [data-activity="reading"]) { --op-record-color: var(--color-blue); }
+:is(.op-record, .op-activity-segment, .op-span-group):is([data-activity="chat"], [data-activity="call"], [data-activity="family"], [data-activity="music"]) { --op-record-color: var(--color-pink); }
 .op-record-gap { --op-record-color: color-mix(in srgb, var(--color-green), var(--color-cyan)); }
 .op-record[hidden], .op-records > li[hidden] { display: none; }
-.op-record.op-record-preview { background-color: color-mix(in srgb, var(--op-record-color) 6%, var(--op-surface)); box-shadow: inset 3px 0 var(--op-record-color); }
+.op-record.op-record-preview { background-color: color-mix(in srgb, var(--op-record-color) 6%, var(--op-surface)); }
 .op-record-gap:focus, .op-record:focus-visible, .op-focus-curve:focus-visible { outline: 2px solid var(--op-accent); outline-offset: -2px; }
 .op-sleep-slot { padding: 8px 4px; border-top: 1px solid var(--op-border); color: var(--op-muted); }
+.op-record-meta { display: contents; }
 .op-record-time, .op-later-day { color: var(--op-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.op-record-length {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  inline-size: var(--op-duration-width);
+  block-size: 1.75em;
+  flex: none;
+  white-space: nowrap;
+  border-radius: 6px;
+  background: var(--op-record-tint);
+  color: var(--op-record-ink);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
 .op-record-icon { display: grid; place-items: center; color: var(--op-muted); }
 .op-record > .op-record-icon {
   width: 26px;
@@ -664,28 +697,24 @@
 .op-record-icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .op-record-title { min-width: 0; overflow-wrap: anywhere; }
 .op-record-expandable { cursor: pointer; }
-.op-record-disclosure > summary {
-  display: block;
-  width: fit-content;
-  max-width: 100%;
-  min-height: 28px;
-  align-content: center;
-  cursor: pointer;
-  list-style: none;
-}
-.op-record[data-kind="focus"] .op-record-disclosure > summary { min-height: 26px; }
+.op-record-disclosure > summary { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; cursor: pointer; list-style: none; }
+.op-record[data-kind="focus"] .op-record-disclosure > summary { min-height: 26px; max-width: 100%; }
+.op-record-caption:has(+ .op-record-link-count) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .op-record-link-count { flex: none; color: var(--op-muted); font-size: var(--font-ui-small); font-variant-numeric: tabular-nums; }
 .op-record-disclosure > summary::-webkit-details-marker { display: none; }
-.op-disclosure-chevron { display: inline-flex; color: var(--op-muted); }
+.op-disclosure-chevron { display: inline-flex; color: var(--op-muted); transition: transform 220ms cubic-bezier(0.2, 0, 0, 1); }
 .op-disclosure-chevron svg { width: 13px; height: 13px; }
-.op-record-disclosure[open] .op-disclosure-chevron { transform: rotate(90deg); }
+.op-record-disclosure[open]:not(.op-disclosure-closing) .op-disclosure-chevron { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .op-disclosure-chevron { transition: none; } }
+body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-record.op-record-open { align-items: start; }
 @container (min-width: 601px) {
   .op-record.op-record-open .op-record-time { line-height: 28px; }
+  .op-record.op-record-open .op-record-length { margin-top: 4px; }
   .op-record.op-record-open > .op-record-icon { height: 28px; }
 }
-.op-record-expanded { margin: 4px 0 6px 2px; padding-inline-start: 12px; border-inline-start: 2px solid var(--op-border); }
-.op-record-expanded ul { margin: 0; padding-inline-start: 16px; }
+.op-record-expanded { margin: 4px 0 2px; padding-inline-start: 0; }
+.op-record-expanded ul { margin: 0; padding: 0; list-style: none; }
 .op-record-expanded li { padding-block: 2px; }
 .op-record-comment { margin-block: 2px 4px; color: var(--op-muted); font-size: var(--font-ui-small); white-space: pre-wrap; overflow-wrap: anywhere; }
 .op-record-caption { min-width: 0; }
@@ -706,13 +735,11 @@
 .op-record.op-record-preview.op-record-open { background-color: transparent; }
 .op-record.op-long-other {
   background-color: color-mix(in srgb, var(--op-long-accent) 9%, var(--op-surface));
-  box-shadow: inset 3px 0 var(--op-long-accent);
 }
 .op-record.op-long-other.op-record-preview {
   background-color: color-mix(in srgb, var(--op-long-accent) 17%, var(--op-surface));
 }
-.op-long-other-subject { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
-.op-long-other-tag { margin-inline-start: auto; color: var(--op-long-accent); font-size: 12px; font-weight: 600; }
+.op-long-other .op-record-length { color: var(--op-long-chip-text); background: var(--op-long-accent); }
 .op-record-title a.op-file-link {
   color: color-mix(in srgb, var(--link-color, var(--text-accent)) 80%, var(--op-ink));
   text-decoration: underline;
@@ -739,7 +766,7 @@
 .op-view .op-gap-labels button { min-height: 24px; height: auto; padding: 2px 7px; font-size: var(--font-ui-smaller); }
 .op-view .op-gap-labels button[aria-pressed="true"] { background: var(--interactive-accent); color: var(--text-on-accent); }
 .op-gap-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 10px; }
-.op-gap-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; }
+.op-gap-row-actions { display: flex; align-items: center; gap: 3px; }
 .op-gap-row-actions button:disabled { opacity: .35; }
 .op-later-list li { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--op-border); }
 .op-later-editor { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; width: 100%; }
@@ -777,7 +804,12 @@
 @container op-planner (width > 1000px) {
   .op-columns .op-table th.op-pomodoros-head { width: 12%; }
   .op-columns .op-table th.op-spent-head { width: 35%; }
-  .op-columns .op-now:not(.op-day-card) { grid-template-rows: auto minmax(min-content, 1fr) auto; }
+  .op-columns .op-now:not(.op-day-card) { grid-template-rows: auto auto auto; align-content: start; }
+  /* Beside a taller plan the timer fills the row: title on top, buttons on the bottom edge, dial centred between. */
+  .op-columns > .op-now:not(.op-day-card) { display: flex; flex-direction: column; }
+  .op-columns > .op-now:not(.op-day-card) > .op-clock { flex: 1 1 auto; align-content: center; }
+  /* Beside a plan taller than the pane, the buttons stay in reach at the bottom of the screen while the card scrolls. */
+  .op-columns > .op-now:not(.op-day-card) > .op-now-actions { position: sticky; bottom: 12px; z-index: 1; }
 }
 @container op-planner (max-width: 1000px) {
   .op-columns { grid-template-columns: minmax(0,1fr); }
@@ -805,126 +837,41 @@
   .op-table :is(th,td) { padding-inline: 4px; }
   .op-table :is(th,td):first-child { padding-left: 6px; }
   .op-table :is(th,td):last-child { padding-right: 6px; }
-  .op-view input.op-target-minutes { width: 50px; }
   .op-columns > .op-now { padding: 16px; }
   .op-now-title { font-size: 17px; }
   .op-now-header { min-block-size: max(112px, 7em); }
 
   .op-now-actions { justify-content: center; }
   .op-view button.op-now-button { flex: 1 1 auto; }
+  .op-record {
+    grid-template-columns: auto minmax(0,1fr) auto;
+    grid-template-areas: "icon title action" "meta meta action";
+    gap: 4px 8px;
+  }
+  .op-record .op-record-icon { grid-area: icon; align-self: start; }
+  .op-gap-description { display: contents; }
+  .op-record-gap:has(> .op-gap-description .op-gap-labels) { grid-template-areas: "icon title action" "meta meta action" "labels labels labels"; }
+  .op-gap-labels { grid-area: labels; }
+  .op-record > button, .op-gap-row-actions { grid-area: action; }
+  .op-record .op-record-meta { grid-area: meta; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
   .op-timeline,.op-later { padding: 12px; }
 }
 
-/* The header and every record inherit the same tracks, including the widest action. */
-.op-record-list { container: op-record-list / inline-size; margin-top: 8px; }
-.op-record-grid {
-  display: grid;
-  grid-template-columns: 8em 20px minmax(0, 1fr) max-content max-content;
-  column-gap: 8px;
-}
-.op-record-grid > :is(.op-record-header, .op-records) { display: grid; }
-.op-record-grid > :is(.op-record-header, .op-records), .op-record.op-timeline-row {
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
-  column-gap: inherit;
-}
-.op-record-grid > .op-records { margin: 0; }
-.op-records > li { grid-column: 1 / -1; }
-.op-record-header, .op-record.op-timeline-row {
-  grid-template-areas: "time icon title duration action";
-  padding-inline: 6px;
-}
-.op-record-header {
-  padding-block: 4px;
-  color: var(--op-muted);
-  font-size: var(--font-ui-smaller);
-}
-.op-record-header > :nth-child(2) { grid-area: title; }
-.op-record-header > :last-child { grid-area: duration; text-align: end; }
-.op-timeline-row .op-record-time { grid-area: time; overflow-wrap: anywhere; }
-.op-timeline-row :is(.op-record-length, .op-running-marker) {
-  grid-area: duration;
-  justify-self: end;
-  text-align: end;
-  color: var(--op-muted);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-.op-record-length { white-space: nowrap; }
-.op-timeline-row > .op-record-icon {
-  grid-area: icon;
-  width: 20px;
-  background: transparent;
-  color: var(--op-muted);
-}
-.op-timeline-row > :is(.op-record-title, .op-long-other-subject, .op-gap-description) {
-  grid-area: title;
-  min-width: 0;
-}
-.op-timeline-row .op-record-title { color: var(--op-ink); font-size: 14px; }
-.op-record-link-count, .op-disclosure-chevron { margin-inline-start: 5px; }
-.op-timeline-row .op-time-kind { padding: 0; background: transparent; }
-.op-timeline-row .op-time-kind:only-child,
-.op-timeline-row .op-caption-note,
-.op-timeline-row .op-gap-description .op-record-title { color: var(--op-ink); font-size: inherit; font-weight: 600; }
-.op-timeline-row[data-kind="focus"] .op-caption-note { color: var(--op-muted); font-weight: 400; }
-.op-timeline-row > button { grid-area: action; justify-self: end; }
-.op-timeline-row .op-gap-description { display: block; }
-.op-timeline-row .op-long-other-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin: 0;
-  white-space: nowrap;
-}
-.op-timeline-row .op-long-other-tag::before {
-  content: '';
-  width: 3px;
-  height: 1em;
-  background: currentColor;
-}
-.op-timeline-row.op-long-other { box-shadow: none; }
-.op-timeline-row.op-record-preview {
-  background-color: var(--op-selection);
-  box-shadow: inset 3px 0 var(--op-ink);
-}
-.op-view .op-timeline-row:focus-visible,
-.op-view .op-timeline-row :is(summary, button, a):focus-visible {
-  outline: 2px solid var(--op-ink);
-  outline-offset: -2px;
-}
-@container op-record-list (max-width: 480px) {
-  .op-record-grid {
-    grid-template-columns: 26px minmax(0, 1fr) max-content max-content;
-    column-gap: 6px;
-  }
-  .op-record-grid > .op-record-header { display: none; }
-  .op-running-marker { max-inline-size: 6em; text-wrap: balance; }
-  .op-record.op-timeline-row {
-    grid-template-areas: "icon title duration action" ". time duration action";
-    align-items: start;
-    row-gap: 2px;
-  }
-  /* Keep native disclosure and tab order, but let the open body use its own full-width row. */
-  .op-timeline-row[data-kind="focus"] > .op-record-title:has(details[open]),
-  .op-timeline-row[data-kind="focus"] details[open],
-  .op-timeline-row[data-kind="focus"] details[open]::details-content { display: contents; }
-  .op-timeline-row[data-kind="focus"] details[open] > summary { grid-area: title; }
-  .op-timeline-row[data-kind="focus"] .op-record-expanded { grid-column: 1 / -1; }
-}
-.op-today-records .op-record-gap {
+.op-records .op-record-gap {
   min-height: 32px;
   padding-block: 2px;
   border: 1px dashed var(--op-border);
   padding-inline: 5px;
   align-items: center;
 }
-.op-today-records .op-record-gap .op-gap-description { display: flex; justify-content: start; gap: 2px 6px; }
-.op-today-records .op-record-gap > button { min-height: 24px; height: auto; padding: 2px 7px; }
-.op-today-records .op-long-other-tag { white-space: normal; }
-.op-today-records .op-long-other-tag::before { flex-shrink: 0; }
-.op-record.op-running-record { box-shadow: inset 3px 0 var(--op-ink); }
-.op-running-task { color: var(--op-muted); font-size: 12px; }
+.op-records .op-record-gap .op-gap-description { display: flex; justify-content: start; gap: 2px 6px; }
+.op-records .op-record-gap > button { min-height: 24px; height: auto; padding: 2px 7px; }
+.op-record.op-running-record { grid-template-areas: 'meta icon title marker'; }
+.op-running-marker, .op-running-task { color: var(--op-muted); font-size: 12px; }
+.op-running-marker { grid-area: marker; font-variant-numeric: tabular-nums; }
+@container op-planner (max-width: 600px) {
+  .op-record.op-running-record { grid-template-areas: "meta icon title title" "meta icon marker marker"; }
+}
 
 .op-row-controls, .op-later-actions { display: flex; align-items: center; gap: 4px; }
 .op-grip { display: inline-flex; color: var(--op-muted); cursor: grab; }
@@ -1135,7 +1082,6 @@
   .op-task-entry { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
   .op-record-details .op-field-message { grid-column: 2; }
 }
-.op-scrub { touch-action: none; cursor: ns-resize; user-select: none; }
 .op-record-disclosure, .op-history-summary details { scroll-margin-block: 12px; }
 .op-gap-saved { margin-inline-start: 8px; color: var(--op-muted); font-size: 12px; white-space: nowrap; }
 .op-add-record-slot { margin-top: 6px; }
@@ -1200,7 +1146,7 @@
 .op-history-tasks summary:focus-visible { outline: 2px solid var(--text-accent); outline-offset: 2px; }
 .op-history-tasks ul {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px;
-  list-style: none; margin: 6px 0 0; padding: 0; padding-inline-start: 1em; border-inline-start: 2px solid var(--op-border);
+  list-style: none; margin: 6px 0 0; padding: 0; padding-inline-start: 1em;
 }
 .op-history-tasks li {
   display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline;
@@ -1284,7 +1230,7 @@
   --op-btn-bg: transparent;
   --op-btn-ink: var(--op-muted);
   display: grid;
-  grid-template-columns: 100px 90px 26px minmax(0, 1fr);
+  grid-template-columns: 100px var(--op-duration-width) 26px minmax(0, 1fr);
   align-items: center;
   gap: 10px;
   width: 100%;
@@ -1296,7 +1242,7 @@
   font-size: 13px;
 }
 .op-add-record .op-button-icon { grid-column: 3; justify-self: center; }
-@container op-planner (max-width: 600px) {
+@container (max-width: 600px) {
   .op-view button.op-add-record { grid-template-columns: 26px 1fr; gap: 8px; }
   .op-add-record-time { display: none; }
   .op-add-record .op-button-icon { grid-column: 1; }
@@ -1395,12 +1341,8 @@
 :is(.op-view, .op-form, .op-settings) [hidden],
 .op-record-form .op-record-details > .setting-item[hidden] { display: none; }
 
-/* Dated plans grow with their contents, independently of the timer. */
 .op-plan-header, .op-module-line, .op-child-line { display: flex; align-items: center; gap: 5px; }
 .op-plan-header { justify-content: space-between; padding: 10px 14px; }
-.op-plan-budget, .op-plan-warning { font-size: var(--font-ui-small); }
-.op-plan-budget { color: var(--op-muted); }
-.op-plan-warning { color: var(--text-warning); }
 .op-later-movable > span:first-child { cursor: grab; touch-action: none; user-select: none; }
 .op-moving-later .op-later { opacity: 0; pointer-events: none; }
 .op-plan-module.op-drop-module { outline: 2px solid var(--interactive-accent); outline-offset: -2px; }
@@ -1409,16 +1351,13 @@
 .op-module-line, .op-child-line { min-height: 42px; padding: 4px 10px; }
 .op-plan-label { min-width: 0; flex: 1; overflow-wrap: anywhere; }
 .op-plan-label .op-task-title { max-width: 100%; height: auto; white-space: normal; text-align: start; overflow-wrap: anywhere; }
-.op-plan-dots { color: var(--op-accent); font-size: 9px; letter-spacing: 2px; }
 .op-plan-amount { flex: 0 0 auto; font-variant-numeric: tabular-nums; font-size: var(--font-ui-small); }
-.op-view button.op-inline-target { padding: 2px; background: transparent; border: none; box-shadow: none; color: var(--text-accent); }
 .op-child-list { margin-inline-start: 16px; }
 .op-child-line { background: var(--op-surface); }
 .op-child-line .op-plan-label { font-size: var(--font-ui-small); }
 .op-task-done .op-plan-label { color: var(--op-muted); }
 .op-plan-add-task { margin: 4px 12px 8px 30px; }
 .op-plan-module.op-lifted, .op-child-line.op-lifted { position: relative; z-index: 1; box-shadow: var(--op-lip); }
-.op-plan-amount .op-target-minutes { width: 5em; }
 .op-record-plan-task { color: var(--op-muted); font-size: var(--font-ui-small); overflow-wrap: anywhere; }
 .op-record-plan-choice { display: grid; gap: 4px; max-width: 100%; min-width: 0; }
 .op-record-plan-choice label { display: flex; align-items: baseline; gap: 8px; overflow-wrap: anywhere; cursor: pointer; }
@@ -1436,7 +1375,6 @@
   .op-module-line { min-height: 68px; }
 }
 .op-view .op-plan-label button.op-task-title { height: auto; padding: 0; line-height: 1.4; }
-.op-view button.op-inline-target { height: auto; }
 .op-plan-over { color: var(--op-muted); font-size: var(--font-ui-smaller); }
 .op-plan-locked { display: flex; align-items: center; min-height: var(--input-height); color: var(--op-muted); }
 
@@ -1453,5 +1391,518 @@
 .op-batch-footer ul { list-style: none; margin: 0; padding: 0; max-height: 18vh; overflow-y: auto; }
 .op-batch-footer li { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding-block: 3px; overflow-wrap: anywhere; }
 .op-batch-footer button { max-width: 100%; height: auto; min-height: var(--input-height); white-space: normal; overflow-wrap: anywhere; }
-.op-plan-ended { margin: 0; padding: 8px 10px 4px; color: var(--op-muted); font-size: var(--font-ui-small); }
 .op-plan-reason { display: block; color: var(--op-muted); font-size: var(--font-ui-smaller); }
+
+/* Daily plan panel: header, rows, inline task adding, empty state and footer. */
+.op-plan-header { padding: 12px 14px 12px 18px; }
+.op-plan-heading { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.op-plan-heading h2 { font-size: 16px; font-weight: 700; }
+.op-view .op-tasks button.op-plan-add {
+  display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 12px 0 9px;
+  border: 1px solid var(--op-border); border-radius: 999px; background: var(--op-surface);
+  color: var(--op-ink); font-size: var(--font-ui-small); font-weight: 600; box-shadow: none; cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+.op-view .op-tasks button.op-plan-add:hover { border-color: color-mix(in srgb, var(--op-accent) 45%, var(--op-border)); background: var(--op-selection); color: var(--op-accent); }
+.op-view .op-tasks button.op-plan-add:focus-visible { outline: 2px solid var(--op-accent); outline-offset: 1px; }
+.op-plan-add .op-button-icon, .op-plan-add-task .op-button-icon, .op-plan-empty-add .op-button-icon { display: inline-flex; }
+.op-plan-add svg, .op-plan-add-task svg, .op-plan-empty-add svg { width: 14px; height: 14px; }
+
+.op-module-line { position: relative; gap: 6px; padding: 8px 12px 8px 8px; cursor: pointer; transition: background-color 120ms ease; }
+.op-module-line .op-task-title { transition: color 120ms ease; }
+.op-tasks { --op-row-hover: color-mix(in srgb, var(--op-red) 4%, var(--op-surface)); }
+.op-module-line:hover { background: var(--op-row-hover); }
+.op-module-line:hover .op-task-title { color: var(--op-accent); }
+.op-module-line.op-task-current { background: var(--op-selection); }
+.op-plan-label { display: flex; flex-direction: column; justify-content: center; gap: 2px; }
+.op-plan-title-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.op-plan-label .op-task-title { font-size: var(--font-ui-medium); font-weight: 600; line-height: 1.35; }
+.op-task-done .op-plan-label .op-task-title { font-weight: 500; }
+.op-plan-amount { display: grid; justify-items: end; gap: 6px; min-width: 200px; color: var(--op-muted); }
+.op-plan-spent { white-space: nowrap; }
+.op-plan-spent strong { color: var(--op-ink); font-size: var(--font-ui-medium); font-weight: 600; }
+.op-plan-amount .op-target-track { width: 200px; height: 6px; margin: 0; border-radius: 999px; }
+.op-plan-amount .op-target-track span { background: linear-gradient(90deg, var(--op-timer-progress), var(--op-solid)); }
+.op-plan-amount .op-target-track.op-target-met span { background: color-mix(in srgb, var(--text-success) 75%, var(--op-ink)); }
+.op-plan-amount .op-plan-over { white-space: nowrap; }
+.op-view .op-tasks button.op-plan-expand { color: var(--op-muted); }
+@media (hover: hover) {
+  .op-module-line:not(:hover, :focus-within) .op-grip,
+  .op-child-line:not(:hover, :focus-within) :is(.op-grip, .op-plan-remove) { opacity: 0; }
+  .op-module-line .op-grip, .op-child-line :is(.op-grip, .op-plan-remove) { transition: opacity 120ms ease; }
+}
+.op-view .op-tasks button.op-plan-remove:hover { color: var(--text-error); }
+
+.op-child-list { margin-inline-start: 0; padding: 0 12px 8px 44px; background: transparent; }
+.op-child-line { min-height: 36px; padding: 2px 6px; border-radius: 8px; background: transparent; }
+.op-child-line:hover { background: var(--op-row-hover); }
+.op-child-line input[type="checkbox"] { flex: none; margin: 0 4px; cursor: pointer; }
+.op-child-line .op-plan-reason { font-variant-numeric: tabular-nums; }
+.op-plan-no-tasks { padding: 6px; color: var(--op-muted); font-size: var(--font-ui-small); }
+
+.op-plan-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 48px 24px; text-align: center; }
+.op-plan-empty-icon { display: grid; place-items: center; width: 44px; height: 44px; margin-bottom: 4px; border-radius: 12px; background: var(--op-selection); color: var(--op-accent); }
+.op-plan-empty-icon svg { width: 22px; height: 22px; }
+.op-plan-empty-title { font-size: var(--font-ui-medium); font-weight: 600; }
+.op-plan-empty-hint { max-width: 28em; color: var(--op-muted); font-size: var(--font-ui-small); }
+.op-view .op-tasks button.op-plan-empty-add { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; cursor: pointer; }
+.op-plan-modules:has(.op-plan-empty) > .op-plan-empty { border-block-start: 1px solid var(--op-border); }
+
+.op-plan-footer { padding: 12px 18px; background: transparent; border-block-start: 1px solid var(--op-border); }
+
+@container op-planner (max-width: 540px) {
+  .op-plan-add .op-add-label { display: none; }
+  .op-view .op-tasks button.op-plan-add { padding: 0 8px; }
+  .op-plan-amount { min-width: 104px; }
+  .op-plan-amount .op-target-track { width: 104px; }
+  .op-child-list { padding-inline-start: 24px; }
+}
+
+/* Pomodoro counts: the timer's tomato and "× n", in the summary chip and in each module's own column. */
+.op-tomato-count { display: inline-flex; align-items: center; gap: 4px; color: var(--op-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.op-tomato-count .op-tomato { flex: none; width: 20px; height: 20px; object-fit: contain; }
+.op-tomato-times { font-weight: 600; }
+.op-tomato-none .op-tomato { filter: grayscale(1); opacity: .35; }
+.op-tomato-none .op-tomato-times { color: var(--text-faint); font-weight: 500; }
+.op-tomato-count.op-plan-poms { font-size: var(--font-ui-small); }
+/* The same size as the tomatoes beside today's total. */
+.op-tomato-count.op-plan-poms .op-tomato { width: 28px; height: 28px; margin-block: -4px; }
+@container op-planner (max-width: 540px) {
+  .op-tomato-count.op-plan-poms .op-tomato { width: 24px; height: 24px; }
+}
+
+/* Task rows and the add-task row share one grid: grip slot, checkbox or plus, then the label. */
+.op-child-line { gap: 6px; }
+.op-view .op-tasks .op-child-line button.op-grip, .op-child-spacer { flex: none; width: 24px; min-width: 24px; padding: 0; justify-content: center; }
+.op-child-line input[type="checkbox"] { width: 16px; height: 16px; margin: 0 4px; }
+.op-child-add { padding-block: 0; }
+.op-child-add:hover { background: transparent; }
+.op-view .op-tasks button.op-plan-add-task {
+  display: flex; flex: 1; align-items: center; justify-content: flex-start; gap: 6px; height: 32px; margin: 0; padding: 0 8px 0 0;
+  border: 0; border-radius: 8px; background: transparent; box-shadow: none;
+  color: var(--op-muted); font-size: var(--font-ui-small); font-weight: 400; cursor: pointer;
+}
+.op-view .op-tasks button.op-plan-add-task .op-button-icon { display: inline-flex; justify-content: center; width: 16px; margin: 0 4px; }
+.op-view .op-tasks button.op-plan-add-task:hover { background: var(--op-row-hover); color: var(--op-accent); }
+.op-view .op-tasks button.op-plan-add-task:focus-visible { outline: 2px solid var(--op-accent); outline-offset: -2px; }
+
+/* Vault tasks read as links to their notes. */
+.op-view .op-tasks button.op-plan-task-link {
+  display: inline; height: auto; max-width: 100%; margin: 0; padding: 1px 0; border: 0; border-radius: 0;
+  background: none; box-shadow: none; color: var(--op-ink); font: inherit; text-align: start;
+  white-space: normal; overflow-wrap: anywhere; cursor: pointer;
+  text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px;
+  transition: color 120ms ease, text-decoration-color 120ms ease;
+}
+.op-view .op-tasks button.op-plan-task-link:hover { color: var(--op-accent); text-decoration-color: currentColor; }
+.op-view .op-tasks button.op-plan-task-link:focus-visible { outline: 2px solid var(--op-accent); outline-offset: 2px; border-radius: 3px; }
+.op-view .op-tasks .op-task-done button.op-plan-task-link { color: var(--op-muted); }
+
+/* The last module keeps its divider; the -1px lets it share the footer's line when the list reaches the footer. */
+.op-plan-modules { margin-block-end: -1px; }
+.op-plan-modules > .op-plan-module:last-child { border-block-end: 1px solid var(--op-border); }
+
+/* Summary: one tomato per Pomodoro from the left, and the detail line holds only what remains of the plan. */
+.op-tomato-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+.op-tomato-row .op-tomato { flex: none; width: 30px; height: 30px; object-fit: contain; }
+.op-tomato-row.op-tomato-none .op-tomato { filter: grayscale(1); opacity: .35; }
+.op-summary-detail { justify-content: flex-end; }
+.op-summary-detail:empty { display: none; }
+
+/* Timer card: one tomato size in every state, a phase-only pill, a title area sized to its content,
+   a length stepper under the dial and a main button paired with a quieter one. */
+.op-now { grid-template-rows: none; align-content: start; gap: 14px; }
+.op-view .op-now-header { min-block-size: 0; align-items: center; }
+.op-now-title { font-size: 20px; }
+/* Ready and focus: two brighter orange-reds, with more of the colour in the text so it does not turn brown. */
+.op-phase[data-phase="ready"] { --op-lamp-color: #f0884a; --op-lamp-ink: 60%; }
+.op-phase[data-phase="focus"] { --op-lamp-color: #ee5a36; --op-lamp-ink: 70%; }
+.op-phase[data-phase="overtime"] { --op-lamp-color: var(--color-orange, #a86a26); }
+.op-phase[data-phase="break"] { --op-lamp-color: var(--color-green, #47825e); }
+.op-phase[data-phase="closed"] { --op-lamp-color: var(--color-purple, #767088); }
+.op-phase[data-phase="waiting"] { --op-lamp-color: var(--color-blue, #4a72c4); }
+.op-phase { gap: 7px; padding: 0 11px 0 10px; }
+.op-phase .op-phase-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.op-now-later { min-block-size: var(--input-height, 30px); }
+.op-now-later form { margin: 0; }
+.op-now-later form input { width: 100%; height: var(--input-height, 30px); }
+/* Reserved rows (no thought input, nothing to press) hold their place without showing anything. */
+.op-now-later:empty, .op-now-actions:empty { visibility: hidden; }
+/* Buttons share the row by their labels' length, so a long one ("End break · 7 min elapsed") does not wrap. */
+.op-view .op-now-actions button.op-now-button { flex: 1 1 auto; }
+.op-view .op-now-actions button.op-now-discard { flex: 0 0 auto; padding-inline: 18px; color: var(--op-muted); }
+.op-view .op-now-actions button.op-now-discard:hover { color: var(--text-error); }
+.op-view .op-now-actions button.op-solid:disabled { opacity: .55; cursor: default; }
+
+/* Totals read as one figure: "25分 / 11小时" in one type, then a tomato per Pomodoro. */
+.op-summary-figure { align-items: center; gap: 4px 10px; }
+.op-summary-goal { color: var(--op-ink); font-size: 32px; line-height: 1.15; font-weight: 700; letter-spacing: -.01em; }
+.op-summary-goal .op-duration-part small { font-size: 15px; font-weight: 600; margin-inline-start: 1px; }
+.op-tomato-row.op-summary-tomatoes { gap: 3px; margin-inline-start: 6px; }
+.op-tomato-row.op-summary-tomatoes .op-tomato { width: 28px; height: 28px; }
+
+/* Plan footer: what still fits before the cutoff, and when the plan would be done. */
+
+/* Plan rows, layout A: minutes and bar on one line beside the title; tasks hang from the chevron on a tree line. */
+.op-tasks { --op-tree-x: 53px; --op-tree-indent: 72px; --op-tree-line: color-mix(in srgb, var(--op-muted) 40%, transparent); }
+.op-view .op-tasks .op-module-line :is(button.op-grip, button.op-plan-expand) { flex: none; width: 26px; min-width: 26px; padding: 0; justify-content: center; }
+.op-plan-amount { display: flex; flex-wrap: nowrap; align-items: center; justify-items: initial; gap: 10px; min-width: 0; }
+.op-plan-amount .op-target-track { width: 120px; }
+.op-plan-amount .op-plan-over { font-size: var(--font-ui-smaller); }
+
+.op-child-list { position: relative; margin: 0; padding: 0 12px 8px calc(var(--op-tree-indent) - 6px); background: transparent; }
+.op-child-list::before { content: ''; position: absolute; top: -18px; height: 18px; left: var(--op-tree-x); border-left: 1px solid var(--op-tree-line); }
+.op-child-line { position: relative; min-height: 34px; padding: 1px 6px; gap: 8px; }
+.op-child-line::before, .op-child-line::after { content: ''; position: absolute; pointer-events: none; }
+.op-child-line::before { top: 0; bottom: 0; left: calc(var(--op-tree-x) - var(--op-tree-indent) + 6px); border-left: 1px solid var(--op-tree-line); }
+.op-child-line::after { top: 50%; left: calc(var(--op-tree-x) - var(--op-tree-indent) + 6px); width: calc(var(--op-tree-indent) - var(--op-tree-x) - 6px); border-top: 1px solid var(--op-tree-line); }
+.op-child-list > .op-child-line:last-child::before { bottom: 50%; }
+.op-child-line input[type="checkbox"] { margin: 0; }
+/* Task controls sit at the row's end so the tree and the checkboxes stay clean. */
+.op-child-line .op-grip { order: 1; }
+.op-child-line .op-plan-remove { order: 2; }
+.op-child-add .op-child-spacer { display: none; }
+.op-view .op-tasks button.op-plan-add-task { height: 30px; gap: 8px; padding: 0 8px 0 0; }
+.op-view .op-tasks button.op-plan-add-task .op-button-icon { width: 16px; margin: 0; }
+.op-child-add:hover { background: transparent; }
+.op-plan-no-tasks { padding: 6px 0; }
+
+@container op-planner (max-width: 540px) {
+  .op-plan-amount .op-target-track { width: 72px; }
+}
+@container op-planner (max-width: 440px) {
+  .op-plan-amount .op-target-track { display: none; }
+}
+
+/* Daily plan, edit mode: the header toggles it; rows then show grips, a minutes field and a remove button,
+   and the list ends with a row that adds a module. Outside edit mode the list only reads and ticks off tasks. */
+.op-view .op-tasks button.op-plan-edit {
+  display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 12px 0 10px;
+  border: 1px solid var(--op-border); border-radius: 999px; background: var(--op-surface);
+  color: var(--op-ink); font-size: var(--font-ui-small); font-weight: 600; box-shadow: none; cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+.op-view .op-tasks button.op-plan-edit:hover { border-color: color-mix(in srgb, var(--op-accent) 45%, var(--op-border)); background: var(--op-selection); color: var(--op-accent); }
+.op-view .op-tasks button.op-plan-edit.op-solid { padding: 0 16px; border-color: var(--op-btn-line); background: var(--op-btn-bg); color: var(--op-btn-ink); }
+.op-view .op-tasks button.op-plan-edit.op-solid:hover { background: var(--op-btn-hover); color: var(--op-btn-ink); }
+.op-view .op-tasks button.op-plan-edit:focus-visible { outline: 2px solid var(--op-accent); outline-offset: 1px; }
+.op-plan-edit .op-button-icon { display: inline-flex; }
+.op-plan-edit svg { width: 14px; height: 14px; }
+
+/* The grip's slot: empty for open modules outside edit mode, a red check once a module is finished. */
+.op-plan-lead { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 26px; height: 26px; }
+.op-plan-check::before { content: ''; position: absolute; width: 18px; height: 18px; border-radius: 50%; background: var(--op-solid); }
+.op-plan-check { position: relative; color: #fff; }
+.op-plan-check svg { position: relative; width: 12px; height: 12px; stroke-width: 3.5; }
+
+.op-plan-actions { display: flex; align-items: center; gap: 8px; }
+
+.op-plan-minutes { display: inline-flex; align-items: center; gap: 6px; color: var(--op-muted); font-size: var(--font-ui-small); cursor: text; }
+.op-view .op-tasks .op-plan-minutes input[type="number"] {
+  width: 72px; height: 30px; padding: 0 8px; border: 1px solid var(--op-border); border-radius: 8px;
+  background: var(--op-surface); color: var(--op-ink); font-size: var(--font-ui-medium); font-weight: 600;
+  font-variant-numeric: tabular-nums; text-align: end; -moz-appearance: textfield;
+}
+.op-plan-minutes input[type="number"]::-webkit-inner-spin-button,
+.op-plan-minutes input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.op-view .op-tasks .op-plan-minutes input[type="number"]:focus { border-color: var(--op-accent); outline: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--op-accent) 20%, transparent); }
+
+.op-view .op-tasks button.op-plan-delete { flex: none; width: 28px; min-width: 28px; height: 28px; padding: 0; justify-content: center; color: var(--op-muted); }
+.op-view .op-tasks button.op-plan-delete:hover { color: var(--text-error); background: color-mix(in srgb, var(--text-error) 10%, transparent); }
+.op-view .op-tasks button.op-plan-rename { width: 22px; min-width: 22px; height: 22px; padding: 0; justify-content: center; color: var(--op-muted); }
+.op-view .op-tasks button.op-plan-rename:hover { color: var(--op-accent); }
+.op-plan-rename svg { width: 13px; height: 13px; }
+
+@container op-planner (max-width: 540px) {
+  .op-view .op-tasks .op-plan-minutes input[type="number"] { width: 60px; }
+}
+
+/* Module rows: title, then a Pomodoro column starting midway through the free space, then minutes at a fixed width. */
+.op-module-line > .op-plan-label { flex: 1 1 0; }
+.op-module-line > .op-tomato-count.op-plan-poms { flex: 1 1 0; min-width: 52px; justify-content: flex-start; }
+@container op-planner (width > 700px) {
+  .op-module-line > .op-plan-amount { flex: none; min-width: 236px; justify-content: flex-end; }
+}
+@container op-planner (max-width: 440px) {
+  .op-module-line > .op-tomato-count.op-plan-poms { flex: none; min-width: 0; }
+}
+/* Same minutes-block width in and out of edit mode, so the Pomodoro column stays put. */
+@container op-planner (440px < width <= 700px) {
+  .op-module-line > .op-plan-amount { flex: none; min-width: 190px; justify-content: flex-end; }
+}
+/* The edit toggle sits at the footer's right end, the footer pinned to the panel's bottom. */
+.op-tasks > .op-plan-footer { margin-block-start: auto; padding: 10px 14px 10px 18px; }
+.op-plan-footer > .op-plan-edit { margin-inline-start: auto; }
+/* Plan buttons share the timer buttons' 7px corners. */
+.op-view .op-tasks :is(button.op-plan-add, button.op-plan-edit, button.op-plan-empty-add),
+.op-view .op-tasks .op-plan-minutes input[type="number"] { border-radius: 7px; }
+/* The header's add button shows only its plus; the label stays for screen readers via aria-label. */
+.op-plan-header .op-plan-add .op-add-label { display: none; }
+.op-view .op-tasks .op-plan-header button.op-plan-add { width: 30px; min-width: 30px; padding: 0; justify-content: center; }
+
+/* Module picker: the list scrolls and "Browse all vault folders" stays inside the popup as its footer row. */
+.op-plan-picker .prompt { display: flex; flex-direction: column; overflow: hidden; }
+.op-plan-picker .prompt-results { flex: 1 1 auto; }
+.op-plan-picker .prompt > button.op-picker-browse {
+  flex: none; width: 100%; height: 40px; margin: 0; padding: 0 16px; justify-content: flex-start;
+  border: 0; border-top: 1px solid var(--background-modifier-border); border-radius: 0;
+  background: transparent; box-shadow: none; color: var(--text-muted); font-size: 13px; cursor: pointer;
+}
+.op-plan-picker .prompt > button.op-picker-browse:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
+
+/* The two faces that used to stand still: a worried shiver when less than one Pomodoro is left, slow breathing before focus opens. */
+@media (prefers-reduced-motion: no-preference) {
+  body:not(.mod-reduce-motion) {
+    & .op-now[data-face="near"] .op-fruit-body { animation: op-fret 2.6s ease-in-out infinite; }
+    & .op-now[data-face="near"] .op-mouth { animation: op-frown 2.6s ease-in-out infinite; }
+    & .op-now[data-face="waiting"] .op-fruit-body { animation: op-breathe 5.6s ease-in-out infinite; }
+    & .op-now[data-face="waiting"] .op-eyes { animation: op-doze 5.6s ease-in-out infinite; }
+  }
+}
+@keyframes op-fret { 0%, 22%, 100% { transform: none; } 4% { transform: rotate(-2deg); } 9% { transform: rotate(2deg); } 14% { transform: rotate(-1.2deg); } 18% { transform: rotate(.6deg); } }
+@keyframes op-frown { 0%, 22%, 100% { transform: none; } 6%, 16% { transform: translateY(1px) scaleX(.82); } }
+@keyframes op-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.025) translateY(-.6%); } }
+@keyframes op-doze { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(1px); } }
+
+/* Summary, layout A: one line under the bar, "still to go" on the left and the 7-day comparison on the right, one type. */
+.op-summary-detail.op-summary-meta { justify-content: space-between; align-items: center; margin-top: 10px; font-size: 13px; color: var(--op-muted); }
+.op-summary-meta .op-pace-week { margin-inline-start: auto; }
+.op-summary-meta strong { color: var(--op-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.op-summary-meta strong .op-duration-part small { font-size: 11px; font-weight: 500; }
+.op-summary-meta .op-remaining.op-done { color: var(--op-ink); font-weight: 600; }
+.op-remaining-dot { display: inline-block; width: 6px; height: 6px; margin-inline-start: 7px; border-radius: 50%; background: var(--text-warning); vertical-align: 2px; cursor: help; }
+
+/* The 7-day average is a thin tick on the bar, in the same muted ink as "比近 7 天均值" below it. */
+.op-goal-progress { overflow: visible; }
+.op-goal-progress > .op-goal-best {
+  inset-block: -4px; inset-inline-start: auto; z-index: 1; width: 2px; margin-inline-start: -1px;
+  border-radius: 1px; background: color-mix(in srgb, var(--op-ink) 55%, transparent);
+  box-shadow: 0 0 0 1.5px var(--op-surface); transition: left 400ms ease; cursor: help;
+}
+.op-goal-progress > .op-goal-best[hidden] { display: none; }
+
+/* Timeline list: the add row shares the record rows' time / icon / title tracks, with an empty time slot. */
+.op-view .op-records button.op-add-record {
+  grid-template-columns: 7.25em 20px minmax(0, 1fr);
+  column-gap: 8px; min-height: 40px; padding: 6px; border-radius: 7px;
+}
+.op-view .op-records button.op-add-record:hover { --op-btn-ink: var(--op-accent); }
+.op-records .op-add-record-time { visibility: hidden; }
+.op-records .op-add-record .op-button-icon { grid-column: 2; }
+@container op-planner (max-width: 600px) {
+  .op-view .op-records button.op-add-record { grid-template-columns: 6.5em 18px minmax(0, 1fr); column-gap: 6px; }
+  .op-records .op-add-record-time { display: block; }
+  .op-records .op-add-record .op-button-icon { grid-column: 2; }
+}
+
+/* Today's running row uses the plain record grid: the live length is its duration chip. */
+.op-record.op-running-record { grid-template-areas: none; }
+.op-record.op-running-record .op-running-marker { grid-area: auto; inline-size: auto; min-inline-size: var(--op-duration-width); padding-inline: 8px; font-size: 12px; }
+@container op-planner (max-width: 600px) {
+  .op-record.op-running-record { grid-template-areas: "icon title action" "meta meta action"; }
+}
+
+/* Long blocks: a red circled "!" at the end of the time column, right before the duration chip. */
+/* Long block: the time cell reaches across the 10px column gap to the duration chip, and the mark sits centred in the free
+   space between the end of the time text and the chip, with equal room on both sides and centred vertically on the row. */
+.op-record-time:has(> .op-long-mark) { display: flex; align-items: center; white-space: nowrap; }
+@container op-planner (width > 600px) { .op-record-time:has(> .op-long-mark) { margin-inline-end: -10px; } }
+/* Compact rows lay time and duration out in a wrapping line: the mark simply follows the time. */
+@container op-planner (max-width: 600px) { .op-long-mark { margin-inline: 6px 0; } }
+.op-long-mark {
+  display: grid; place-items: center; flex: none; margin-inline: auto;
+  width: 16px; height: 16px; color: var(--op-red); cursor: help;
+}
+.op-long-mark svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Timeline list separators: the gap row and the add row use the same single solid top rule, padding and height as every record row. */
+.op-records .op-record-gap,
+.op-records .op-record-gap {
+  border: 0; border-top: 1px solid var(--op-border); border-radius: 0;
+  padding: 8px 4px; min-height: 42px;
+}
+.op-view .op-records button.op-add-record {
+  border: 0; border-top: 1px solid var(--op-border); border-radius: 0; box-shadow: none;
+  padding: 8px 4px; min-height: 42px;
+}
+.op-view .op-records button.op-add-record:hover { background: var(--op-row-hover); }
+
+/* Record rows (version A): duration chip, icon and category tag share one 24px height, 6px radius and the category tint. */
+.op-record .op-record-length { block-size: 24px; border-radius: 6px; font-weight: 500; }
+.op-record > .op-record-icon { width: 24px; height: 24px; border-radius: 6px; }
+.op-record > .op-record-icon svg { width: 16px; height: 16px; }
+.op-record .op-time-kind {
+  display: inline-flex; align-items: center; box-sizing: border-box; height: 24px; padding: 0 8px; margin-inline-end: 8px;
+  vertical-align: middle; border-radius: 6px;
+  background: var(--op-record-tint); color: var(--op-record-ink); font-size: 12px; font-weight: 500; line-height: 1;
+}
+.op-record .op-time-kind + .op-record-separator { display: none; }
+.op-record .op-record-caption { line-height: 24px; }
+.op-record-gap > .op-record-icon { background: transparent; }
+
+/* Row actions (version B): edit, merge up, merge down and add are the same 28px outlined square. */
+.op-view .op-records button.clickable-icon.op-row-action {
+  display: inline-grid; place-items: center; box-sizing: border-box;
+  width: 28px; height: 28px; padding: 0; border-radius: 6px;
+  border: 1px solid var(--op-border); background: var(--op-surface); color: var(--op-muted); box-shadow: none;
+}
+.op-view .op-records button.clickable-icon.op-row-action svg { width: 16px; height: 16px; }
+.op-view .op-records button.clickable-icon.op-row-action:hover:not(:disabled) { background: var(--op-row-hover); color: var(--op-ink); border-color: color-mix(in srgb, var(--op-ink) 25%, var(--op-border)); }
+.op-view .op-records button.clickable-icon.op-row-action:disabled { opacity: .35; cursor: default; }
+.op-view .op-records button.op-row-action[aria-expanded="true"] { background: var(--op-selection); color: var(--op-ink); }
+.op-records .op-gap-row-actions { display: flex; align-items: center; gap: 6px; justify-self: end; }
+
+/* Expanded record (version A): the linked items start where the record title text starts (category tag + 8px), with no bullets. */
+.op-record .op-time-kind { min-inline-size: 44px; justify-content: center; }
+.op-record .op-record-expanded { padding-inline-start: 52px; font-size: 13px; line-height: 1.5; }
+/* Linked notes and folders in a record use Obsidian's own internal-link look. */
+.op-view .op-record-title :is(a.op-file-link, button.op-note-link) {
+  display: inline; height: auto; padding: 0; margin: 0; border: 0; border-radius: 0; background: none; box-shadow: none;
+  color: var(--link-color); font: inherit; font-weight: var(--link-weight, inherit); text-align: start;
+  text-decoration-line: var(--link-decoration, underline);
+  text-decoration-thickness: var(--link-decoration-thickness, auto);
+  text-decoration-color: currentColor; text-underline-offset: auto;
+  overflow-wrap: anywhere; cursor: var(--cursor-link, pointer);
+}
+.op-view .op-record-title :is(a.op-file-link, button.op-note-link):hover {
+  color: var(--link-color-hover); text-decoration-line: var(--link-decoration-hover, underline);
+}
+
+/* Time (version B): the range sits in a neutral 24px chip, the same height and radius as the duration chip and the category tag. */
+/* Wide rows only: compact rows keep their stacked icon / title / meta grid from the 600px container query. */
+@container op-planner (width > 600px) { .op-record { grid-template-columns: 120px var(--op-duration-width) 24px minmax(0,1fr) auto; } }
+.op-record-time { display: flex; align-items: center; min-width: 0; }
+.op-record-clock {
+  display: inline-flex; align-items: center; box-sizing: border-box; height: 24px; padding: 0 8px; border-radius: 6px;
+  background: color-mix(in srgb, var(--op-ink) 6%, var(--op-surface)); color: var(--op-ink);
+  font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; line-height: 1;
+}
+/* A range that starts on the previous day ("Previous day 23:10–06:36") wraps inside its chip instead of running under the duration. */
+.op-record-clock { display: inline-block; height: auto; padding-block: 4px; line-height: 16px; white-space: normal; }
+.op-record.op-record-open .op-record-time { line-height: normal; min-height: 28px; }
+
+/* Title line: the category tag sits on the top of the 24px line box, so its middle and the title text's middle coincide. */
+.op-record .op-time-kind { vertical-align: top; }
+.op-record .op-record-caption { line-height: 24px; }
+/* Open (expanded) rows align to the top; every first-line part is centred in the same 28px band. */
+.op-record.op-record-open .op-record-disclosure > summary { min-height: 28px; }
+.op-record.op-record-open .op-record-length { margin-top: 2px; }
+.op-record.op-record-open > .op-record-icon { height: 24px; margin-top: 2px; }
+
+/* Add row: "+ 补录记录" starts at the left edge of the time chips above. */
+.op-view .op-records button.op-add-record { display: flex; align-items: center; justify-content: flex-start; gap: 6px; padding: 8px 4px; }
+.op-records .op-add-record-time { display: none; }
+
+/* Record form: delete is an outlined 28px trash square beside the title, the same shape as the rows' edit button. */
+.op-view .op-record-form-header button.op-form-remove {
+  display: inline-grid; place-items: center; box-sizing: border-box; width: 28px; height: 28px; padding: 0; margin: 0;
+  border: 1px solid var(--op-border); border-radius: 6px; background: var(--op-surface); box-shadow: none; color: var(--op-red);
+}
+.op-view .op-record-form-header button.op-form-remove svg { width: 16px; height: 16px; }
+.op-view .op-record-form-header button.op-form-remove:hover:not(:disabled) { background: color-mix(in srgb, var(--op-red) 8%, var(--op-surface)); border-color: color-mix(in srgb, var(--op-red) 35%, var(--op-border)); }
+.op-scroll-hold { flex: none; pointer-events: none; }
+
+/* Plan modules turn their chevron like record details do: same icon, same time, same easing as the task list. */
+.op-view .op-tasks button.op-plan-expand svg { transition: transform 220ms cubic-bezier(0.2, 0, 0, 1); }
+.op-view .op-tasks button.op-plan-expand[aria-expanded="true"] svg { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .op-view .op-tasks button.op-plan-expand svg { transition: none; } }
+body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition: none; }
+
+/* Tomato coral, lighter: progress, the finished check, the pace behind the week and every main button (the timer's,
+   Done in the plan, Save in the forms) take the fruit's own coral instead of the deep red, and none of them is a solid
+   block of colour. Destructive buttons (mod-warning) keep their red. */
+:is(.op-view, .op-form, .op-settings) { --op-coral: #e2714e; }
+.theme-dark :is(.op-view, .op-form, .op-settings) { --op-coral: #ec8466; }
+:is(.op-view, .op-form, .op-settings) {
+  --op-coral-track: color-mix(in srgb, var(--op-coral) 12%, var(--op-surface, var(--background-primary)));
+  --op-coral-ink: color-mix(in srgb, var(--op-coral) 72%, var(--op-ink, var(--text-normal)));
+}
+.op-goal-progress { background: var(--op-coral-track); }
+.op-goal-fill { background: var(--op-coral); }
+.op-plan-amount .op-target-track { background: var(--op-coral-track); }
+.op-plan-amount .op-target-track:not(.op-target-met) span { background: var(--op-coral); }
+.op-plan-check { color: var(--op-coral); }
+.op-plan-check::before { background: transparent; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--op-coral) 60%, var(--op-surface, var(--background-primary))); }
+:is(.op-view, .op-form, .op-settings) button:is(.mod-cta, .op-solid) {
+  --op-btn-bg: color-mix(in srgb, var(--op-coral) 11%, var(--op-surface, var(--background-primary)));
+  --op-btn-ink: var(--op-coral-ink);
+  --op-btn-line: color-mix(in srgb, var(--op-coral) 30%, var(--op-surface, var(--background-primary)));
+  --op-btn-hover: color-mix(in srgb, var(--op-coral) 18%, var(--op-surface, var(--background-primary)));
+  --op-btn-down: color-mix(in srgb, var(--op-coral) 25%, var(--op-surface, var(--background-primary)));
+}
+
+/* 7-day comparison: a soft pill made like the timer's status badge. Ahead (up) is orange-red, behind (down) green. */
+.op-summary-meta .op-pace-week { display: inline-flex; align-items: center; gap: 6px; }
+.op-summary-meta .op-pace-week strong {
+  --op-pace-color: var(--op-muted);
+  display: inline-flex; align-items: center; gap: 3px; box-sizing: border-box; height: 22px; padding: 0 8px;
+  border-radius: 999px; background: color-mix(in srgb, var(--op-pace-color) 12%, var(--op-surface));
+  color: color-mix(in srgb, var(--op-pace-color) 70%, var(--op-ink)); white-space: nowrap;
+}
+.op-summary-meta .op-pace-week strong.op-ahead { --op-pace-color: #ee5a36; padding-inline-start: 6px; }
+.op-summary-meta .op-pace-week strong.op-behind { --op-pace-color: #2f9e6a; padding-inline-start: 6px; }
+.op-summary-meta .op-pace-week strong.op-even { color: var(--op-muted); }
+.op-summary-detail.op-summary-meta { flex-wrap: nowrap; }
+.op-summary-meta .op-remaining { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.op-summary-meta .op-pace-week { flex: none; }
+.op-pace-short { display: none; }
+@container op-planner (max-width: 440px) {
+  .op-pace-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .op-pace-short { display: inline; }
+}
+.op-pace-arrow { display: inline-flex; }
+.op-pace-arrow svg { width: 13px; height: 13px; stroke-width: 2.6; }
+
+/* Keyboard focus on a record's disclosure, links and buttons. */
+.op-view .op-record :is(summary, a, button):focus-visible { outline: 2px solid var(--op-accent); outline-offset: 2px; border-radius: 4px; }
+
+/* Narrow panes: a smaller headline keeps today's total, the plan and the tomatoes on one line as the running focus adds up. */
+@container op-planner (max-width: 440px) {
+  .op-summary-total, .op-summary-goal { font-size: 26px; }
+  .op-summary-total .op-duration-part small, .op-summary-goal .op-duration-part small { font-size: 13px; }
+  .op-tomato-row.op-summary-tomatoes .op-tomato { width: 24px; height: 24px; }
+}
+
+/* Narrow panes: slimmer row furniture leaves the module name room for a line, and the minutes block keeps one width in
+   every state, so finishing a module does not reflow its name. */
+@container op-planner (max-width: 440px) {
+  .op-module-line { gap: 4px; padding-inline: 4px 8px; }
+  .op-view .op-tasks .op-module-line :is(button.op-grip, button.op-plan-expand),
+  .op-module-line .op-plan-lead { width: 20px; min-width: 20px; }
+  .op-tomato-count.op-plan-poms .op-tomato { width: 20px; height: 20px; margin-block: 0; }
+  .op-module-line > .op-plan-amount { flex: none; min-width: 80px; justify-content: flex-end; }
+}
+
+/* Undo prompt for a removal from the plan: bottom centre of the planner pane, over its scrolling content.
+   It sits outside .op-view, so it takes Obsidian's notice colours; the accent and interactive fills follow the notice foreground. */
+.workspace-leaf-content[data-type="open-pomodoro-plan"] > .op-undo-toast {
+  --op-undo-accent: color-mix(in srgb, currentColor 85%, var(--interactive-accent));
+  position: absolute; left: 50%; bottom: 44px; z-index: var(--layer-popover, 30);
+  transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px; box-sizing: border-box;
+  width: max-content; max-width: min(520px, calc(100% - 48px));
+  padding: 8px 8px 8px 16px; overflow: hidden;
+  border-radius: 12px; background: var(--notice-background, var(--background-modifier-message)); color: var(--notice-color, #fafafa);
+  font-size: var(--font-ui-small); box-shadow: 0 10px 30px rgb(0 0 0 / .22);
+}
+.op-undo-toast-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.op-undo-toast-text b { font-weight: var(--font-semibold, 600); }
+.op-undo-toast button.op-undo-toast-undo {
+  flex: none; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px;
+  border: 0; border-radius: 7px; background: transparent; box-shadow: none;
+  color: var(--op-undo-accent); font-size: var(--font-ui-small); font-weight: var(--font-semibold, 600); cursor: pointer;
+}
+.op-undo-toast button.op-undo-toast-undo:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
+.op-undo-toast-undo .op-button-icon { display: inline-flex; }
+.op-undo-toast-undo svg { width: 14px; height: 14px; }
+.op-undo-toast-undo kbd { font: inherit; font-size: 11px; font-weight: var(--font-normal, 400); color: inherit; opacity: .7; background: none; border: 0; padding: 0; }
+.op-undo-toast-sep { flex: none; width: 1px; align-self: stretch; margin-block: 4px; background: color-mix(in srgb, currentColor 15%, transparent); }
+.op-undo-toast button.op-undo-toast-close { flex: none; width: 26px; height: 26px; padding: 0; color: inherit; opacity: .65; }
+.op-undo-toast button.op-undo-toast-close:hover { opacity: 1; background: color-mix(in srgb, currentColor 8%, transparent); color: inherit; }
+.op-undo-toast button:focus-visible { outline: 2px solid var(--op-undo-accent); outline-offset: 1px; }
+.op-undo-toast-time { position: absolute; inset-inline: 0; bottom: 0; height: 2px; background: var(--op-undo-accent); transform-origin: left; }
+/* The restored module or task lights up once where it went back. */
+.op-view .op-restored { animation: op-restored 900ms ease-out; }
+@keyframes op-restored { 0%, 30% { background-color: color-mix(in srgb, var(--op-red) 16%, var(--op-surface)); } }
+@media (prefers-reduced-motion: reduce) { .op-view .op-restored { animation: none; } }
+.mod-reduce-motion .op-view .op-restored { animation: none; }

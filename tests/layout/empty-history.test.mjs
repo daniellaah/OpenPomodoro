@@ -26,6 +26,12 @@ async function show(page, day) {
   await page.locator(key('date')).click()
   await page.locator('.op-calendar [data-day="' + date(day) + '"]').click()
 }
+// The record form unfolds over 220 ms; a press on a part not yet shown lands outside it and closes it.
+async function openRecordForm(page) {
+  await page.locator(key('add-record')).click()
+  await page.waitForSelector('.op-record-form')
+  await page.$eval('.op-record-form', form => Promise.allSettled(form.getAnimations().map(animation => animation.finished)))
+}
 async function fixture(t, language = 'en') {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, language, at(20, '12:00'))
@@ -127,7 +133,7 @@ test('history shows only saved modules and allows backfill only while the select
     await page.waitForSelector('.op-record-form', { hidden: true })
     assert.equal(await read(), original)
   }
-  await page.locator(key('add-record')).click()
+  await openRecordForm(page)
   await page.click('.op-record-kinds label:has(input[value="break"])')
   await page.click('.op-record-form .mod-cta')
   await page.waitForSelector('.op-record[data-kind="break"]')
@@ -141,10 +147,9 @@ test('missing sleep stays read-only or can be saved from both empty and recorded
   const { page, seed, read } = await fixture(t, 'zh')
   const stops = { [date(10)]: at(10, '18:00'), [date(11)]: at(11, '18:00') }
   const original = await seed({ records: [record(11, 'break'), record(13, 'break')], stops })
-  const status = '.op-history-edit-status'
+  // The toolbar no longer labels a past day as open or closed; the backfill controls themselves show which it is.
   for (const [day, panel] of [[10, empty], [11, '.op-timeline']]) {
     await show(page, day)
-    assert.equal(await text(page, status), '已截止 · 只读')
     assert.match(await page.$eval(panel, el => el.innerText), /未记录睡眠/)
     assert.doesNotMatch(await page.$eval(panel, el => el.innerText), /填写睡眠|待填写/)
     assert.equal(await page.$(key('sleep-' + date(day)) + ', .op-log-sleep, ' + key('add-record')), null)
@@ -152,7 +157,6 @@ test('missing sleep stays read-only or can be saved from both empty and recorded
   }
   for (const [day, panel] of [[12, empty], [13, '.op-timeline']]) {
     await show(page, day)
-    assert.equal(await text(page, status), '可补录')
     const log = panel + ' ' + key('sleep-' + date(day))
     assert.equal(await text(page, log), '填写睡眠')
     await page.focus(log)
