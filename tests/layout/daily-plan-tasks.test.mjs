@@ -192,6 +192,35 @@ test('folder batches keep selection order across searches, commit once, and leav
   assert.equal(timer.planTask, undefined)
 })
 
+for (const matches of [true, false]) test('Enter activates focused batch controls with ' + (matches ? 'a highlighted result' : 'no search results'), async t => {
+  const { page } = await fixture(t, [module('Writing', 60)])
+  const draft = 'Writing/Draft.md'
+  await page.evaluate(path => app.vault.create(path, '').then(() => {}), draft)
+  await click(page, 'add-task-Writing')
+  await page.locator('.op-path-result[data-path="' + draft + '"]').click()
+  const input = '.op-batch-picker .prompt-input'
+  await page.locator(input).fill('Chapter 3')
+  await page.waitForSelector('.op-path-result[data-path="' + outline + '"]')
+  await page.focus(input)
+  await page.keyboard.press('Enter')
+  if (!matches) {
+    await page.locator(input).fill('no such note')
+    await page.waitForSelector('.op-path-result', { hidden: true })
+  }
+  const activate = async selector => {
+    await page.focus(selector)
+    await page.keyboard.press('Enter')
+  }
+  await activate('.op-batch-footer summary')
+  assert.equal(await page.$eval('.op-batch-footer details', el => el.open), true)
+  await activate('.op-batch-footer button[aria-label="Remove · ' + draft + '"]')
+  assert.equal(await page.$eval('.op-batch-footer summary', el => el.textContent), '1 selected')
+  await activate('.op-batch-submit')
+  await page.waitForSelector('.op-batch-picker', { hidden: true })
+  await settled(page)
+  assert.deepEqual((await rows(page))[0].children.map(task => task.path), [outline])
+})
+
 test('an open batch follows renamed notes and discards removed, moved or concurrently planned selections', async t => {
   const { page } = await fixture(t, [module('Writing', 90, [child('already-planned', false, 25, outline)])])
   const names = ['draft', 'gone', 'outside', 'synced', 'keep'].map(stem => 'Writing/' + stem + '.md')

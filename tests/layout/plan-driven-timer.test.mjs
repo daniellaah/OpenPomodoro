@@ -201,9 +201,18 @@ const focusRecords = state => state.records.filter(record => record.kind === 'fo
 for (const width of [360, 1024]) test('record tasks once, edit after dismissal, and reload at pane width ' + width, async t => {
   const longTitle = 'Review the complete research notes for chapter three and cross-check all citations'
   const writingRow = writing()
-  writingRow.children.push({ ...task(longTitle, 10), id: 'duplicate-1' }, { ...task(longTitle, 10), id: 'duplicate-2' }, task('Old', 15, null, true))
+  const path = width === 360 ? 'Writing/' + longTitle + '.md' : null
+  writingRow.children.push({ ...task(longTitle, 10, path), id: 'duplicate-1' }, { ...task(longTitle, 10, path), id: 'duplicate-2' }, task('Old', 15, null, true))
   const desktop = await fixture(t, [writingRow, research(180)])
   const { page } = desktop
+  if (path) await page.evaluate(async path => { await app.vault.create(path, '') }, path)
+  async function checkDuplicateLabels(page, parent) {
+    const labels = await page.$$eval(parent + ' input[value^="duplicate-"]', inputs =>
+      inputs.map(input => [input.labels[0].textContent, input.getAttribute('aria-label')]))
+    assert.equal(labels.length, 2)
+    assert.notEqual(labels[0][0], labels[1][0])
+    for (const [visible, accessible] of labels) assert.equal(accessible, visible)
+  }
   await page.setViewport({ width: width + 100, height: 900 })
   await page.$eval('.op-view', (el, width) => { el.style.width = width + 'px' }, width)
   assert.match(await panel(page), /Next · Writing/)
@@ -229,6 +238,7 @@ for (const width of [360, 1024]) test('record tasks once, edit after dismissal, 
   assert.equal(await page.$$eval(round + ' input:checked', els => els.length), 0)
   assert.deepEqual(await page.$$eval(round + ' input', els => els.map(el => el.value).sort()),
     [outline, draft, 'duplicate-1', 'duplicate-2'].sort())
+  await checkDuplicateLabels(page, round)
   await select(page, round, outline)
   await select(page, round, 'duplicate-2')
   assert.ok(await page.$eval(round, el => el.scrollWidth <= el.clientWidth))
@@ -249,6 +259,7 @@ for (const width of [360, 1024]) test('record tasks once, edit after dismissal, 
   await reopened.waitForSelector(round, { hidden: true })
   await press(reopened, 'record-' + second.id)
   await reopened.waitForSelector('.op-record-form:not([inert])', { visible: true })
+  await checkDuplicateLabels(reopened, '.op-record-form')
   await select(reopened, '.op-record-form', draft)
   assert.equal(await reopened.$eval('.op-record-form input:checked', el => el.value), draft)
   await reopened.focus('.op-record-form .mod-cta')
@@ -333,7 +344,7 @@ test('legacy removed, module-only and running links keep their IDs and metadata 
   const desk = await fixture(t, [writing, row('Research', 90, [review], 'Research'),
     row('Reading', 1500, [task('R1', 1000), task('R2', 500)]), row('Zero', 0)], '10:25', async (page, state) => {
     state.version = 9
-    state.records = [{ id: 'previous', planTask: removed, taskId: 'Writing', folder: 'Writing', note: null,
+    state.records = [{ id: 'previous', planTask: removed, taskId: 'removed-writing-row', folder: 'Writing', note: null,
       start: at('08:00'), end: at('08:25') }, { id: 'module-only', taskId: 'Research', folder: 'Research',
       note: 'Research/Design.md', links: [{ url: 'https://example.org/design' }], comment: 'Reviewed examples',
       start: at('09:00'), end: at('09:25') }].map(r => ({ kind: 'focus', planDay: day, planned: 25, type: null, title: r.folder, ...r }))
