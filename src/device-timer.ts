@@ -43,11 +43,11 @@ export class DeviceTimerStorage {
       if (completed || await digest(shared, isObject(raw) ? Number(raw.version) : shared.version) === local.pending.sharedDigest) timer = local.pending.timer
     }
     if (timer && shared.records.some(record => record.id === timer!.id)) timer = null
-    const upgrade = isObject(raw) && Number(raw.version) < 9
-    const restored = readPlan({ ...shared, timer }, upgrade)
+    const version = isObject(raw) ? Number(raw.version) : shared.version
+    const restored = readPlan({ ...shared, timer }, version < 9)
     const plan = restoreSystemFocusHours(restored, now)
     if (!local || local.pending || local.timer !== plan.timer) this.writeLocal({ timer: plan.timer })
-    if (migrateLegacy && (upgrade || shared.timer || plan !== restored)) await this.writeShared({ ...plan, timer: null })
+    if (migrateLegacy && (version < plan.version || shared.timer || plan !== restored)) await this.writeShared({ ...plan, timer: null })
     return plan
   }
 

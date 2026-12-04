@@ -45,8 +45,7 @@
   min-height: 54px;
   border-bottom: 1px solid var(--op-border);
 }
-.op-date-nav, .op-toolbar-actions, .op-view .op-date, .op-view .op-later-toggle,
-.op-view .op-now-choose {
+.op-date-nav, .op-toolbar-actions, .op-view .op-date, .op-view .op-later-toggle {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -463,18 +462,14 @@
 .op-table { font-size: 13px; }
 .op-task-body .op-task-title { font-size: 14px; font-weight: 600; line-height: 1.45; }
 .op-view .op-now-detail .op-task-detail {
-  display: inline-flex; align-items: center; gap: 4px; max-width: 100%;
+  display: inline-flex; align-items: center; gap: 4px; margin-inline-start: 0.5em; max-width: calc(100% - 0.5em);
   height: auto; padding: 0; color: var(--op-muted);
   text-align: left; line-height: 1.45;
 }
 .op-task-detail > span:first-child { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .op-task-detail svg, .op-note-link svg { width: 14px; height: 14px; }
 .op-view .op-note-link { display: inline-flex; gap: 4px; height: auto; padding: 2px; color: var(--op-muted); }
-.op-now-detail .op-now-choose { margin-inline: 0.5em; text-decoration: underline; }
 .op-now-detail form input { width: 100%; margin-block-start: 4px; }
-.op-next-links, .op-target-question { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.op-target-question { min-width: 0; border: 1px solid var(--op-border); }
-.op-target-question input { width: 5em; }
 .op-now:is([data-face="ready"], [data-face="limited"], [data-face="empty"], [data-face="done"]) .op-fruit-body { scale: .86; }
 .op-now-detail .op-note-link { margin-inline-start: 4px; vertical-align: middle; }
 .op-view input.op-target-minutes {
@@ -491,13 +486,6 @@
 .op-table .op-empty { height: 130px; text-align: center; }
 .op-view .op-empty p + p { margin-top: 6px; }
 .op-now-heading { min-width: 0; }
-.op-view .op-now-choose {
-  max-width: 100%; height: auto; padding: 0; font: inherit; white-space: normal;
-  text-align: start; line-height: inherit;
-}
-.op-now-choose > span:first-child { overflow-wrap: anywhere; }
-.op-now-choose .op-button-icon { color: var(--op-muted); }
-.op-now-choose:is(:hover,:focus-visible) .op-button-icon { opacity: 1; }
 .op-now-detail, .op-now-heading > .op-hint { margin-top: 10px; color: var(--op-muted); line-height: 1.5; overflow-wrap: anywhere; }
 /* The host positions its menu before showAtPosition returns. Match only its fixed section path. */
 .menu:has(> .menu-scroll > .menu-group > [data-section="open-pomodoro-tasks"]) {
@@ -923,7 +911,6 @@
   .op-timeline-row[data-kind="focus"] details[open]::details-content { display: contents; }
   .op-timeline-row[data-kind="focus"] details[open] > summary { grid-area: title; }
   .op-timeline-row[data-kind="focus"] .op-record-expanded { grid-column: 1 / -1; }
-  .op-timeline-row[data-kind="focus"] .op-record-plan-task { grid-column: 2 / -1; }
 }
 .op-today-records .op-record-gap {
   min-height: 32px;
@@ -1212,7 +1199,7 @@
 .op-history-tasks summary { width: fit-content; max-width: 100%; cursor: pointer; color: var(--text-accent); }
 .op-history-tasks summary:focus-visible { outline: 2px solid var(--text-accent); outline-offset: 2px; }
 .op-history-tasks ul {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; column-gap: 12px;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px;
   list-style: none; margin: 6px 0 0; padding: 0; padding-inline-start: 1em; border-inline-start: 2px solid var(--op-border);
 }
 .op-history-tasks li {
@@ -1221,7 +1208,6 @@
 }
 .op-history-tasks li > :last-child { text-align: end; }
 .op-history-task-status { color: var(--text-muted); }
-.op-history-task-remainder span:first-child { grid-column: span 2; }
 .op-history-modules tfoot { font-weight: 600; }
 .op-view button.op-module-link {
   max-width: 100%; height: auto; padding: 2px 0; background: transparent; box-shadow: none;
@@ -1244,9 +1230,6 @@
   .op-history-modules td { font-variant-numeric: tabular-nums; }
   .op-history-modules td:nth-child(even) { text-align: end; }
   .op-history-modules .op-history-task-details td { grid-column: 1 / -1; }
-  .op-history-tasks ul { grid-template-columns: minmax(0, 1fr) auto; }
-  .op-history-tasks li strong { grid-column: 1 / -1; }
-  .op-history-task-remainder span:first-child { grid-column: auto; }
   .op-history-modules td:nth-child(n+3) { color: var(--op-muted); font-size: 12px; }
 }
 .op-timeline-heading { min-block-size: var(--input-height); justify-content: flex-start; flex-wrap: wrap; }
@@ -1292,7 +1275,7 @@
   --op-btn-hover: color-mix(in srgb, var(--op-btn-bg) 88%, #000);
   --op-btn-down: color-mix(in srgb, var(--op-btn-bg) 78%, #000);
 }
-:is(.op-view, .op-form, .op-settings) button:is(.clickable-icon, .op-task-title, .op-task-detail, .op-note-link, .op-now-choose, .op-date, .op-later-toggle, .op-module-link) {
+:is(.op-view, .op-form, .op-settings) button:is(.clickable-icon, .op-task-title, .op-task-detail, .op-note-link, .op-date, .op-later-toggle, .op-module-link) {
   --op-btn-bg: transparent;
   --op-btn-line: transparent;
 }
@@ -1320,7 +1303,7 @@
 }
 .op-view button.op-grip { cursor: grab; touch-action: none; }
 .op-view button.op-duration { --op-btn-line: var(--op-border); }
-.op-view button:is(.op-task-title, .op-date, .op-now-choose) { font-weight: 600; }
+.op-view button:is(.op-task-title, .op-date) { font-weight: 600; }
 :is(.op-view, .op-form) button:is(.op-danger, .mod-warning) {
   --op-btn-ink: var(--text-error);
   --op-btn-hover: color-mix(in srgb, var(--text-error) 10%, var(--background-primary));
@@ -1436,8 +1419,10 @@
 .op-plan-add-task { margin: 4px 12px 8px 30px; }
 .op-plan-module.op-lifted, .op-child-line.op-lifted { position: relative; z-index: 1; box-shadow: var(--op-lip); }
 .op-plan-amount .op-target-minutes { width: 5em; }
-.op-record-plan-task { display: block; color: var(--op-muted); font-size: var(--font-ui-small); }
-.op-record-plan-choice { max-width: 100%; }
+.op-record-plan-task { color: var(--op-muted); font-size: var(--font-ui-small); overflow-wrap: anywhere; }
+.op-record-plan-choice { display: grid; gap: 4px; max-width: 100%; min-width: 0; }
+.op-record-plan-choice label { display: flex; align-items: baseline; gap: 8px; overflow-wrap: anywhere; cursor: pointer; }
+.op-record-plan-choice input[type="checkbox"] { flex: none; }
 @container op-planner (max-width: 440px) {
   .op-module-line, .op-child-line { padding-inline: 4px; gap: 2px; }
   .op-view .op-tasks button.clickable-icon { min-width: 22px; width: 22px; padding: 2px; }
@@ -1445,8 +1430,28 @@
 }
 
 .op-plan-header { min-height: 50px; }
-.op-module-line { min-height: 48px; }
+/* Reserve room for the completion reason and Pomodoro count when a module finishes. */
+.op-module-line { min-height: 54px; }
+@container op-planner (max-width: 440px) {
+  .op-module-line { min-height: 68px; }
+}
 .op-view .op-plan-label button.op-task-title { height: auto; padding: 0; line-height: 1.4; }
 .op-view button.op-inline-target { height: auto; }
 .op-plan-over { color: var(--op-muted); font-size: var(--font-ui-smaller); }
 .op-plan-locked { display: flex; align-items: center; min-height: var(--input-height); color: var(--op-muted); }
+
+.op-module-chosen > :not(.op-module-budget) { display: none; }
+.op-module-budget { display: grid; gap: 12px; overflow-y: auto; padding: 16px; }
+.op-module-budget label { display: grid; gap: 4px; }
+.op-module-budget .modal-button-container { margin-top: 0; }
+.op-batch-picker .prompt { display: flex; flex-direction: column; }
+.op-batch-picker .prompt-results { flex: 1 1 auto; min-height: 3em; overflow-y: auto; }
+.op-batch-picker .op-path-actions[hidden] { display: none; }
+.op-batch-footer { display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: 8px; border-top: 1px solid var(--background-modifier-border); padding: 8px 12px; }
+.op-batch-footer details { flex: 1 1 9em; min-width: 0; }
+.op-batch-footer summary { cursor: pointer; }
+.op-batch-footer ul { list-style: none; margin: 0; padding: 0; max-height: 18vh; overflow-y: auto; }
+.op-batch-footer li { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding-block: 3px; overflow-wrap: anywhere; }
+.op-batch-footer button { max-width: 100%; height: auto; min-height: var(--input-height); white-space: normal; overflow-wrap: anywhere; }
+.op-plan-ended { margin: 0; padding: 8px 10px 4px; color: var(--op-muted); font-size: var(--font-ui-small); }
+.op-plan-reason { display: block; color: var(--op-muted); font-size: var(--font-ui-smaller); }

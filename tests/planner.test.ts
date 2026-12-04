@@ -13,8 +13,8 @@ const at = (clock: string) => Date.parse('2026-11-27T' + clock + ':00-08:00')
 const start = at('09:00')
 const day = '2026-11-27'
 const task = { title: 'Write outline', day, estimate: 50, note: null }
-const plan = (): Plan => {
-  const row = { ...task, id: 'a', folder: null, completedAt: null }
+const plan = (budget = task.estimate): Plan => {
+  const row = { ...task, estimate: budget, id: 'a', folder: null, completedAt: null }
   return { ...emptyPlan(), settings, tasks: [row], days: { [day]: [row] }, defaults: { [shiftDay(day, -1)]: [row] } }
 }
 const focus = (state = plan(), now = start, id = 'f1', minutes = 25) =>
@@ -207,7 +207,7 @@ test('a break runs past its deadline for a 15 minute grace, then stands as ended
 })
 
 test('the third pomodoro in a row earns the long break, and ten minutes away start the count again', () => {
-  let state = plan()
+  let state = plan(125)
   let now = start
   const lengths: number[] = []
   for (let round = 1; round <= 4; round += 1) {
@@ -249,7 +249,7 @@ test('focus ends for the day at the chosen hour', () => {
 })
 
 test('a short rest after the third pomodoro keeps the long break due', () => {
-  let state = plan()
+  let state = plan(200)
   let now = start
   const lengths = []
   for (let i = 1; i <= 8; i++) {
@@ -476,7 +476,7 @@ test('imported sleep is excluded from manual reporting while manually entered sl
 test('records are written, corrected and deleted without overlapping', () => {
   const now = at('12:00')
   const meal: RecordInput = { kind: 'other', type: 'meal', title: '', taskId: null, start: at('11:00') + 30_000, end: at('11:30') }
-  let state = run(focus(), [start + 25 * minute, { type: 'stop-focus', id: 'f1', breakId: 'b1' }], [start + 30 * minute, { type: 'end-break', id: 'b1' }],
+  let state = run(focus(plan(100)), [start + 25 * minute, { type: 'stop-focus', id: 'f1', breakId: 'b1' }], [start + 30 * minute, { type: 'end-break', id: 'b1' }],
     [now, { type: 'add-record', id: 'r1', record: meal }])
   assert.deepEqual(spans(state), [['focus', '09:00', '09:25'], ['break', '09:25', '09:30'], ['other', '11:00', '11:30']])
   assert.deepEqual(gaps(recordsOn(state, day), now), [{ start: at('09:30'), end: at('11:00') }, { start: at('11:30'), end: now }])
@@ -903,8 +903,8 @@ test('the next module follows the plan regardless of weekly allocation or manual
   assert.equal(suggestedModule(state, day)?.id, 'a')
   state = reduce(state, { type: 'edit-record', id: 'first', record: { ...session, end: start + 90 * minute } }, start + 90 * minute)
   assert.equal(suggestedModule(state, day)?.id, 'a')
-  assert.equal(suggestedModule(state, day, 'b')?.id, 'b')
-  assert.equal(suggestedModule(state, day, null), undefined)
+  assert.equal(suggestedModule(state, day, row => row.id !== 'a')?.id, 'b')
+  assert.equal(suggestedModule(state, day, () => false), undefined)
 })
 
 test('a break can span the day boundary and a record keeps the note selected at the start of focus', () => {

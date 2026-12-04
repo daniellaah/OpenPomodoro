@@ -23,7 +23,17 @@ export function restoreRow<T>(rows: T[], row: T, indexInGroup: number, done: (it
   return done(row) ? [...other, ...group] : [...group, ...other]
 }
 
-export type PlanTask = { id: string; title: string; path: string | null; estimate: number; done: boolean; completedAt?: number }
+export type PlanTask = {
+  id: string
+  title: string
+  path: string | null
+  done: boolean
+  /** Older plans can have a checked task with no known completion time. */
+  completedAt?: number
+  /** Legacy child target, retained on upgrade. */
+  estimate?: number
+}
+
 /** Only an explicit completion action establishes a mark time. */
 export function markPlanTask(task: PlanTask, done: boolean, now: number): PlanTask {
   const changed = { ...task, done }
@@ -34,6 +44,6 @@ export function markPlanTask(task: PlanTask, done: boolean, now: number): PlanTa
 
 export type TaskAssignment = Pick<PlanTask, 'id' | 'title'>
 
-export function withTasks<T extends { children?: PlanTask[]; estimate: number | null }>(row: T, children: PlanTask[]): T {
-  return { ...row, children, estimate: children.length ? children.reduce((sum, task) => sum + task.estimate, 0) : row.estimate }
+export function withTasks<T extends { children?: PlanTask[] }>(row: T, children: PlanTask[]): T {
+  return { ...row, children }
 }

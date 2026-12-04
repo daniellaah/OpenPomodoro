@@ -13,7 +13,7 @@ const module = (children, id = 'Writing') => ({ id, folder: id, title: '', note:
   children, estimate: children.reduce((sum, task) => sum + task.estimate, 0) })
 const record = (id, start, end, task) => ({ id, kind: 'focus', type: null, planDay: day, taskId: 'Writing',
   folder: 'Writing', title: 'Writing', note: null, planned: null, start, end,
-  ...(task && { planTask: { id: task.id, title: task.title } }) })
+  ...(task && { planTasks: [ { id: task.id, title: task.title } ] }) })
 const key = id => '[data-op-focus="' + id + '"]'
 const details = '.op-history-tasks'
 const summary = details + ' summary'
@@ -60,7 +60,8 @@ async function openModule(page) {
 test('Writing history reconciles task and module focus, preserves the vault and exposes both keyboard actions', async t => {
   const outline = child('Outline', 30), draft = child('Draft', 45), proof = child('Proofread', 15)
   const { page, read } = await fixture(t, [module([outline, draft, proof])], [
-    record('outline', stamp('09:00'), stamp('09:15'), outline),
+    { ...record('outline', stamp('09:00'), stamp('09:15')), planTasks: [{ id: 'removed', title: 'Removed' },
+      { id: outline.id, title: outline.title }, { id: draft.id, title: draft.title }] },
   ], stamp('09:20'))
   await openModule(page)
   await mark(page, 'Outline', true)
@@ -82,9 +83,10 @@ test('Writing history reconciles task and module focus, preserves the vault and 
   assert.ok(await page.evaluate(() => document.activeElement.matches('.op-history-tasks summary')))
   await page.keyboard.press('Enter')
   assert.deepEqual(await rows(page), [
-    ['Draft', 'Unfinished', '25 / 45 min'], ['Proofread', 'Unfinished', '0 / 15 min'],
-    ['Outline', 'Done · marked at 09:20', '15 / 30 min'], ['Other focus in this module', '5 min'],
+    ['Draft', 'Unfinished'], ['Proofread', 'Unfinished'], ['Outline', 'Done · marked at 09:20'],
   ])
+  assert.deepEqual(await page.$$eval(key('timeline-record-outline') + ' .op-record-caption .op-record-plan-task',
+    els => els.map(el => el.textContent)), ['Draft', 'Outline', 'Removed'])
   if (process.env.OPENPOMODORO_HISTORY_TASK_SCREENSHOT) {
     await (await page.$('.op-history-modules')).screenshot({ path: process.env.OPENPOMODORO_HISTORY_TASK_SCREENSHOT })
   }
@@ -116,8 +118,7 @@ test('overlap and midnight use saved task IDs, including zero targets and remove
       document.body.classList.remove('theme-light', 'theme-dark')
       document.body.classList.add(theme)
     }, width, theme)
-    assert.deepEqual(await rows(page), [[title, 'Unfinished', '15 min · No target'],
-      [title, 'Done · time unavailable', '0 / 15 min'], ['Other focus in this module', '15 min']])
+    assert.deepEqual(await rows(page), [[title, 'Unfinished'], [title, 'Done · time unavailable']])
     const layout = await page.$eval(details + ' li', row => {
       const pane = row.closest('.op-view').getBoundingClientRect()
       return { width: pane.width, fits: [...row.children].every(el => {
@@ -135,12 +136,11 @@ test('overlap and midnight use saved task IDs, including zero targets and remove
   assert.equal(await page.evaluate(() => document.activeElement.dataset.opFocus), 'plan-add')
   await openModule(page)
   async function remove(id) {
-    await page.locator(key('menu-' + id)).click()
-    await page.$$eval('.menu-item', items => items.find(el => el.textContent === 'Remove task').click())
+    await page.locator(key('remove-' + id)).click()
     await page.waitForSelector(key('done-' + id), { hidden: true })
   }
   await remove('active')
-  assert.deepEqual(await rows(page), [[title, 'Done · time unavailable', '0 / 15 min'], ['Other focus in this module', '30 min']])
+  assert.deepEqual(await rows(page), [[title, 'Done · time unavailable']])
   await remove('old')
   assert.equal(await page.$(details), null)
   assert.equal(await text(page, '.op-history-modules tbody td'), '30 / 15 min')
@@ -173,7 +173,7 @@ test('a zero-record saved plan keeps mark times across reopen and reload, using 
   assert.equal(await page.$('.op-tasks'), null)
   await page.locator(summary).click()
   assert.deepEqual(await rows(page), [
-    ['Same-day', 'Done · marked at 23:50', '0 / 10 min'], ['Later', 'Done · marked at Next day 00:40', '0 / 5 min'],
+    ['Same-day', 'Done · marked at 23:50'], ['Later', 'Done · marked at Next day 00:40'],
   ])
   await page.locator(key('today')).click()
   assert.equal(await text(page, '.op-plan-budget'), budget)
@@ -191,7 +191,7 @@ test('locked history opens a read-only plan and a recorded date without a plan o
   await show(page, day)
   assert.equal(await page.$('.op-tasks'), null)
   await page.locator(summary).click()
-  assert.deepEqual(await rows(page), [['Reached', 'Unfinished', '5 / 5 min'], ['Legacy', 'Done · time unavailable', '0 / 5 min']])
+  assert.deepEqual(await rows(page), [['Reached', 'Unfinished'], ['Legacy', 'Done · time unavailable']])
   await page.locator(key('show-daily-plan')).click()
   await openModule(page)
   assert.equal(await page.$eval(key('done-Legacy'), el => el.disabled), true)

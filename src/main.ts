@@ -1,9 +1,10 @@
 import { CATEGORIES } from './catalog.ts'
 import { errorText, t } from './locale.ts'
-import { debounce, Notice, Plugin, type TAbstractFile, TFolder } from 'obsidian'
+import { debounce, type Modal, Notice, Plugin, type TAbstractFile, TFolder } from 'obsidian'
 import { DeviceTimerStorage } from './device-timer.ts'
+import { promptRecordTasks } from './modals.ts'
 import { PlanStore } from './store.ts'
-import { isObject, readStoredPlan, dailyPlan, dayDeadline, focusOpensAt, wallClock, availableFocusMinutes, planBasis, advance, phase, activePlanDay, dayLocked, type Plan, type Task, type Action } from './model.ts'
+import { isObject, readStoredPlan, dailyPlan, dayDeadline, focusOpensAt, wallClock, availableFocusMinutes, planBasis, advance, phase, activePlanDay, dayLocked, recordDay, planModuleForFocus, roundTasks, type Plan, type Task, type Action } from './model.ts'
 import { LONG_OTHER_MINUTES, SettingsTab } from './settings.ts'
 import { clockText, drawIcon, overText } from './ui.ts'
 import { PlannerView, VIEW_TYPE } from './view.ts'
@@ -22,6 +23,7 @@ export default class OpenPomodoro extends Plugin {
   private settling = false
   private lastWriteError = ''
   private opening?: Promise<void>
+  private taskPrompt?: { modal: Modal; refresh: (state: Plan) => void }
 
   moduleFolders() {
     return (this.store?.state.settings.moduleFolders ?? []).filter(path => this.app.vault.getFolderByPath(path))
@@ -63,15 +65,38 @@ export default class OpenPomodoro extends Plugin {
           readStoredPlan(raw)
           return JSON.stringify({ ...raw, settings: { ...(isObject(raw.settings) ? raw.settings : {}), bestAlignment: action.value } }, null, 2)
         })
-      }, () => this.renderViews(), Date.now, this.moduleAvailable)
+      }, (state, previous, action) => this.planUpdated(state, previous, action), Date.now, this.moduleAvailable)
     } catch (error) {
       this.loadError = error instanceof Error ? errorText(error.message) : 'OpenPomodoro data could not be loaded.'
     }
 
   }
 
+  private planUpdated(state: Plan, previous: Plan, action?: Action) {
+    this.renderViews()
+    if (this.taskPrompt?.modal.containerEl.isConnected) this.taskPrompt.refresh(state)
+    else this.taskPrompt = undefined
+    const timer = previous.timer
+    if (timer?.kind !== 'focus' || timer.planTask || state.timer?.kind !== 'break') return
+    if (action?.type !== 'stop-focus' && action?.type !== 'add-overtime' && action?.type !== 'start-break') return
+    const record = state.records.find(item => item.id === timer.id)
+    if (!record) return
+    const day = recordDay(state, record)
+    if (dayLocked(state, day, Date.now())) return
+    this.taskPrompt?.modal.close()
+    const prompt = promptRecordTasks(this.app, roundTasks(state, record), planTasks =>
+      this.run({ type: 'edit-record', id: record.id, expected: record, record: { ...record, planTasks } }))
+    this.taskPrompt = prompt && { modal: prompt.modal, refresh: next => {
+      const module = planModuleForFocus(dailyPlan(next, day), record)
+      prompt.refresh(module?.children ?? [])
+    } }
+  }
+
   async retryLoad() {
-    if (!this.store) await this.loadPlan(true)
+    if (!this.store) {
+      await this.loadPlan(true)
+      if (this.store) await this.act({ type: 'refresh-module-availability' })
+    }
     this.renderViews()
     this.tick()
   }
@@ -86,6 +111,7 @@ export default class OpenPomodoro extends Plugin {
     const minutes: unknown = this.app.loadLocalStorage('open-pomodoro:long-other-minutes')
     if (typeof minutes === 'number' && LONG_OTHER_MINUTES.includes(minutes)) this.longOtherMinutes = minutes
     await this.loadPlan(false)
+    this.register(() => this.taskPrompt?.modal.close())
     this.registerView(VIEW_TYPE, leaf => new PlannerView(leaf, this))
     this.registerHoverLinkSource(VIEW_TYPE, { display: 'OpenPomodoro', defaultMod: true })
     this.settingsTab = new SettingsTab(this.app, this)
@@ -112,14 +138,16 @@ export default class OpenPomodoro extends Plugin {
     // changing. Moving or deleting a folder reports each file inside it, so the redraws are combined into one.
     const redraw = debounce(() => this.renderViews(), 50, true)
     this.register(() => redraw.cancel())
+    const refreshAvailability = () => {
+      if (this.store) void this.act({ type: 'refresh-module-availability' }).then(() => this.renderViews())
+    }
+    this.app.workspace.onLayoutReady(refreshAvailability)
     // The configured folders, not just those still present: a deleted folder has already left the vault.
     const inModule = (path: string) => (this.store?.state.settings.moduleFolders ?? [])
       .some(folder => folder === path || folder === '/' || path.startsWith(folder + '/'))
     const refreshPath = (file: TAbstractFile) => {
-      if (file instanceof TFolder && this.store?.state.settings.moduleFolders.includes(file.path)) {
-        void this.act({ type: 'refresh-module-availability' })
-        this.renderViews()
-      } else if (this.store && inModule(file.path)) redraw()
+      if (file instanceof TFolder && this.store?.state.settings.moduleFolders.includes(file.path)) refreshAvailability()
+      else if (this.store && inModule(file.path)) redraw()
     }
     this.registerEvent(this.app.vault.on('delete', refreshPath))
     this.registerEvent(this.app.vault.on('create', refreshPath))
@@ -128,7 +156,8 @@ export default class OpenPomodoro extends Plugin {
       if (!store) return
       const before = store.state
       void this.act({ type: 'rename-note', from, to: file.path }).then(() => {
-        if (store.state === before && (inModule(file.path) || inModule(from))) redraw()
+        if (file instanceof TFolder && store.state.settings.moduleFolders.includes(file.path)) refreshAvailability()
+        else if (store.state === before && (inModule(file.path) || inModule(from))) redraw()
       })
     }))
     this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
@@ -148,6 +177,7 @@ export default class OpenPomodoro extends Plugin {
         if (raw == null) throw new Error('OpenPomodoro could not reload data.json. Your current plan is still open.')
         return this.persistence.load(raw)
       })
+      await this.store.dispatch({ type: 'refresh-module-availability' })
       this.tick()
     } catch (error) {
       new Notice(error instanceof Error ? errorText(error.message) : 'OpenPomodoro could not read the changed data.')
@@ -247,7 +277,12 @@ export default class OpenPomodoro extends Plugin {
           throw new Error(t('Choose an existing folder.', '请选择存在的目录。'))
         if (row.folder && row.folder !== action.addFolder && (!prior || prior.note !== row.note || this.moduleFolders().includes(row.folder)))
           verify(row.folder, prior?.note === row.note ? null : row.note)
-
+        if (row.id === action.addedTaskModule) {
+          const existing = new Set(prior?.children?.map(task => task.id))
+          for (const task of row.children ?? []) {
+            if (task.path && !existing.has(task.id)) verify(row.folder, task.path)
+          }
+        }
       }
     }
     if (action.type === 'start-focus') {
@@ -328,7 +363,7 @@ export default class OpenPomodoro extends Plugin {
     this.paintStatus(now)
     for (const view of this.views()) view.paintTimer(now)
 
-    if ((!timer && !state.pendingTarget) || this.settling || advance(state, now, this.moduleAvailable) === state) return
+    if (!timer || this.settling || advance(state, now, this.moduleAvailable) === state) return
     this.settling = true
     void this.store?.dispatch().then(() => {
       this.lastWriteError = ''
