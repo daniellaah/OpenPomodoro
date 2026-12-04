@@ -705,6 +705,34 @@ test('removing a module or task offers an undo at the bottom of the pane that re
   assert.deepEqual((await read(page)).records, [evidence])
 })
 
+test('timeline folds plan task filenames and counts mixed links and tasks', async t => {
+  const titles = ['LeetCode_0128_Longest_Consecutive_Sequence.md', 'LeetCode_1143_Longest_Common_Subsequence.md']
+  const coding = module('Coding', 60, titles.map(title => child(title)))
+  const saved = { ...record('tasks', coding, 30), planTasks: titles.toReversed().map(title => ({ id: title, title })) }
+  const link = { url: 'https://example.org/notes' }
+  const mixed = { ...saved, id: 'mixed', start: saved.end, end: saved.end + 25 * MINUTE, links: [link] }
+  const { page } = await fixture(t, [coding], [saved, mixed], ['Coding'])
+  for (const [id, count, description] of [['tasks', 2, '2 plan tasks'], ['mixed', 3, '2 plan tasks · 1 linked item']]) {
+    const row = key('timeline-record-' + id)
+    const summary = key('record-summary-' + id)
+    assert.equal(await page.$eval(summary, el => el.ariaLabel), 'Focus · Coding · ' + description)
+    assert.equal(await page.$eval(summary + ' .op-record-link-count', el => el.innerText), String(count))
+    const folded = async () => {
+      assert.equal(await page.$eval(row + ' details', el => el.open), false)
+      assert.doesNotMatch(await page.$eval(row, el => el.innerText), /LeetCode|example\.org/)
+    }
+    await folded()
+    await click(page, 'record-summary-' + id)
+    assert.deepEqual(await page.$$eval(row + ' details[open] .op-record-plan-task', els => els.map(el => el.innerText)), titles)
+    if (id === 'mixed') assert.equal(await page.$eval(row + ' details[open] a', el => el.href), link.url)
+    if (id === 'mixed' && process.env.OPENPOMODORO_EVIDENCE_DIR) {
+      await (await page.$('.op-records')).screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'timeline-plan-task-details.png') })
+    }
+    await click(page, 'record-summary-' + id)
+    await folded()
+  }
+})
+
 test('record editor links multiple tasks, clears or retains removed tasks, and follows vault renames', async t => {
   const writing = module('Writing', 50, [child('A', false, 25, outline), child('B'), child('C', true)])
   const { page } = await fixture(t, [writing, module('Research', 30, [child('D', true)])])

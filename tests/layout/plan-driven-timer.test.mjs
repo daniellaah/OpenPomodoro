@@ -404,7 +404,8 @@ test('legacy removed, module-only and running links keep their IDs and metadata 
     { ...records[1], planTasks: [{ id: review.id, title: review.title }] }, records[2],
   ])
   assert.deepEqual(await timeline(), before)
-  assert.deepEqual(await page.$$eval(key('timeline-record-previous') + ' .op-record-caption .op-record-plan-task',
+  await page.locator(key('record-summary-previous')).click()
+  assert.deepEqual(await page.$$eval(key('timeline-record-previous') + ' details[open] .op-record-plan-task',
     spans => spans.map(span => span.textContent)), [outline, removed.title])
 })
 

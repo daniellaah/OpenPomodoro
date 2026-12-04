@@ -85,7 +85,7 @@ Set **Daily focus hours** under **Settings → OpenPomodoro → Day**. Choose a 
 
 To log an activity that just ended, open **Add record** at the bottom of the timeline and select **NOW** beside the end time. The duration updates immediately. Select **Save** to add the record.
 
-Use the date control to browse earlier days. Choose the edit button on a record to change its time fields. For **Focus**, choose a module and select the tasks you worked on that day. The module receives the full session time once. The timeline shows the linked tasks in plan order, followed by any removed tasks under their saved titles. Expand a record to see its links and remarks. **Break** accepts a remark. **Other** covers activities such as sleep and wash-up.
+Use the date control to browse earlier days. Choose the edit button on a record to change its time fields. For **Focus**, choose a module and select the tasks you worked on that day. The module receives the full session time once. The number beside a timeline heading counts plan tasks and linked items. Expand the record to see its tasks in plan order, followed by any removed tasks under their saved titles. Links and remarks also appear in the expanded record. **Break** accepts a remark. **Other** covers activities such as sleep and wash-up.
 
 In History, expand a module's task count to see each task's status and when you marked it done. The module row shows actual focus against the day's budget.
 

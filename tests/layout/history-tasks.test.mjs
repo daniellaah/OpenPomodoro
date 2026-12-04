@@ -85,7 +85,7 @@ test('Writing history reconciles task and module focus, preserves the vault and 
   assert.deepEqual(await rows(page), [
     ['Draft', 'Unfinished'], ['Proofread', 'Unfinished'], ['Outline', 'Done · marked at 09:20'],
   ])
-  assert.deepEqual(await page.$$eval(key('timeline-record-outline') + ' .op-record-caption .op-record-plan-task',
+  assert.deepEqual(await page.$$eval(key('timeline-record-outline') + ' .op-record-expanded .op-record-plan-task',
     els => els.map(el => el.textContent)), ['Draft', 'Outline', 'Removed'])
   if (process.env.OPENPOMODORO_HISTORY_TASK_SCREENSHOT) {
     await (await page.$('.op-history-modules')).screenshot({ path: process.env.OPENPOMODORO_HISTORY_TASK_SCREENSHOT })

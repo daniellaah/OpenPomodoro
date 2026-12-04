@@ -27,7 +27,7 @@ import { TOMATO_ICON } from './tomato-icon.ts'
 
 export const VIEW_TYPE = 'open-pomodoro-plan'
 
-function recordCaption(parent: HTMLElement, kind: RecordKind, activity = '', note = '', tasks: string[] = []) {
+function recordCaption(parent: HTMLElement, kind: RecordKind, activity = '', note = '') {
   const caption = parent.createSpan({ cls: 'op-record-caption' })
   caption.createSpan({ cls: 'op-time-kind', text: CATEGORIES[kind].name })
   if (activity) {
@@ -37,10 +37,6 @@ function recordCaption(parent: HTMLElement, kind: RecordKind, activity = '', not
   if (note) {
     caption.createSpan({ cls: 'op-record-separator', text: ' · ' })
     caption.createSpan({ cls: 'op-caption-note', text: note })
-  }
-  for (const task of tasks) {
-    caption.createSpan({ cls: 'op-record-separator', text: ' · ' })
-    caption.createSpan({ cls: 'op-record-plan-task', text: task })
   }
   return caption
 }
@@ -1482,7 +1478,7 @@ export class PlannerView extends ItemView implements HoverParent {
     }
   }
 
-  private recordDisclosure(parent: HTMLElement, id: string, kind: RecordKind, activity: string, note = '', tasks: string[] = []) {
+  private recordDisclosure(parent: HTMLElement, id: string, kind: RecordKind, activity: string, note = '') {
     const details = parent.createEl('details', { cls: 'op-record-disclosure' })
     const row = parent.closest('.op-record')!
     row.addClass('op-record-expandable')
@@ -1495,7 +1491,7 @@ export class PlannerView extends ItemView implements HoverParent {
       else this.expandedRecords.delete(id)
     }
     const summary = details.createEl('summary')
-    const caption = recordCaption(summary, kind, activity, note, tasks)
+    const caption = recordCaption(summary, kind, activity, note)
     summary.dataset.opFocus = 'record-summary-' + id
     const body = details.createDiv({ cls: 'op-record-expanded' })
     expandDetails(summary, body)
@@ -1536,15 +1532,18 @@ export class PlannerView extends ItemView implements HoverParent {
       const rank = (id: string) => order.get(id) ?? order.size
       titles = [...tasks].sort((a, b) => rank(a.id) - rank(b.id)).map(task => task.title)
     }
-    if (!items.length && !(folder && legacyType)) { recordCaption(parent, record.kind, category, '', titles); return }
+    if (!items.length && !tasks.length && !(folder && legacyType)) { recordCaption(parent, record.kind, category); return }
     const links = recordLinkedItems(record)
     const heading = focusHeading(record, category, links, path => !!this.app.vault.getFolderByPath(path))
-    const { caption, summary, body } = this.recordDisclosure(parent, record.id, record.kind, heading, heading === category ? '' : category, titles)
+    const { caption, summary, body } = this.recordDisclosure(parent, record.id, record.kind, heading, heading === category ? '' : category)
     // The chart describes the module and its original file, task and remark details.
     const labels = [CATEGORIES.focus.name + ' · ' + category]
-    const itemCount = links.size
+    const itemCount = links.size + tasks.length
     if (itemCount) {
-      const unit = t(itemCount + (itemCount === 1 ? ' linked item' : ' linked items'), itemCount + ' 个关联项目')
+      const unit = [
+        tasks.length && t(tasks.length + (tasks.length === 1 ? ' plan task' : ' plan tasks'), tasks.length + ' 个计划任务'),
+        links.size && t(links.size + (links.size === 1 ? ' linked item' : ' linked items'), links.size + ' 个关联项目'),
+      ].filter(Boolean).join(' · ')
       const count = summary.createSpan({ cls: 'op-record-link-count', text: String(itemCount), attr: { title: unit } })
       caption.after(count)
       summary.setAttribute('aria-label', caption.textContent + ' · ' + unit)
@@ -1553,6 +1552,11 @@ export class PlannerView extends ItemView implements HoverParent {
     const fileCount = files.length
     if (fileCount > 1) labels.push(t(fileCount + ' linked files', fileCount + ' 个关联文件'))
     if (folder && legacyType) body.createDiv({ text: legacyType })
+    if (titles.length) {
+      const list = body.createEl('ul', { attr: { 'aria-label': t('Plan tasks', '计划任务') } })
+      for (const title of titles) list.createEl('li', { cls: 'op-record-plan-task', text: title })
+      if (!items.length && !(folder && legacyType)) labels.push(...titles)
+    }
     const singleTaskTitle = heading === category ? '' : heading
     if (items.length) {
       const list = body.createEl('ul')
