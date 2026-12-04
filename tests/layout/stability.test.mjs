@@ -64,7 +64,7 @@ async function measure(state) {
   await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
   const bounds = {}
   for (const selector of ['.op-toolbar', '.op-now', '.op-now-header', '.op-dial', '.op-now-actions',
-    '.op-tasks', '.op-table-footer', '.op-timeline', '.op-focus-curve', '.op-records', '.op-status']) {
+    '.op-tasks', '.op-plan-header', '.op-timeline', '.op-focus-curve', '.op-records', '.op-status']) {
     const element = selector === '.op-status' ? document.querySelector(selector) : view.querySelector(selector)
     if (!element) throw new Error('Missing ' + selector)
     const { x, y, width, height } = element.getBoundingClientRect()
@@ -180,11 +180,12 @@ test('stacking the timer card preserves its wide layout in every timer state', a
         const box = selector => view.querySelector(selector).getBoundingClientRect()
         view.style.width = width + (width - box('.op-page').width) + 'px'
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-        const card = box('.op-now'), header = box('.op-now-header'), pill = box('.op-phase')
+        const card = box('.op-now'), plan = box('.op-tasks'), header = box('.op-now-header'), pill = box('.op-phase')
         const title = box('.op-now-title'), dial = box('.op-dial'), actions = box('.op-now-actions')
         return {
           pane: box('.op-page').width, face: view.querySelector('.op-now').dataset.face,
-          stacked: card.bottom <= box('.op-tasks').top,
+          stacked: card.bottom <= plan.top,
+          aligned: Math.abs(card.top - plan.top) <= 1 && Math.abs(card.bottom - plan.bottom) <= 1,
           headerFits: title.top >= header.top && title.bottom <= header.bottom && title.right <= pill.left &&
             pill.top >= header.top && pill.bottom <= header.bottom && pill.right <= header.right,
           ordered: header.bottom <= dial.top && dial.bottom <= actions.top,
@@ -202,6 +203,7 @@ test('stacking the timer card preserves its wide layout in every timer state', a
       assert.equal(layout.face, face, context)
       assert.equal(layout.buttons === 0, face === 'closed', context)
       assert.equal(layout.stacked, width <= 1000, context)
+      if (!layout.stacked) assert.ok(layout.aligned, context)
       assert.ok(layout.headerFits && layout.ordered && Math.abs(layout.offset) <= 1, context)
       assert.ok(layout.adjustmentsReachable, context)
       wide ??= layout
@@ -213,6 +215,32 @@ test('stacking the timer card preserves its wide layout in every timer state', a
     }
     assert.equal(await readFile(dataFile, 'utf8'), saved, stateName + ' resize changed saved data')
   }
+})
+
+test('expanding a tall plan keeps both card edges aligned and the timer start button in reach', async t => {
+  const { page, vault } = await openTestVault(t)
+  await page.setViewport({ width: 1512, height: 900 })
+  await openPlanner(page, vault, 'en', now)
+  const state = fixture('ready')
+  const writing = state.days[day].find(row => row.folder === 'Writing')
+  writing.children = Array.from({ length: 30 }, (_, i) => ({
+    id: 'chapter-' + i, title: 'Chapter ' + (i + 1), path: null, done: false,
+  }))
+  await page.evaluate(measure, state)
+  const bounds = () => page.evaluate(() => {
+    const rect = selector => document.querySelector(selector).getBoundingClientRect()
+    const plan = rect('.op-tasks'), timer = rect('.op-now')
+    const start = rect('[data-op-focus="now-main"]')
+    return { height: timer.height, startOffset: start.top - timer.top,
+      aligned: plan.right <= timer.left && Math.abs(plan.top - timer.top) <= 1 && Math.abs(plan.bottom - timer.bottom) <= 1 }
+  })
+  const before = await bounds()
+  assert.ok(before.aligned)
+  await page.locator('[data-op-focus="expand-Writing"]').click()
+  await page.waitForSelector('.op-child-line')
+  const after = await bounds()
+  assert.ok(after.aligned && after.height > before.height)
+  assert.ok(Math.abs(after.startOffset - before.startOffset) <= 1)
 })
 
 test('timer pills share one icon box and respect both reduced-motion settings', async t => {
@@ -422,7 +450,7 @@ for (const language of ['en', 'zh']) {
     const visibility = () => page.evaluate(() => ({
       collapsed: document.querySelector('.op-timeline-disclosure').getAttribute('aria-expanded') === 'false',
       hidden: !document.querySelector('.op-timeline-details').checkVisibility(),
-      labels: [...document.querySelectorAll('.op-focus-summary dt')].map(el => el.textContent),
+      labels: [...document.querySelectorAll('.op-focus-summary :is(.op-total, .op-pomodoros, .op-remaining, .op-pace) dt')].map(el => el.textContent),
       goal: document.querySelector('.op-remaining dd').textContent,
       focusSize: parseFloat(getComputedStyle(document.querySelector('.op-total dd')).fontSize),
       goalSize: parseFloat(getComputedStyle(document.querySelector('.op-remaining dd')).fontSize),
@@ -518,7 +546,7 @@ test('Timeline shows whole-minute progress and historical goals without writing 
   const modified = async () => (await stat(path, { bigint: true })).mtimeNs
   const before = await modified()
   await openPlanner(page, vault, 'zh', clock)
-  const values = () => page.$$eval('.op-focus-summary dd', els => els.map(el => el.textContent))
+  const values = () => page.$$eval('.op-focus-summary :is(.op-total, .op-pomodoros, .op-remaining, .op-pace) dd', els => els.map(el => el.textContent))
   const show = day => page.evaluate(day => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(day), day)
   assert.deepEqual(await values(), ['4小时50分', '1', '2小时10分', '+40分'])
   assert.equal(await page.$eval('.op-cutoff', el => el.textContent), '截止 21:00')
@@ -740,7 +768,7 @@ test("Today's summary follows the running focus, saved records and editable esti
   }, at(today, time))
   const click = key => page.locator('[data-op-focus="' + key + '"]').click()
   const snapshot = () => page.$eval('.op-today-summary', panel => ({
-    values: [...panel.querySelectorAll('dd')].map(cell => cell.textContent),
+    values: [...panel.querySelectorAll(':is(.op-total, .op-pomodoros, .op-remaining, .op-pace) dd')].map(cell => cell.textContent),
     bar: panel.querySelector('progress')?.position ?? null,
     hours: panel.querySelector('.op-focus-hours')?.innerText ?? null,
   }))
@@ -750,7 +778,7 @@ test("Today's summary follows the running focus, saved records and editable esti
   const baseline = ['1h20m', '4', '1h40m', '+12m']
   await check(baseline, 80, '6h 10m left')
   assert.ok(await page.$('.op-toolbar + .op-today-summary + .op-columns'))
-  assert.equal(await page.$('.op-timeline .op-focus-summary, .op-tasks .op-plan-total'), null)
+  assert.equal(await page.$('.op-timeline .op-focus-summary, .op-tasks :is(.op-plan-total, .op-plan-budget, .op-plan-remaining, .op-plan-warning)'), null)
   const rows = await page.$$eval('.op-module-line', rows => rows.map(row => [
     row.querySelector('.op-task-title').innerText, row.querySelector('.op-plan-amount').textContent.trim(),
     row.querySelector('.op-target-track > span').style.width,
@@ -1886,7 +1914,7 @@ test('scoped menu and record styles preserve host, keyboard and accessibility be
     await page.waitForSelector('.op-record-form', { hidden: true })
   }
 
-  await page.click('.op-add-category')
+  await page.click('[data-op-focus="plan-add"]')
   const backdrop = await page.waitForSelector('.op-anchored .modal-bg')
   assert.equal(await backdrop.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)')
   await backdrop.click({ offset: { x: 5, y: 50 } })
@@ -3183,7 +3211,7 @@ test('module settings control plan choices and survive reload, rename and remova
     const plugin = app.plugins.plugins['open-pomodoro']
     await plugin.store.replace(await plugin.loadData())
   })
-  await page.click('.op-add-category')
+  await page.click('[data-op-focus="plan-add"]')
   await page.waitForSelector('.suggestion-item')
   assert.deepEqual(await page.$$eval('.suggestion-item', els => els.map(el => el.textContent)), ['System Design', 'Other'])
   await choose('System Design')

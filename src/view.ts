@@ -562,7 +562,7 @@ export class PlannerView extends ItemView implements HoverParent {
     else this.laterEditor = undefined
     if (day === today) {
       const best = bestComparison(state, day)
-      this.updateSummary = renderTodaySummary(page, state, day, best, now)
+      this.updateSummary = renderTodaySummary(page, state, day, this.plugin.configuredPlan(state, day), best, now)
       const columns = page.createDiv({ cls: 'op-columns' })
       this.renderTasks(columns, state, day, today, now)
       this.renderNow(columns, state, now, today)
@@ -1060,7 +1060,6 @@ export class PlannerView extends ItemView implements HoverParent {
   /** The part of the card that moves with the clock. The plugin calls it every second and redraws on a new phase. */
   paintTimer(now: number) {
     if (now >= this.nextDeadlineUpdate) { this.render(); return }
-    this.planList.paintClock(now)
     this.updateSummary?.(now)
     this.resizeCurve?.()
     const state = this.plugin.store?.state

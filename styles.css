@@ -98,7 +98,6 @@
   display: grid;
   grid-template-columns: minmax(0, 7fr) minmax(0, 4fr);
   gap: 20px;
-  align-items: start;
 }
 .op-panel {
   min-width: 0;
@@ -541,16 +540,30 @@
 .op-view .op-timeline-controls :is(.op-alignment, .op-chart-range) button[aria-pressed="true"] { background: var(--op-selection); color: var(--op-ink); font-weight: 600; }
 .op-view .op-timeline-controls :is(.op-alignment, .op-chart-range) button:focus-visible { outline: 2px solid var(--op-accent); }
 .op-today-summary { padding: 18px 20px; }
-.op-focus-summary { display: flex; flex-wrap: wrap; align-items: baseline; margin: 0; gap: 12px 0; }
-.op-focus-summary > div + div { border-inline-start: 1px solid var(--op-border); margin-inline-start: clamp(8px, 2.5cqw, 32px); padding-inline-start: clamp(8px, 2.5cqw, 32px); }
-.op-focus-summary dt, .op-focus-hours { color: var(--op-muted); font-size: 12px; line-height: 1.4; }
+.op-focus-summary {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  align-items: baseline;
+  margin: 0;
+  gap: 12px 0;
+}
+.op-focus-summary > div { min-width: 0; padding-inline: 12px; border-inline-start: 1px solid var(--op-border); }
+.op-focus-summary > div:first-child { padding-inline-start: 0; border: 0; }
+.op-focus-summary dt, .op-summary-detail { color: var(--op-muted); font-size: 12px; line-height: 1.4; }
 .op-focus-summary dd { margin: 4px 0 0; font-size: 18px; line-height: 1.3; font-weight: 600; font-variant-numeric: tabular-nums; }
 .op-focus-summary .op-total dd { font-size: 24px; }
 .op-today-summary .op-goal-progress { display: block; width: 100%; height: 4px; margin: 12px 0 0; }
-.op-focus-hours { margin-top: 8px; }
-@container (max-width: 540px) {
-  .op-focus-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .op-focus-summary > div:nth-child(odd) { border: 0; margin-inline-start: 0; padding-inline-start: 0; }
+.op-summary-detail { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin-top: 8px; }
+.op-plan-warning { color: var(--text-warning); }
+.op-plan-warning:empty { display: none; }
+@container op-planner (max-width: 800px) {
+  .op-focus-summary { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .op-focus-summary > div:nth-child(3n + 1) { border: 0; padding-inline-start: 0; }
+}
+@container op-planner (max-width: 540px) {
+  .op-focus-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .op-focus-summary > div:nth-child(n) { padding-inline: 0; border: 0; }
 }
 .op-duration-part { display: inline-block; }
 .op-duration-part + .op-duration-part { margin-inline-start: 2px; }
@@ -559,7 +572,6 @@
 .op-pace dd.op-ahead { color: color-mix(in srgb, var(--text-success) 60%, var(--op-ink)); }
 @container (max-width: 245px) {
   .op-focus-summary { grid-template-columns: minmax(0, 1fr); }
-  .op-focus-summary > div + div { border: 0; margin-inline-start: 0; padding-inline-start: 0; }
 }
 .op-curve-frame { position: relative; margin-block: 8px 12px; }
 .op-end-label, .op-duration-label { paint-order: stroke; stroke: var(--op-surface); stroke-width: 3px; stroke-linejoin: round; }
@@ -777,7 +789,7 @@
 @container op-planner (width > 1000px) {
   .op-columns .op-table th.op-pomodoros-head { width: 12%; }
   .op-columns .op-table th.op-spent-head { width: 35%; }
-  .op-columns .op-now:not(.op-day-card) { grid-template-rows: auto minmax(min-content, 1fr) auto; }
+  .op-columns .op-now:not(.op-day-card) { grid-template-rows: auto auto auto; align-content: start; }
 }
 @container op-planner (max-width: 1000px) {
   .op-columns { grid-template-columns: minmax(0,1fr); }
@@ -1395,12 +1407,8 @@
 :is(.op-view, .op-form, .op-settings) [hidden],
 .op-record-form .op-record-details > .setting-item[hidden] { display: none; }
 
-/* Dated plans grow with their contents, independently of the timer. */
 .op-plan-header, .op-module-line, .op-child-line { display: flex; align-items: center; gap: 5px; }
 .op-plan-header { justify-content: space-between; padding: 10px 14px; }
-.op-plan-budget, .op-plan-warning { font-size: var(--font-ui-small); }
-.op-plan-budget { color: var(--op-muted); }
-.op-plan-warning { color: var(--text-warning); }
 .op-later-movable > span:first-child { cursor: grab; touch-action: none; user-select: none; }
 .op-moving-later .op-later { opacity: 0; pointer-events: none; }
 .op-plan-module.op-drop-module { outline: 2px solid var(--interactive-accent); outline-offset: -2px; }

@@ -146,12 +146,12 @@ export class TaskPathPicker extends SuggestModal<Entry> {
   }
 
   private alreadyPlanned(file: TAbstractFile) {
-    return !(file instanceof TFolder) && file.path.toLowerCase().endsWith('.md')
+    return (file instanceof TFolder ? !!this.options.batch : file.path.toLowerCase().endsWith('.md'))
       && (this.plannedFiles.has(file) || !!this.plannedRows?.some(row => row.path === file.path))
   }
 
   private canSelect(file: TAbstractFile) {
-    return (!this.options.batch || (!(file instanceof TFolder) && file.path.toLowerCase().endsWith('.md')))
+    return (!this.options.batch || file instanceof TFolder || file.path.toLowerCase().endsWith('.md'))
       && (this.root === '/' || file.path.startsWith(this.root + '/'))
       && this.app.vault.getAbstractFileByPath(file.path) === file
   }
@@ -209,8 +209,22 @@ export class TaskPathPicker extends SuggestModal<Entry> {
       path = path ? path + '/' + part : part
       crumb(path, part)
     }
-    if (!this.options.batch && this.current !== this.root && !this.excluded.has(this.current)) {
-      textButton(this.navigation, this.options.folderAction ?? t('Use this folder as task', '选此目录为任务'), () => {
+    if (this.current === this.root || this.excluded.has(this.current)) return
+    const label = this.options.folderAction ?? t('Use this folder as task', '选此目录为任务')
+    if (this.options.batch) {
+      const folder = this.app.vault.getFolderByPath(this.current)
+      if (!folder) return
+      const planned = this.alreadyPlanned(folder)
+      const selected = this.selected.has(folder)
+      const button = textButton(this.navigation, planned ? t('Already in plan', '已在计划中')
+        : selected ? t('Deselect this folder', '取消选择此目录') : label, () => {
+        this.toggleFile(folder)
+        this.navigation.querySelector<HTMLButtonElement>('.op-path-use')?.focus()
+      }, 'op-path-use')
+      button.disabled = planned
+      button.setAttribute('aria-pressed', String(selected || planned))
+    } else {
+      textButton(this.navigation, label, () => {
         this.close()
         this.choose(this.current)
       }, 'op-path-use')
