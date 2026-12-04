@@ -209,6 +209,14 @@ test('an open batch follows renamed notes and discards removed, moved or concurr
     await plugin.store.replace(state)
   }, { outline, draft, gone, outside, synced, day })
   await page.waitForFunction(() => document.querySelector('.op-batch-footer summary')?.textContent === '2 selected')
+  await page.evaluate(async path => {
+    await app.vault.delete(app.vault.getFileByPath(path))
+    await app.vault.create(path, '')
+  }, synced)
+  await page.locator('.op-batch-picker .prompt-input').fill('synced')
+  await page.waitForFunction(path => document.querySelector('[data-path="' + path + '"]')?.textContent.includes('Already in plan'), {}, synced)
+  await page.locator('.op-batch-picker .prompt-input').fill('')
+  await page.waitForSelector(result(gone))
   const renamed = 'Writing/draft-renamed.md'
   for (const path of ['Writing/existing-renamed.md', synced]) {
     assert.match(await page.$eval(result(path), el => el.textContent), /Already in plan/)
