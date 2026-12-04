@@ -201,12 +201,12 @@ async function gapActions(page, day) {
   assert.ok(await page.$eval(trigger, el => el === document.activeElement && el.ariaExpanded === 'true'))
   // Merging stays on the row's icon buttons; the opened panel holds the labels, multiple selection and Other….
   assert.deepEqual(await page.$$eval(gap + ' .op-gap-row-actions button:not(:disabled)', buttons => buttons.map(el => el.dataset.opFocus)),
-    ['merge-previous-' + start, 'merge-next-' + start, 'gap-actions-' + start])
+    ['merge-previous-' + start, 'merge-next-' + start])
   const controls = () => page.$$eval(gap + ' .op-gap-actions button:not(:disabled)', buttons => buttons.map(el => el.dataset.opFocus))
   const walk = async () => {
     await page.focus(trigger)
     const ids = await controls()
-    assert.ok(['multiple-labels-', 'gap-'].every(prefix => ids.includes(prefix + start)), ids.join())
+    assert.ok(ids.includes('gap-' + start), ids.join())
     for (const id of ids) {
       await page.keyboard.press('Tab')
       const fits = await page.$eval(key(id), el => {
@@ -224,7 +224,6 @@ async function gapActions(page, day) {
   await page.waitForFunction(trigger => { const el = document.querySelector(trigger)
     return el === document.activeElement && el.ariaExpanded === 'false' }, {}, trigger)
   await page.keyboard.press('Enter')
-  await press(page, key('multiple-labels-' + start))
   await press(page, key('label-meal-' + start))
   await walk()
   await press(page, key('apply-labels-' + start))

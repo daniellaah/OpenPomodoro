@@ -3831,8 +3831,12 @@ function quickLabelTimeline(page) {
     const before = await read()
     const stats = await figures()
     const button = '[data-op-focus="label-' + name + '-' + start + '"]'
+    await page.click(button)
+    assert.deepEqual((await read()).records, before.records)
+    assert.equal(await page.$eval(button, el => el.ariaPressed), 'true')
+    const save = '[data-op-focus="apply-labels-' + start + '"]'
     if (gesture === 'double') {
-      assert.equal(await page.$eval(button, el => {
+      assert.equal(await page.$eval(save, el => {
         el.click()
         el.click()
         return [...el.closest('.op-record-gap').querySelectorAll('button')].every(button => button.disabled)
@@ -3840,8 +3844,8 @@ function quickLabelTimeline(page) {
     } else if (gesture === 'keyboard') {
       await focusWindow(page)
       await page.focus(button)
-      await page.keyboard.press('Space')
-    } else await page.click(button)
+      await page.keyboard.press('Enter')
+    } else await page.click(save)
     await page.waitForSelector(button, { hidden: true })
     const after = await read()
     const added = after.records.at(-1)
@@ -3888,19 +3892,10 @@ test('gap labels rank local activity, save once through the timeline, and reject
   const firstButton = '[aria-label="Label 08:00–09:00 as Commute"]'
   await focusWindow(page)
   await page.focus(firstButton)
-  // The merge and + buttons now sit on the row before the unfolded labels, which end with "Other…".
-  for (const next of ['Meal', 'Walk', 'Select multiple', 'Other…']) {
+  for (const next of ['Meal', 'Walk', 'Other…', 'Merge into previous', 'Merge into next']) {
     await page.keyboard.press('Tab')
     const label = await page.evaluate(() => document.activeElement.getAttribute('aria-label') ?? document.activeElement.textContent)
     assert.ok(label.includes(next), label)
-  }
-  await page.focus(firstButton)
-  for (const previous of ['Fill gap', 'Merge into next', 'Merge into previous']) {
-    await page.keyboard.down('Shift')
-    await page.keyboard.press('Tab')
-    await page.keyboard.up('Shift')
-    const label = await page.evaluate(() => document.activeElement.getAttribute('aria-label') ?? document.activeElement.textContent)
-    assert.ok(label.includes(previous), label)
   }
   assert.ok(await page.$eval('.op-record-gap', row => [...row.querySelectorAll('button')].every(button => {
     const box = button.getBoundingClientRect()
@@ -3929,7 +3924,6 @@ test('gap labels rank local activity, save once through the timeline, and reject
   assert.deepEqual(await labels(), ['Commute', 'Wash up', 'Meal'])
   const partial = { kind: 'other', type: 'nap', title: '', taskId: null, start: left.end + 10 * MINUTE, end: left.end + 25 * MINUTE }
   const before = await read()
-  await page.click('[data-op-focus="multiple-labels-' + left.end + '"]')
   for (const label of ['commute', 'meal']) await page.click('[data-op-focus="label-' + label + '-' + left.end + '"]')
   // Start another ordinary save while this row is still visible. The store serializes both actions.
   await page.evaluate(async record => {
@@ -4053,7 +4047,6 @@ test('gap label defaults, timer boundaries, long gaps and plan ownership survive
   const last = await timeline.read()
   const start = locked.records[0].end
   await openGapActions(page, start)
-  await page.click('[data-op-focus="multiple-labels-' + start + '"]')
   for (const label of ['meal', 'commute']) await page.click('[data-op-focus="label-' + label + '-' + start + '"]')
   await page.evaluate(at => {
     window.plannerTestTime = at
@@ -4104,12 +4097,18 @@ test('multi-activity gap labels rank whole intervals and round-trip through penc
   const gap = stamp(today, '08:45')
   const key = name => '[data-op-focus="' + name + '"]'
   const apply = key('apply-labels-' + gap)
-  await page.click(key('multiple-labels-' + gap))
+  assert.ok(await page.$(apply + ':disabled'))
+  const mealLabel = key('label-meal-' + gap)
+  await page.click(mealLabel)
+  assert.equal(await page.$eval(mealLabel, button => button.ariaPressed), 'true')
+  await page.click(mealLabel)
+  assert.equal(await page.$eval(mealLabel, button => button.ariaPressed), 'false')
   assert.ok(await page.$(apply + ':disabled'))
   for (const type of ['meal', 'wash-up', 'meal', 'commute', 'meal']) {
     await page.click(key('label-' + type + '-' + gap))
   }
   assert.equal(await page.$('.op-record-form'), null)
+  assert.deepEqual((await quickLabelTimeline(page).read()).records, before.records)
   if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
     const row = await page.$('.op-record-gap')
     await row.screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'multiple-gap-labels.png') })
@@ -4523,7 +4522,6 @@ test('history gap totals link to the same rows on editable and locked days', asy
     await (await page.$('.op-history-summary')).screenshot({ path: join(dir, 'history-gap-summary.png') })
     await (await page.$('.op-record-gap')).screenshot({ path: join(dir, 'history-gap-actions.png') })
   }
-  await press(key('multiple-labels-' + start))
   await page.keyboard.press('Space')
   await page.keyboard.press('Escape')
   // The labels fold over a short motion before focus returns to the redrawn + button.
@@ -4545,7 +4543,10 @@ test('history gap totals link to the same rows on editable and locked days', asy
       await waitForEditor(page)
       await press('.op-record-form .mod-cta')
       await page.waitForSelector('.op-record-form', { hidden: true })
-    } else await press(key(action + '-' + start))
+    } else {
+      await press(key(action + '-' + start))
+      if (action === 'label-meal') await press(key('apply-labels-' + start))
+    }
     await page.waitForSelector(key('timeline-gap-' + start), { hidden: true })
     await check('1 小时 30 分 · 1 段', ranges.slice(1))
   }
@@ -4559,8 +4560,10 @@ test('history gap totals link to the same rows on editable and locked days', asy
   const live = name => key(name + '-' + at('23:00'))
   await press(live('gap-actions'))
   assert.ok(await page.$(live('merge-next') + ':disabled'))
-  await press(live('multiple-labels'))
-  for (const type of ['meal', 'commute']) await press(live('label-' + type))
+  for (const type of ['meal', 'commute']) {
+    await page.focus(live('label-' + type))
+    await page.keyboard.press('Space')
+  }
   await press(live('apply-labels'))
   await page.waitForSelector('.op-record-gap', { hidden: true })
   await check('0 分 · 0 段', [])

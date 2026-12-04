@@ -761,11 +761,27 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-picker-chevron svg { width: 12px; height: 12px; vertical-align: middle; margin-inline-start: 4px; }
 .op-form .setting-item-control > button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .op-record-gap { color: var(--op-muted); }
-.op-gap-description, .op-gap-labels, .op-gap-defaults { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.op-gap-description { justify-content: space-between; gap: 4px 10px; }
-.op-view .op-gap-labels button { min-height: 24px; height: auto; padding: 2px 7px; font-size: var(--font-ui-smaller); }
-.op-view .op-gap-labels button[aria-pressed="true"] { background: var(--interactive-accent); color: var(--text-on-accent); }
-.op-gap-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 10px; }
+.op-gap-description, .op-gap-actions, .op-gap-labels, .op-gap-defaults {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
+}
+.op-gap-actions { min-width: 0; gap: 4px 6px; }
+.op-gap-labels { padding-inline-start: 8px; border-inline-start: 1px solid var(--op-border); }
+.op-view .op-record-gap :is(.op-gap-status, .op-gap-actions :where(button)) {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 26px; height: auto;
+  padding: 2px 6px; border: 0; background: transparent; box-shadow: none; color: var(--op-ink);
+  font-size: inherit; white-space: nowrap;
+}
+.op-gap-actions button > span { display: inline-flex; }
+.op-gap-actions svg { width: 14px; height: 14px; }
+.op-view .op-record-gap .op-gap-status { padding-inline: 0; color: var(--op-muted); }
+.op-view .op-gap-actions button[aria-pressed="true"] { background: var(--op-record-tint); color: var(--op-record-ink); }
+.op-view .op-record-gap .op-gap-save {
+  margin-inline-start: 2px; padding-inline-start: 10px; border-inline-start: 1px solid var(--op-border);
+  border-radius: 0; color: var(--op-record-ink); font-weight: 600;
+}
+.op-view .op-record-gap .op-gap-save:disabled { opacity: .45; cursor: default; }
+.op-view .op-record-gap :is(.op-gap-status, .op-gap-actions :where(button)):hover:not(:disabled) { background: var(--background-modifier-hover); }
+.op-record-gap:has(.op-gap-actions) { background: color-mix(in srgb, var(--op-record-color) 6%, var(--op-surface)); }
 .op-gap-row-actions { display: flex; align-items: center; gap: 3px; }
 .op-gap-row-actions button:disabled { opacity: .35; }
 .op-later-list li { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--op-border); }
@@ -849,9 +865,11 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
     gap: 4px 8px;
   }
   .op-record .op-record-icon { grid-area: icon; align-self: start; }
-  .op-gap-description { display: contents; }
-  .op-record-gap:has(> .op-gap-description .op-gap-labels) { grid-template-areas: "icon title action" "meta meta action" "labels labels labels"; }
-  .op-gap-labels { grid-area: labels; }
+  .op-records .op-record-gap .op-gap-description:has(.op-gap-actions) { display: contents; }
+  .op-record-gap:has(.op-gap-actions) { grid-template-areas: "icon title action" "meta meta action" "labels labels labels"; }
+  .op-gap-status { grid-area: title; justify-self: start; }
+  .op-gap-actions { grid-area: labels; }
+  .op-gap-labels { padding-inline-start: 0; border: 0; }
   .op-record > button, .op-gap-row-actions { grid-area: action; }
   .op-record .op-record-meta { grid-area: meta; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
   .op-timeline,.op-later { padding: 12px; }
