@@ -35,6 +35,26 @@ test('starting with a plan ID and the same file produces one binding through set
   assert.equal(saved.end - saved.start, 25 * MINUTE)
 })
 
+test('offline repair keeps a vault root session without a task and preserves its session note', () => {
+  const record = { id: 'root-focus', kind: 'focus', type: 'pomodoro', taskId: null, planDay: day, folder: '/',
+    note: null, title: 'Vault root', comment: 'Session note', planned: 25, start: now, end: now + 25 * MINUTE }
+  const next = repairFocusTasks({ ...emptyPlan(), version: 10, records: [record] })
+  assert.deepEqual(next.records[0].tasks, [])
+  assert.equal(next.records[0].title, record.title)
+  assert.equal(next.records[0].comment, record.comment)
+})
+
+test('offline repair retains the recorded module name after a folderless module is removed', () => {
+  const record = { id: 'writing', kind: 'focus', type: 'pomodoro', taskId: 'removed', planDay: day, folder: null,
+    note: null, title: 'Writing', comment: 'Session note', planned: 25, start: now, end: now + 25 * MINUTE }
+  for (const tasks of [[], [{ id: 'outline', title: 'Outline' }]]) {
+    const next = repairFocusTasks({ ...emptyPlan(), version: 10, records: [{ ...record, planTasks: tasks }] })
+    assert.deepEqual(next.records[0].tasks, tasks)
+    assert.equal(next.records[0].title, record.title)
+    assert.equal(next.records[0].comment, record.comment)
+  }
+})
+
 test('offline repair consolidates identified files and retains titles, remarks, reference links and unrelated vault data', () => {
   const plan = fixture()
   const assignment = { id: planned.id, title: planned.title }

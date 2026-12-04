@@ -1,14 +1,16 @@
 // Offline conversion. The optional output must be a new file, so inspecting a vault never replaces its history.
 import { readFile, writeFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
-import { readStoredPlan, recordDay, timerDay } from '../src/model.ts'
+import { categoryName, readStoredPlan, recordDay, timerDay } from '../src/model.ts'
 import { taskForPath, taskSnapshot } from '../src/plan-list.ts'
 
 function convertFocus(record, modules) {
   const module = modules.find(row => row.id === record.taskId) ?? modules.find(row => row.folder && row.folder === record.folder)
   const children = module?.children ?? []
   const folder = record.folder === undefined ? module?.folder ?? null : record.folder
-  const category = folder?.split('/').at(-1) || record.activityName || module?.title || ''
+  // A removed folderless module may survive only as the record's caption.
+  const removedModuleTitle = !module && record.taskId && !record.note ? record.title : ''
+  const category = folder ? categoryName({ folder }) : record.activityName || module?.title || removedModuleTitle || ''
   const { planTasks, planTask, additionalTasks, note, links, ...result } = record
   const tasks = new Map()
   for (const saved of planTasks ?? (planTask ? [planTask] : [])) {
