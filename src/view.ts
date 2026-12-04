@@ -603,7 +603,9 @@ export class PlannerView extends ItemView implements HoverParent {
     const field = active?.instanceOf(HTMLInputElement) || active?.instanceOf(HTMLTextAreaElement) ? active : null
     const bounds = root.getBoundingClientRect()
     const row = timelineItemAtPaneTop(root, bounds)
-    const panes = scrollPanes.flatMap(selector => {
+    const viewport = root.querySelector<HTMLElement>('.op-child-list:not([inert]) > [data-task-viewport]')
+    const selectors = viewport ? [...scrollPanes, '[data-task-viewport="' + CSS.escape(viewport.dataset.taskViewport!) + '"]'] : scrollPanes
+    const panes = selectors.flatMap(selector => {
       const pane = root.querySelector(selector)
       return pane && (pane.scrollTop || pane.scrollLeft) ? [{ selector, top: pane.scrollTop, left: pane.scrollLeft }] : []
     })

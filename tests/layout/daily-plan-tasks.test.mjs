@@ -463,8 +463,10 @@ test('inline targets, typed/file/folder tasks, persistent pointer and keyboard o
   await expand(page, writing)
   assert.deepEqual(await order(page), [research, writing, email])
   assert.deepEqual(await childOrder(page), [text, file, folder])
+  assert.equal(await page.$eval('.op-task-viewport', el => el.scrollHeight > el.clientHeight), false)
   for (const id of [file, text, folder]) {
     await click(page, 'done-' + id)
+    if (id === file) await click(page, 'completed-' + writing)
     await page.waitForFunction(id => [...document.querySelectorAll('.op-child-line:not(.op-child-add)')].at(-1).dataset.sortId === id, {}, id)
   }
   assert.deepEqual(await order(page), [research, email, writing])
@@ -580,7 +582,11 @@ test('fresh plan handles first/last targets, automatic and manual completion, an
   assert.deepEqual(await page.$$eval('.op-plan-module[data-sort-id="Email"] .op-plan-amount', els => els.map(el => el.textContent)), ['0 / 15 min'])
   await click(page, 'done-' + reply)
   assert.equal(await page.$eval('.op-plan-module[data-sort-id="Email"] .op-module-line', el => el.classList.contains('op-task-done')), true)
+  assert.equal(await page.$(key('done-' + reply)), null)
+  assert.equal(await page.$eval(key('completed-Email'), el => el.getAttribute('aria-expanded')), 'false')
+  await click(page, 'completed-Email')
   await click(page, 'done-' + reply)
+  assert.equal(await page.$(key('completed-Email')), null)
   await setTarget(page, 'Email', 20)
   await remove(page, reply)
   assert.deepEqual((await rows(page)).map(row => [row.id,row.estimate]), [['Research',30],['Email',20]])
@@ -601,6 +607,7 @@ test('drag and keyboard respect group boundaries, and removal preserves recorded
   const readRecord = { ...record('focus-reading',reading,25), start: now - 60*MINUTE, end: now - 35*MINUTE }
   const { page } = await fixture(t,[writing,module('Research',30),reading],[evidence, readRecord])
   await expand(page,'Writing')
+  await click(page, 'completed-Writing')
   await drag(page,'C','A')
   await page.focus(key('grip-B')); await page.keyboard.press('ArrowDown')
   assert.deepEqual(await childOrder(page), ['A','B','C'])
@@ -745,6 +752,7 @@ test('record editor links multiple tasks, clears or retains removed tasks, and f
   assert.equal(await page.$eval(taskPicker, el => el.closest('.setting-item').hidden), true)
   await page.$$eval('.op-record-form button', els => els.find(el => el.textContent === 'Cancel').click())
   await recordFormClosed(page)
+  await click(page, 'completed-Writing')
   await remove(page, 'B')
   await edit()
   assert.deepEqual(await labels(), ['A', 'B (removed)'])

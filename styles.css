@@ -1558,6 +1558,24 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 
 .op-child-list { position: relative; margin: 0; padding: 0 12px 8px calc(var(--op-tree-indent) - 6px); background: transparent; }
 .op-child-list::before { content: ''; position: absolute; top: -18px; height: 18px; left: var(--op-tree-x); border-left: 1px solid var(--op-tree-line); }
+.op-task-viewport {
+  max-block-size: min(34vh, 16rem);
+  overflow-y: auto;
+  margin-inline-start: calc(6px - var(--op-tree-indent));
+  padding-inline-start: calc(var(--op-tree-indent) - 6px);
+}
+.op-completed-row {
+  border-inline-start: 1px solid var(--op-tree-line);
+  margin-inline-start: calc(var(--op-tree-x) - var(--op-tree-indent) + 6px);
+  padding-inline-start: calc(var(--op-tree-indent) - var(--op-tree-x) - 1px);
+}
+.op-view .op-tasks button.op-plan-completed {
+  display: inline-flex; align-items: center; gap: 8px; padding: 2px 6px;
+  min-height: 32px; color: var(--op-muted); font-size: var(--font-ui-small);
+  background: transparent; border: 0; box-shadow: none;
+}
+.op-view .op-tasks button.op-plan-completed:hover { background: var(--op-row-hover); color: var(--op-ink); }
+.op-plan-completed[aria-expanded="true"] svg { transform: rotate(90deg); }
 .op-child-line { position: relative; min-height: 34px; padding: 1px 6px; gap: 8px; }
 .op-child-line::before, .op-child-line::after { content: ''; position: absolute; pointer-events: none; }
 .op-child-line::before { top: 0; bottom: 0; left: calc(var(--op-tree-x) - var(--op-tree-indent) + 6px); border-left: 1px solid var(--op-tree-line); }

@@ -65,6 +65,7 @@ function menuAt(button: HTMLElement, fill: (menu: Menu) => void) {
 
 export class DailyPlanList {
   private expanded = new Set<string>()
+  private completedOpen = new Set<string>()
   private undoMove?: UndoMove
   private undoRemoval?: UndoRemoval
   private toast?: UndoToast
@@ -338,12 +339,12 @@ export class DailyPlanList {
   }
 
   private sortable<T extends { id: string }>(parent: HTMLElement, rows: T[], done: (row: T) => boolean,
-    save: (rows: T[]) => Promise<boolean>) {
+    save: (rows: T[]) => Promise<boolean>, scroll = this.root) {
     const move = async (id: string, target: string) => {
       const next = moveRow(rows, id, target, done)
       if (next !== rows) await save(next)
     }
-    this.cancelSort.push(bindRowSort(parent, this.root, move))
+    this.cancelSort.push(bindRowSort(parent, scroll, move))
     return (line: HTMLElement, row: T, name: string) => {
       const key = 'grip-' + row.id
       const grip = iconButton(line, 'grip-vertical', t('Reorder · ', '调整顺序 · ') + name, () => {}, 'op-grip')
@@ -546,10 +547,19 @@ export class DailyPlanList {
         remove.dataset.opFocus = 'delete-' + row.id
       }
       if (!expanded) continue
-      const childList = block.createDiv({ cls: 'op-child-list', attr: { role: 'list', 'aria-label': name + t(' tasks', '任务') } })
-      const grip = editable && this.sortable(childList, children, childDone, update)
-      for (const child of children) {
-        const line = childList.createDiv({ cls: 'op-child-line', attr: { role: 'listitem' } })
+      const childList = block.createDiv({ cls: 'op-child-list' })
+      const currentDay = day === today
+      const details = currentDay ? childList.createDiv({ cls: 'op-task-viewport' }) : childList
+      details.setAttribute('role', 'list')
+      details.setAttribute('aria-label', name + t(' tasks', '任务'))
+      if (currentDay) details.dataset.taskViewport = expandedKey
+      const showDone = !currentDay || this.completedOpen.has(expandedKey)
+      const completedKey = 'completed-' + row.id
+      const ordered = currentDay ? groupRows(children, childDone) : children
+      const grip = editable && this.sortable(details, ordered, childDone, update, currentDay ? details : this.root)
+      for (const child of ordered) {
+        if (child.done && !showDone) continue
+        const line = details.createDiv({ cls: 'op-child-line', attr: { role: 'listitem' } })
         line.dataset.sortId = child.id
         line.dataset.done = String(child.done)
         line.toggleClass('op-task-done', child.done)
@@ -559,7 +569,12 @@ export class DailyPlanList {
         checkbox.dataset.opFocus = 'done-' + child.id
         checkbox.onchange = () => {
           const changed = children.map(item => item === child ? markPlanTask(item, checkbox.checked, Date.now()) : item)
-          void update(groupRows(changed, childDone, item => item.id === child.id))
+          const hidesFocused = !showDone && checkbox.checked && checkbox.matches(':focus')
+          const next = line.nextElementSibling?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.dataset.opFocus
+          void update(groupRows(changed, childDone, item => item.id === child.id)).then(ok => {
+            if (ok && hidesFocused && this.root.ownerDocument.activeElement === this.root.ownerDocument.body)
+              this.focus(next ?? completedKey)
+          })
         }
         if (child.path) {
           // A task picked from the vault opens its note; Cmd/Ctrl-click or a middle click opens it in a new tab.
@@ -588,6 +603,21 @@ export class DailyPlanList {
             })
           }, 'op-plan-remove')
           remove.dataset.opFocus = 'remove-' + child.id
+        }
+      }
+      const completedCount = currentDay ? children.filter(childDone).length : 0
+      if (completedCount) {
+        const entry = details.createDiv({ cls: 'op-completed-row', attr: { role: 'listitem' } })
+        details.insertBefore(entry, details.querySelector('[data-done="true"]'))
+        const toggle = entry.createEl('button', { cls: 'op-plan-completed', attr: { type: 'button', 'aria-expanded': String(showDone) } })
+        drawIcon(toggle.createSpan({ cls: 'op-button-icon' }), 'chevron-right')
+        toggle.createSpan({ text: t(`Completed (${completedCount})`, `已完成 ${completedCount} 项`) })
+        toggle.dataset.opFocus = completedKey
+        toggle.onclick = () => {
+          if (showDone) this.completedOpen.delete(expandedKey)
+          else this.completedOpen.add(expandedKey)
+          this.redraw()
+          this.focus(completedKey)
         }
       }
       if (!children.length && !editable) childList.createDiv({ cls: 'op-plan-no-tasks', text: t('No tasks', '没有任务') })

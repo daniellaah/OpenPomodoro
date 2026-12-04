@@ -253,7 +253,7 @@ test('expanding a tall plan keeps both card edges aligned and the timer start bu
   const state = fixture('ready')
   const writing = state.days[day].find(row => row.folder === 'Writing')
   writing.children = Array.from({ length: 30 }, (_, i) => ({
-    id: 'chapter-' + i, title: 'Chapter ' + (i + 1), path: null, done: false,
+    id: 'chapter-' + i, title: 'Chapter ' + (i + 1), path: null, done: i >= 22,
   }))
   await page.evaluate(measure, state)
   const bounds = () => page.evaluate(() => {
@@ -273,9 +273,27 @@ test('expanding a tall plan keeps both card edges aligned and the timer start bu
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
   })
   const after = await bounds()
-  assert.ok(after.aligned && after.height > before.height, JSON.stringify({ before, after }))
-  // The card's buttons sit on its bottom edge; beside a plan taller than the pane they stay pinned in view.
+  assert.ok(after.aligned)
   assert.ok(before.startInView && after.startInView, JSON.stringify({ before, after }))
+  const toggle = '[data-op-focus="completed-Writing"]'
+  assert.equal(await page.$eval(toggle, el => el.textContent), 'Completed (8)')
+  assert.equal(await page.$('.op-child-line[data-done="true"]'), null)
+  const geometry = () => page.evaluate(() => ['.op-module-line', '.op-child-add', '.op-plan-footer', '.op-now',
+    '[data-op-focus="now-main"]'].map(selector => document.querySelector(selector).getBoundingClientRect().top))
+  const original = await geometry()
+  const offset = await page.$eval('.op-task-viewport', el => { el.scrollTop = el.scrollHeight; return el.scrollTop })
+  assert.ok(offset > 0)
+  assert.deepEqual(await geometry(), original)
+  await page.$eval(toggle, button => button.click())
+  assert.equal(await page.$$eval('.op-child-line[data-done="true"]', els => els.length), 8)
+  assert.equal(await page.$eval('.op-task-viewport', el => el.scrollTop), offset)
+  assert.deepEqual(await geometry(), original)
+  await page.$eval('[data-op-focus="done-chapter-21"]', box => box.click())
+  await page.waitForFunction(() => !document.querySelector('.op-tasks').inert
+    && document.querySelector('.op-plan-completed')?.textContent === 'Completed (9)')
+  assert.equal(await page.$eval('.op-task-viewport', el => el.scrollTop), offset)
+  assert.deepEqual(await geometry(), original)
+  assert.ok((await bounds()).aligned)
 })
 
 test('timer pills share one dot and respect both reduced-motion settings', async t => {
