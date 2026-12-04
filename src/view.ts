@@ -265,6 +265,12 @@ export class PlannerView extends ItemView implements HoverParent {
       this.render()
     }, (path, event) => this.openNote(path, event))
     this.scope = new Scope(this.app.scope)
+    // Cmd/Ctrl+Z undoes the latest removal from the plan while its prompt shows; text fields keep their own undo.
+    this.scope.register(['Mod'], 'z', event => {
+      const target = this.contentEl.ownerDocument.activeElement
+      if (target instanceof HTMLElement && target.closest('input, textarea, [contenteditable="true"]')) return
+      if (this.planList.undoLatest()) { event.preventDefault(); return false }
+    })
     for (const key of ['ArrowUp', 'ArrowDown']) {
       this.scope.register([], key, event => {
         const target = this.contentEl.ownerDocument.activeElement

@@ -614,6 +614,87 @@ test('drag and keyboard respect group boundaries, and removal preserves recorded
 })
 
 
+test('removing a module or task offers an undo at the bottom of the pane that restores it in place', async t => {
+  const writing = module('Writing', 75, [child('A'), child('B'), child('C')])
+  const evidence = record('focus-A', writing, 25, writing.children[0])
+  const { page } = await fixture(t, [writing, module('Research', 30), module('Reading', 25)], [evidence])
+  const toast = '.workspace-leaf-content[data-type="open-pomodoro-plan"] > .op-undo-toast'
+  // The prompt appears once the removal has saved; a fading one is inert.
+  const text = async () => {
+    await page.waitForSelector(toast + ':not([inert])')
+    return page.$eval(toast + ':not([inert]) .op-undo-toast-text', el => el.textContent)
+  }
+  const says = expected => page.waitForFunction((toast, expected) => document.querySelector(toast + ':not([inert]) .op-undo-toast-text')?.textContent === expected, {}, toast, expected)
+  const gone = () => page.waitForSelector(toast, { hidden: true })
+  const undoKey = async () => {
+    const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
+    await page.keyboard.down(mod); await page.keyboard.press('KeyZ'); await page.keyboard.up(mod)
+    await settled(page)
+  }
+  const saved = async () => (await rows(page)).map(row => [row.id, (row.children ?? []).map(task => task.id)])
+  const original = await saved()
+
+  // A module: the prompt names it and its tasks, sits at the bottom centre of the pane, and Undo puts it back in place.
+  await editMode(page, true)
+  await click(page, 'delete-Research')
+  await page.waitForSelector(toast)
+  assert.equal(await text(page), 'Removed Research')
+  assert.deepEqual((await saved()).map(([id]) => id), ['Writing', 'Reading'])
+  // Measure once the prompt has risen into place.
+  await page.$eval(toast, el => Promise.allSettled(el.getAnimations().filter(a => a.effect?.target === el).map(a => a.finished)))
+  const place = await page.$eval(toast, el => {
+    const box = el.getBoundingClientRect(), pane = el.parentElement.getBoundingClientRect()
+    return { centred: Math.abs(box.left + box.width / 2 - (pane.left + pane.width / 2)) <= 1, bottom: Math.round(pane.bottom - box.bottom),
+      outsideView: !el.closest('.op-view'), live: el.getAttribute('aria-live'), undo: el.querySelector('.op-undo-toast-undo').getAttribute('aria-label') }
+  })
+  assert.deepEqual(place, { centred: true, bottom: 44, outsideView: true, live: 'polite', undo: 'Undo removal · Research' })
+  await page.click(key('removal-undo'))
+  await gone()
+  await settled(page)
+  assert.deepEqual(await saved(), original)
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset.opFocus), 'delete-Research')
+  assert.ok(await page.$('.op-plan-module[data-sort-id="Research"] > .op-module-line.op-restored'))
+
+  // A task, undone from the keyboard while focus is in the plan; a module's tasks are counted in its prompt.
+  await expand(page, 'Writing')
+  await click(page, 'remove-B')
+  await page.waitForSelector(toast)
+  assert.equal(await text(page), 'Removed task “B”')
+  assert.deepEqual(await childOrder(page), ['A', 'C'])
+  await undoKey()
+  await gone()
+  assert.deepEqual(await childOrder(page), ['A', 'B', 'C'])
+  assert.deepEqual(await saved(), original)
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset.opFocus), 'remove-B')
+
+  // Only the latest removal is offered: removing C after A undoes C alone.
+  await click(page, 'remove-A')
+  await click(page, 'remove-C')
+  await says('Removed task “C”')
+  await page.click(key('removal-undo'))
+  await gone()
+  await settled(page)
+  assert.deepEqual(await childOrder(page), ['B', 'C'])
+
+  // Hovering pauses the countdown; once the pointer leaves, the prompt expires and the keyboard no longer undoes.
+  await click(page, 'delete-Writing')
+  await says('Removed Writing · 2 tasks')
+  await page.hover(toast + ':not([inert])')
+  assert.equal(await page.$eval(toast + ' .op-undo-toast-time', el => el.getAnimations()[0]?.playState), 'paused')
+  await page.mouse.move(5, 5)
+  await page.waitForSelector(toast, { hidden: true, timeout: 8000 })
+  await page.focus(key('plan-add'))
+  await undoKey()
+  assert.deepEqual((await saved()).map(([id]) => id), ['Research', 'Reading'])
+
+  // Another change to the plan withdraws the offer; the recorded focus stays either way.
+  await click(page, 'delete-Reading')
+  await page.waitForSelector(toast)
+  await setTarget(page, 'Research', 45)
+  await gone()
+  assert.deepEqual((await read(page)).records, [evidence])
+})
+
 test('record editor links multiple tasks, clears or retains removed tasks, and follows vault renames', async t => {
   const writing = module('Writing', 50, [child('A', false, 25, outline), child('B', true)])
   const { page } = await fixture(t, [writing, module('Research', 30)])

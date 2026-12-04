@@ -1872,3 +1872,37 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
   .op-tomato-count.op-plan-poms .op-tomato { width: 20px; height: 20px; margin-block: 0; }
   .op-module-line > .op-plan-amount { flex: none; min-width: 80px; justify-content: flex-end; }
 }
+
+/* Undo prompt for a removal from the plan: bottom centre of the planner pane, over its scrolling content.
+   It sits outside .op-view, so it takes Obsidian's notice colours; the accent is the plugin's dark-theme accent. */
+.workspace-leaf-content[data-type="open-pomodoro-plan"] > .op-undo-toast {
+  --op-undo-accent: #fda4af;
+  position: absolute; left: 50%; bottom: 44px; z-index: var(--layer-popover, 30);
+  transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px; box-sizing: border-box;
+  width: max-content; max-width: min(520px, calc(100% - 48px));
+  padding: 8px 8px 8px 16px; overflow: hidden;
+  border-radius: 12px; background: var(--notice-background, var(--background-modifier-message)); color: var(--notice-color, #fafafa);
+  font-size: var(--font-ui-small); box-shadow: 0 10px 30px rgb(0 0 0 / .22);
+}
+.op-undo-toast-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.op-undo-toast-text b { font-weight: var(--font-semibold, 600); }
+.op-undo-toast button.op-undo-toast-undo {
+  flex: none; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px;
+  border: 0; border-radius: 7px; background: transparent; box-shadow: none;
+  color: var(--op-undo-accent); font-size: var(--font-ui-small); font-weight: var(--font-semibold, 600); cursor: pointer;
+}
+.op-undo-toast button.op-undo-toast-undo:hover { background: rgb(255 255 255 / .1); }
+.op-undo-toast-undo .op-button-icon { display: inline-flex; }
+.op-undo-toast-undo svg { width: 14px; height: 14px; }
+.op-undo-toast-undo kbd { font: inherit; font-size: 11px; font-weight: var(--font-normal, 400); color: inherit; opacity: .7; background: none; border: 0; padding: 0; }
+.op-undo-toast-sep { flex: none; width: 1px; align-self: stretch; margin-block: 4px; background: rgb(255 255 255 / .15); }
+.op-undo-toast button.op-undo-toast-close { flex: none; width: 26px; height: 26px; padding: 0; color: inherit; opacity: .65; }
+.op-undo-toast button.op-undo-toast-close:hover { opacity: 1; background: rgb(255 255 255 / .08); color: inherit; }
+.op-undo-toast button:focus-visible { outline: 2px solid var(--op-undo-accent); outline-offset: 1px; }
+.op-undo-toast-time { position: absolute; inset-inline: 0; bottom: 0; height: 2px; background: var(--op-undo-accent); transform-origin: left; }
+/* The restored module or task lights up once where it went back. */
+.op-view .op-restored { animation: op-restored 900ms ease-out; }
+@keyframes op-restored { 0%, 30% { background-color: color-mix(in srgb, var(--op-red) 16%, var(--op-surface)); } }
+@media (prefers-reduced-motion: reduce) { .op-view .op-restored { animation: none; } }
+.mod-reduce-motion .op-view .op-restored { animation: none; }

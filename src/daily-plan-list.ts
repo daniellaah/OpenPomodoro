@@ -13,7 +13,8 @@ import {
   moduleStats, planBasis, planModuleKey, planProgress, plannedTime, recordsOn, runningModuleId, timerDay, TITLE_LIMIT,
   type Action, type DailyRecord, type LaterNote, type LaterTransfer, type Plan, type Task,
 } from './model.ts'
-import { groupRows, markPlanTask, moveRow, withTasks, type PlanTask } from './plan-list.ts'
+import { groupRows, markPlanTask, moveRow, restoreRow, withTasks, type PlanTask } from './plan-list.ts'
+import { UndoToast } from './undo-toast.ts'
 import { dayClock, drawIcon, iconButton, minutesText, planTaskLabel, textButton } from './ui.ts'
 
 type UndoMove = {
@@ -31,6 +32,30 @@ function canUndoMove(undo: UndoMove, state: Plan, day: string, records: DailyRec
     && undo.after === state.days[day] && !records.some(record => record.planTasks?.some(task => task.id === undo.taskId))
 }
 
+/** The latest removal from the plan, kept while the undo prompt shows and the day's modules are the same. */
+type UndoRemoval = {
+  day: string
+  /** Puts the removed module or task back into the rows as they are now. */
+  restore: (rows: Task[]) => Task[]
+  module?: Task
+  /** The restored row to focus: a module id, or a module id and task id. */
+  focus: { module: string; task?: string }
+  days: Plan['days']
+  focusHours: Plan['focusHoursChanges']
+  defaults: Plan['defaults']
+}
+
+function canUndoRemoval(undo: UndoRemoval, state: Plan, day: string) {
+  if (undo.day !== day || undo.focusHours !== state.focusHoursChanges || undo.defaults !== state.defaults) return false
+  return undo.days === state.days || sameModules(undo.days[day], state.days[day])
+}
+
+// Recording a timer can reorder the same modules while a removal is still undoable.
+function sameModules(before: Task[] = [], after: Task[] = []) {
+  const saved = new Set(before)
+  return before.length === after.length && after.every(row => saved.has(row))
+}
+
 function menuAt(button: HTMLElement, fill: (menu: Menu) => void) {
   const menu = new Menu().setUseNativeMenu(false)
   fill(menu)
@@ -41,6 +66,10 @@ function menuAt(button: HTMLElement, fill: (menu: Menu) => void) {
 export class DailyPlanList {
   private expanded = new Set<string>()
   private undoMove?: UndoMove
+  private undoRemoval?: UndoRemoval
+  private toast?: UndoToast
+  /** What the plan last drew, so an undo from the prompt or the keyboard restores into the current rows. */
+  private drawn?: { state: Plan; day: string; rows: Task[] }
   private editing = false
   private picker?: CategoryPicker
   private childPicker?: TaskPathPicker
@@ -59,7 +88,46 @@ export class DailyPlanList {
     this.cancelLaterDrag?.()
   }
 
-  close() { this.reset(); this.picker?.close(); this.childPicker?.close() }
+  close() { this.reset(); this.picker?.close(); this.childPicker?.close(); this.forgetRemoval() }
+
+  /** Undo the latest removal while its prompt shows (Cmd/Ctrl+Z in the planner). */
+  undoLatest() { return this.toast?.undo() ?? false }
+
+  private forgetRemoval() {
+    this.undoRemoval = undefined
+    this.toast?.hide()
+  }
+
+  /** Keep a receipt for a removal that just saved and offer to undo it at the bottom of the pane. */
+  private offerUndo(removal: Omit<UndoRemoval, 'days' | 'focusHours' | 'defaults'>, name: string, detail: string) {
+    const saved = this.plugin.store!.state
+    const receipt: UndoRemoval = { ...removal, days: saved.days, focusHours: saved.focusHoursChanges, defaults: saved.defaults }
+    this.undoRemoval = receipt
+    const host = this.root.parentElement ?? this.root
+    if (!this.toast) this.toast = new UndoToast(host)
+    this.toast.show(name, detail, () => void this.restoreRemoval(receipt), () => {
+      if (this.undoRemoval === receipt) this.undoRemoval = undefined
+    })
+  }
+
+  private async restoreRemoval(receipt: UndoRemoval) {
+    const drawn = this.drawn
+    if (this.undoRemoval !== receipt || !drawn || !canUndoRemoval(receipt, drawn.state, drawn.day)) return
+    this.undoRemoval = undefined
+    const ok = await this.save(drawn.state, drawn.day, receipt.restore(drawn.rows), { restoredModule: receipt.module })
+    if (!ok) return
+    const { module, task } = receipt.focus
+    const block = this.root.querySelector<HTMLElement>('.op-plan-module[data-sort-id="' + CSS.escape(module) + '"]')
+    const row = task ? block?.querySelector<HTMLElement>('.op-child-line[data-sort-id="' + CSS.escape(task) + '"]') : block?.querySelector<HTMLElement>(':scope > .op-module-line')
+    if (row) {
+      // The restored row lights up once where it went back, so the eye finds it.
+      row.removeClass('op-restored')
+      void row.offsetWidth
+      row.addClass('op-restored')
+    }
+    const control = task ? 'remove-' + task : this.editing ? 'delete-' + module : 'expand-' + module
+    this.focus(control)
+  }
 
   move(key: string | undefined, step: number) {
     const move = key && this.moves.get(key)
@@ -304,6 +372,8 @@ export class DailyPlanList {
     const done = (row: Task) => moduleDone(row, stats, running)
     const rows = groupRows(saved, done)
     if (this.undoMove && !canUndoMove(this.undoMove, state, day, records)) this.undoMove = undefined
+    if (this.undoRemoval && !canUndoRemoval(this.undoRemoval, state, day)) this.forgetRemoval()
+    this.drawn = { state, day, rows }
     const panel = parent.createEl('section', { cls: 'op-panel op-tasks' })
     panel.inert = this.pending
     const header = panel.createDiv({ cls: 'op-plan-header' })
@@ -461,7 +531,13 @@ export class DailyPlanList {
         // In edit mode each module ends with a trash button that removes it from the day.
         // Inside the minutes block, whose width is fixed, so nothing else on the row moves when edit mode toggles.
         const remove = iconButton(amount, 'trash-2', t('Remove module · ', '移除模块 · ') + name, () => {
-          void this.save(state, day, rows.filter(item => item !== row)).then(ok => { if (ok) this.focus('plan-add') })
+          const index = rows.filter(item => done(item) === done(row)).indexOf(row)
+          void this.save(state, day, rows.filter(item => item !== row)).then(ok => {
+            if (!ok) return
+            this.offerUndo({ day, module: row, focus: { module: row.id }, restore: current => restoreRow(current, row, index, done) },
+              name, children.length ? name + t(' · ', ' · ') + t(`${children.length} ${children.length === 1 ? 'task' : 'tasks'}`, `${children.length} 项任务`) : name)
+            this.focus('plan-add')
+          })
         }, 'op-plan-delete')
         remove.dataset.opFocus = 'delete-' + row.id
       }
@@ -498,7 +574,14 @@ export class DailyPlanList {
             attr: { datetime: new Date(child.completedAt).toISOString(), 'aria-label': t('Completed at ', '完成于 ') + dayClock(child.completedAt, day, state.settings) } })
         if (editable) {
           const remove = iconButton(line, 'trash-2', t('Remove task · ', '移除任务 · ') + child.title, () => {
-            void update(children.filter(item => item !== child)).then(ok => { if (ok) this.focus('add-task-' + row.id) })
+            const index = children.filter(item => childDone(item) === childDone(child)).indexOf(child)
+            const title = child.title.replace(/\.md$/i, '')
+            void update(children.filter(item => item !== child)).then(ok => {
+              if (!ok) return
+              this.offerUndo({ day, focus: { module: row.id, task: child.id }, restore: current => current.map(item => item.id === row.id
+                ? withTasks(item, restoreRow(item.children ?? [], child, index, childDone)) : item) }, title, t('task “', '任务「') + title + t('”', '」'))
+              this.focus('add-task-' + row.id)
+            })
           }, 'op-plan-remove')
           remove.dataset.opFocus = 'remove-' + child.id
         }
