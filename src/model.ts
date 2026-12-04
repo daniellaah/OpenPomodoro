@@ -1,7 +1,7 @@
 /** The planner's rules, with no Obsidian in them: what a day is, what a timer means at a moment, and every change
  *  a user can make. `reduce` answers with the next state or throws the sentence the user is shown. */
 
-import { groupRows, type PlanTask, type TaskAssignment } from './plan-list.ts'
+import { groupRows, markPlanTask, restoreRow, type PlanTask, type TaskAssignment } from './plan-list.ts'
 import { isGapLabel, MAX_GAP_LABELS } from './activity-types.ts'
 
 export const MINUTE = 60_000
@@ -162,7 +162,7 @@ type SelectedGap = { day: string; start: number; end: number }
 
 export type Action =
   | { type: 'set-focus-hours'; day: string; hours: FocusHours | null }
-  | { type: 'save-plan'; day: string; basis: string; rows: Task[]; asDefault?: boolean; historical?: boolean; addFolder?: string; addedTaskModule?: string; restoredModule?: Task; laterTransfer?: LaterTransfer }
+  | { type: 'save-plan'; day: string; basis: string; rows: Task[]; asDefault?: boolean; historical?: boolean; addFolder?: string; addedTaskModule?: string; restoredModule?: Task; restoreModulePosition?: { id: string; indexInGroup: number }; laterTransfer?: LaterTransfer }
   | { type: 'save-default-plan'; day: string; basis: string; rows: Task[]; fromPlan?: string }
   | { type: 'park'; id: string; text: string }
   | { type: 'edit-park'; id: string; expected: string; text: string }
@@ -175,7 +175,6 @@ export type Action =
   | { type: 'set-task-folder'; id: string; folder: string | null }
   | { type: 'plan-task'; id: string; day: string | null }
   | { type: 'move-task'; id: string; target: string; after: boolean }
-  | { type: 'refresh-module-availability' }
   | { type: 'rename-note'; from: string; to: string }
   | { type: 'start-focus'; links?: RecordLink[]; id: string; taskId: string | null; activityName?: string; title?: string; note?: string | null; minutes: number }
   | { type: 'stop-focus' | 'add-overtime'; id: string; breakId: string }
@@ -481,7 +480,7 @@ function isAssignment(value: unknown): value is TaskAssignment {
 function isPlanTask(value: unknown): value is PlanTask {
   return isObject(value) && isText(value.id) && isText(value.title) && (value.path === null || isText(value.path))
     && (value.estimate === undefined || isWhole(value.estimate, 0, 1440))
-    && (value.completedAt === undefined || isTime(value.completedAt)) && typeof value.done === 'boolean'
+    && typeof value.done === 'boolean' && (value.completedAt === undefined || (value.done && isTime(value.completedAt)))
 }
 
 function isTask(value: unknown): value is Task {
@@ -989,7 +988,7 @@ export function breakAfter(state: Plan, end: number): number {
 /** Use elapsed time before rounding or projecting the record onto the timeline. */
 function settle(state: Plan, timer: Timer, end: number): Plan {
   const start = timer.startedAt
-  if (end - start < MINUTE) return { ...state, timer: null }
+  if (end - start < MINUTE) return orderChangedDay(state, { ...state, timer: null }, timerDay(state, timer))
   const record: TimeRecord = {
     planDay: timerDay(state, timer), id: timer.id, kind: timer.kind, type: null, title: timer.kind === 'focus' ? timer.title : '',
     ...(timer.kind === 'focus' && timer.links?.length ? { links: timer.links } : {}),
@@ -1213,10 +1212,10 @@ function restAfter(state: Plan, id: string, now: number): Plan {
 }
 
 export function reduce(state: Plan, action: Action, now: number, available = allModules): Plan {
-  if (action.type === 'refresh-module-availability') return updateTurn(state, state, activePlanDay(state, now), available)
   let next = applyAction(state, action, now, available)
   // Undoing a Later move supplies the original module order, including its place among completed modules.
-  if (action.type === 'save-plan' && action.laterTransfer?.restoreAt === undefined) next = orderChangedDay(state, next, action.day)
+  if (action.type === 'save-plan' && action.laterTransfer?.restoreAt === undefined)
+    next = orderChangedDay(state, next, action.day, action.restoreModulePosition)
   if (action.type === 'edit-record' || action.type === 'add-record' || action.type === 'delete-record') {
     const before = state.records.find(record => record.id === action.id)
     const after = next.records.find(record => record.id === action.id)
@@ -1225,15 +1224,15 @@ export function reduce(state: Plan, action: Action, now: number, available = all
   }
   if (next === state || action.type === 'set-best-alignment') return next
   const day = activePlanDay(next, now)
-  if (next.days !== state.days || next.records !== state.records || next.settings !== state.settings || action.type === 'start-focus') {
-    next = updateTurn(state, next, day, available)
+  if (action.type === 'start-focus' || (state.timer?.kind === 'focus' && state.timer.id !== next.timer?.id)) {
+    next = updateTurn(state, next, state.timer?.kind === 'focus' ? timerDay(state, state.timer) : day, available)
   }
   const goal = next.settings.goalHours
   if (next.goalHoursByDay[day] === goal) return next
   return { ...next, goalHoursByDay: { ...next.goalHoursByDay, [day]: goal } }
 }
 
-function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-module-availability' }>, now: number, available = allModules): Plan {
+function applyAction(state: Plan, action: Action, now: number, available = allModules): Plan {
   const { timer, settings } = state
   const today = activePlanDay(state, now)
   if ((action.type === 'edit-record' || action.type === 'delete-record') && action.expected &&
@@ -1295,11 +1294,8 @@ function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-modul
         const previous = new Map(prior?.children?.map(task => [task.id, task]))
         normalized.children = row.children.map(task => {
           const before = previous.get(task.id)
-          if (!task.done && task.completedAt !== undefined) {
-            const { completedAt, ...open } = task
-            return open
-          }
-          return task.done && before && !before.done ? { ...task, completedAt: now } : task
+          return before && before.done !== task.done
+            ? markPlanTask(task, task.done, task.completedAt ?? now) : task
         })
         return normalized
       })
@@ -1415,7 +1411,7 @@ function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-modul
       if (elapsed >= EARLY_FINISH_MS) {
         throw new Error(`This focus is long enough to count. Choose “Record ${Math.floor(elapsed / MINUTE)} min & rest”.`)
       }
-      return { ...state, timer: null }
+      return orderChangedDay(state, { ...state, timer: null }, timerDay(state, timer))
     }
     case 'start-break': {
       if (action.focusId !== undefined && (timer?.kind !== 'focus' || timer.id !== action.focusId)) return state
@@ -1588,23 +1584,34 @@ export function targetMet(task: Task, time: number) {
   return !!task.estimate && time >= task.estimate * MINUTE
 }
 
-export function moduleCompletion(row: Task, stats: ReturnType<typeof moduleStats>): 'budget' | 'tasks' | undefined {
-  if (targetMet(row, stats.get(planModuleKey(row))?.time ?? 0)) return 'budget'
+export function runningModuleId(state: Plan, day: string): string | null {
+  const timer = state.timer
+  return timer?.kind === 'focus' && timerDay(state, timer) === day ? timer.taskId : null
+}
+
+export function moduleCompletion(row: Task, stats: ReturnType<typeof moduleStats>, runningId?: string | null): 'budget' | 'tasks' | undefined {
+  if (row.id === runningId) return
   if (row.children?.length && row.children.every(task => task.done)) return 'tasks'
+  if (row.estimate !== null && (stats.get(planModuleKey(row))?.time ?? 0) >= row.estimate * MINUTE) return 'budget'
 }
 
-export function moduleDone(row: Task, stats: ReturnType<typeof moduleStats>): boolean {
-  return moduleCompletion(row, stats) !== undefined
+export function moduleDone(row: Task, stats: ReturnType<typeof moduleStats>, runningId?: string | null): boolean {
+  return moduleCompletion(row, stats, runningId) !== undefined
 }
 
-function orderChangedDay(previous: Plan, next: Plan, day: string): Plan {
+function orderChangedDay(previous: Plan, next: Plan, day: string, restore?: { id: string; indexInGroup: number }): Plan {
   const rows = next.days[day]
   if (!rows || rows.length < 2) return next
   const stats = moduleStats(recordsOn(next, day))
   const oldStats = previous.records === next.records ? stats : moduleStats(recordsOn(previous, day))
-  const wasDone = new Map(dailyPlan(previous, day).map(row => [row.id, moduleDone(row, oldStats)]))
-  const done = (row: Task) => moduleDone(row, stats)
-  const sorted = groupRows(rows, done, row => wasDone.has(row.id) && wasDone.get(row.id) !== done(row))
+  const wasRunning = runningModuleId(previous, day), running = runningModuleId(next, day)
+  const wasDone = new Map(dailyPlan(previous, day).map(row => [row.id, moduleDone(row, oldStats, wasRunning)]))
+  const done = (row: Task) => moduleDone(row, stats, running)
+  const changed = (row: Task) => wasDone.has(row.id) && wasDone.get(row.id) !== done(row)
+  if (previous.days[day] === rows && !rows.some(changed)) return next
+  let sorted = groupRows(rows, done, changed)
+  const restored = restore && sorted.find(row => row.id === restore.id)
+  if (restore && restored) sorted = restoreRow(sorted.filter(row => row !== restored), restored, restore.indexInGroup, done)
   return sorted.every((row, i) => row === rows[i]) ? next : { ...next, days: { ...next.days, [day]: sorted } }
 }
 
@@ -1614,33 +1621,39 @@ export function suggestedModule(state: Plan, day: string, available: (row: Task)
 
 function eligibleModules(state: Plan, day: string, available: (row: Task) => boolean) {
   const stats = moduleStats(recordsOn(state, day))
-  return dailyPlan(state, day).filter(row => available(row) && (row.estimate ?? 0) > 0 && !moduleDone(row, stats))
+  const running = runningModuleId(state, day)
+  return dailyPlan(state, day).filter(row => available(row) && (row.id === running || ((row.estimate ?? 0) > 0 && !moduleDone(row, stats))))
 }
 
 type AvailableModule = (row: Task, state: Plan) => boolean
 const allModules: AvailableModule = () => true
 
-/** Only timer saves can spend a turn. A new turn ID invalidates sessions started in an earlier turn. */
+/** Only a start or a saved timer interval changes the turn. Plan edits between those boundaries retain the counter. */
 function updateTurn(previous: Plan, next: Plan, day: string, available: AvailableModule): Plan {
-  const starting = next.timer?.kind === 'focus' && next.timer.id !== previous.timer?.id ? next.timer : null
-  const prior = previous.turn?.day === day ? previous.turn : undefined
-  if (!starting && !prior) return next
+  const starting = next.timer?.kind === 'focus' && next.timer.id !== previous.timer?.id ? next.timer : undefined
+  const timer = previous.timer
+  const record = next.records.at(-1)
+  const saved = timer?.kind === 'focus' && record?.id === timer.id && next.records !== previous.records ? record : undefined
+  if (!starting && !saved) return next
   const open = eligibleModules(next, day, row => available(row, next))
   const holder = open[0]
-  if (starting && holder && starting.taskId === holder.id) {
-    const turn = prior?.holder === holder.id ? prior : { day, holder: holder.id, id: starting.id, elapsed: 0 }
-    return { ...next, turn, timer: { ...starting, turnId: turn.id } }
-  }
-  if (!prior) return next
-  if (prior.holder !== holder?.id) {
+  const prior = previous.turn?.day === day ? previous.turn : undefined
+  if (!holder) {
+    if (!prior) return next
     const { turn, ...rest } = next
     return rest
   }
+  if (starting) {
+    const turn = prior?.holder === holder.id ? prior : { day, holder: holder.id, id: starting.id, elapsed: 0 }
+    return { ...next, turn, timer: { ...starting, turnId: turn.id } }
+  }
 
-  const timer = previous.timer
-  const record = next.records.at(-1)
-  if (timer?.kind !== 'focus' || timer.turnId !== prior.id || timer.id === next.timer?.id || record?.id !== timer.id) return next
-  const elapsed = prior.elapsed + record.end - record.start
+  if (!saved || timer?.kind !== 'focus') return next
+  if (prior?.holder !== holder.id) {
+    return { ...next, turn: { day, holder: holder.id, id: 'after-' + saved.id, elapsed: 0 } }
+  }
+  if (timer.taskId !== holder.id || timer.turnId !== prior.id) return next
+  const elapsed = prior.elapsed + saved.end - saved.start
   if (elapsed < 90 * MINUTE) return { ...next, turn: { ...prior, elapsed } }
 
   const following = open[1]
@@ -1655,11 +1668,11 @@ function updateTurn(previous: Plan, next: Plan, day: string, available: Availabl
   return { ...next, turn, days: { ...next.days, [day]: rows } }
 }
 
-/** Include tasks checked before the user took the break, even if they discarded overtime. */
-export function roundTasks(state: Plan, record: TimeRecord, settledAt = record.end): PlanTask[] {
+/** Checked tasks belong in the picker only if their latest completion mark falls inside the saved focus. */
+export function roundTasks(state: Plan, record: TimeRecord): PlanTask[] {
   const module = dailyPlan(state, recordDay(state, record)).find(row => row.id === record.taskId)
   return module?.children?.filter(task => !task.done || (task.completedAt !== undefined
-    && task.completedAt >= record.start && task.completedAt <= settledAt)) ?? []
+    && task.completedAt >= record.start && task.completedAt <= record.end)) ?? []
 }
 
 /** Estimate full focus blocks per module and the breaks between them, keeping an active block at its selected length. */

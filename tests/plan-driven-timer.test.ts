@@ -15,7 +15,7 @@ const plan = () => {
 const focus = (state: Plan, id = 'timer') =>
   reduce(state, { type: 'start-focus', id, minutes: 25, taskId: 'A' }, now)
 
-test('a timer cannot spend a later turn of the same holder after reorder, removal or target change', () => {
+test('a timer spends its original turn when the holder is back at the front before settlement', () => {
   for (const change of ['reorder', 'remove', 'target']) {
     let state = focus(plan())
     const [a, b] = state.days[day]
@@ -23,7 +23,7 @@ test('a timer cannot spend a later turn of the same holder after reorder, remova
     state = save(state, [a, b])
     state = reduce(readPlan(state), { type: 'add-overtime', id: 'timer', breakId: 'rest' }, now + 25 * MINUTE)
     assert.equal(state.records.at(-1)?.taskId, 'A')
-    assert.equal(state.turn?.elapsed ?? 0, 0)
+    assert.equal(state.turn?.elapsed, 25 * MINUTE)
     assert.deepEqual(state.days[day].map(row => row.id), ['A', 'B'])
   }
 })
@@ -61,7 +61,8 @@ test('v9 timer and single-task records retain their explicit assignments, includ
   const original = { ...details, id: 'old', type: null, start: now - 60 * MINUTE, end: now - 35 * MINUTE }
   const { planTask: _, ...unassigned } = original
   const oldModuleOnly = { ...unassigned, id: 'module-only', start: now - 34 * MINUTE, end: now - 9 * MINUTE }
-  const running = readPlan({ ...base, version, records: [original, oldModuleOnly], timer: { ...details, id: 'timer', startedAt: now } })
+  const running = readPlan({ ...base, version, pendingTarget: original.id, records: [original, oldModuleOnly], timer: { ...details, id: 'timer', startedAt: now } })
+  assert.equal('pendingTarget' in running, false)
   assert.equal(running.records[1].planTasks, undefined)
   assert.deepEqual(running.records[0].planTasks, [selected])
   assert.equal(running.days[day][0].children![0].completedAt, undefined)
@@ -175,4 +176,159 @@ test('a new plan day starts the same default module with a fresh turn', () => {
   const next = reduce(advance(first, tomorrow), { type: 'start-focus', id: 'tomorrow', taskId: 'A', minutes: 25 }, tomorrow)
   assert.equal(next.turn?.elapsed, 0)
   assert.notEqual(next.turn?.id, first.turn?.id)
+})
+
+test('a live module stays reorderable until save or discard, with immediate zero remaining and Tasks done taking precedence', () => {
+  const base = save(plan(), [{ ...row('A'), estimate: 50, children: [task] }, row('B')])
+  const used = reduce(base, { type: 'add-record', id: 'previous', record: {
+    kind: 'focus', type: null, taskId: 'A', title: '', start: now - 25 * MINUTE, end: now } }, now)
+  const started = focus(used)
+  const [a, b] = started.days[day]
+  const marked = reduce(started, { type: 'save-plan', day, basis: planBasis(started, day),
+    rows: [{ ...a, children: [{ ...task, done: true }] }, b] }, now + 8 * MINUTE)
+  assert.equal(suggestedModule(marked, day)?.id, 'A')
+  assert.deepEqual(marked.days[day].map(row => row.id), ['A', 'B'])
+  const current = marked.days[day][0], stats = moduleStats(recordsOn(marked, day))
+  assert.equal(moduleCompletion(current, stats, 'A'), undefined)
+  assert.equal(plannedTime([current], stats, marked.timer?.kind === 'focus' ? marked.timer : null)(now + 8 * MINUTE), 0)
+  const moved = save(marked, [b, current])
+  assert.deepEqual(moved.days[day].map(row => row.id), ['B', 'A'])
+  const discarded = reduce(marked, { type: 'discard-focus', id: 'timer' }, now + 10 * MINUTE)
+  assert.deepEqual(discarded.days[day].map(row => row.id), ['B', 'A'])
+  const saved = reduce(marked, { type: 'start-break', id: 'rest' }, now + 25 * MINUTE)
+  assert.deepEqual(saved.days[day].map(row => row.id), ['B', 'A'])
+  assert.equal(moduleCompletion(saved.days[day][1], moduleStats(recordsOn(saved, day))), 'tasks')
+  assert.deepEqual([saved.turn?.holder, saved.turn?.elapsed, saved.turn?.rotatedFrom], ['B', 0, undefined])
+})
+
+test('turn checks only at starts and saves, ignoring idle reorder, manual records and prior edits', () => {
+  let state = plan(), time = now
+  function session(id: string, taskId: string) {
+    state = reduce(state, { type: 'start-focus', id, taskId, minutes: 25 }, time)
+    time += 25 * MINUTE
+    state = reduce(state, { type: 'start-break', id: 'break-' + id }, time)
+    time += 5 * MINUTE
+  }
+  session('one', 'A')
+  session('two', 'A')
+  const [a, b] = state.days[day]
+  state = save(state, [b, a])
+  state = save(readPlan(state), [a, b])
+  state = reduce(state, { type: 'add-record', id: 'manual', record: { kind: 'focus', type: null, taskId: 'A', title: '',
+    start: now - 90 * MINUTE, end: now - 30 * MINUTE } }, time)
+  const first = state.records[0]
+  state = reduce(state, { type: 'edit-record', id: first.id, record: { ...first, start: now - 15 * MINUTE } }, time)
+  assert.equal(state.turn?.elapsed, 50 * MINUTE)
+  session('three', 'A')
+  assert.equal(state.turn?.elapsed, 75 * MINUTE)
+  state = reduce(state, { type: 'start-focus', id: 'four', taskId: 'A', minutes: 25 }, time)
+  state = save(state, [b, a])
+  time += 25 * MINUTE
+  state = reduce(state, { type: 'start-break', id: 'break-four' }, time)
+  assert.equal(state.records.at(-1)?.taskId, 'A')
+  assert.deepEqual(state.days[day].map(row => row.id), ['B', 'A'])
+  assert.deepEqual([state.turn?.holder, state.turn?.elapsed, state.turn?.rotatedFrom], ['B', 0, undefined])
+  session('five', 'B')
+  state = save(state, [a, b])
+  state = reduce(state, { type: 'start-focus', id: 'six', taskId: 'A', minutes: 25 }, time)
+  assert.deepEqual([state.turn?.holder, state.turn?.elapsed], ['A', 0])
+})
+
+test('when a 100-minute turn spends the full budget, ending wins over rotation across reloads', () => {
+  let state = save(plan(), [{ ...row('A'), estimate: 100 }, row('B')])
+  let time = now
+  for (let round = 1; round <= 4; round++) {
+    const id = String(round)
+    state = reduce(state, { type: 'start-focus', id, taskId: 'A', minutes: 25 }, time)
+    time += 25 * MINUTE
+    state = reduce(state, { type: 'start-break', id: 'rest' + id }, time)
+    time += 5 * MINUTE
+  }
+  const restored = readPlan(state)
+  assert.equal(moduleCompletion(restored.days[day][1], moduleStats(recordsOn(restored, day))), 'budget')
+  assert.deepEqual([restored.turn?.holder, restored.turn?.elapsed, restored.turn?.rotatedFrom], ['B', 0, undefined])
+})
+
+test('eligible slots rotate without displacing a hidden row or a zero-budget row', () => {
+  const a = row('A'), b = row('B'), hidden = row('missing'), zero = { ...row('zero'), estimate: 0 }
+  const ordered = [a, hidden, zero, b]
+  let state: Plan = { ...plan(), days: { [day]: ordered } }
+  const available = (row: Task) => row.id !== 'missing'
+  for (const i of [0, 1]) {
+    const start = now + i * 50 * MINUTE
+    state = reduce(state, { type: 'start-focus', id: 'focus' + i, taskId: 'A', minutes: 45 }, start, available)
+    state = reduce(state, { type: 'start-break', id: 'break' + i }, start + 45 * MINUTE, available)
+  }
+  assert.deepEqual(state.days[day].map(row => row.id), ['B', 'missing', 'zero', 'A'])
+  assert.equal(suggestedModule(state, day, available)?.id, 'B')
+})
+
+test('remaining budget and focus-hours warning follow overtime, retained time and edits before discard', () => {
+  const initial = save(plan(), [{ ...row('A'), estimate: 100, children: [task] }, { ...row('B'), estimate: 60 }])
+  const budget = (state: Plan, at: number) => {
+    const timer = state.timer?.kind === 'focus' ? state.timer : null
+    const remaining = plannedTime(state.days[day], moduleStats(recordsOn(state, day)), timer)(at) / MINUTE
+    const windowLeft = 150 - (at - now) / MINUTE
+    return [remaining, remaining - windowLeft]
+  }
+  const at10 = now + 10 * MINUTE, at32 = now + 32 * MINUTE
+  const started = focus(initial)
+  assert.deepEqual(budget(initial, now), [160, 10])
+  assert.deepEqual(budget(started, at10), [150, 10])
+  assert.deepEqual(budget(started, at32), [128, 10])
+  const planned = reduce(started, { type: 'start-break', id: 'rest' }, at32)
+  assert.deepEqual(budget(readPlan(planned), at32), [135, 17])
+  const full = reduce(started, { type: 'add-overtime', id: 'timer', breakId: 'rest' }, at32)
+  assert.deepEqual(budget(readPlan(full), at32), [128, 10])
+  for (const target of [100, 120]) {
+    const [a, b] = started.days[day]
+    const edited = reduce(started, { type: 'save-plan', rows: [{ ...a, estimate: target }, b], day, basis: planBasis(started, day) }, now + 5 * MINUTE)
+    const discarded = reduce(edited, { type: 'discard-focus', id: 'timer' }, at10)
+    assert.deepEqual(budget(readPlan(discarded), at10), [target + 60, target - 80])
+  }
+  const nearlyDone = reduce(initial, { type: 'add-record', id: 'prior', record: {
+    kind: 'focus', type: null, title: '', taskId: 'A', start: now - 90 * MINUTE, end: now } }, now)
+  const running = focus(nearlyDone)
+  assert.equal(budget(nearlyDone, now)[0], 70)
+  assert.equal(budget(running, at10)[0], 60)
+  assert.equal(budget(running, at32)[0], 60)
+  assert.equal(budget(reduce(running, { type: 'start-break', id: 'rest' }, at32), at32)[0], 60)
+})
+
+test('remaining time uses the same overlap accounting as the module row and only includes visible modules', () => {
+  const rows = [{ ...row('A'), estimate: 100 }, { ...row('B'), estimate: 60 }]
+  const base = save(plan(), rows)
+  const manual = { kind: 'focus' as const, type: null, taskId: 'A', title: 'A', planDay: day, planned: null }
+  const overlapping = readPlan({ ...base, records: [
+    { ...manual, id: 'first', start: now - 30 * MINUTE, end: now - 10 * MINUTE },
+    { ...manual, id: 'second', start: now - 20 * MINUTE, end: now },
+  ] })
+  const stats = moduleStats(recordsOn(overlapping, day))
+  assert.equal(plannedTime(rows, stats, null)(now), 130 * MINUTE)
+  assert.equal(plannedTime([rows[0]], stats, null)(now), 70 * MINUTE)
+  assert.equal(plannedTime([rows[1]], stats, null)(now), 60 * MINUTE)
+  assert.equal(suggestedModule(overlapping, day, row => row.id !== 'A')?.id, 'B')
+})
+
+test('undoing the last checked task removal restores the original ended position; a budget increase alone cannot reopen checked tasks', () => {
+  const a = { ...row('A'), estimate: 60, children: [{ ...task, done: true, completedAt: now }] }
+  const closed = { ...row('closed'), children: [{ ...task, done: true }] }
+  const base = save(plan(), [row('B'), a, closed])
+  const removed = save(base, [row('B'), { ...a, children: [] }, closed])
+  assert.deepEqual(removed.days[day].map(row => row.id), ['B', 'A', 'closed'])
+  const undo = reduce(removed, { type: 'save-plan', day, rows: [row('B'), a, closed], basis: planBasis(removed, day),
+    restoreModulePosition: { id: a.id, indexInGroup: 0 } }, now)
+  assert.deepEqual(undo.days[day].map(row => row.id), ['B', 'A', 'closed'])
+  assert.equal(plannedTime([undo.days[day][1]], new Map(), null)(now), 0)
+  const spent = reduce(base, { type: 'add-record', id: 'prior', record: { kind: 'focus', taskId: 'A', title: '', type: null,
+    start: now - 75 * MINUTE, end: now } }, now)
+  const changed = { ...a, estimate: 120 }
+  const raised = save(spent, [changed, row('B'), closed])
+  const stats = moduleStats(recordsOn(raised, day))
+  assert.equal(moduleCompletion(changed, stats), 'tasks')
+  assert.equal(plannedTime([changed], stats, null)(now), 0)
+  const open = { ...changed, children: [task] }
+  const reopened = save(raised, [open, row('B'), closed])
+  assert.deepEqual(reopened.days[day].map(row => row.id), ['B','A','closed'])
+  assert.equal(plannedTime([reopened.days[day][1]], stats, null)(now), 45 * MINUTE)
 })

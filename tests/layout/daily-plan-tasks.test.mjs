@@ -29,19 +29,20 @@ const expand = async (page, id) => {
   await page.$eval(key('expand-' + id), button => { if (button.getAttribute('aria-expanded') === 'false') button.click() })
   await page.waitForSelector(key('expand-' + id) + '[aria-expanded=true]')
 }
-async function fixture(t, modules, records = [], folders = ['Writing','Research','Reading']) {
+async function fixture(t, modules, records = [], folders = ['Writing','Research','Reading'], time = now, version) {
   const { page, vault } = await openTestVault(t)
   page.setDefaultTimeout(6000)
   const state = emptyPlan()
   Object.assign(state.settings, { moduleFolders: folders, timeZone: 'UTC' })
-  state.tasks = state.days[day] = modules
+  if (version) state.version = version
+  state.tasks = state.days[new Date(time).toISOString().slice(0, 10)] = modules
   state.records = records
   await page.evaluate(async (paths, folders) => {
     for (const path of new Set(['Writing','Writing/Sources','Research','Reading', ...folders])) await app.vault.createFolder(path)
     for (const path of paths) await app.vault.create(path, '')
   }, [outline], folders)
   await writeFile(join(vault, '.obsidian/plugins/open-pomodoro/data.json'), JSON.stringify(state))
-  await openPlanner(page, vault, 'en', now)
+  await openPlanner(page, vault, 'en', time)
   await page.evaluate(() => { if (app.setting.activeTab?.containerEl.isConnected) app.setting.close() })
   return { page, vault }
 }
@@ -75,10 +76,15 @@ async function addModule(page, name, minutes = 25) {
   await page.waitForFunction(title => [...document.querySelectorAll('.op-module-line .op-plan-label')].some(el => el.textContent === title), {}, title)
   return (await rows(page)).find(row => (row.folder ?? row.title) === title).id
 }
+async function switchToSingle(page) {
+  await page.locator('.op-batch-picker .op-path-actions button').click()
+  await page.waitForSelector('.op-path-picker:not(.op-batch-picker) .prompt-input', { visible: true })
+}
 async function addChild(page, moduleId, name, kind) {
   await expand(page, moduleId)
   const before = (await rows(page)).find(row => row.id === moduleId).children?.length ?? 0
   await click(page, 'add-task-' + moduleId)
+  if (kind !== 'other') await switchToSingle(page)
   if (kind === 'other') {
     await page.type('input[aria-label="Task name"]', name); await page.keyboard.press('Enter')
   } else if (kind === 'text') {
@@ -86,7 +92,6 @@ async function addChild(page, moduleId, name, kind) {
   } else {
     await page.locator('.op-path-result[data-path="' + name + '"]').click()
     if (kind === 'folder') await page.locator('.op-path-use').click()
-    await page.locator('.op-batch-submit').click()
   }
   await page.waitForFunction((id, n, day) => app.plugins.plugins['open-pomodoro'].store.state.days[day].find(row => row.id === id).children?.length === n + 1, {}, moduleId, before, day)
   return (await rows(page)).find(row => row.id === moduleId).children.find(child => child.path === name || child.title === name).id
@@ -175,7 +180,8 @@ test('folder batches keep selection order across searches, commit once, and leav
   await budget(page, '7h 10m')
   await click(page, 'expand-' + deep)
   await click(page, 'add-task-' + deep)
-  await page.locator('.op-batch-picker .prompt-input').fill('Outline next steps')
+  await switchToSingle(page)
+  await page.locator('.op-path-picker .prompt-input').fill('Outline next steps')
   await page.locator('.op-path-actions button').click()
   await page.waitForFunction((day, deep) => app.plugins.plugins['open-pomodoro'].store.state.days[day]
     .find(row => row.id === deep).children?.length === 1, {}, day, deep)
@@ -234,13 +240,139 @@ test('an open batch follows renamed notes and discards removed, moved or concurr
   assert.equal(writing.children[1].id, 'from-sync')
 })
 
-test('daily budget includes dated modules whose folders are no longer available', async t => {
+test('daily budget excludes unavailable modules while retaining their saved budgets', async t => {
   const { page } = await fixture(t, [module('Reading', 30), module('Absent folder', 60)])
-  await budget(page, '1h 30m')
+  await budget(page, '30m')
   assert.deepEqual(await order(page), ['Reading'])
   await setTarget(page, 'Reading', 45)
-  await budget(page, '1h 45m')
+  await budget(page, '45m')
   assert.deepEqual((await rows(page)).map(row => row.estimate), [45, 60])
+})
+
+const acceptanceDay = '2026-12-10'
+const onAcceptanceDay = clock => Date.parse(acceptanceDay + 'T' + clock + 'Z')
+const acceptanceFolders = ['Coding', 'Project-Deep-Dive']
+const headBudget = '2h 40m'
+
+for (const scenario of ['planned break', 'full overtime', 'discard', 'edit then discard', 'budget floor', 'overlap and hidden modules']) {
+  test('remaining time in the 12:30 focus window · ' + scenario, async t => {
+    const ten = onAcceptanceDay('10:00')
+    const coding = { ...module('Coding', 100, [child('0039'), child('0057')]), day: acceptanceDay }
+    const deep = { ...module('Project-Deep-Dive', 60), day: acceptanceDay }
+    const focus = (id, from, to) => ({ ...record(id, coding, 1), planDay: acceptanceDay, start: onAcceptanceDay(from), end: onAcceptanceDay(to) })
+    const overlap = scenario === 'overlap and hidden modules', floor = scenario === 'budget floor'
+    const records = overlap ? [focus('one', '09:30', '09:50'), focus('two', '09:40', '10:00')]
+      : floor ? [focus('ninety', '08:30', '10:00')] : []
+    const { page, vault } = await fixture(t, [coding, deep], records, acceptanceFolders, ten)
+    await run(page, { type: 'set-focus-hours', day: acceptanceDay, hours: { start: '08:00', end: '12:30' } })
+    const expect = (remaining, left, over = '', total = headBudget) => budget(page, total
+      + (remaining === total ? '' : ' · Remaining ' + remaining) + ' · ' + left + ' left in focus hours',
+      over && over + ' more than the time left today')
+    if (overlap) {
+      await expect('2h 10m', '2h 30m')
+      assert.match(await page.$eval('.op-plan-module[data-sort-id=Coding] .op-plan-amount', el => el.textContent), /30 \/ 100/)
+      await run(page, { type: 'settings', value: { moduleFolders: ['Coding'] } })
+      await expect('1h 10m', '2h 30m', '', '1h 40m')
+      assert.deepEqual(await order(page), ['Coding'])
+      await run(page, { type: 'settings', value: { moduleFolders: acceptanceFolders } })
+      await expect('2h 10m', '2h 30m')
+      assert.deepEqual(await order(page), acceptanceFolders)
+      return
+    }
+    await expect(floor ? '1h 10m' : headBudget, '2h 30m', floor ? '' : '10m')
+    await click(page, 'now-main')
+    await page.waitForSelector('.op-now[data-face=focus]')
+    const { id } = (await read(page)).timer
+    const time = clock => page.evaluate(now => {
+      window.plannerTestTime = now
+      app.plugins.plugins['open-pomodoro'].tick()
+    }, onAcceptanceDay(clock))
+    if (scenario === 'edit then discard') { await time('10:05'); await setTarget(page, 'Coding', 120) }
+    await time('10:10')
+    const edited = scenario === 'edit then discard'
+    await expect(floor ? '1h' : edited ? '2h 50m' : '2h 30m', '2h 20m', floor ? '' : edited ? '30m' : '10m', edited ? '3h' : headBudget)
+    const discard = scenario.includes('discard')
+    const full = scenario === 'full overtime'
+    if (discard) {
+      await run(page, { type: 'discard-focus', id })
+    } else {
+      await time('10:32')
+      await expect(floor ? '1h' : '2h 8m', '1h 58m', floor ? '' : '10m')
+      await run(page, full ? { type: 'add-overtime', id, breakId: 'break' } : { type: 'start-break', focusId: id, id: 'break' })
+    }
+    const check = () => expect(floor ? '1h' : discard ? (edited ? '3h' : headBudget) : full ? '2h 8m' : '2h 15m',
+      discard ? '2h 20m' : '1h 58m', floor ? '' : discard ? (edited ? '40m' : '20m') : full ? '10m' : '17m', edited ? '3h' : headBudget)
+    await check()
+    await openPlanner(page, vault, 'en', onAcceptanceDay(discard ? '10:10' : '10:32'))
+    await check()
+    if (floor) assert.equal(await page.$eval('.op-plan-module[data-sort-id=Coding] .op-plan-reason', el => el.textContent), 'Budget used')
+  })
+}
+
+test('single and batch pickers distinguish matching note names, and keep legacy duplicate identities', async t => {
+  const folder = 'Coding', when = onAcceptanceDay('10:00')
+  const existing = 'Coding/0039.md', array = 'Coding/Array/0001 Two Sum.md', hash = 'Coding/Hash/0001 Two Sum.md', nested = 'Coding/Hash/0088.md'
+  const first = child('first-0039', false, 15, existing), second = child('second-0039', true, 10, existing)
+  const coding = { ...module(folder, 25, [first, second]), day: acceptanceDay }
+  const oldRecord = { ...record('previous', coding, 15), planDay: acceptanceDay, start: when - 15*MINUTE, end: when, planTask: { id: second.id, title: second.title } }
+  const { page, vault } = await fixture(t, [coding], [oldRecord], acceptanceFolders, when, 9)
+  await page.evaluate(async files => {
+    for (const path of ['Coding/Array', 'Coding/Hash']) await app.vault.createFolder(path)
+    for (const path of files) await app.vault.create(path, '')
+  }, [existing, array, hash, nested])
+  await openPlanner(page, vault, 'en', when)
+  const result = path => '.op-path-result[data-path="' + path + '"]'
+  const current = async () => (await read(page)).days[acceptanceDay][0].children
+  assert.deepEqual((await current()).map(task => [task.id, task.done]), [[first.id, false], [second.id, true]])
+  assert.deepEqual((await read(page)).records[0].planTasks, [{ id: second.id, title: second.title }])
+  const open = () => click(page, 'add-task-Coding')
+  await open()
+  assert.match(await page.$eval(result(existing), el => el.textContent), /Already in plan/)
+  await page.click(result(existing))
+  assert.equal(await page.$eval('.op-batch-submit', el => el.disabled), true)
+  await page.click(result('Coding/Array'))
+  assert.equal(await page.$('.op-path-use'), null)
+  await page.click(result(array))
+  await page.locator('.op-path-trail button').click()
+  await page.locator('.prompt-input').fill('Two Sum')
+  for (const [path, context] of [[array, 'Array/0001 Two Sum.md'], [hash, 'Hash/0001 Two Sum.md']])
+    assert.equal(await page.$eval(result(path) + ' .op-path-context', el => el.textContent), context)
+  await page.click(result(hash))
+  await page.locator('.op-batch-footer summary').click()
+  assert.deepEqual(await page.$$eval('.op-batch-footer li > span', els => els.map(el => el.textContent)),
+    ['Array/0001 Two Sum.md','Hash/0001 Two Sum.md'])
+  await page.click('.op-batch-submit')
+  await settled(page)
+  assert.deepEqual((await current()).map(task => task.path), [existing, array, hash, existing])
+  const single = async () => { await open(); await switchToSingle(page) }
+  await single()
+  assert.match(await page.$eval(result(existing), el => el.textContent), /Already in plan/)
+  await page.click(result(existing))
+  assert.ok(await page.$('.op-path-picker'))
+  assert.equal((await current()).length, 4)
+  await page.click(result('Coding/Hash')); await page.click(result(nested))
+  await settled(page)
+  for (let i = 0; i < 2; i++) {
+    await single()
+    await page.locator('.prompt-input').fill('Read notes')
+    await page.click('.op-path-actions button')
+    await settled(page)
+    await single()
+    await page.click(result('Coding/Array')); await page.click('.op-path-use')
+    await settled(page)
+  }
+  assert.deepEqual((await current()).map(task => task.path ?? task.title),
+    [existing, array, hash, nested, 'Read notes', 'Coding/Array', 'Read notes', 'Coding/Array', existing])
+})
+
+test('a module can start with a zero budget and can later be given a budget inline', async t => {
+  const { page } = await fixture(t, [])
+  const id = await addModule(page, 'Reading', 0)
+  await budget(page, '0m')
+  assert.equal(await page.$eval(key('target-' + id), button => button.textContent), '0 min')
+  assert.equal((await rows(page))[0].estimate, 0)
+  await setTarget(page, id, 1440)
+  await budget(page, '24h')
 })
 
 test('inline targets, typed/file/folder tasks, persistent pointer and keyboard order, defaults and cutoff', async t => {
@@ -317,8 +449,8 @@ test('running focus and elapsed time belong to the module before attribution', a
   assert.equal(await page.$eval('.op-round-tasks input', el => el.value), title)
 })
 
-test('Undo restores the recorded day’s 1600-minute module after editing its default in Settings', async t => {
-  const { page } = await fixture(t, [module('Writing', 1600, [child('A', false, 800), child('B', false, 800)]), module('Reading', 25)])
+test('Undo restores the recorded day’s 1500-minute module after editing its default in Settings', async t => {
+  const { page } = await fixture(t, [module('Writing', 1500, [child('A', false, 750), child('B', false, 750)]), module('Reading', 25)], [], ['Writing', 'Reading'], now, 9)
   await menu(page, key('plan-menu'), 'Save as default plan')
   const tomorrow = '2026-12-03'
   await page.evaluate(() => {
@@ -333,7 +465,7 @@ test('Undo restores the recorded day’s 1600-minute module after editing its de
   await saveRecord(page)
   const before = await read(page)
   assert.equal(before.records[0].taskId, 'Writing')
-  assert.equal(before.days[tomorrow][0].estimate, 1600)
+  assert.equal(before.days[tomorrow][0].estimate, 1500)
   assert.equal(before.days[tomorrow][0].children, undefined)
 
   await page.evaluate(() => app.plugins.plugins['open-pomodoro'].openModuleSettings())
@@ -360,17 +492,17 @@ test('Undo restores the recorded day’s 1600-minute module after editing its de
   assert.deepEqual(restored.days[tomorrow], before.days[tomorrow])
   assert.deepEqual(restored.records, before.records)
   assert.equal(restored.defaults[tomorrow][0].estimate, 60)
-  assert.match(await page.$eval('.op-plan-module[data-sort-id="Writing"] .op-plan-amount', el => el.textContent), /25 \/ 1600/)
+  assert.match(await page.$eval('.op-plan-module[data-sort-id="Writing"] .op-plan-amount', el => el.textContent), /25 \/ 1500/)
 
   await click(page, 'target-Writing')
   const input = key('minutes-Writing')
-  await page.$eval(input, el => { el.value = '1441'; el.dispatchEvent(new Event('input')) })
+  await page.$eval(input, el => { el.value = '1500'; el.dispatchEvent(new Event('input')) })
   await page.keyboard.press('Enter')
   assert.equal(await page.$eval(input, el => el.validity.rangeOverflow), true)
-  assert.equal((await read(page)).days[tomorrow][0].estimate, 1600)
+  assert.equal((await read(page)).days[tomorrow][0].estimate, 1500)
   await page.keyboard.press('Escape')
-  await setTarget(page, 'Writing', 1440)
-  assert.equal((await read(page)).days[tomorrow][0].estimate, 1440)
+  await setTarget(page, 'Writing', 600)
+  assert.equal((await read(page)).days[tomorrow][0].estimate, 600)
 })
 
 test('fresh plan handles first/last targets, automatic and manual completion, and done group boundaries', async t => {
@@ -554,6 +686,7 @@ test('version 8 disposable vault upgrades once, preserves both days and survives
       await recordFormClosed(page)
     }
     await page.evaluate(earlier => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(earlier),earlier)
+    await click(page, 'show-daily-plan')
     await expand(page,'Writing')
     assert.deepEqual(await order(page), ['Email','Writing'])
     assert.match(await page.$eval('.op-plan-module[data-sort-id=Writing]', el => el.textContent), /30 \/ 30 min.*Draft the cover letter/)
@@ -666,6 +799,7 @@ async function checkPrior(page, seed, legacy = false) {
   assert.equal(await page.$('.op-plan-budget'), null)
   assert.match(await page.$eval('.op-history-metrics', el => el.textContent), legacy ? /^20m1 pomodoro/ : /^2h 5m3 pomodoros/)
   if (legacy) {
+    await click(page, 'show-daily-plan')
     await expand(page, 'Writing')
     assert.match(await page.$eval('.op-child-line', el => el.textContent), /Chapter 3 outline.md/)
     const [writing, email] = state.days[earlier]

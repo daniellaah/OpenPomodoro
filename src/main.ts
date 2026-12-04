@@ -4,7 +4,7 @@ import { debounce, type Modal, Notice, Plugin, type TAbstractFile, TFolder } fro
 import { DeviceTimerStorage } from './device-timer.ts'
 import { promptRecordTasks } from './modals.ts'
 import { PlanStore } from './store.ts'
-import { isObject, readStoredPlan, dailyPlan, dayDeadline, focusOpensAt, wallClock, availableFocusMinutes, planBasis, advance, phase, activePlanDay, dayLocked, suggestedModule, recordDay, roundTasks, type Plan, type Task, type Action } from './model.ts'
+import { isObject, readStoredPlan, dailyPlan, dayDeadline, focusOpensAt, wallClock, availableFocusMinutes, planBasis, advance, phase, activePlanDay, dayLocked, recordDay, roundTasks, type Plan, type Task, type Action } from './model.ts'
 import { LONG_OTHER_MINUTES, SettingsTab } from './settings.ts'
 import { clockText, drawIcon, overText } from './ui.ts'
 import { PlannerView, VIEW_TYPE } from './view.ts'
@@ -23,7 +23,7 @@ export default class OpenPomodoro extends Plugin {
   private settling = false
   private lastWriteError = ''
   private opening?: Promise<void>
-  private taskPrompt?: { modal: Modal; day: string }
+  private taskPrompt?: { modal: Modal; refresh: (state: Plan) => void }
 
   moduleFolders() {
     return (this.store?.state.settings.moduleFolders ?? []).filter(path => this.app.vault.getFolderByPath(path))
@@ -74,17 +74,22 @@ export default class OpenPomodoro extends Plugin {
 
   private planUpdated(state: Plan, previous: Plan, action?: Action) {
     this.renderViews()
+    if (this.taskPrompt?.modal.containerEl.isConnected) this.taskPrompt.refresh(state)
+    else this.taskPrompt = undefined
     const timer = previous.timer
-    if (timer?.kind !== 'focus' || state.timer?.kind !== 'break') return
+    if (timer?.kind !== 'focus' || timer.planTask || state.timer?.kind !== 'break') return
     if (action?.type !== 'stop-focus' && action?.type !== 'add-overtime' && action?.type !== 'start-break') return
     const record = state.records.find(item => item.id === timer.id)
     if (!record) return
     const day = recordDay(state, record)
     if (dayLocked(state, day, Date.now())) return
     this.taskPrompt?.modal.close()
-    const modal = promptRecordTasks(this.app, record, roundTasks(state, record, Date.now()), planTasks =>
+    const prompt = promptRecordTasks(this.app, roundTasks(state, record), planTasks =>
       this.run({ type: 'edit-record', id: record.id, expected: record, record: { ...record, planTasks } }))
-    this.taskPrompt = modal ? { modal, day } : undefined
+    this.taskPrompt = prompt && { modal: prompt.modal, refresh: next => {
+      const module = dailyPlan(next, day).find(row => row.id === record.taskId)
+      prompt.refresh(module?.children ?? [])
+    } }
   }
 
   async retryLoad() {
@@ -134,10 +139,8 @@ export default class OpenPomodoro extends Plugin {
     const inModule = (path: string) => (this.store?.state.settings.moduleFolders ?? [])
       .some(folder => folder === path || folder === '/' || path.startsWith(folder + '/'))
     const refreshPath = (file: TAbstractFile) => {
-      if (file instanceof TFolder && this.store?.state.settings.moduleFolders.includes(file.path)) {
-        void this.act({ type: 'refresh-module-availability' })
-        this.renderViews()
-      } else if (this.store && inModule(file.path)) redraw()
+      if (file instanceof TFolder && this.store?.state.settings.moduleFolders.includes(file.path)) this.renderViews()
+      else if (this.store && inModule(file.path)) redraw()
     }
     this.registerEvent(this.app.vault.on('delete', refreshPath))
     this.registerEvent(this.app.vault.on('create', refreshPath))
@@ -180,8 +183,7 @@ export default class OpenPomodoro extends Plugin {
       const now = Date.now()
       const day = activePlanDay(state, now)
       const cutoff = dayDeadline(state, day)
-      return focus ? availableFocusMinutes(cutoff, now, focusOpensAt(state, day)).length > 0 &&
-        !!suggestedModule(state, day, row => this.moduleAvailable(row, state)) : now < (cutoff ?? Infinity)
+      return focus ? availableFocusMinutes(cutoff, now, focusOpensAt(state, day)).length > 0 : now < (cutoff ?? Infinity)
     }
     const inView = (use: (view: PlannerView) => void) => void this.open().then(() => {
       const view = this.view()
@@ -335,10 +337,6 @@ export default class OpenPomodoro extends Plugin {
     const now = Date.now()
     const state = this.store?.state
     if (!state) return
-    if (this.taskPrompt && (!this.taskPrompt.modal.containerEl.isConnected || dayLocked(state, this.taskPrompt.day, now))) {
-      if (this.taskPrompt.modal.containerEl.isConnected) this.taskPrompt.modal.close()
-      this.taskPrompt = undefined
-    }
     const current = phase(state, now)
     const timer = state.timer
     const key = current.name + ':' + (timer?.id ?? '') + (dayLocked(state, activePlanDay(state, now), now) ? ':locked' : '')

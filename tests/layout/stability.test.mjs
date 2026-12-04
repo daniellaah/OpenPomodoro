@@ -18,7 +18,7 @@ const cases = [
   { name: 'past deadline', badge: ['Closed', '今日已截止'] },
   { name: 'limited', badge: ['Near cutoff', '临近截止'] },
   { name: 'near deadline', badge: ['Under 25 min', '不足一个番茄'] },
-  { name: 'targets met', action: ['Add module', '添加模块'], badge: ['Targets met', '计划已达标'] },
+  { name: 'targets met', action: ['Start', '开始'], badge: ['Targets met', '计划已达标'] },
 ]
 
 function fixture(name) {
@@ -143,6 +143,7 @@ for (const [index, language] of ['en', 'zh'].entries()) {
           assert.equal(result.overtimeOptions, name === 'focus overtime', name + ' recording options')
           if (name === 'near deadline') assert.equal(result.firstAction, ['Break', '休息'][index])
           if (name === 'ready') assert.equal(result.firstDisabled, false)
+          if (name === 'targets met') assert.equal(result.firstDisabled, true)
           assert.ok(result.sameRow, name + ' action buttons split across rows')
           assert.deepEqual(result.overflowing, [], name + ' action text overflow')
           baseline ??= result.bounds

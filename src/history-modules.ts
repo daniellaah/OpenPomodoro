@@ -3,7 +3,7 @@ import { typeName } from './catalog.ts'
 import { t } from './locale.ts'
 import {
   accountedSpans, dailyPlan, focusModuleKey, focusTypePrefix, MINUTE, moduleStats, namedFocusLabel,
-  otherTaskPrefix, planModuleKey, planProgress, specificTask, type DailyRecord, type Plan, type Task, type Totals,
+  otherTaskPrefix, planModuleKey, planProgress, specificTask, moduleCompletion, type DailyRecord, type Plan, type Task, type Totals,
 } from './model.ts'
 import { dayClock, displayCategory, textButton } from './ui.ts'
 
@@ -14,6 +14,35 @@ function focusTime(ms: number) {
   const whole = minutes + t(' min', ' 分钟')
   if (!seconds) return whole
   return (minutes ? whole + ' ' : '') + seconds + t(' s', ' 秒')
+}
+
+function actualTarget(time: number, target: number) {
+  const actual = time % MINUTE ? focusTime(time) : String(time / MINUTE)
+  return actual + ' / ' + focusTime(target)
+}
+
+export function renderHistoryTasks(parent: HTMLElement, state: Plan, day: string, module: Task, label: string) {
+  const tasks = module.children
+  if (!tasks?.length) return
+  const details = parent.createEl('details', { cls: 'op-history-tasks' })
+  const key = JSON.stringify([day, module.id])
+  details.dataset.historyDisclosure = key
+  const done = tasks.filter(task => task.done).length
+  const caption = t('Show ' + tasks.length + (tasks.length === 1 ? ' task' : ' tasks') + ' (' + done + ' done)',
+    '显示 ' + tasks.length + ' 项任务（已完成 ' + done + ' 项）')
+  const summary = details.createEl('summary', { text: caption, attr: { 'aria-label': label + ' · ' + caption } })
+  summary.dataset.opFocus = 'history-tasks-' + key
+  const list = details.createEl('ul')
+  for (const task of tasks) {
+    const row = list.createEl('li')
+    row.createEl('strong', { text: task.title })
+    let status = t('Unfinished', '未完成')
+    if (task.done) {
+      status = t('Done', '已完成') + ' · ' + (task.completedAt === undefined ? t('time unavailable', '无完成时间')
+        : t('marked at ', '标记于 ') + dayClock(task.completedAt, day, state.settings))
+    }
+    row.createSpan({ cls: 'op-history-task-status', text: status })
+  }
 }
 
 function moduleLabel(key: string | null, task: Task | undefined, records: DailyRecord[]) {
@@ -65,8 +94,7 @@ export function renderHistoryModules(app: App, page: HTMLElement, state: Plan, d
   }
   const body = table.createEl('tbody')
   function metrics(row: HTMLElement, time: number, target: number | undefined, count: number, status: string) {
-    let pair = focusTime(time)
-    if (target) pair = (time % MINUTE ? pair : String(time / MINUTE)) + ' / ' + focusTime(target)
+    const pair = target !== undefined ? actualTarget(time, target) : focusTime(time)
     row.createEl('td', { text: pair })
     if (!status && target) {
       const delta = time - target
@@ -92,16 +120,22 @@ export function renderHistoryModules(app: App, page: HTMLElement, state: Plan, d
       button.dataset.opFocus = focusKey
       button.setAttribute('aria-haspopup', 'dialog')
     } else name.setText(label)
+    const reason = task && moduleCompletion(task, stats)
+    if (reason) name.createSpan({ cls: 'op-plan-reason', text: reason === 'tasks' ? t('Tasks done', '任务全做完') : t('Budget used', '预算用完') })
     let status = ''
     if (!saved) status = t('No saved plan', '未保存计划')
     else if (!task) status = t('Unplanned', '计划外')
     else {
       const notes = []
       if (!stat) notes.push(t('No focus records', '暂无专注记录'))
-      if (!task.estimate) notes.push(t('No target', '未设目标'))
+      if (task.estimate === null) notes.push(t('No target', '未设目标'))
       status = notes.join(' · ')
     }
-    metrics(row, stat?.time ?? 0, task?.estimate ? task.estimate * MINUTE : undefined, stat?.pomodoros ?? 0, status)
+    metrics(row, stat?.time ?? 0, task?.estimate != null ? task.estimate * MINUTE : undefined, stat?.pomodoros ?? 0, status)
+    if (task?.children?.length) {
+      const cell = body.createEl('tr', { cls: 'op-history-task-details' }).createEl('td', { attr: { colspan: 4 } })
+      renderHistoryTasks(cell, state, day, task, label)
+    }
   }
   const footer = table.createEl('tfoot').createEl('tr')
   footer.createEl('th', { text: saved ? t('Module plan total', '模块计划合计') : t('Total', '合计'), attr: { scope: 'row' } })

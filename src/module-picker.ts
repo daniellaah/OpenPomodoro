@@ -38,7 +38,7 @@ export class CategoryPicker extends FuzzySuggestModal<ModuleChoice> {
       .createEl('input', { type: 'text', attr: { required: '', maxlength: TITLE_LIMIT, 'aria-label': t('Other module name', '其他模块名称') } }) : undefined
     const label = t('Budget (minutes)', '预算（分钟）')
     const budget = form.createEl('label', { text: label }).createEl('input', {
-      type: 'number', attr: { min: 1, max: 1440, step: 1, required: '', 'aria-label': label },
+      type: 'number', attr: { min: 0, max: 1440, step: 1, required: '', 'aria-label': label },
     })
     budget.value = String(this.minutes)
     const buttons = form.createDiv({ cls: 'modal-button-container' })

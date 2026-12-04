@@ -18,7 +18,8 @@ export type RecentEntry = { path: string; detail?: string }
 
 type Options = {
   excluded?: string[]
-  batch?: { module: string; existing: () => readonly { path: string | null }[] | undefined; submit: (paths: string[]) => void }
+  plannedTasks?: () => readonly { path: string | null }[] | undefined
+  batch?: { module: string; submit: (paths: string[]) => void }
   folderAction?: string
   actions?: (query: string) => { label: string; run: () => void }[]
   /** Listed above the folder's contents while the query is empty, in the root and in the folder it opened in. */
@@ -66,6 +67,7 @@ export class TaskPathPicker extends SuggestModal<Entry> {
     this.resultContainerEl.before(this.navigation, this.limitNotice)
     this.setPlaceholder(t('Search by name, problem number or path', '搜任务名、题号或路径'))
     this.emptyStateText = t('No matching folders or files.', '没有匹配的目录或文件。')
+    this.reconcileSelection()
     this.renderNavigation()
     const actions = options.actions
     if (actions) {
@@ -91,7 +93,7 @@ export class TaskPathPicker extends SuggestModal<Entry> {
     const list = details.createEl('ul')
     const submit = () => {
       this.reconcileSelection()
-      if (!this.selected.size) { this.updateBatch(); return }
+      if (!this.selected.size) { this.updatePlan(); return }
       this.close()
       batch.submit([...this.selected].map(file => file.path))
     }
@@ -109,7 +111,7 @@ export class TaskPathPicker extends SuggestModal<Entry> {
       for (const file of this.selected) {
         const path = file.path
         const item = list.createEl('li')
-        item.createSpan({ text: path })
+        item.createSpan({ text: this.root === '/' ? path : path.slice(this.root.length + 1) })
         iconButton(item, 'x', t('Remove · ', '移除 · ') + path, () => {
           this.toggleFile(file)
           summary.focus()
@@ -121,7 +123,7 @@ export class TaskPathPicker extends SuggestModal<Entry> {
   }
 
   private reconcileSelection() {
-    const rows = this.options.batch?.existing()
+    const rows = this.options.plannedTasks?.()
     if (rows !== this.plannedRows) {
       this.plannedRows = rows
       this.plannedFiles.clear()
@@ -136,15 +138,17 @@ export class TaskPathPicker extends SuggestModal<Entry> {
   }
 
   private alreadyPlanned(file: TAbstractFile) {
-    return this.plannedFiles.has(file) || !!this.plannedRows?.some(row => row.path === file.path)
+    return !(file instanceof TFolder) && file.path.toLowerCase().endsWith('.md')
+      && (this.plannedFiles.has(file) || !!this.plannedRows?.some(row => row.path === file.path))
   }
 
   private canSelect(file: TAbstractFile) {
-    return (this.root === '/' || file.path.startsWith(this.root + '/'))
+    return (!this.options.batch || (!(file instanceof TFolder) && file.path.toLowerCase().endsWith('.md')))
+      && (this.root === '/' || file.path.startsWith(this.root + '/'))
       && this.app.vault.getAbstractFileByPath(file.path) === file
   }
 
-  updateBatch() {
+  updatePlan() {
     this.reconcileSelection()
     this.refreshBatch?.()
     this.renderNavigation()
@@ -153,7 +157,7 @@ export class TaskPathPicker extends SuggestModal<Entry> {
 
   private toggleFile(file: TAbstractFile) {
     this.reconcileSelection()
-    if (this.alreadyPlanned(file) || !this.canSelect(file)) { this.updateBatch(); return }
+    if (this.alreadyPlanned(file) || !this.canSelect(file)) { this.updatePlan(); return }
     const path = file.path
     if (!this.selected.delete(file)) this.selected.add(file)
     const result = this.resultContainerEl.querySelector<HTMLElement>('[data-path="' + CSS.escape(path) + '"]')
@@ -197,15 +201,11 @@ export class TaskPathPicker extends SuggestModal<Entry> {
       path = path ? path + '/' + part : part
       crumb(path, part)
     }
-    if (this.current !== this.root && !this.excluded.has(this.current)) {
-      const folder = this.app.vault.getFolderByPath(this.current)
-      const already = !!folder && this.alreadyPlanned(folder)
-      const label = already ? t('Already in plan', '已在计划中') : folder && this.selected.has(folder)
-        ? t('Deselect this folder', '取消选择此目录') : this.options.folderAction ?? t('Use this folder as task', '选此目录为任务')
-      textButton(this.navigation, label, () => {
-        if (this.options.batch) { if (folder) this.toggleFile(folder) }
-        else { this.close(); this.choose(this.current) }
-      }, 'op-path-use').disabled = !!already
+    if (!this.options.batch && this.current !== this.root && !this.excluded.has(this.current)) {
+      textButton(this.navigation, this.options.folderAction ?? t('Use this folder as task', '选此目录为任务'), () => {
+        this.close()
+        this.choose(this.current)
+      }, 'op-path-use')
     }
   }
 
@@ -235,7 +235,8 @@ export class TaskPathPicker extends SuggestModal<Entry> {
     const compare = (a: TAbstractFile, b: TAbstractFile) =>
       Number(b instanceof TFolder) - Number(a instanceof TFolder) || this.collator.compare(a.path, b.path)
     // A selected folder stays browsable so its children can still be chosen independently.
-    const available = (file: TAbstractFile) => file instanceof TFolder || !this.excluded.has(file.path)
+    const available = (file: TAbstractFile) => file instanceof TFolder || (!this.excluded.has(file.path)
+      && (!this.options.batch || file.path.toLowerCase().endsWith('.md')))
     if (!needle) {
       const recent = this.recentEntries()
       const children = folder.children.filter(available).sort(compare)
@@ -288,7 +289,9 @@ export class TaskPathPicker extends SuggestModal<Entry> {
     } else drawIcon(el.createSpan({ attr: { 'aria-hidden': 'true' } }), file instanceof TFolder ? UI_ICONS.folder : UI_ICONS.file)
     const text = el.createDiv()
     text.createDiv({ text: displayName(file) })
-    const parent = taskParentPath(group && group !== 'browse' ? this.root : this.current, file.path)
+    const parent = this.options.plannedTasks && !directory && this.root !== file.parent?.path
+      ? (this.root === '/' ? file.path : file.path.slice(this.root.length + 1))
+      : taskParentPath(group && group !== 'browse' ? this.root : this.current, file.path)
     const already = this.alreadyPlanned(file)
     const context = [parent, detail, already ? t('Already in plan', '已在计划中') : ''].filter(Boolean).join(' · ')
     if (context) text.createDiv({ cls: 'op-path-context', text: context })
@@ -297,6 +300,7 @@ export class TaskPathPicker extends SuggestModal<Entry> {
 
   selectSuggestion(entry: Entry, event: MouseEvent | KeyboardEvent) {
     if (entry.file instanceof TFolder && (!entry.group || entry.group === 'browse')) this.navigate(entry.file.path)
+    else if (this.options.plannedTasks && (this.alreadyPlanned(entry.file) || !this.canSelect(entry.file))) this.updatePlan()
     else if (this.options.batch) this.toggleFile(entry.file)
     else super.selectSuggestion(entry, event)
   }

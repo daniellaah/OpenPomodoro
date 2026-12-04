@@ -7,14 +7,15 @@ import { bindRowSort } from './row-sort.ts'
 import { t } from './locale.ts'
 import {
   activePlanDay, dailyPlan, dayDeadline, dayLocked, defaultPlanOn, focusOpensAt, focusWindowLeft, MINUTE, moduleDone, moduleCompletion,
-  moduleStats, planBasis, plannedTime, planModuleKey, planProgress, recordsOn, timerDay, TITLE_LIMIT,
+  moduleStats, planBasis, plannedTime, planModuleKey, planProgress, recordsOn, runningModuleId, timerDay, TITLE_LIMIT,
   type DailyRecord, type LaterNote, type LaterTransfer, type Plan, type Task,
 } from './model.ts'
-import { groupRows, moveRow, restoreRow, withTasks, type PlanTask } from './plan-list.ts'
+import { groupRows, markPlanTask, moveRow, restoreRow, withTasks, type PlanTask } from './plan-list.ts'
 import { dayClock, iconButton, minutesText, planTaskLabel, textButton, runUiAction } from './ui.ts'
 
 type Rows = (rows: Task[]) => Task[]
-type Removal = { restore: Rows; module?: Task; laterTransfer?: LaterTransfer & { taskId: string } }
+type ModulePosition = { id: string; indexInGroup: number }
+type Removal = { restore: Rows; position?: ModulePosition; module?: Task; laterTransfer?: LaterTransfer & { taskId: string } }
 type Receipt = Removal & { day: string; focusHours: Plan['focusHoursChanges']; days: Plan['days']; defaults: Plan['defaults'] }
 type TargetEdit = { day: string; id: string; value: string; basis: string; saving: boolean }
 
@@ -75,7 +76,7 @@ export class DailyPlanList {
   }
 
   private async save(state: Plan, day: string, rows: Task[], options: {
-    removal?: Removal; restoredModule?: Task; asDefault?: boolean; addFolder?: string; addedTaskModule?: string; laterTransfer?: LaterTransfer
+    removal?: Removal; restoreModulePosition?: ModulePosition; restoredModule?: Task; asDefault?: boolean; addFolder?: string; addedTaskModule?: string; laterTransfer?: LaterTransfer
   } = {}) {
     if (this.pending) return false
     this.pending = true
@@ -83,13 +84,17 @@ export class DailyPlanList {
     if (panel) panel.inert = true
     try {
       // A module hidden in Settings still owns its saved day's tasks and records.
-      const hidden = day !== activePlanDay(state, Date.now()) ? [] : dailyPlan(state, day).filter(row => row.folder && !this.plugin.moduleFolders().includes(row.folder)
-        && !rows.some(next => next.id === row.id))
+      const allRows = rows.slice()
+      if (day === activePlanDay(state, Date.now())) {
+        dailyPlan(state, day).forEach((row, index) => {
+          if (!this.plugin.moduleAvailable(row, state) && !rows.some(next => next.id === row.id)) allRows.splice(index, 0, row)
+        })
+      }
       const basis = planBasis(state, day)
       const ok = await this.plugin.act(options.asDefault
         ? { type: 'save-default-plan', day, rows, basis: JSON.stringify(defaultPlanOn(state, day)), fromPlan: basis }
-        : { type: 'save-plan', day, rows: [...rows, ...hidden], basis, historical: true,
-          addFolder: options.addFolder, addedTaskModule: options.addedTaskModule, restoredModule: options.restoredModule, laterTransfer: options.laterTransfer })
+        : { type: 'save-plan', day, rows: allRows, basis, historical: true,
+          addFolder: options.addFolder, addedTaskModule: options.addedTaskModule, restoreModulePosition: options.restoreModulePosition, restoredModule: options.restoredModule, laterTransfer: options.laterTransfer })
       if (ok) {
         const { days, defaults } = this.plugin.store!.state
         this.undo = options.removal && { ...options.removal, day, days, defaults, focusHours: this.plugin.store!.state.focusHoursChanges }
@@ -239,7 +244,7 @@ export class DailyPlanList {
       if (!current) return
       const children = current.children ?? []
       const paths = new Set(children.map(child => child.path))
-      const fresh = additions.filter(child => !child.path || !paths.has(child.path))
+      const fresh = additions.filter(child => !child.path?.toLowerCase().endsWith('.md') || this.plugin.app.vault.getFolderByPath(child.path) || !paths.has(child.path))
       if (!fresh.length) return
       const next = withTasks(current, groupRows([...children, ...fresh], task => task.done))
       this.expanded.add(day + '/' + row.id)
@@ -251,19 +256,25 @@ export class DailyPlanList {
     const typed = () => this.askName(t('Task name', '任务名称'), title => add([task(title, null)]))
     if (!row.folder) { typed(); return }
     const addPaths = (paths: string[]) => add(paths.map(path => task(path.split('/').at(-1)!, path)))
-    const picker = new TaskPathPicker(this.plugin.app, row.folder, path => addPaths([path]), {
-      batch: { module: planTaskLabel(row), existing: () => currentRow(dailyPlan(store.state, day))?.children, submit: addPaths },
-      actions: query => [{ label: query ? t('Use text · ', '使用文本 · ') + query : t('Type a task', '输入任务名称'),
-        run: () => query && query.length <= TITLE_LIMIT ? add([task(query, null)]) : typed() }],
-    })
-    this.childPicker = picker
-    picker.open()
+    const folder = row.folder
+    const open = (single: boolean) => {
+      const picker = new TaskPathPicker(this.plugin.app, folder, path => addPaths([path]), {
+        plannedTasks: () => currentRow(dailyPlan(store.state, day))?.children,
+        batch: single ? undefined : { module: planTaskLabel(row), submit: addPaths },
+        actions: query => single ? [{ label: query ? t('Use text · ', '使用文本 · ') + query : t('Type a task', '输入任务名称'),
+          run: () => query && query.length <= TITLE_LIMIT ? add([task(query, null)]) : typed() }]
+          : [{ label: t('Add one task…', '单项添加…'), run: () => open(true) }],
+      })
+      this.childPicker = picker
+      picker.open()
+    }
+    open(false)
   }
 
   private target(parent: HTMLElement, day: string, basis: string, id: string, label: string, minutes: number, recorded: number,
     change?: (minutes: number) => Promise<boolean>) {
     parent.createSpan({ text: Math.floor(recorded / MINUTE) + ' / ' })
-    const text = minutes ? minutes + t(' min', ' 分钟') : t('No target', '未设目标')
+    const text = minutes + t(' min', ' 分钟')
     if (!change) { parent.createSpan({ text }); return }
     const fieldLabel = t('Budget minutes · ', '预算分钟 · ') + label
     const edit = this.edit
@@ -330,13 +341,14 @@ export class DailyPlanList {
   }
 
   render(parent: HTMLElement, state: Plan, day: string, today: string, selected: string | undefined) {
-    if (this.childPicker?.containerEl.isConnected) this.childPicker.updateBatch()
+    if (this.childPicker?.containerEl.isConnected) this.childPicker.updatePlan()
     else this.childPicker = undefined
     const editable = day <= today && !dayLocked(state, day, Date.now())
     const saved = day === today ? this.plugin.configuredPlan(state, day) : dailyPlan(state, day)
     const records = recordsOn(state, day)
     const stats = moduleStats(records)
-    const done = (row: Task) => moduleDone(row, stats)
+    const running = runningModuleId(state, day)
+    const done = (row: Task) => moduleDone(row, stats, running)
     const rows = groupRows(saved, done)
     const basis = planBasis(state, day)
     if (this.edit && (!editable || this.edit.day !== day || this.edit.basis !== basis)) this.edit = undefined
@@ -346,13 +358,12 @@ export class DailyPlanList {
     const header = panel.createDiv({ cls: 'op-plan-header' })
     const heading = header.createDiv()
     heading.createEl('h2', { text: day === today ? t("Today's plan", '今日计划') : t('Daily plan', '每日计划') })
-    const dated = dailyPlan(state, day)
-    const { focus, target } = planProgress(dated, stats)
+    const { focus, target } = planProgress(saved, stats)
     if (day === today) {
       const summary = heading.createDiv({ cls: 'op-plan-budget' })
       const warning = heading.createDiv({ cls: 'op-plan-warning' })
       const timer = state.timer?.kind === 'focus' && timerDay(state, state.timer) === day ? state.timer : null
-      const remaining = plannedTime(dated, stats, timer)
+      const remaining = plannedTime(saved, stats, timer)
       const open = focusOpensAt(state, day), end = dayDeadline(state, day)
       this.paintBudget = now => {
         const planned = Math.ceil(remaining(now) / MINUTE) * MINUTE
@@ -395,15 +406,19 @@ export class DailyPlanList {
       expand.setAttribute('aria-expanded', String(expanded))
       const label = line.createDiv({ cls: 'op-plan-label' })
       label.createSpan({ cls: 'op-task-title', text: name })
-      const reason = moduleCompletion(row, stats)
-      if (reason) label.createSpan({ cls: 'op-plan-reason', text: reason === 'budget' ? t('Budget used', '预算用完') : t('All tasks done', '任务全做完') })
+      const reason = moduleCompletion(row, stats, running)
+      if (reason) label.createSpan({ cls: 'op-plan-reason', text: reason === 'budget' ? t('Budget used', '预算用完') : t('Tasks done', '任务全做完') })
       const actual = stats.get(planModuleKey(row))
       const time = actual?.time ?? 0
       const dots = label.createDiv({ cls: 'op-plan-dots', attr: { 'aria-label': (actual?.pomodoros ?? 0) + t(' Pomodoros', ' 个番茄') } })
       dots.setText('●'.repeat(actual?.pomodoros ?? 0))
       const amount = line.createDiv({ cls: 'op-plan-amount' })
       const replace = (rows: Task[], next: Task) => rows.map(item => item.id === row.id ? next : item)
-      const updateRow = (next: Task, restore?: Rows) => this.save(state, day, replace(rows, next), { removal: restore && { restore } })
+      const updateRow = (next: Task, restore?: Rows) => {
+        const position = restore && !next.children?.length && done(row) !== done(next)
+          ? { id: row.id, indexInGroup: dailyPlan(state, day).filter(item => done(item) === done(row)).findIndex(item => item.id === row.id) } : undefined
+        return this.save(state, day, replace(rows, next), { removal: restore && { restore, position } })
+      }
       const children = row.children ?? []
       this.target(amount, day, basis, row.id, name, row.estimate ?? 0, time,
         editable ? estimate => updateRow({ ...row, estimate }) : undefined)
@@ -446,7 +461,7 @@ export class DailyPlanList {
         checkbox.checked = child.done; checkbox.disabled = !editable
         checkbox.dataset.opFocus = 'done-' + child.id
         checkbox.onchange = () => {
-          const changed = children.map(item => item === child ? { ...item, done: checkbox.checked } : item)
+          const changed = children.map(item => item === child ? markPlanTask(item, checkbox.checked, Date.now()) : item)
           void update(groupRows(changed, childDone, item => item.id === child.id))
         }
         const name = line.createSpan({ cls: 'op-plan-label', attr: { title: child.path ?? child.title } })
@@ -480,7 +495,7 @@ export class DailyPlanList {
       const add = textButton(footer, t('+ Add module', '＋ 添加模块'), () => this.addModule(state, day, add), 'op-add-category')
       add.dataset.opFocus = 'plan-add'
       const undo = this.undo
-      if (undo) textButton(footer, undo.laterTransfer ? t('Undo move', '撤销移动') : t('Undo removal', '撤销移除'), () => void this.save(state, day, undo.restore(rows), { restoredModule: undo.module, laterTransfer: undo.laterTransfer })).dataset.opFocus = 'plan-undo'
+      if (undo) textButton(footer, undo.laterTransfer ? t('Undo move', '撤销移动') : t('Undo removal', '撤销移除'), () => void this.save(state, day, undo.restore(rows), { restoredModule: undo.module, restoreModulePosition: undo.position, laterTransfer: undo.laterTransfer })).dataset.opFocus = 'plan-undo'
     } else footer.createSpan({ cls: 'op-plan-locked', text: t('Read-only', '只读') })
   }
 }

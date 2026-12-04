@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import test from 'node:test'
-import { emptyPlan, MINUTE } from '../../src/model.ts'
+import { emptyPlan, MINUTE, planBasis } from '../../src/model.ts'
 import { openPlanner, openTestVault } from './obsidian.mjs'
 
 const day = '2026-11-30'
@@ -99,6 +99,40 @@ async function manual(page, id, module, minutes) {
   }, { id, module, minutes })
 }
 
+test('command settlement drops removed choices and a locked day rejects an open selection', async t => {
+  const { page } = await fixture(t, [writing()], '21:00')
+  const command = id => page.evaluate(id => app.commands.executeCommandById('open-pomodoro:' + id), id)
+  const first = await start(page)
+  await press(page, 'expand-Writing')
+  await tick(page, 15)
+  await command('stop-focus')
+  await page.waitForSelector(round)
+  await select(page, round, draft)
+  await select(page, round, outline)
+  // Another planner can remove a task while the first window has the prompt open.
+  await page.$eval(key('remove-' + outline), button => button.click())
+  await page.waitForSelector(round + ' input[value="' + outline + '"]', { hidden: true })
+  await page.click(round + ' .mod-cta')
+  await page.waitForSelector(round, { hidden: true })
+  const saved = (await read(page)).records.find(record => record.id === first.id)
+  assert.deepEqual(saved.planTasks.map(task => task.id), [draft])
+  assert.equal(saved.end - saved.start, 15 * MINUTE)
+
+  await endBreak(page)
+  const second = await start(page)
+  await tick(page, 30)
+  await command('start-break')
+  await page.waitForSelector(round)
+  await select(page, round, draft)
+  await tick(page, 15)
+  await page.click(round + ' .mod-cta')
+  await page.waitForSelector(round + ' [role="alert"]:not([hidden])')
+  assert.match(await page.$eval(round + ' [role="alert"]', el => el.textContent), /plan day is locked/i)
+  const locked = (await read(page)).records.find(record => record.id === second.id)
+  assert.deepEqual(locked.planTasks ?? [], [])
+  assert.equal(locked.end - locked.start, 30 * MINUTE)
+})
+
 async function restartAtCurrentTime(desktop) {
   const now = await desktop.page.evaluate(async () => {
     // openPlanner sets the fixture clock before enabling the plugin again.
@@ -110,27 +144,26 @@ async function restartAtCurrentTime(desktop) {
   return page
 }
 
-test('a folder that regains the turn after removal starts fresh across restart', async t => {
+test('a temporarily unavailable folder keeps its turn if another module never starts', async t => {
   const desktop = await fixture(t, [research(), email()])
   const { page } = desktop
   await session(page)
   const before = await read(page)
   assert.equal(before.turn.elapsed, 25 * MINUTE)
   await page.evaluate(() => app.vault.delete(app.vault.getFolderByPath('Research')))
-  await page.waitForFunction(() => !app.plugins.plugins['open-pomodoro'].store.state.turn)
+  await page.waitForFunction(() => document.querySelector('.op-now').innerText.includes('Next · Email'))
   assert.match(await panel(page), /Next · Email/)
   await page.evaluate(() => app.vault.createFolder('Research'))
   await page.waitForFunction(() => document.querySelector('.op-now').innerText.includes('Next · Research'))
 
   const reopened = await restartAtCurrentTime(desktop)
   const after = await read(reopened)
-  assert.equal(after.turn, undefined)
+  assert.deepEqual(after.turn, before.turn)
   assert.deepEqual(after.records, before.records)
   await start(reopened)
   const { turn } = await read(reopened)
   assert.equal(turn.holder, 'Research')
-  assert.notEqual(turn.id, before.turn.id)
-  assert.equal(turn.elapsed, 0)
+  assert.deepEqual(turn, before.turn)
 })
 
 const round = '.op-round-tasks'
@@ -272,46 +305,65 @@ test('cutoff saves the running module once with no prompt and preserves the next
   assert.match(await panel(reopened), /Next · Research/)
 })
 
-test('upgrading a locally running v9 focus keeps prior and active associations through two restarts', async t => {
-  const writing = row('Writing', 90, [task(outline, 25, 'Writing/' + outline), task(draft, 65)], 'Writing')
+test('legacy removed, module-only and running links keep their IDs and metadata through two restarts', async t => {
   const assignment = { id: outline, title: outline }
-  const desktop = await fixture(t, [writing], '09:08', async (page, state) => {
+  const removed = { id: '0001', title: 'Removed 0001' }
+  const review = task('Design review', 90)
+  const writing = row('Writing', 135, [task(outline, 100, 'Writing/' + outline), task(draft, 35)], 'Writing')
+  const desk = await fixture(t, [writing, row('Research', 90, [review], 'Research'),
+    row('Reading', 1500, [task('R1', 1000), task('R2', 500)]), row('Zero', 0)], '10:25', async (page, state) => {
     state.version = 9
-    state.records = [{ id: 'previous', kind: 'focus', planDay: day, planned: 25, taskId: 'Writing', folder: 'Writing', note: 'Writing/' + outline,
-      links: [{ url: 'https://example.org/outline' }], comment: 'Reviewed examples',
-      type: null, title: outline, planTask: assignment, start: at('08:00'), end: at('08:25') }]
-    await page.evaluate(({ day, outline, startedAt, assignment }) => app.saveLocalStorage('open-pomodoro:device-timer', { timer: {
-      id: 'already-running', kind: 'focus', activityName: 'Writing', folder: 'Writing', taskId: 'Writing', note: 'Writing/' + outline,
-      title: outline, planDay: day, planned: 25, planTask: assignment, startedAt,
-    }}), { day, outline, startedAt: at('09:00'), assignment })
+    state.records = [{ id: 'previous', planTask: removed, taskId: 'Writing', folder: 'Writing', note: null,
+      start: at('08:00'), end: at('08:25') }, { id: 'module-only', taskId: 'Research', folder: 'Research',
+      note: 'Research/Design.md', links: [{ url: 'https://example.org/design' }], comment: 'Reviewed examples',
+      start: at('09:00'), end: at('09:25') }].map(r => ({ kind: 'focus', planDay: day, planned: 25, type: null, title: r.folder, ...r }))
+    await page.evaluate(({ day, outline, startedAt, assignment }) => {
+      app.saveLocalStorage('open-pomodoro:device-timer', { timer: {
+        id: 'already-running', kind: 'focus', activityName: 'Writing', folder: 'Writing', taskId: 'Writing', note: 'Writing/' + outline,
+        title: outline, planDay: day, planned: 25, planTask: assignment, startedAt,
+      }})
+      return app.vault.create('Research/Design.md', '')
+    }, { day, outline, startedAt: at('10:00'), assignment })
   })
-  let page = desktop.page
+  let page = desk.page
   assert.equal((await read(page)).timer.id, 'already-running')
-  await tick(page, 17)
+  await tick(page, 5)
   await menu(page, 'now-options', 'Record only 25 min & rest')
-  await page.waitForSelector(round)
-  await page.keyboard.press('Escape')
-  await page.waitForSelector(round, { hidden: true })
+  await page.waitForSelector('[data-face="break"]')
+  assert.equal(await page.$(round), null)
   const records = focusRecords(await read(page))
-  assert.deepEqual(records.map(r => [r.id, r.planTasks, r.end-r.start]), [
-    ['previous', [assignment], 25*MINUTE], ['already-running', [assignment], 25*MINUTE],
+  assert.deepEqual(records.map(r => [r.id, r.planTasks ?? [], r.end-r.start]), [
+    ['previous', [removed], 25*MINUTE], ['module-only', [], 25*MINUTE], ['already-running', [assignment], 25*MINUTE],
   ])
+  const timeline = () => page.$$eval('.op-record[data-kind=focus]', items => items.map(item => [
+    item.dataset.opFocus, item.querySelector('.op-record-time').textContent, item.querySelector('.op-record-length').textContent,
+  ]))
+  const before = await timeline()
   for (let load = 0; load < 2; load++) {
     const clock = await page.evaluate(() => window.plannerTestTime)
-    page = await desktop.restart()
-    await openPlanner(page, desktop.vault, 'en', clock)
-    assert.deepEqual(focusRecords(await read(page)), records)
-    assert.equal((await page.$$('.op-record[data-kind=focus]')).length, 2)
+    page = await desk.restart()
+    await openPlanner(page, desk.vault, 'en', clock)
+    const state = await read(page)
+    assert.deepEqual(focusRecords(state), records)
+    assert.deepEqual(state.days[day].map(row => row.estimate), [135, 90, 1500, 0])
+    assert.deepEqual(await timeline(), before)
     assert.equal(await page.$(round), null)
   }
-  await page.$eval(key('record-previous'), button => button.click())
-  await page.waitForSelector('.op-record-form:not([inert])', { visible: true })
-  await page.$eval('.op-record-form input[value="' + draft + '"]', input => input.click())
-  await page.$eval('.op-record-form .mod-cta', button => button.click())
-  await page.waitForFunction(() => !document.querySelector('.op-record-form'), { timeout: 4000 })
+  for (const [id, choose, excluded] of [['module-only', review.id, outline], ['previous', outline, review.id]]) {
+    await page.$eval(key('record-' + id), button => button.click())
+    await page.waitForSelector('.op-record-form:not([inert])', { visible: true })
+    assert.equal(await page.$('.op-record-form input[value="' + excluded + '"]'), null)
+    await page.$eval('.op-record-form input[value="' + choose + '"]', input => input.click())
+    await page.$eval('.op-record-form .mod-cta', button => button.click())
+    await page.waitForFunction(() => !document.querySelector('.op-record-form'), { timeout: 4000 })
+  }
   assert.deepEqual(focusRecords(await read(page)), [
-    { ...records[0], planTasks: [assignment, { id: draft, title: draft }] }, records[1],
+    { ...records[0], planTasks: [removed, assignment] },
+    { ...records[1], planTasks: [{ id: review.id, title: review.title }] }, records[2],
   ])
+  assert.deepEqual(await timeline(), before)
+  assert.deepEqual(await page.$$eval(key('timeline-record-previous') + ' .op-record-caption .op-record-plan-task',
+    spans => spans.map(span => span.textContent)), [outline, removed.title])
 })
 
 test('before opening previews the queue head, and no session fits near cutoff', async t => {
@@ -326,4 +378,96 @@ test('before opening previews the queue head, and no session fits near cutoff', 
   await tick(page, 6)
   assert.match(await panel(page), /No time for a session before 22:00/)
   for (const id of ['now-main','shorter','longer']) assert.equal(await page.$(key(id)), null)
+})
+
+test('the start command follows the reordered queue, reports an ended queue and opens an empty plan', async t => {
+  const { page } = await fixture(t, [research(100), writing()])
+  const command = () => page.evaluate(() => app.commands.executeCommandById('open-pomodoro:start-focus'))
+  assert.equal(await page.$(key('now-choose')), null)
+  await page.click('.op-plan-module[data-sort-id=Writing] .op-module-line .op-plan-label')
+  assert.match(await panel(page), /Next · Research/)
+  await page.focus(key('grip-Writing'))
+  await page.keyboard.press('ArrowUp')
+  await page.waitForFunction(() => document.querySelector('.op-now-title').textContent.includes('Writing'))
+  await command()
+  await page.waitForSelector('[data-face="focus"]')
+  const timer = (await read(page)).timer
+  assert.equal(timer.taskId, 'Writing')
+  assert.equal(timer.planTask, undefined)
+  await tick(page, 15)
+  await press(page, 'now-other')
+  await page.waitForSelector(round)
+  await moduleOnly(page)
+  await endBreak(page)
+  const replaceRows = async rows => page.evaluate(action => app.plugins.plugins['open-pomodoro'].run(action),
+    { type: 'save-plan', day, rows, basis: planBasis(await read(page), day) })
+  await tick(page, 100)
+  await manual(page, 'spent-research', 'Research', 100)
+  await press(page, 'expand-Writing')
+  for (const id of [outline, draft]) {
+    await page.$eval(key('done-' + id), box => box.click())
+    await page.waitForFunction((day, id) => app.plugins.plugins['open-pomodoro'].store.state.days[day]
+      .find(row => row.id === 'Writing').children.find(task => task.id === id).done, {}, day, id)
+  }
+  const count = (await read(page)).records.length
+  assert.equal(await page.$eval('.op-now-title', el => el.textContent), "Today's queue has ended")
+  assert.equal(await page.$eval(key('now-main'), el => el.disabled), true)
+  await command()
+  await page.waitForFunction(() => [...document.querySelectorAll('.notice')].some(el => el.innerText.includes("Today's queue has ended")))
+  assert.equal((await read(page)).timer, null)
+  assert.equal((await read(page)).records.length, count)
+  await replaceRows([])
+  await command()
+  await page.waitForSelector('.op-plan-picker .prompt-input', { visible: true })
+})
+
+test('a midnight settlement without a cutoff stays editable on the original plan day', async t => {
+  const desktop = await fixture(t, [writing()], '23:00', (_page, state) => { state.focusHoursChanges = [] })
+  const { page } = desktop
+  const timer = await start(page)
+  await tick(page, 61)
+  await page.waitForFunction(() => !app.plugins.plugins['open-pomodoro'].store.state.timer)
+  const [saved] = focusRecords(await read(page))
+  assert.equal(await page.$(round), null)
+  assert.deepEqual([saved.id, saved.taskId, saved.planDay, saved.start, saved.end, saved.planTasks ?? []],
+    [timer.id, 'Writing', day, at('23:00'), at('23:25'), []])
+  await page.$eval(key('previous-day'), button => button.click())
+  await page.$eval(key('record-' + saved.id), button => button.click())
+  await page.waitForSelector('.op-record-form:not([inert])', { visible: true })
+  await page.$eval('.op-record-form input[value="' + draft + '"]', input => input.click())
+  await page.$eval('.op-record-form .mod-cta', button => button.click())
+  await page.waitForFunction(() => !document.querySelector('.op-record-form'))
+  const reopened = await restartAtCurrentTime(desktop)
+  assert.deepEqual(focusRecords(await read(reopened)), [{ ...saved, planTasks: [{ id: draft, title: draft }] }])
+  assert.equal(await reopened.$(round), null)
+})
+
+test('reopening after cutoff settles the interrupted focus once and keeps the record read-only', async t => {
+  const desktop = await fixture(t, [writing()], '21:35')
+  const { page, vault } = desktop
+  const running = await start(page)
+  await tick(page, 5)
+  await page.evaluate(() => app.plugins.disablePluginAndSave('open-pomodoro'))
+  const reopened = await desktop.restart()
+  await openPlanner(reopened, vault, 'en', at('22:10'))
+  await reopened.waitForSelector(key('timeline-record-' + running.id))
+  const state = await read(reopened)
+  assert.deepEqual(state.records.map(r => [r.id, r.taskId, r.end-r.start, r.planTasks ?? []]), [[running.id, 'Writing', 25*MINUTE, []]])
+  assert.equal(state.timer, null)
+  assert.equal(await reopened.$(key('record-' + running.id)), null)
+  assert.equal(await reopened.$(round), null)
+})
+
+test('early and overtime saves through the timer card both open a picker and preserve elapsed time', async t => {
+  const { page } = await fixture(t, [writing()])
+  for (const [length, action] of [[15, 'early'], [32, 'overtime']]) {
+    const timer = await start(page)
+    await record(page, length, action)
+    await page.waitForSelector(round)
+    assert.equal(await page.$(round + ' input:checked'), null)
+    await moduleOnly(page)
+    const saved = focusRecords(await read(page)).find(record => record.id === timer.id)
+    assert.deepEqual([saved.end-saved.start, saved.planTasks ?? []], [length*MINUTE, []])
+    await endBreak(page)
+  }
 })

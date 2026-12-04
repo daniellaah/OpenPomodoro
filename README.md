@@ -47,15 +47,15 @@ Requires **Obsidian Desktop 1.9.10 or later**.
 <details>
 <summary><strong>Tasks, targets, and default plans</strong></summary>
 
-Add module folders under **Settings → OpenPomodoro → Task modules**. In Daily Plan, choose **+ Add module**, select a folder or name an **Other** module, and enter its budget in minutes. Click the budget to edit it later.
+Add module folders under **Settings → OpenPomodoro → Task modules**. In Daily Plan, choose **+ Add module**, select a folder or name an **Other** module, and enter a budget from 0 to 1,440 whole minutes. Click the budget to edit it later. A zero-minute module stays in the plan and becomes eligible for focus when it has time budgeted and work left.
 
-Choose **+ Add task** on a module to enter text or select notes. In a folder module, search for a note and press Enter to select it. Change the search to find more notes. Expand the selected list to review or remove items. Press Cmd+Enter on macOS or Ctrl+Enter on Windows and Linux to add them in selection order.
+Choose **+ Add task** on a folder module. Search or browse its subfolders and press Enter to select a note. Change the search to find more notes. Expand the selected list to review or remove items. Press Cmd+Enter on macOS or Ctrl+Enter on Windows and Linux to add them in selection order. Choose **Add one task…** to enter a text task or add a subfolder itself.
 
 Check a task when you finish it. Drag its handle or use the arrow keys to reorder it. The trash button removes the task from the plan. **Undo removal** restores its position. To move a **Later** note into the checklist, drag it onto the module or choose **Move to module…**.
 
 ![An expanded Writing module with a 60-minute budget, open tasks, and two checked tasks.](docs/images/daily-plan-tasks.png)
 
-The total planned time is the sum of the module budgets. The remaining time subtracts the focus already spent on each module, including the current session. A module leaves the queue when it uses up its budget or you check its last open task. If it has time left, adding or reopening a task puts it at the back of the queue. The focus window warning uses the remaining time.
+The total planned time adds up the budgets of the modules shown in today's plan. The remaining time subtracts the focus already spent on each module, including the current session. A module leaves the queue when it uses up its budget or you check its last open task. If a focus is running, it stays with that module through settlement. If the module has budget left, adding or reopening a task puts it at the back of the queue. The focus window warning uses the remaining time.
 
 **Start** uses the first runnable module. After at least 90 minutes of recorded timer focus on its turn, that module moves behind the other runnable modules. Three 25-minute sessions leave it first. The fourth moves it to the back. Breaks preserve the turn.
 
@@ -85,7 +85,11 @@ Set **Daily focus hours** under **Settings → OpenPomodoro → Day**. Choose a 
 
 To log an activity that just ended, open **Add record** at the bottom of the timeline and select **NOW** beside the end time. The duration updates immediately. Select **Save** to add the record.
 
-Use the date control to browse earlier days. Drag a record endpoint or edit its time fields. For **Focus**, choose a module and select any tasks you worked on that day. The module receives the full session time once. Removed assignments retain their last title. Expand a focus row to see tasks and remarks. You can attach links and record several tasks in one session. The session counts once. **Break** accepts a remark. **Other** covers activities such as sleep and wash-up.
+Use the date control to browse earlier days. Drag a record endpoint or edit its time fields. For **Focus**, choose a module and select the tasks you worked on that day. The module receives the full session time once. The timeline shows the linked tasks in plan order, followed by any removed tasks under their saved titles. Expand a record to see its links and remarks. **Break** accepts a remark. **Other** covers activities such as sleep and wash-up.
+
+In History, expand a module's task count to see each task's status and when you marked it done. The module row shows actual focus against the day's budget.
+
+![Writing used 45 of its 90 minutes. Two tasks are unfinished and Outline was marked done at 09:20.](docs/images/history-task-details.png)
 
 Timers store exact timestamps. The timeline displays ranges and durations at minute boundaries, with seconds shown for intervals shorter than one minute. Reports sum elapsed time before formatting and assign overlapping time to the earlier interval. When a manual edit crosses a neighboring endpoint by less than a minute, it snaps to that endpoint. Larger or contained conflicts need a manual correction. Ending a timer before a full minute clears it. Older timer sessions under a minute remain in storage and are excluded from the timeline, totals, and overlap checks.
 
@@ -104,7 +108,7 @@ Each record belongs to one plan day (`planDay`). Sleep belongs to its wake date 
 Back up `plugins/open-pomodoro/data.json` inside your vault's configuration directory before updating or uninstalling. It contains dated plans, default plans, settings, Later notes, and completed records. The active timer uses separate, vault-scoped storage on the current device.
 
 - **Upgrades.** Existing plans, records, and active timers migrate on load. Plan folders populate the module list. Dated tasks stay with their day. Unscheduled open tasks and additional open tasks in the same dated module move to Later. Older records use saved deadlines to determine their plan day. Existing dated deadlines keep their original cutoff, including overnight deadlines. A new focus window starts empty. If the active plan has a saved deadline, the first window you set applies from the next planner day.
-- **Module budgets.** Existing module targets become the starting budgets for dated and default plans. Tasks retain their identity, order, status and links. Existing single-task records keep their assignment, including a focus already running on upgrade. Older records with only a module keep that attribution. Completion times appear for newly checked tasks.
+- **Module budgets.** Existing module targets become the starting budgets for dated and default plans, including targets above 1,440 minutes. Tasks retain their identity, order, status, links and saved completion times. Existing single-task records keep their assignment, including a focus already running on upgrade. Older records with only a module keep that attribution. History shows **time unavailable** for checked tasks without a saved completion mark.
 - **Renames and removals.** Renaming a planned task updates its focus records and running timer for that day. Removing it preserves the last title, recorded time, and linked file. Renaming a vault file updates linked paths. Deleting the file keeps the recorded title visible.
 
 ## Install a development build

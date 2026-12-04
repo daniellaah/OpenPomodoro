@@ -3,7 +3,7 @@ import { DailyPlanList } from './daily-plan-list.ts'
 import { TaskPathPicker } from './task-path-picker.ts'
 import { carriedLink, recentLinks, type RecentLink } from './recent-links.ts'
 import { dayText, longDay, locale, t } from './locale.ts'
-import { renderHistoryModules } from './history-modules.ts'
+import { renderHistoryModules, renderHistoryTasks } from './history-modules.ts'
 import { renderHistoryWeek } from './history-week.ts'
 import { openHistoryCalendar } from './history-calendar.ts'
 import { type HoverParent, type HoverPopover, ItemView, Keymap, Menu, Notice, Scope, type TAbstractFile, TFile, TFolder, type WorkspaceLeaf } from 'obsidian'
@@ -19,8 +19,8 @@ import { renderFocusCurve } from './focus-curve.ts'
 import { addSleep, confirm, openPlanPicker, renderRecordForm } from './modals.ts'
 import {
   accountedSpans, availableFocusMinutes, BREAK_OPTIONS, EARLY_FINISH_MS, MAX_RECORD_MS, MINUTE, suggestRecordRange, dayLocked, floorMinute, dayDeadline, focusOpensAt, dayGaps, phase,
-  categoryName, LATER_TEXT_LIMIT, isManualRecord, recordsOn, shiftDay, sleepOn, dailyPlan, planProgress, suggestedModule, moduleStats, totals, wallClock, activePlanDay, nearestRecordedDay, timerDay,
-  planModuleKey, recordLinkedItems, type LaterNote, type Timer, type TimeRecord, type DailyRecord, type Plan, type RecordKind, type RecordLink, type Task,
+  categoryName, LATER_TEXT_LIMIT, isManualRecord, recordsOn, shiftDay, sleepOn, dailyPlan, planProgress, suggestedModule, moduleCompletion, moduleStats, totals, wallClock, activePlanDay, nearestRecordedDay, timerDay,
+  planModuleKey, recordDay, recordLinkedItems, type LaterNote, type Timer, type TimeRecord, type DailyRecord, type Plan, type RecordKind, type RecordLink, type Task,
 } from './model.ts'
 import { activityNames, CATEGORIES, GAP_ICONS, UI_ICONS, recordIcons, recordTitle, typeName } from './catalog.ts'
 import { clockText, dayClock, intervalRange, displayCategory, planTaskLabel, displayFileTitle, drawIcon, iconButton, inFlight, intervalText, minutesText, overText, runUiAction, textButton } from './ui.ts'
@@ -39,7 +39,7 @@ function focusSpent(link: RecentLink) {
   return t(count + (count === 1 ? ' pomodoro' : ' pomodoros'), count + ' 个番茄') + ' · ' + minutesText(link.time)
 }
 
-function recordCaption(parent: HTMLElement, kind: RecordKind, activity = '', note = '') {
+function recordCaption(parent: HTMLElement, kind: RecordKind, activity = '', note = '', tasks: string[] = []) {
   const caption = parent.createSpan({ cls: 'op-record-caption' })
   caption.createSpan({ cls: 'op-time-kind', text: CATEGORIES[kind].name })
   if (activity) {
@@ -50,8 +50,14 @@ function recordCaption(parent: HTMLElement, kind: RecordKind, activity = '', not
     caption.createSpan({ cls: 'op-record-separator', text: ' · ' })
     caption.createSpan({ cls: 'op-caption-note', text: note })
   }
+  for (const task of tasks) {
+    caption.createSpan({ cls: 'op-record-separator', text: ' · ' })
+    caption.createSpan({ cls: 'op-record-plan-task', text: task })
+  }
   return caption
 }
+
+function queueEnded() { return t("Today's queue has ended", '今日队列已结束') }
 
 function focusCategory(folder?: string | null, activity?: string, legacyType = '') {
   return folder ? displayCategory({ folder }) : activity || legacyType || CATEGORIES.other.name
@@ -202,7 +208,7 @@ type Kept = {
   page: number
   row?: { key: string; offset: number }
   panes: { selector: string; top: number; left: number }[]
-  openHistoryDay?: string
+  openHistoryDisclosures: string[]
 }
 type GapRange = { start: number; end: number }
 
@@ -454,7 +460,8 @@ export class PlannerView extends ItemView implements HoverParent {
     }
     const task = this.chosen(state, today)
     if (!task) {
-      new Notice(t('No runnable module in today’s plan.', '今天的计划中没有可执行的模块。'))
+      if (this.plugin.configuredPlan(state, today).length) new Notice(queueEnded())
+      else this.addTask()
       return
     }
     const saved = await this.plugin.act({
@@ -501,6 +508,7 @@ export class PlannerView extends ItemView implements HoverParent {
   }
 
   private show(day: string | null) {
+    this.historicalPlan = undefined
     this.expandedRecords.clear()
     this.expandedGap = undefined
     this.gapSelection = undefined
@@ -561,13 +569,15 @@ export class PlannerView extends ItemView implements HoverParent {
       this.renderTimeline(page, state, day, today, now, best)
       this.renderNotices(page, state, day)
     } else {
-      if (this.historicalPlan === day || state.days[day]?.some(row => row.children?.length)) this.renderTasks(page, state, day, today, now)
-      else if (day < today && state.days[day]?.length && !dayLocked(state, day, now)) {
+      if (this.historicalPlan === day) this.renderTasks(page, state, day, today, now)
+      else if (state.days[day]?.some(row => row.children?.length)
+        || (day < today && state.days[day]?.length && !dayLocked(state, day, now))) {
         textButton(page, t('Show daily plan', '显示每日计划'), () => {
           this.historicalPlan = day
           this.render()
-          this.focusControl('plan-add')?.focus()
-        })
+          const control = this.focusControl('plan-add') ?? this.contentEl.querySelector<HTMLElement>('.op-tasks [aria-expanded]')
+          control?.focus()
+        }).dataset.opFocus = 'show-daily-plan'
       }
       this.renderHistory(page, state, day, today, now)
     }
@@ -611,14 +621,15 @@ export class PlannerView extends ItemView implements HoverParent {
       selection: deferred?.selection ?? (field && field.selectionStart !== null && field.selectionEnd !== null
         ? [field.selectionStart, field.selectionEnd, field.selectionDirection ?? 'none'] : undefined),
       row: row?.dataset.opFocus && root.contains(row) ? { key: row.dataset.opFocus, offset: row.getBoundingClientRect().top - bounds.top } : undefined,
-      openHistoryDay: root.querySelector<HTMLElement>('details[data-history-day][open]')?.dataset.historyDay,
+      openHistoryDisclosures: Array.from(root.querySelectorAll<HTMLElement>('details[data-history-disclosure][open]'),
+        details => details.dataset.historyDisclosure!),
     }
   }
 
   private restore(kept: Kept) {
     const root = this.contentEl
-    if (kept.openHistoryDay) {
-      const details = root.querySelector<HTMLDetailsElement>('details[data-history-day="' + CSS.escape(kept.openHistoryDay) + '"]')
+    for (const key of kept.openHistoryDisclosures) {
+      const details = root.querySelector<HTMLDetailsElement>('details[data-history-disclosure="' + CSS.escape(key) + '"]')
       if (details) details.open = true
     }
     for (const { selector, top, left } of kept.panes) {
@@ -798,7 +809,8 @@ export class PlannerView extends ItemView implements HoverParent {
     const waiting = current.name === 'idle' && opens !== null && now < opens
     const available = availableFocusMinutes(cutoff, now, opens)
     const rows = this.plugin.configuredPlan(state, today)
-    const done = current.name === 'idle' && rows.some(row => (row.estimate ?? 0) > 0) && !this.chosen(state, today)
+    const head = this.chosen(state, today)
+    const done = rows.length > 0 && !head
     const closed = current.name === 'idle' && cutoff !== null && now >= cutoff
     if (waiting) this.nextDeadlineUpdate = opens
     else if (cutoff !== null && current.name === 'idle') {
@@ -807,7 +819,7 @@ export class PlannerView extends ItemView implements HoverParent {
     }
     const resting = current.name === 'break' || current.name === 'break-overtime'
     const task = current.name === 'focus' || current.name === 'overtime'
-      ? state.tasks.find(item => item.id === current.timer.taskId) : !closed ? this.chosen(state, today) : undefined
+      ? state.tasks.find(item => item.id === current.timer.taskId) : !closed ? head : undefined
     const nextLabel = task && planTaskLabel(task)
 
     const appearance = waiting ? 'waiting' : timerFace(current.name, closed, available.length, done, !!task)
@@ -829,10 +841,10 @@ export class PlannerView extends ItemView implements HoverParent {
       title.createSpan({ text: t('No time for a session before ', '剩余时间不足，专注截止于 ') + dayClock(cutoff, today, settings) })
     } else {
       title.createSpan({ text: nextLabel ? t('Next · ', '接下来 · ') + nextLabel : done
-        ? t('Today’s queue is finished', '当天队列已结束') : t('Nothing left in the plan', '计划中没有待专注的模块') })
+        ? queueEnded() : t('Nothing left in the plan', '计划中没有待专注的模块') })
     }
     const detail = heading.createDiv({ cls: 'op-now-detail' })
-    if (resting || waiting) detail.createSpan({ text: nextLabel ? t('Up next · ', '接下来 · ') + nextLabel : t('Nothing left in the plan', '计划中没有待专注的模块') })
+    if (resting || waiting) detail.createSpan({ text: nextLabel ? t('Up next · ', '接下来 · ') + nextLabel : done ? queueEnded() : t('Nothing left in the plan', '计划中没有待专注的模块') })
     if (current.name === 'idle' && !closed && (waiting || available.length)) {
       if (task && !waiting) {
         const turn = state.turn
@@ -976,6 +988,8 @@ export class PlannerView extends ItemView implements HoverParent {
           const start = press('', () => this.startFocus(), true)
           start.createSpan({ cls: 'op-start-label', text: t(`Start ${minutes} min`, `开始 ${minutes} 分钟`) })
           drawIcon(start.createSpan({ cls: 'op-leading-icon' }), UI_ICONS.start)
+        } else if (done) {
+          press(t('Start', '开始'), () => this.startFocus(), true).disabled = true
         } else {
           press(t('Add module', '添加模块'), async () => this.addTask(), true)
         }
@@ -1089,7 +1103,9 @@ export class PlannerView extends ItemView implements HoverParent {
       const list = panel.createEl('ul')
       for (const task of saved) {
         const item = list.createEl('li', { text: planTaskLabel(task) })
-        if (task.estimate) item.createSpan({ text: t(' · Target ', ' · 目标 ') + minutesText(task.estimate * MINUTE) })
+        if (task.estimate !== null) item.createSpan({ text: t(' · Target ', ' · 目标 ') + minutesText(task.estimate * MINUTE) })
+        if (moduleCompletion(task, new Map()) === 'tasks') item.createSpan({ cls: 'op-plan-reason', text: t('Tasks done', '任务全做完') })
+        renderHistoryTasks(item, state, day, task, planTaskLabel(task))
       }
       const goal = state.goalHoursByDay[day]
       if (goal) panel.createEl('p', { text: t('Daily goal ', '每日目标 ') + minutesText(goal * 60 * MINUTE) })
@@ -1180,6 +1196,7 @@ export class PlannerView extends ItemView implements HoverParent {
     if (holes.length) {
       const details = missing.createEl('details')
       details.dataset.historyDay = day
+      details.dataset.historyDisclosure = day
       const summary = details.createEl('summary', { text: gapSummary })
       const body = details.createDiv()
       expandDetails(summary, body)
@@ -1539,7 +1556,7 @@ export class PlannerView extends ItemView implements HoverParent {
     }
   }
 
-  private recordDisclosure(parent: HTMLElement, id: string, kind: RecordKind, activity: string, note = '') {
+  private recordDisclosure(parent: HTMLElement, id: string, kind: RecordKind, activity: string, note = '', tasks: string[] = []) {
     const details = parent.createEl('details', { cls: 'op-record-disclosure' })
     const row = parent.closest('.op-record')!
     row.addClass('op-record-expandable')
@@ -1552,7 +1569,7 @@ export class PlannerView extends ItemView implements HoverParent {
       else this.expandedRecords.delete(id)
     }
     const summary = details.createEl('summary')
-    const caption = recordCaption(summary, kind, activity, note)
+    const caption = recordCaption(summary, kind, activity, note, tasks)
     summary.dataset.opFocus = 'record-summary-' + id
     const body = details.createDiv({ cls: 'op-record-expanded' })
     expandDetails(summary, body)
@@ -1570,8 +1587,7 @@ export class PlannerView extends ItemView implements HoverParent {
     }
   }
 
-  private recordSubject(parent: HTMLElement,
-    record: Pick<TimeRecord, 'id' | 'kind' | 'type' | 'additionalTypes' | 'activityName' | 'title' | 'comment' | 'folder' | 'note' | 'additionalTasks' | 'links'>) {
+  private recordSubject(parent: HTMLElement, state: Plan, record: TimeRecord) {
     if (record.kind !== 'focus') {
       const activity = record.activityName || (record.kind === 'other' && record.type !== 'other' ? activityNames(record) : '')
       if (record.links?.length) {
@@ -1586,10 +1602,18 @@ export class PlannerView extends ItemView implements HoverParent {
     const legacyType = record.type && record.type !== 'pomodoro' ? typeName(record.type) : ''
     const category = focusCategory(folder, record.activityName, legacyType)
     const items = focusDetails(record, category)
-    if (!items.length && !(folder && legacyType)) { recordCaption(parent, record.kind, category); return }
+    const tasks = record.planTasks ?? []
+    let titles = tasks.map(task => task.title)
+    if (tasks.length > 1) {
+      const module = dailyPlan(state, recordDay(state, record)).find(row => row.id === record.taskId)
+      const order = new Map(module?.children?.map((task, index) => [task.id, index]))
+      const rank = (id: string) => order.get(id) ?? order.size
+      titles = [...tasks].sort((a, b) => rank(a.id) - rank(b.id)).map(task => task.title)
+    }
+    if (!items.length && !(folder && legacyType)) { recordCaption(parent, record.kind, category, '', titles); return }
     const links = recordLinkedItems(record)
     const heading = focusHeading(record, category, links, path => !!this.app.vault.getFolderByPath(path))
-    const { caption, summary, body } = this.recordDisclosure(parent, record.id, record.kind, heading, heading === category ? '' : category)
+    const { caption, summary, body } = this.recordDisclosure(parent, record.id, record.kind, heading, heading === category ? '' : category, titles)
     // The chart describes the module and its original file, task and remark details.
     const labels = [CATEGORIES.focus.name + ' · ' + category]
     const itemCount = links.size
@@ -1702,8 +1726,7 @@ export class PlannerView extends ItemView implements HoverParent {
       && source.end - source.start >= this.plugin.longOtherMinutes * MINUTE
     const subject = longOther ? row.createDiv({ cls: 'op-long-other-subject' }) : row
     const subjectTitle = subject.createDiv({ cls: 'op-record-title' })
-    this.recordSubject(subjectTitle, source)
-    for (const task of source.planTasks ?? []) subjectTitle.createSpan({ cls: 'op-record-plan-task', text: task.title })
+    this.recordSubject(subjectTitle, state, source)
     if (longOther) {
       row.addClass('op-long-other')
       subject.createSpan({ cls: 'op-long-other-tag', text: past ? t('Long activity', '较长活动') : t('Long block', '长空档') })

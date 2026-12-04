@@ -33,6 +33,15 @@ export type PlanTask = {
   /** Legacy child target, retained on upgrade. */
   estimate?: number
 }
+
+/** Only an explicit completion action establishes a mark time. */
+export function markPlanTask(task: PlanTask, done: boolean, now: number): PlanTask {
+  const changed = { ...task, done }
+  if (done) changed.completedAt = now
+  else delete changed.completedAt
+  return changed
+}
+
 export type TaskAssignment = Pick<PlanTask, 'id' | 'title'>
 
 export function withTasks<T extends { children?: PlanTask[] }>(row: T, children: PlanTask[]): T {
