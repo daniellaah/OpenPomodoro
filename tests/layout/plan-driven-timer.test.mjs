@@ -238,6 +238,8 @@ for (const width of [360, 1024]) test('record tasks once, edit after dismissal, 
   await tick(page, 8)
   await press(page, 'expand-Writing')
   await page.click(key('done-' + outline))
+  await page.waitForSelector(key('completed-Writing'))
+  await press(page, 'completed-Writing')
   await page.waitForSelector(key('done-' + outline) + ':checked')
   await tick(page, 17)
   await menu(page, 'now-options', 'Record only 25 min & rest')
