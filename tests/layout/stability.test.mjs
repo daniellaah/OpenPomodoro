@@ -2341,11 +2341,11 @@ test('gap entries require saving, absorb eligible remainders and support adjacen
     const before = await read()
     const selector = '[data-op-focus="merge-' + side + '-' + stamp('09:45') + '"]'
     await openGapActions(page)
-    const buttons = await page.$$eval('.op-record-gap .op-gap-row-actions button', els =>
-      els.slice(0, 3).map(el => ({ x: el.getBoundingClientRect().x, y: el.getBoundingClientRect().y, disabled: el.disabled })))
-    assert.equal(buttons.length, 3)
+    const buttons = await page.$$eval('[data-op-focus="timeline-gap-' + stamp('09:45') + '"] .op-gap-row-actions button',
+      els => els.map(el => ({ x: el.getBoundingClientRect().x, y: el.getBoundingClientRect().y, disabled: el.disabled })))
+    assert.equal(buttons.length, 2)
     assert.ok(buttons.every(b => !b.disabled && Math.abs(b.y - buttons[0].y) <= 2))
-    assert.ok(buttons[0].x < buttons[1].x && buttons[1].x < buttons[2].x)
+    assert.ok(buttons[0].x < buttons[1].x)
     await page.focus(selector)
     await page.keyboard.press('Enter')
     await page.waitForSelector('.op-gap-saved')
