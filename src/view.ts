@@ -562,9 +562,10 @@ export class PlannerView extends ItemView implements HoverParent {
     else this.laterEditor = undefined
     if (day === today) {
       const best = bestComparison(state, day)
-      this.updateSummary = renderTodaySummary(page, state, day, this.plugin.configuredPlan(state, day), best, now)
+      const updateFocus = renderTodaySummary(page, state, day, best, now)
       const columns = page.createDiv({ cls: 'op-columns' })
-      this.renderTasks(columns, state, day, today, now)
+      const updatePlan = this.renderTasks(columns, state, day, today, now)
+      this.updateSummary = stamp => { updateFocus(stamp); updatePlan?.(stamp) }
       this.renderNow(columns, state, now, today)
       this.renderTimeline(page, state, day, today, now, best)
       this.renderNotices(page, state, day)
@@ -746,7 +747,7 @@ export class PlannerView extends ItemView implements HoverParent {
   private renderTasks(columns: HTMLElement, state: Plan, day: string, today: string, now: number) {
     const showNext = day === today && !state.timer && availableFocusMinutes(dayDeadline(state, day), now).length > 0
     const selected = state.timer?.kind === 'focus' ? state.timer.taskId : showNext ? this.chosen(state, day)?.id : undefined
-    this.planList.render(columns, state, day, today, selected ?? undefined)
+    return this.planList.render(columns, state, day, today, selected ?? undefined)
   }
 
   private noteLink(parent: HTMLElement, path: string, key: string, iconOnly = false) {

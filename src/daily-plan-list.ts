@@ -3,11 +3,12 @@ import type OpenPomodoro from './main.ts'
 import { CategoryPicker } from './module-picker.ts'
 import { openPlanPicker } from './modals.ts'
 import { TaskPathPicker } from './task-path-picker.ts'
+import { renderMinutes } from './timeline-duration.ts'
 import { bindRowSort } from './row-sort.ts'
 import { t } from './locale.ts'
 import {
-  activePlanDay, dailyPlan, dayLocked, MINUTE, moduleDone, moduleCompletion,
-  moduleStats, planBasis, planModuleKey, planProgress, recordsOn, runningModuleId, TITLE_LIMIT,
+  activePlanDay, dailyPlan, dayDeadline, dayLocked, focusOpensAt, focusWindowLeft, MINUTE, moduleDone, moduleCompletion,
+  moduleStats, planBasis, planModuleKey, planProgress, plannedTime, recordsOn, runningModuleId, timerDay, TITLE_LIMIT,
   type Action, type DailyRecord, type LaterNote, type LaterTransfer, type Plan, type Task,
 } from './model.ts'
 import { groupRows, markPlanTask, moveRow, withTasks, type PlanTask } from './plan-list.ts'
@@ -434,25 +435,52 @@ export class DailyPlanList {
         }
       }
     }
-    const undo = editable ? this.undoMove : undefined
-    if (day === today && !this.edit && !undo) return
     const { focus, target } = planProgress(saved, stats)
-    const footer = panel.createDiv({ cls: 'op-table-footer' })
-    if (day !== today) footer.createSpan({ cls: 'op-plan-total', text: t('Plan progress ', '计划进度 ') + minutesText(focus) + ' / ' + (target ? minutesText(target) : t('No target', '未设目标')) })
-    else if (this.edit) {
-      const input = panel.querySelector<HTMLInputElement>('.op-target-minutes')
-      if (input) {
-        const preview = footer.createSpan({ cls: 'op-plan-total' })
-        const original = rows.find(item => item.id === this.edit?.id)?.estimate ?? 0
-        const update = () => preview.setText(t('Planned ', '已计划 ') + minutesText(target + ((input.valueAsNumber || 0) - original) * MINUTE))
-        input.addEventListener('input', update)
-        update()
-      }
+    const footer = panel.createEl('footer', { cls: day === today ? 'op-plan-footer' : 'op-table-footer' })
+    if (day !== today) {
+      footer.createSpan({ cls: 'op-plan-total', text: t('Plan progress ', '计划进度 ') + minutesText(focus) + ' / ' + (target ? minutesText(target) : t('No target', '未设目标')) })
+      return
     }
+
+    const metrics = footer.createEl('dl', { cls: 'op-plan-metrics' })
+    const metric = (cls: string, label: string) => {
+      const item = metrics.createDiv({ cls })
+      item.createEl('dt', { text: label })
+      return item.createEl('dd')
+    }
+    const budget = metric('op-plan-budget', t('Planned', '计划总时长'))
+    renderMinutes(budget, target / MINUTE)
+    const input = panel.querySelector<HTMLInputElement>('.op-target-minutes')
+    if (this.edit && input) {
+      const original = saved.find(item => item.id === this.edit?.id)?.estimate ?? 0
+      const preview = () => renderMinutes(budget, target / MINUTE + (input.valueAsNumber || 0) - original)
+      input.addEventListener('input', preview)
+      preview()
+    }
+    const workLeft = metric('op-plan-remaining', t('Plan remaining', '待投入'))
+    const warning = footer.createSpan({ cls: 'op-plan-warning' })
+    const undo = editable ? this.undoMove : undefined
     if (undo) {
       textButton(footer, t('Undo move', '撤销移动'), () => void this.save(state, day, undo.before, {
         restoredModule: undo.before.find(row => row.id === undo.transfer.moduleId), laterTransfer: undo.transfer,
       })).dataset.opFocus = 'plan-undo'
     }
+    const timer = state.timer?.kind === 'focus' && timerDay(state, state.timer) === day ? state.timer : null
+    const remaining = plannedTime(saved, stats, timer)
+    const opens = focusOpensAt(state, day), cutoff = dayDeadline(state, day)
+    let lastMinutes: number
+    const update = (now: number) => {
+      const minutes = Math.ceil(remaining(now) / MINUTE)
+      if (minutes !== lastMinutes) {
+        renderMinutes(workLeft, minutes)
+        lastMinutes = minutes
+      }
+      const left = focusWindowLeft(opens, cutoff, now)
+      const over = left === null ? 0 : minutes * MINUTE - left
+      const label = over > 0 ? t('Over by ', '超出可用时间 ') + minutesText(over) : ''
+      if (warning.textContent !== label) warning.setText(label)
+    }
+    update(Date.now())
+    return update
   }
 }
