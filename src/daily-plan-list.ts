@@ -391,6 +391,8 @@ export class DailyPlanList {
       menu.dataset.opFocus = 'plan-menu'
     }
     const list = panel.createDiv({ cls: 'op-plan-modules', attr: { role: 'list', 'aria-label': t('Modules', '模块') } })
+    const targetDigits = rows.reduce((width, row) => Math.max(width, String(row.estimate ?? 0).length), 1)
+    list.style.setProperty('--op-plan-target-width', targetDigits + 'ch')
     const move = editable && this.sortable(list, rows, done, next => this.save(state, day, next))
     const firstEnded = rows.find(done)
     for (const row of rows) {

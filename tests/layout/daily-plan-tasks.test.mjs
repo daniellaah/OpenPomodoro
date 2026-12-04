@@ -480,8 +480,9 @@ test('running focus and elapsed time belong to the module before attribution', a
 
 test('plan minute slashes align across mixed recorded and target digit counts', async t => {
   const writing = module('Writing', 60)
-  const { page } = await fixture(t, [writing, module('Reading', 120), module('Research', 1440)],
+  const { page } = await fixture(t, [writing, module('Reading', 120), module('Research', 10080)],
     [record('focus', writing, 75)])
+  assert.equal(await page.$eval(key('target-Research'), el => el.textContent), '10080 min')
   const positions = await page.$$eval('.op-plan-slash', items => items.map(el => el.getBoundingClientRect().left))
   assert.equal(positions.length, 3)
   assert.ok(Math.max(...positions) - Math.min(...positions) < 1, positions.join(', '))

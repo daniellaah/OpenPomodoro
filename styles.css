@@ -1413,7 +1413,7 @@
 .op-plan-amount { flex: 0 0 auto; font-variant-numeric: tabular-nums; font-size: var(--font-ui-small); }
 .op-plan-time { display: flex; align-items: baseline; justify-content: flex-end; white-space: nowrap; }
 .op-plan-slash { white-space: pre; }
-.op-plan-target-number { display: inline-block; min-width: 4ch; text-align: end; }
+.op-plan-target-number { display: inline-block; min-width: var(--op-plan-target-width); text-align: end; }
 .op-view button.op-inline-target { display: inline-block; font: inherit; font-variant-numeric: tabular-nums; padding: 2px; background: transparent; border: none; box-shadow: none; color: var(--text-accent); }
 .op-child-list { margin-inline-start: 16px; }
 .op-child-line { background: var(--op-surface); }
