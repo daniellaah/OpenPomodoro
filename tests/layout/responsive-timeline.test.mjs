@@ -199,6 +199,7 @@ async function gapActions(page, day) {
   await resize(page, 800)
   await resize(page, 360)
   assert.ok(await page.$eval(trigger, el => el === document.activeElement && el.ariaExpanded === 'true'))
+  assert.ok(await page.$eval(trigger, el => el.ariaLabel.startsWith(el.textContent + ' · ')))
   // Merging stays on the row's icon buttons; the opened panel holds the labels, multiple selection and Other….
   assert.deepEqual(await page.$$eval(gap + ' .op-gap-row-actions button:not(:disabled)', buttons => buttons.map(el => el.dataset.opFocus)),
     ['merge-previous-' + start, 'merge-next-' + start])

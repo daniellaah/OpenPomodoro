@@ -1717,7 +1717,7 @@ export class PlannerView extends ItemView implements HoverParent {
       : iconButton(actions, UI_ICONS.add, t('Fill gap', '补录空档') + ' · ' + range, toggleGap, 'op-row-action op-gap-add')
     if (draft) {
       title.remove()
-      toggle.setAttribute('aria-label', t('Close activity choices', '收起活动选项') + ' · ' + range)
+      toggle.setAttribute('aria-label', toggle.textContent + ' · ' + t('Close activity choices', '收起活动选项') + ' · ' + range)
     }
     toggle.dataset.opFocus = labels.length ? trigger : 'gap-' + gap.start
     toggle.dataset.opStart = String(gap.start)
