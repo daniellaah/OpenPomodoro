@@ -6,7 +6,7 @@ const day = '2026-11-02'
 const now = Date.parse(day + 'T10:00Z')
 const row = (id: string): Task => ({ id, title: id, folder: null, note: null, day, estimate: 240, completedAt: null })
 const task = { id: 'text', title: 'Write an outline', path: null, estimate: 25, done: false }
-const save = (state: Plan, rows: Task[]) => reduce(state, { type: 'save-plan', day, rows, basis: planBasis(state, day) }, now)
+const save = (state: Plan, rows: Task[], time = now) => reduce(state, { type: 'save-plan', day, rows, basis: planBasis(state, day) }, time)
 const plan = () => {
   const state = emptyPlan()
   state.settings.timeZone = 'UTC'
@@ -75,6 +75,29 @@ test('v9 timer and single-task records retain their explicit assignments, includ
   assert.deepEqual([record.taskId, record.folder, record.title, record.planTasks, record.note, record.links],
     ['A', 'Writing', 'Notes', [selected], 'Writing/Notes', [{ path: 'References.md' }]])
   assert.deepEqual(totals(recordsOn(restored, day)), { focus: 65 * MINUTE, pomodoros: 3, rest: 0, other: 0 })
+})
+
+test('a focus can link tasks from its re-added folder without changing the original record owner', () => {
+  const original = { ...row('A'), folder: 'Coding' }
+  const initial = emptyPlan()
+  initial.settings.timeZone = 'UTC'
+  let state = focus(save(initial, [original]))
+  state = save(state, [])
+  const child = { ...task, path: 'Coding/Two Sum.md', title: 'Two Sum.md' }
+  const replacement = { ...original, id: 'new-row', children: [child] }
+  state = save(state, [replacement])
+  const end = now + 25 * MINUTE
+  state = reduce(state, { type: 'stop-focus', id: 'timer', breakId: 'rest' }, end)
+  const record = state.records[0]
+  assert.deepEqual(roundTasks(state, record), [child])
+  assert.deepEqual(roundTasks(state, { ...record, taskId: null }), [child])
+  assert.deepEqual(roundTasks(state, { ...record, folder: null, taskId: replacement.id, activityName: 'Coding' }), [])
+  const assignment = { id: child.id, title: child.title }
+  state = reduce(state, { type: 'edit-record', id: record.id, record: { ...record, planTasks: [assignment] } }, end)
+  assert.deepEqual(state.records[0], { ...record, planTasks: [assignment] })
+  assert.equal(state.records[0].taskId, original.id)
+  state = reduce(state, { type: 'rename-note', from: child.path, to: 'Coding/Pair.md' }, end)
+  assert.deepEqual(state.records[0].planTasks, [{ id: child.id, title: 'Pair.md' }])
 })
 
 test('editing and deleting a timed record preserve the time its turn already counted', () => {
@@ -386,4 +409,40 @@ test('a folder missing or hidden at a turn checkpoint rejoins after the current 
       assert.equal(suggestedModule(state, day, row => available(row, state))?.id, 'B')
     }
   }
+})
+
+for (const ends of ['during the break', 'on timer save']) {
+  test('a folder restored after the last holder ends ' + ends + ' follows the reopened module', () => {
+    const initial = emptyPlan()
+    initial.settings.timeZone = 'UTC'
+    initial.settings.moduleFolders = ['A']
+    const available = (row: Task, state: Plan) => !!row.folder && state.settings.moduleFolders.includes(row.folder)
+    const b = { ...row('B'), folder: 'B', title: '' }
+    const a = { ...row('A'), folder: 'A', title: '', estimate: ends === 'on timer save' ? 25 : 120 }
+    const end = now + 25 * MINUTE
+    let state = save(initial, [b, a])
+    state = reduce(state, { type: 'start-focus', id: 'first', taskId: 'A', minutes: 25 }, now, available)
+    state = reduce(state, { type: 'start-break', id: 'break' }, end, available)
+    if (ends === 'during the break') state = save(state, [b, { ...a, estimate: 25 }], end)
+    assert.equal(suggestedModule(state, day, row => available(row, state)), undefined)
+    state = save(readPlan(state), [b, { ...a, estimate: 120 }], end)
+    state = reduce(readPlan(state), { type: 'settings', value: { moduleFolders: ['A', 'B'] } }, end, available)
+    assert.deepEqual(state.days[day].map(row => row.id), ['A', 'B'])
+    state = reduce(readPlan(state), { type: 'start-focus', id: 'next', taskId: 'A', minutes: 25 }, end, available)
+    assert.equal(state.turn?.elapsed, 0)
+    assert.notEqual(state.turn?.id, 'first')
+  })
+}
+
+test('a saved v10 turn restores missing folders behind its holder on the original day', () => {
+  const [b, a] = ['B', 'A'].map(id => ({ ...row(id), folder: id, title: '' }))
+  const initial = emptyPlan()
+  initial.settings.timeZone = 'UTC'
+  const state = readPlan({ ...save(initial, [b, a]), defaults: { [day]: [b, a] },
+    turn: { day, holder: 'A', id: 'first', elapsed: 25 * MINUTE, unavailable: ['B'] } })
+  assert.equal(suggestedModule(state, day)?.id, 'A')
+  assert.equal(suggestedModule(state, '2026-11-03')?.id, 'B')
+  const restored = reduce(state, { type: 'refresh-module-availability' }, now)
+  assert.deepEqual(restored.days[day].map(row => row.id), ['A', 'B'])
+  assert.equal(restored.turn?.elapsed, 25 * MINUTE)
 })

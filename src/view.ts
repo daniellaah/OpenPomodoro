@@ -20,7 +20,7 @@ import { addSleep, confirm, openPlanPicker, renderRecordForm } from './modals.ts
 import {
   accountedSpans, availableFocusMinutes, BREAK_OPTIONS, EARLY_FINISH_MS, MAX_RECORD_MS, MINUTE, suggestRecordRange, dayLocked, floorMinute, dayDeadline, focusOpensAt, dayGaps, phase,
   categoryName, LATER_TEXT_LIMIT, isManualRecord, recordsOn, shiftDay, sleepOn, dailyPlan, planProgress, suggestedModule, moduleCompletion, moduleStats, totals, wallClock, activePlanDay, nearestRecordedDay, timerDay,
-  planModuleKey, recordDay, recordLinkedItems, type LaterNote, type Timer, type TimeRecord, type DailyRecord, type Plan, type RecordKind, type RecordLink, type Task,
+  planModuleKey, planModuleForFocus, recordDay, recordLinkedItems, type LaterNote, type Timer, type TimeRecord, type DailyRecord, type Plan, type RecordKind, type RecordLink, type Task,
 } from './model.ts'
 import { activityNames, CATEGORIES, GAP_ICONS, UI_ICONS, recordIcons, recordTitle, typeName } from './catalog.ts'
 import { clockText, dayClock, intervalRange, displayCategory, planTaskLabel, displayFileTitle, drawIcon, iconButton, inFlight, intervalText, minutesText, overText, runUiAction, textButton } from './ui.ts'
@@ -1605,7 +1605,7 @@ export class PlannerView extends ItemView implements HoverParent {
     const tasks = record.planTasks ?? []
     let titles = tasks.map(task => task.title)
     if (tasks.length > 1) {
-      const module = dailyPlan(state, recordDay(state, record)).find(row => row.id === record.taskId)
+      const module = planModuleForFocus(dailyPlan(state, recordDay(state, record)), record)
       const order = new Map(module?.children?.map((task, index) => [task.id, index]))
       const rank = (id: string) => order.get(id) ?? order.size
       titles = [...tasks].sort((a, b) => rank(a.id) - rank(b.id)).map(task => task.title)

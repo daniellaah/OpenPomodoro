@@ -1,4 +1,4 @@
-import { type App, prepareFuzzySearch, SuggestModal, TFolder, type TAbstractFile, Vault } from 'obsidian'
+import { type App, prepareFuzzySearch, Scope, SuggestModal, TFolder, type TAbstractFile, Vault } from 'obsidian'
 import { UI_ICONS } from './catalog.ts'
 import { RECENT_DAYS } from './recent-links.ts'
 import { t } from './locale.ts'
@@ -53,6 +53,7 @@ export class TaskPathPicker extends SuggestModal<Entry> {
   private plannedRows?: readonly { path: string | null }[]
   private readonly plannedFiles = new Set<TAbstractFile>()
   private refreshBatch?: () => void
+  private controlScope?: Scope
   private readonly groupId = 'op-path-group-' + ++pickers
 
   constructor(app: App, private root: string, private choose: (path: string) => void, private options: Options = {}) {
@@ -87,6 +88,13 @@ export class TaskPathPicker extends SuggestModal<Entry> {
 
   private prepareBatch(batch: NonNullable<Options['batch']>) {
     this.containerEl.addClass('op-batch-picker')
+    // SuggestModal consumes Enter at the window before a focused button or summary receives it.
+    const controls = this.controlScope = new Scope(this.scope)
+    controls.register([], 'Enter', () => true)
+    this.modalEl.addEventListener('focusin', event => {
+      if ((event.target as HTMLElement).matches('button, summary')) this.app.keymap.pushScope(controls)
+    })
+    this.modalEl.addEventListener('focusout', () => this.app.keymap.popScope(controls))
     const footer = this.modalEl.createDiv({ cls: 'op-batch-footer' })
     const details = footer.createEl('details')
     const summary = details.createEl('summary')
@@ -306,4 +314,9 @@ export class TaskPathPicker extends SuggestModal<Entry> {
   }
 
   onChooseSuggestion({ file }: Entry) { this.choose(file.path) }
+
+  onClose() {
+    if (this.controlScope) this.app.keymap.popScope(this.controlScope)
+    super.onClose()
+  }
 }

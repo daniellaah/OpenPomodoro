@@ -135,7 +135,8 @@ export type FocusHours = { start: string; end: string }
 type FocusHoursChange = { from: string; hours: FocusHours | null; timeZone: string }
 export type Plan = {
   version: 10
-  turn?: { day: string; holder: string; id: string; elapsed: number; rotatedFrom?: string; unavailable?: string[] }
+  turn?: { day: string; holder: string; id: string; elapsed: number; rotatedFrom?: string }
+  unavailableModules?: { day: string; ids: string[] }
   /** Most recent first. Each setting applies until the next change, including days the vault was closed. */
   focusHoursChanges: FocusHoursChange[]
   days: DayPlans
@@ -149,8 +150,8 @@ export type Plan = {
   settings: Settings
 }
 
-/** The pending target is retained only while validating pre-upgrade device handoffs. */
-type StoredPlan = Plan & { pendingTarget?: string }
+/** Keep old snapshot fields intact until the device has checked its pending handoff digest. */
+type StoredPlan = Plan & { pendingTarget?: string; turn?: NonNullable<Plan['turn']> & { unavailable?: string[] } }
 
 export type TaskInput = Pick<Task, 'title' | 'note' | 'day' | 'estimate'>
 export type RecordInput = Pick<TimeRecord, 'planTasks' | 'kind' | 'type' | 'additionalTypes' | 'activityName' | 'title' | 'taskId' | 'start' | 'end' | 'folder' | 'note' | 'comment' | 'additionalTasks' | 'links'> & {
@@ -595,6 +596,11 @@ function defaultRows(rows: Task[]): Task[] {
 /** Saved data as a plan. Anything it cannot vouch for is refused, so a damaged file is never written over. */
 export function readPlan(value: unknown, migrateTasks = isObject(value) && Number(value.version) < 9): Plan {
   const { pendingTarget: _legacyTarget, ...state } = readStoredPlan(value)
+  if (state.turn?.unavailable) {
+    const { unavailable, ...turn } = state.turn
+    state.turn = turn
+    state.unavailableModules = { day: turn.day, ids: unavailable }
+  }
   // Resolve legacy paths after the owning day and device timer are known.
   function restorePaths<T extends TimeRecord | FocusTimer>(entry: T, day: string): T {
     if (entry.folder !== undefined && entry.note !== undefined) return entry
@@ -687,11 +693,18 @@ function readSnapshot(value: unknown): StoredPlan {
     throw new Error('OpenPomodoro data contains two entries with the same ID.')
   }
   const state: StoredPlan = { ...emptyPlan(), tasks: value.tasks, records: value.records, timer: value.timer, settings: readSettings(value.settings) }
+  function uniqueIds(value: unknown): value is string[] {
+    return Array.isArray(value) && value.every(isText) && new Set(value).size === value.length
+  }
+  if (value.unavailableModules !== undefined) {
+    const waiting = value.unavailableModules
+    if (!isObject(waiting) || !isDay(waiting.day) || !uniqueIds(waiting.ids)) throw new Error(UNREADABLE)
+    state.unavailableModules = { day: waiting.day, ids: waiting.ids }
+  }
   if (value.turn !== undefined) {
     const turn = value.turn
     if (!isObject(turn) || !isDay(turn.day) || !isText(turn.holder) || !isText(turn.id)
-      || (turn.unavailable !== undefined && (!Array.isArray(turn.unavailable)
-        || !turn.unavailable.every(isText) || new Set(turn.unavailable).size !== turn.unavailable.length))
+      || (turn.unavailable !== undefined && !uniqueIds(turn.unavailable))
       || !isWhole(turn.elapsed, 0, 90 * MINUTE) || (turn.rotatedFrom !== undefined && !isText(turn.rotatedFrom))) throw new Error(UNREADABLE)
     state.turn = { day: turn.day, holder: turn.holder, id: turn.id, elapsed: turn.elapsed,
       ...(turn.rotatedFrom ? { rotatedFrom: turn.rotatedFrom } : {}), ...(turn.unavailable?.length ? { unavailable: turn.unavailable } : {}) }
@@ -1074,7 +1087,7 @@ function renameNote(state: Plan, from: string, to: string): Plan {
     if (entry.links?.some(link => 'path' in link && renamed(link.path) !== link.path)) {
       next = { ...next, links: entry.links.map(link => 'path' in link ? { path: renamed(link.path)! } : link) }
     }
-    const module = state.days[day]?.find(row => row.id === entry.taskId)
+    const module = planModuleForFocus(state.days[day] ?? [], entry)
     const renameTask = (task: TaskAssignment) => {
       const child = module?.children?.find(child => child.id === task.id)
       const path = child?.path && renamed(child.path)
@@ -1164,7 +1177,7 @@ function recordInput(state: Plan, id: string, value: RecordInput, now: number, g
   const prior = oldFocus && oldFocus.taskId === taskId && recordDay(state, oldFocus) === day ? oldFocus : undefined
   const selected = focus && !prior ? dailyPlan(state, day).find(row => row.id === taskId) : undefined
   if (focus && !prior && !selected) throw new Error('Choose a task from the plan for this date.')
-  const module = selected ?? (prior && dailyPlan(state, day).find(row => row.id === prior.taskId))
+  const module = selected ?? (prior && planModuleForFocus(dailyPlan(state, day), prior))
   const children = new Map(module?.children?.map(task => [task.id, task]))
   const retained = new Map(prior?.planTasks?.map(task => [task.id, task]))
   const planTasks = focus ? (value.planTasks ?? prior?.planTasks)?.map(({ id }) => {
@@ -1532,11 +1545,17 @@ export function planModuleKey(task: Pick<Task, 'folder' | 'id'>) {
 
 export const focusTypePrefix = '/type/'
 
-export function focusModuleKey(record: TimeRecord) {
+export function focusModuleKey(record: TimeRecord | FocusTimer) {
   if (record.folder) return record.folder
   if (record.taskId && !record.activityName) return otherTaskPrefix + record.taskId
   if (record.activityName) return namedFocusKey(record.activityName)
-  return record.type && record.type !== 'pomodoro' && record.type !== 'other' ? focusTypePrefix + record.type : null
+  if ('type' in record && record.type && record.type !== 'pomodoro' && record.type !== 'other') return focusTypePrefix + record.type
+  return null
+}
+
+export function planModuleForFocus(rows: Task[], focus: TimeRecord | FocusTimer) {
+  const key = focusModuleKey(focus)
+  return rows.find(row => planModuleKey(row) === key)
 }
 
 export function isManualRecord(record: TimeRecord): boolean {
@@ -1637,7 +1656,7 @@ function eligibleModules(state: Plan, day: string, available: (row: Task) => boo
   const stats = moduleStats(recordsOn(state, day))
   const running = runningModuleId(state, day)
   const open = dailyPlan(state, day).filter(row => available(row) && (row.id === running || ((row.estimate ?? 0) > 0 && !moduleDone(row, stats))))
-  const absent = state.turn?.day === day ? state.turn.unavailable : undefined
+  const absent = state.unavailableModules?.day === day ? state.unavailableModules.ids : undefined
   if (!absent?.length) return open
   const returning = new Set(absent)
   return [...open.filter(row => !returning.has(row.id)), ...open.filter(row => returning.has(row.id))]
@@ -1655,20 +1674,19 @@ function queueOrder(state: Plan, day: string, queue: Task[]) {
 }
 
 function restoreAvailableModules(state: Plan, day: string, available: AvailableModule): Plan {
-  const turn = state.turn
-  if (turn?.day !== day || !turn.unavailable?.length) return state
+  const absent = state.unavailableModules
+  if (absent?.day !== day) return state
   const rows = new Map(dailyPlan(state, day).map(row => [row.id, row]))
-  const waiting = turn.unavailable.filter(id => {
+  const waiting = absent.ids.filter(id => {
     const row = rows.get(id)
     return row && !available(row, state)
   })
-  if (waiting.length === turn.unavailable.length) return state
+  if (waiting.length === absent.ids.length) return state
   const queue = eligibleModules(state, day, row => available(row, state))
-  const { unavailable, ...counters } = turn
-  return { ...state, days: queueOrder(state, day, queue), turn: waiting.length ? { ...counters, unavailable: waiting } : counters }
+  const { unavailableModules, ...rest } = state
+  return { ...rest, days: queueOrder(state, day, queue), ...(waiting.length ? { unavailableModules: { day, ids: waiting } } : {}) }
 }
 
-/** Only a start or a saved timer interval changes the turn. Plan edits between those boundaries retain the counter. */
 function updateTurn(previous: Plan, next: Plan, day: string, available: AvailableModule): Plan {
   const starting = next.timer?.kind === 'focus' && next.timer.id !== previous.timer?.id ? next.timer : undefined
   const timer = previous.timer
@@ -1679,10 +1697,8 @@ function updateTurn(previous: Plan, next: Plan, day: string, available: Availabl
   const open = eligibleModules(next, day, row => available(row, next))
   // A folder can disappear and return between sessions. Only absences observed during a turn affect queue order.
   const unavailable = dailyPlan(next, day).filter(row => !available(row, next)).map(row => row.id)
-  function checkpoint(turn: NonNullable<Plan['turn']>): NonNullable<Plan['turn']> {
-    const { unavailable: _old, ...counters } = turn
-    return unavailable.length ? { ...counters, unavailable } : counters
-  }
+  const { unavailableModules, ...rest } = next
+  next = unavailable.length ? { ...rest, unavailableModules: { day, ids: unavailable } } : rest
   const holder = open[0]
   const prior = previous.turn?.day === day ? previous.turn : undefined
   if (!holder) {
@@ -1692,26 +1708,26 @@ function updateTurn(previous: Plan, next: Plan, day: string, available: Availabl
   }
   if (starting) {
     const turn = prior?.holder === holder.id ? prior : { day, holder: holder.id, id: starting.id, elapsed: 0 }
-    return { ...next, turn: checkpoint(turn), timer: { ...starting, turnId: turn.id } }
+    return { ...next, turn, timer: { ...starting, turnId: turn.id } }
   }
 
   if (!saved || timer?.kind !== 'focus') return next
   if (prior?.holder !== holder.id) {
-    return { ...next, turn: checkpoint({ day, holder: holder.id, id: 'after-' + saved.id, elapsed: 0 }) }
+    return { ...next, turn: { day, holder: holder.id, id: 'after-' + saved.id, elapsed: 0 } }
   }
-  if (timer.taskId !== holder.id || timer.turnId !== prior.id) return { ...next, turn: checkpoint(prior) }
+  if (timer.taskId !== holder.id || timer.turnId !== prior.id) return next
   const elapsed = prior.elapsed + saved.end - saved.start
-  if (elapsed < 90 * MINUTE) return { ...next, turn: checkpoint({ ...prior, elapsed }) }
+  if (elapsed < 90 * MINUTE) return { ...next, turn: { ...prior, elapsed } }
 
   const following = open[1]
   const turn = { day, holder: following?.id ?? holder.id, id: 'after-' + timer.id, elapsed: 0,
     ...(following ? { rotatedFrom: holder.folder ?? holder.title } : {}) }
-  return { ...next, turn: checkpoint(turn), days: following ? queueOrder(next, day, [...open.slice(1), holder]) : next.days }
+  return { ...next, turn, days: following ? queueOrder(next, day, [...open.slice(1), holder]) : next.days }
 }
 
 /** Checked tasks belong in the picker only if their latest completion mark falls inside the saved focus. */
 export function roundTasks(state: Plan, record: TimeRecord): PlanTask[] {
-  const module = dailyPlan(state, recordDay(state, record)).find(row => row.id === record.taskId)
+  const module = planModuleForFocus(dailyPlan(state, recordDay(state, record)), record)
   return module?.children?.filter(task => !task.done || (task.completedAt !== undefined
     && task.completedAt >= record.start && task.completedAt <= record.end)) ?? []
 }

@@ -4,7 +4,7 @@ import { debounce, type Modal, Notice, Plugin, type TAbstractFile, TFolder } fro
 import { DeviceTimerStorage } from './device-timer.ts'
 import { promptRecordTasks } from './modals.ts'
 import { PlanStore } from './store.ts'
-import { isObject, readStoredPlan, dailyPlan, dayDeadline, focusOpensAt, wallClock, availableFocusMinutes, planBasis, advance, phase, activePlanDay, dayLocked, recordDay, roundTasks, type Plan, type Task, type Action } from './model.ts'
+import { isObject, readStoredPlan, dailyPlan, dayDeadline, focusOpensAt, wallClock, availableFocusMinutes, planBasis, advance, phase, activePlanDay, dayLocked, recordDay, planModuleForFocus, roundTasks, type Plan, type Task, type Action } from './model.ts'
 import { LONG_OTHER_MINUTES, SettingsTab } from './settings.ts'
 import { clockText, drawIcon, overText } from './ui.ts'
 import { PlannerView, VIEW_TYPE } from './view.ts'
@@ -87,7 +87,7 @@ export default class OpenPomodoro extends Plugin {
     const prompt = promptRecordTasks(this.app, roundTasks(state, record), planTasks =>
       this.run({ type: 'edit-record', id: record.id, expected: record, record: { ...record, planTasks } }))
     this.taskPrompt = prompt && { modal: prompt.modal, refresh: next => {
-      const module = dailyPlan(next, day).find(row => row.id === record.taskId)
+      const module = planModuleForFocus(dailyPlan(next, day), record)
       prompt.refresh(module?.children ?? [])
     } }
   }
