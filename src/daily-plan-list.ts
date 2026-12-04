@@ -273,23 +273,29 @@ export class DailyPlanList {
 
   private target(parent: HTMLElement, day: string, basis: string, id: string, label: string, minutes: number, recorded: number,
     change?: (minutes: number) => Promise<boolean>) {
-    parent.createSpan({ text: Math.floor(recorded / MINUTE) + ' / ' })
-    const text = minutes + t(' min', ' 分钟')
-    if (!change) { parent.createSpan({ text }); return }
+    const value = parent.createDiv({ cls: 'op-plan-time' })
+    value.createSpan({ text: String(Math.floor(recorded / MINUTE)) })
+    value.createSpan({ cls: 'op-plan-slash', text: ' / ' })
+    const showTarget = (control: HTMLElement) => {
+      control.createSpan({ cls: 'op-plan-target-number', text: String(minutes) })
+      control.createSpan({ text: t(' min', ' 分钟') })
+    }
+    if (!change) { showTarget(value.createSpan()); return }
     const fieldLabel = t('Budget minutes · ', '预算分钟 · ') + label
     const edit = this.edit
     if (edit?.day !== day || edit.id !== id) {
-      const button = textButton(parent, text, () => {
+      const button = textButton(value, '', () => {
         this.edit = { day, id, value: String(minutes), basis, saving: false }
         this.redraw()
         this.focus('minutes-' + id)
         this.root.querySelector<HTMLInputElement>('.op-target-minutes')?.select()
       }, 'op-inline-target')
+      showTarget(button)
       button.ariaLabel = fieldLabel
       button.dataset.opFocus = 'target-' + id
       return
     }
-    const input = parent.createEl('input', { cls: 'op-target-minutes', type: 'number',
+    const input = value.createEl('input', { cls: 'op-target-minutes', type: 'number',
       attr: { min: 0, max: 1440, step: 1, required: '', 'aria-label': fieldLabel } })
     input.dataset.opFocus = 'minutes-' + id
     input.value = edit.value

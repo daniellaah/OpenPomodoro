@@ -1411,7 +1411,10 @@
 .op-plan-label .op-task-title { max-width: 100%; height: auto; white-space: normal; text-align: start; overflow-wrap: anywhere; }
 .op-plan-dots { color: var(--op-accent); font-size: 9px; letter-spacing: 2px; }
 .op-plan-amount { flex: 0 0 auto; font-variant-numeric: tabular-nums; font-size: var(--font-ui-small); }
-.op-view button.op-inline-target { padding: 2px; background: transparent; border: none; box-shadow: none; color: var(--text-accent); }
+.op-plan-time { display: flex; align-items: baseline; justify-content: flex-end; white-space: nowrap; }
+.op-plan-slash { white-space: pre; }
+.op-plan-target-number { display: inline-block; min-width: 4ch; text-align: end; }
+.op-view button.op-inline-target { display: inline-block; font: inherit; font-variant-numeric: tabular-nums; padding: 2px; background: transparent; border: none; box-shadow: none; color: var(--text-accent); }
 .op-child-list { margin-inline-start: 16px; }
 .op-child-line { background: var(--op-surface); }
 .op-child-line .op-plan-label { font-size: var(--font-ui-small); }
