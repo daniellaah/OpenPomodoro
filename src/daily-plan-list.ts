@@ -349,6 +349,8 @@ export class DailyPlanList {
     if (editable) {
       const add = iconButton(header, 'plus', t('Add module', '添加模块'), () => this.addModule(state, day, add), 'op-add-category')
       add.dataset.opFocus = 'plan-add'
+    } else {
+      header.createSpan({ cls: 'op-plan-locked', text: t('Read-only', '只读') })
     }
     const list = panel.createDiv({ cls: 'op-plan-modules', attr: { role: 'list', 'aria-label': t('Modules', '模块') } })
     const move = editable && this.sortable(list, rows, done, next => this.save(state, day, next))
@@ -432,8 +434,8 @@ export class DailyPlanList {
         }
       }
     }
-    const undo = this.undoMove
-    if (day === today && editable && !this.edit && !undo) return
+    const undo = editable ? this.undoMove : undefined
+    if (day === today && !this.edit && !undo) return
     const { focus, target } = planProgress(saved, stats)
     const footer = panel.createDiv({ cls: 'op-table-footer' })
     if (day !== today) footer.createSpan({ cls: 'op-plan-total', text: t('Plan progress ', '计划进度 ') + minutesText(focus) + ' / ' + (target ? minutesText(target) : t('No target', '未设目标')) })
@@ -447,8 +449,7 @@ export class DailyPlanList {
         update()
       }
     }
-    if (!editable) footer.createSpan({ cls: 'op-plan-locked', text: t('Read-only', '只读') })
-    else if (undo) {
+    if (undo) {
       textButton(footer, t('Undo move', '撤销移动'), () => void this.save(state, day, undo.before, {
         restoredModule: undo.before.find(row => row.id === undo.transfer.moduleId), laterTransfer: undo.transfer,
       })).dataset.opFocus = 'plan-undo'

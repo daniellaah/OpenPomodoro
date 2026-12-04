@@ -408,7 +408,7 @@ for (const language of ['en', 'zh']) {
     await page.setViewport({ width: 1024, height: 1300 })
     const pluginDir = join(vault, '.obsidian', 'plugins', 'open-pomodoro')
     // A fixed plot width isolates data geometry from changes to the card padding during upgrade runs.
-    if (process.env.OPENPOMODORO_BASELINE_ASSETS) await page.addStyleTag({ content: '.op-curve-frame { max-width: 720px }' })
+    await page.addStyleTag({ content: '.op-curve-frame { max-width: 720px }' })
     const reopen = async assets => {
       await page.evaluate(() => app.plugins.disablePlugin('open-pomodoro'))
       if (assets) for (const file of ['main.js', 'styles.css', 'manifest.json']) await copyFile(join(assets, file), join(pluginDir, file))
@@ -3211,7 +3211,7 @@ test('module settings control plan choices and survive reload, rename and remova
     const plugin = app.plugins.plugins['open-pomodoro']
     await plugin.store.replace(await plugin.loadData())
   })
-  await page.click('[data-op-focus="plan-add"]')
+  await page.locator('[data-op-focus="plan-add"]').click()
   await page.waitForSelector('.suggestion-item')
   assert.deepEqual(await page.$$eval('.suggestion-item', els => els.map(el => el.textContent)), ['System Design', 'Other'])
   await choose('System Design')

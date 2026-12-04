@@ -29,7 +29,7 @@ Requires **Obsidian Desktop 1.9.10 or later**.
 ## Start your first Pomodoro
 
 1. **Pick a folder.** In **Settings → OpenPomodoro → Task modules**, select a vault folder such as **Writing**. For a standalone task, skip ahead and use **Other** in the plan.
-2. **Set a target.** Open **Daily Plan** from the timer ribbon icon or run **OpenPomodoro: Open daily plan** from the command palette. Choose **+ Add module**, select your folder or name an **Other** module, then click its target to change the minutes.
+2. **Set a target.** Open **Daily Plan** from the timer ribbon icon or run **OpenPomodoro: Open daily plan** from the command palette. Click **+** in the plan header, select your folder or name an **Other** module, then click its target to change the minutes.
 3. **Start focusing.** Choose **Start 25 min** to focus on the first unfinished item in your plan. The status bar shows the countdown while you work in other notes. When the timer rings, choose **Record & rest**. Your plan updates and the session appears on the timeline.
 
 > [!NOTE]
@@ -39,7 +39,7 @@ Requires **Obsidian Desktop 1.9.10 or later**.
 
 | In Daily Plan | What you can do |
 | --- | --- |
-| Plan | Set a focus target for each folder or standalone task. Save a default plan to reuse tomorrow. |
+| Plan | Set a focus target for each folder or standalone task. |
 | Timer | Choose a 25–60 minute session and optionally link a file or subfolder to it. |
 | Timeline | Review focus and breaks, fill gaps, and compare the day with your goal or previous best. |
 | Later | Capture thoughts while focusing. Move a note into today’s plan, mark it done, or remove it. |
@@ -47,19 +47,19 @@ Requires **Obsidian Desktop 1.9.10 or later**.
 <details>
 <summary><strong>Tasks, targets, and default plans</strong></summary>
 
-Add module folders under **Settings → OpenPomodoro → Task modules**. In Daily Plan, choose **+ Add module**, select a folder or name an **Other** module, and enter a budget from 0 to 1,440 whole minutes. Click the budget to edit it later. A zero-minute module stays in the plan and becomes eligible for focus when it has time budgeted and work left.
+Add module folders under **Settings → OpenPomodoro → Task modules**. In Daily Plan, click **+** in the plan header, select a folder or name an **Other** module, and enter a budget from 0 to 1,440 whole minutes. Click the budget to edit it later. A zero-minute module stays in the plan and becomes eligible for focus when it has time budgeted and work left.
 
-Choose **+ Add task** on a folder module. Search or browse its subfolders and press Enter to select a note. Change the search to find more notes. Expand the selected list to review or remove items. Press Cmd+Enter on macOS or Ctrl+Enter on Windows and Linux to add them in selection order. Choose **Add one task…** to enter a text task or add a subfolder itself.
+Open a module's **...** menu and choose **Add task**. In a folder module, press Enter on a note to select it. To add a folder as one task, open it and choose **Use this folder as task** beside its path. You can select the folder and individual notes together. Press Cmd+Enter on macOS or Ctrl+Enter on Windows and Linux to add the selection. Choose **Add one task...** to enter a text task.
 
-Check a task when you finish it. Drag its handle or use the arrow keys to reorder it. The trash button removes the task from the plan. **Undo removal** restores its position. To move a **Later** note into the checklist, drag it onto the module or choose **Move to module…**.
+Check a task when you finish it. Drag its handle or use the arrow keys to reorder it. The trash button removes the task from the plan. To move a **Later** note into the checklist, drag it onto the module or choose **Move to module…**.
 
-![An expanded Writing module with a 60-minute budget, open tasks, and two checked tasks.](docs/images/daily-plan-tasks.png)
+![The daily summary above an expanded Writing module and its timer. The folder Chapter 3 is one task.](docs/images/daily-plan-tasks.png)
 
-The total planned time adds up the budgets of the modules shown in today's plan. The remaining time subtracts the focus already spent on each module, including the current session. A module leaves the queue when it uses up its budget or you check its last open task. If a focus is running, it stays with that module through settlement. If the module has budget left, adding or reopening a task puts it at the back of the queue. The focus window warning uses the remaining time.
+The summary above today's plan shows the total budget for its visible modules. The remaining time subtracts the focus already spent on each module, including the current session. A module leaves the queue when it uses up its budget or you check its last open task. If a focus is running, it stays with that module through settlement. If the module has budget left, adding or reopening a task puts it at the back of the queue. The focus window warning uses the remaining time.
 
 **Start** uses the first runnable module. After at least 90 minutes of recorded timer focus on its turn, that module moves behind the other runnable modules. Three 25-minute sessions leave it first. The fourth moves it to the back. Breaks preserve the turn.
 
-Choose **Save as default plan** in the plan header menu to reuse the budgets and module order on future days. Each new day starts with an empty checklist. Edit the template in **Settings → OpenPomodoro → Default plan**.
+To reuse module budgets and order on future days, edit **Default plan** in the OpenPomodoro settings. Each new day starts with an empty checklist.
 
 </details>
 

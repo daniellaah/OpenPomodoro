@@ -150,7 +150,7 @@ test('a temporarily unavailable folder keeps its turn if another module never st
   await session(page)
   const before = await read(page)
   assert.equal(before.turn.elapsed, 25 * MINUTE)
-  await page.evaluate(() => app.vault.delete(app.vault.getFolderByPath('Research')))
+  await page.evaluate(() => app.vault.delete(app.vault.getFolderByPath('Research'), true))
   await page.waitForFunction(() => document.querySelector('.op-now').innerText.includes('Next · Email'))
   assert.match(await panel(page), /Next · Email/)
   await page.evaluate(() => app.vault.createFolder('Research'))
@@ -174,7 +174,7 @@ for (const source of ['Settings', 'vault']) test('restoring a folder from ' + so
     if (source === 'Settings') {
       await app.plugins.plugins['open-pomodoro'].run({ type: 'settings', value: { moduleFolders: visible ? ['Writing', 'Research'] : ['Writing'] } })
     } else if (visible) await app.vault.createFolder('Research')
-    else await app.vault.delete(app.vault.getFolderByPath('Research'))
+    else await app.vault.delete(app.vault.getFolderByPath('Research'), true)
   }, source, visible)
   await availability(false)
   for (let i = 0; i < 4; i++) await session(page)
