@@ -142,7 +142,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   const children = () => {
     const rows = dailyPlan(currentState(), selectionDay)
     const row = previous && selected === recordedDayChoice ? planModuleForFocus(rows, previous) : rows.find(row => row.id === selected?.id)
-    return row?.children ?? []
+    return row?.children?.filter(task => !task.done || assignments.has(task.id)) ?? []
   }
   const task = new Setting(parent).setName(t('Task', '任务'))
   task.settingEl.addClass('op-record-task-field')

@@ -706,8 +706,8 @@ test('removing a module or task offers an undo at the bottom of the pane that re
 })
 
 test('record editor links multiple tasks, clears or retains removed tasks, and follows vault renames', async t => {
-  const writing = module('Writing', 50, [child('A', false, 25, outline), child('B', true)])
-  const { page } = await fixture(t, [writing, module('Research', 30)])
+  const writing = module('Writing', 50, [child('A', false, 25, outline), child('B'), child('C', true)])
+  const { page } = await fixture(t, [writing, module('Research', 30, [child('D', true)])])
   const choose = async id => {
     await page.focus(taskPicker + ' input[value="' + id + '"]')
     await page.keyboard.press('Space')
@@ -719,7 +719,13 @@ test('record editor links multiple tasks, clears or retains removed tasks, and f
   await setKindField(page, 'Start time', day + 'T11:00')
   await setKindField(page, 'End time', day + 'T11:25')
   await menu(page, modulePicker, 'Writing')
-  assert.deepEqual(await labels(), ['A', 'B (done)'])
+  assert.deepEqual(await labels(), ['A', 'B'])
+  const [width, height] = await page.$eval(taskPicker + ' input', input => {
+    const { width, height } = input.getBoundingClientRect()
+    return [width, height]
+  })
+  assert.ok(width > 0)
+  assert.equal(height, width)
   await choose('A')
   await choose('B')
   await saveRecord(page)
@@ -727,12 +733,16 @@ test('record editor links multiple tasks, clears or retains removed tasks, and f
   const edit = () => click(page, 'record-' + added.id)
   assert.deepEqual(added.planTasks.map(task => task.id), ['A','B'])
   assert.match(await page.$eval('.op-plan-module[data-sort-id=Writing] .op-module-line .op-plan-amount', el => el.textContent), /25 \/ 50/)
+  await click(page, 'done-B')
   await edit()
+  assert.deepEqual(await labels(), ['A', 'B (done)'])
+  assert.equal(await page.$eval(taskPicker + ' input[value="B"]', input => input.checked), true)
   await choose('A')
   await saveRecord(page)
   await edit()
   await menu(page, modulePicker, 'Research')
-  assert.equal(await page.$(taskPicker + ' :checked'), null)
+  assert.deepEqual(await labels(), [])
+  assert.equal(await page.$eval(taskPicker, el => el.closest('.setting-item').hidden), true)
   await page.$$eval('.op-record-form button', els => els.find(el => el.textContent === 'Cancel').click())
   await recordFormClosed(page)
   await remove(page, 'B')
