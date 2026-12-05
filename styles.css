@@ -1093,7 +1093,8 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-record-form .setting-item-control :is(input:where(:not([type="checkbox"])), select, button) { min-height: 32px; }
 .op-record-form .setting-item-control :is(input, textarea, button, select) { min-width: 0; max-width: 100%; }
 .op-record-times { display: grid; gap: 6px; min-width: 0; }
-.op-record-times > .setting-item { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; align-content: start; }
+.op-record-times .setting-item { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; align-content: start; }
+.op-record-end { display: contents; }
 .op-record-times input { font-variant-numeric: tabular-nums; }
 .op-record-times input[type="datetime-local"] { width: 100%; }
 .op-end-with-now input[type="datetime-local"] { flex: 1 0 auto; width: max-content; }
@@ -1138,7 +1139,9 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
     max-width: var(--op-form-controls);
   }
   .op-record-times { grid-template-columns: max-content minmax(0, 12rem) auto minmax(0, 12rem); justify-content: start; align-items: start; gap: 8px; }
-  .op-record-times.op-times-with-now { grid-template-columns: max-content minmax(0, 12rem) auto minmax(0, 16rem); }
+  .op-times-with-now { display: flex; flex-wrap: wrap; }
+  .op-times-with-now .op-record-end { display: flex; align-items: start; gap: inherit; max-width: 100%; }
+  .op-times-with-now input[type="datetime-local"] { width: max-content; }
   .op-time-arrow { display: block; line-height: 32px; }
   .op-record-times .setting-item-info { display: none; }
   .op-task-entry { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
