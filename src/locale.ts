@@ -24,7 +24,7 @@ const errors: Record<string, string> = {
   'Enter a thought.': '请填写稍后处理的想法。',
   'This note has changed.': '这条速记已更改。',
   'Enter both a start and an end time.': '请填写开始和结束时间。',
-  'The start must be earlier than the end on the same day.': '开始时间必须早于同一天的结束时间。',
+  'The end time must be later than the start time and before 23:59.': '结束时间必须晚于开始时间, 并且早于 23:59',
   'Enter a time as HH:MM.': '请按 HH:MM 填写时间。',
   'Choose what kind of time this was.': '请选择时间类别。',
   'This break was already started.': '这次休息已经开始。',

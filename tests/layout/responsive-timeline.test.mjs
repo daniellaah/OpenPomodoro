@@ -15,8 +15,7 @@ const row = (day, id) => key('timeline-record-' + day + '-' + id)
 async function fixture(t, { language = 'en', extraRecords = [] } = {}) {
   const { page, vault } = await openTestVault(t)
   const plan = emptyPlan()
-  Object.assign(plan.settings, { timeZone: 'UTC', notifications: false, goalHours: 4 })
-  plan.goalHoursByDay[history] = 4
+  Object.assign(plan.settings, { timeZone: 'UTC', notifications: false })
   plan.stops[locked] = at(locked, '22:00')
   for (const day of [locked, history, today]) {
     const add = (id, kind, start, end, fields = {}) => plan.records.push({

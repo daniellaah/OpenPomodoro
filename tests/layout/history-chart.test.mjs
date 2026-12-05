@@ -4,7 +4,7 @@ import { readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { emptyPlan, MINUTE } from '../../src/model.ts'
-import { openPlanner, openTestVault } from './obsidian.mjs'
+import { openHistoryTimeline, openPlanner, openTestVault } from './obsidian.mjs'
 
 const date = day => '2026-11-' + day
 const at = (day, time) => Date.parse(date(day) + 'T' + time + ':00Z')
@@ -19,6 +19,7 @@ async function show(page, day) {
   }
   await page.locator(key('date')).click()
   await page.locator('.op-calendar [data-day="' + date(day) + '"]').click()
+  await openHistoryTimeline(page)
 }
 const mode = page => page.evaluate(() => document.querySelector('.op-chart-range [aria-pressed="true"]')?.textContent ?? null)
 const ticks = page => page.$$eval('.op-curve-grid + text', labels => labels.map(el => el.textContent))
@@ -28,11 +29,14 @@ function record(id, kind, day, start, end, endDay = day) {
   return { id, kind: kind === 'sleep' ? 'other' : kind, type: kind === 'sleep' ? 'sleep' : null,
     start: at(day, start), end: at(endDay, end), planned: null, title: id, taskId: null }
 }
-async function openFixture(t, records, goals = {}, stops = {}) {
+async function openFixture(t, records, planMinutes = {}, stops = {}) {
   const desktop = await openTestVault(t)
   const state = emptyPlan()
-  Object.assign(state.settings, { timeZone: 'UTC', goalHours: 0 })
-  Object.assign(state, { records, goalHoursByDay: goals, stops })
+  state.settings.timeZone = 'UTC'
+  Object.assign(state, { records, stops })
+  for (const [day, estimate] of Object.entries(planMinutes)) {
+    state.days[day] = [{ day, estimate, id: 'reading', folder: null, title: 'Reading', note: null, completedAt: null }]
+  }
   await writeFile(join(desktop.vault, '.obsidian/plugins/open-pomodoro/data.json'), JSON.stringify(state))
   await openPlanner(desktop.page, desktop.vault, 'en', noon)
   return desktop
@@ -157,7 +161,7 @@ test('past chart ranges preserve legacy days, cumulative values, navigation and 
     record('first-B', 'focus', 22, '10:00', '10:25'), record('late-B', 'focus', 22, '23:50', '00:15', 23),
     record('sleep-E', 'sleep', 23, '00:30', '07:30'), record('edge-F', 'focus', 24, '00:05', '00:10'),
     record('today', 'focus', 25, '09:00', '09:25'),
-  ], { [date(20)]: 2, [date(22)]: 1 }, { [date(22)]: at(23, '01:00') })
+  ], { [date(20)]: 120, [date(22)]: 60 }, { [date(22)]: at(23, '01:00') })
   let page = desktop.page
   await show(page, 20)
   assert.equal(await mode(page), 'Recorded period')

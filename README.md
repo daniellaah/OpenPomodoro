@@ -41,7 +41,7 @@ Requires **Obsidian Desktop 1.9.10 or later**.
 | --- | --- |
 | Plan | Set a focus target for each folder or standalone task. |
 | Timer | Choose a 25–60 minute session and optionally link a file or subfolder to it. |
-| Timeline | Review focus and breaks, fill gaps, and compare the day with your goal and the past 7 days. |
+| Timeline | Review focus and breaks, fill gaps, and compare focus time with the day’s plan and the past 7 days. |
 | Later | Capture thoughts while focusing. Move a note into today’s plan, mark it done, or remove it. |
 
 <details>
@@ -74,7 +74,7 @@ When you record a focus, the timer saves the interval to its module and starts t
 
 Once you have focused for 15 minutes, you can finish early and keep the elapsed time. At the bell, you can record overtime or take a break. By default, three consecutive Pomodoros earn a 15-minute break. A rest shorter than 10 minutes keeps the long break due.
 
-Set **Daily focus hours** under **Settings → OpenPomodoro → Day**. Choose a start and a later end on the same calendar date, such as 08:00–22:30. The window repeats daily. Before it opens you can plan, log activities and take breaks. During the window, only focus sessions that fit before the end can start. Moving the start later leaves running timers alone. Moving the end earlier can settle a running timer. At the end the plan and its records become read-only. Saving or clearing the window takes effect today and on later days. Extending the window after it ends reopens today if the new end is still ahead. **Clear** reopens today without a time limit. Both keep existing records. If today has a per-day deadline saved in an older version, that deadline still applies.
+Set **Daily focus hours** under **Settings → OpenPomodoro → Day**. Choose a start and a later end before 23:59 on the same day, such as 08:00–22:30. Valid changes save automatically. The window repeats daily. Before it opens you can plan, log activities and take breaks. During the window, only focus sessions that fit before the end can start. Moving the start later leaves running timers alone. Moving the end earlier can settle a running timer. At the end the plan and its records become read-only. Saving or clearing the window takes effect today and on later days. Extending the window after it ends reopens today if the new end is still ahead. Empty both time fields to remove the limit and reopen today. Existing records are preserved. If today has a per-day deadline saved in an older version, that deadline still applies.
 
 ![Daily focus hours set to 08:00–22:30 in Settings](docs/daily-focus-hours.png)
 
@@ -99,7 +99,7 @@ Gaps shorter than five minutes count toward an adjacent break or waking non-focu
 
 If focus ends at 10:25 and the next focus starts at 10:28, the timeline shows **10:25–10:28 · Unrecorded**. In history, **Gaps between records** shows the total duration and count of gaps between confirmed boundaries after automatic merging, including gaps under one minute. A running timer on that plan day supplies the last boundary at its start time, even after midnight. Expand the total and select an interval to focus its timeline row. On an editable historical day, open the row’s **Actions** to label the gap, log time, or merge it into an available neighbor. Escape closes the actions and returns focus to the button. Saving an entry updates the intervals and total. Locked days show the same intervals for review.
 
-Open **+** on an **Unrecorded** row, select one or more activity labels, then choose **Save** to record the whole gap. Select a label again to remove it. With a label focused, Space toggles it and Enter saves the selection. The pencil lets you add or remove activities on that record. Suggestions come from this vault's current and previous 14 plan days, with activities used around the same local time first. Change the fallback activities and their order in **Settings → OpenPomodoro → Day → Default gap labels**. Choose **Other…** for the full record editor. When there are no suggestions, **+** opens the editor directly.
+Open **+** on an **Unrecorded** row, select one or more activity labels, then choose **Save** to record the whole gap. Select a label again to remove it. With a label focused, Space toggles it and Enter saves the selection. The pencil lets you add or remove activities on that record. Suggestions come from this vault's current and previous 14 plan days, with activities used around the same local time first. Change the fallback activities and their order in **Settings → OpenPomodoro → Timeline → Default gap labels**. Choose **Other…** for the full record editor. When there are no suggestions, **+** opens the editor directly.
 
 Each record belongs to one plan day (`planDay`). Sleep belongs to its wake date and the first sleep ending that day appears at the top of the timeline, with a slot to fill when missing. Quick labels stay on the displayed plan day, including after a time-zone change. Other new activities belong to the plan active when they start. A legacy next-day deadline keeps that plan active after midnight until the deadline. Otherwise the calendar date applies. Reports count the whole session once.
 

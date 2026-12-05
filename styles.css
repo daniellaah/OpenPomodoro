@@ -774,7 +774,7 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-picker-chevron svg { width: 12px; height: 12px; vertical-align: middle; margin-inline-start: 4px; }
 .op-form .setting-item-control > button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .op-record-gap { color: var(--op-muted); }
-.op-gap-description, .op-gap-actions, .op-gap-labels, .op-gap-defaults {
+.op-gap-description, .op-gap-actions, .op-gap-labels {
   display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
 }
 .op-gap-actions { min-width: 0; gap: 4px 6px; }
@@ -949,7 +949,7 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-form .op-record-notes { display: grid; gap: 6px; }
 .op-form .op-record-notes .setting-item-control { justify-content: stretch; }
 .op-form .op-form-wide { width: 100%; min-width: 0; }
-.op-settings .op-zone-setting { flex-wrap: wrap; }
+.op-settings :is(.op-zone-setting, .op-focus-hours-setting) { flex-wrap: wrap; }
 .setting-item > .op-field-message {
   flex-basis: 100%;
   color: var(--text-error);
@@ -1356,7 +1356,6 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 }
 
 .op-settings .op-focus-hours-controls { flex-wrap: wrap; align-items: flex-end; }
-.op-focus-hours-actions { display: flex; gap: var(--size-2-2); }
 .op-focus-hours-controls label { display: grid; gap: var(--size-2-1); font-size: var(--font-ui-smaller); }
 .op-settings .op-module-setting {
   display: grid;

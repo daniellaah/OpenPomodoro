@@ -1,26 +1,16 @@
-import { isGapLabel, MAX_GAP_LABELS } from './activity-types.ts'
-import { RECORD_TYPES } from './catalog.ts'
+import { GapLabelSettings } from './gap-label-settings.ts'
 import { folderSearch } from './settings-folder-search.ts'
 import { defaultPlanSetting } from './default-plan-settings.ts'
-import { describeSettingRow } from './modals.ts'
-import { t } from './locale.ts'
+import { row, type SettingRow } from './settings-row.ts'
+import { errorText, t } from './locale.ts'
 import { type App, Notice, PluginSettingTab, requireApiVersion, Setting } from 'obsidian'
 import type OpenPomodoro from './main.ts'
 import { displayCategory, runUiAction } from './ui.ts'
-import { BREAK_OPTIONS, FOCUS_OPTIONS, gapLabelDefaults, focusHoursOn, nextOpenFocusHoursDay, validateFocusHours, isZone, activePlanDay, type FocusHours, type Settings } from './model.ts'
+import { BREAK_OPTIONS, FOCUS_OPTIONS, focusHoursOn, nextOpenFocusHoursDay, focusHoursIssue, isZone, activePlanDay, type Settings } from './model.ts'
 
 export const LONG_OTHER_MINUTES = [5, 10, 15, 20, 30, 45, 60, 90, 120]
 
 const numbered = (values: number[], unit: string) => Object.fromEntries(values.map(value => [String(value), value + unit]))
-
-type SettingRow = { name: string; desc?: string; render: (setting: Setting) => void }
-
-function row(name: string, desc: string | undefined, controls: (setting: Setting) => void): SettingRow {
-  return { name, desc, render(setting) {
-    controls(setting)
-    describeSettingRow(setting.settingEl)
-  } }
-}
 
 function group(heading: string, items: SettingRow[]) {
   return { type: 'group' as const, cls: 'op-settings', heading, items }
@@ -31,25 +21,27 @@ export class SettingsTab extends PluginSettingTab {
   private indexedFolders?: string[]
   private lockControls?: (locked: boolean) => void
   private savingZone?: { value: string; fields: Set<HTMLInputElement> }
-  private refreshGapDefaults?: () => void
+  private readonly gapLabels: GapLabelSettings
   private refreshFocusHours?: () => void
   private refreshDefaultPlan?: () => void
 
   constructor(app: App, plugin: OpenPomodoro) {
     super(app, plugin)
     this.plugin = plugin
+    this.gapLabels = new GapLabelSettings(plugin)
   }
 
   refreshPlanControls() {
     // Structural changes must also refresh the search index while the tab is closed.
-    const folders = this.plugin.store?.state.settings.moduleFolders
-    if (folders?.length !== this.indexedFolders?.length || folders?.some((path, i) => path !== this.indexedFolders?.[i])) {
+    const settings = this.plugin.store?.state.settings
+    const folders = settings?.moduleFolders
+    if (this.gapLabels.rowsChanged(settings)
+      || folders?.length !== this.indexedFolders?.length || folders?.some((path, i) => path !== this.indexedFolders?.[i])) {
       this.refreshDefinitions()
       return
     }
     if (!this.containerEl.isConnected) return
     this.lockControls?.(!!this.plugin.store?.state.timer)
-    this.refreshGapDefaults?.()
     this.refreshFocusHours?.()
     this.refreshDefaultPlan?.()
   }
@@ -66,6 +58,7 @@ export class SettingsTab extends PluginSettingTab {
   getSettingDefinitions() {
     const settings = this.plugin.store?.state.settings
     this.indexedFolders = settings?.moduleFolders
+    const gapLabelRows = this.gapLabels.rows(settings)
     if (!settings) {
       return [group('', [row('OpenPomodoro', this.plugin.loadError || t('OpenPomodoro is loading.', '正在读取计划…'), setting => {
         if (this.plugin.loadError) setting.addButton(button => button.setButtonText(t('Retry loading plan', '重新读取计划')).onClick(async () => {
@@ -76,7 +69,7 @@ export class SettingsTab extends PluginSettingTab {
       })])]
     }
 
-    const numeric = (key: 'focusMinutes' | 'shortBreak' | 'longBreak' | 'longBreakEvery' | 'goalHours', name: string, desc: string, options: Record<string, string>) =>
+    const numeric = (key: 'focusMinutes' | 'shortBreak' | 'longBreak' | 'longBreakEvery', name: string, desc: string, options: Record<string, string>) =>
       row(name, desc, setting => {
         setting.addDropdown(dropdown => {
           dropdown.addOptions(options).setValue(String(this.plugin.store!.state.settings[key])).onChange(async value => {
@@ -108,21 +101,17 @@ export class SettingsTab extends PluginSettingTab {
         numeric('longBreakEvery', t('Long break after', '长休息间隔'), t('The count resets after 10m away from focus.', '离开专注 10m 后，连续番茄数重新计算。'), numbered([2, 3, 4, 5, 6], t(' pomodoros', ' 个番茄'))),
       ]),
       group(t('Day', '计划日'), [
-        row(t('Daily focus hours', '每日专注时段'), t('Set the hours when focus can start each day.', '设置每天可以开始专注的时段。'),
+        row(t('Daily focus hours', '每日专注时段'), undefined,
           setting => this.addFocusHoursSetting(setting)),
-        numeric('goalHours', t('Daily focus goal', '每日专注目标'), t('Drawn on the timeline.', '目标显示在时间线上。'),
-          { ...numbered(Array.from({ length: 12 }, (_, index) => index + 1), 'h'), '0': t('None', '无') }),
-        row(t('Long Other time threshold', '其他时间高亮阈值'),
-          t('Highlight Other time records of at least this length on this device. Sleep is excluded.',
-            '在此设备上，高亮达到该时长的其他时间记录，睡眠除外。'), setting => {
-            setting.addDropdown(dropdown => dropdown.addOptions(numbered(LONG_OTHER_MINUTES, 'm'))
-              .setValue(String(this.plugin.longOtherMinutes)).onChange(value => this.plugin.setLongOtherMinutes(Number(value))))
-          }),
-        row(t('Default gap labels', '默认空档标签'),
-          t('Fill unused timeline suggestions in this order. Choose an existing label to swap positions, or None to remove it.',
-            '按此顺序补足时间线建议。选择已有标签可交换位置，选择「无」可移除。'), setting => this.addGapDefaults(setting)),
-        row(t('Time zone', '时区'), t('Leave empty to use system time, or enter an IANA zone such as America/Los_Angeles.', '留空跟随系统，也可输入时区名称，例如 Asia/Shanghai。'),
+        row(t('Time zone', '时区'), undefined,
           setting => this.addTimeZoneSetting(setting)),
+      ]),
+      group(t('Timeline', '时间线'), [
+        row(t('Long Other time threshold', '其他时间高亮阈值'), undefined, setting => {
+          setting.addDropdown(dropdown => dropdown.addOptions(numbered(LONG_OTHER_MINUTES, 'm'))
+            .setValue(String(this.plugin.longOtherMinutes)).onChange(value => this.plugin.setLongOtherMinutes(Number(value))))
+        }),
+        ...gapLabelRows,
       ]),
       group(t('Notifications', '通知'), [
         row(t('System notifications', '系统通知'), t('Notify when focus or break time is up while Obsidian is in the background.', 'Obsidian 在后台时，专注或休息时间到会发出通知。'),
@@ -146,45 +135,6 @@ export class SettingsTab extends PluginSettingTab {
         item.render(setting)
       }
     }
-  }
-
-  private addGapDefaults(setting: Setting) {
-    setting.controlEl.addClass('op-gap-defaults')
-    const options = RECORD_TYPES.filter(type => isGapLabel(type.id))
-    const fields: HTMLSelectElement[] = []
-    let saving = false
-    const refresh = () => {
-      const labels = gapLabelDefaults(this.plugin.store!.state.settings)
-      fields.forEach((field, index) => {
-        field.value = labels[index] ?? ''
-        field.disabled = saving || index > labels.length
-      })
-    }
-    for (let index = 0; index < MAX_GAP_LABELS; index++) {
-      setting.addDropdown(dropdown => {
-        const field = dropdown.selectEl
-        field.setAttribute('aria-label', t('Default gap label ', '默认空档标签 ') + (index + 1))
-        fields.push(field)
-        dropdown.addOption('', t('None', '无'))
-        for (const type of options) dropdown.addOption(type.id, type.name)
-        dropdown.onChange(async value => {
-          const labels = [...gapLabelDefaults(this.plugin.store!.state.settings)]
-          const previous = labels.indexOf(value)
-          if (previous >= 0) labels[previous] = labels[index] ?? ''
-          labels[index] = value
-          saving = true
-          fields.forEach(field => { field.disabled = true })
-          try {
-            await this.set({ gapLabelDefaults: labels.filter(Boolean) })
-          } finally {
-            saving = false
-            refresh()
-          }
-        })
-      })
-    }
-    this.refreshGapDefaults = refresh
-    refresh()
   }
 
   private addFolderSearch(setting: Setting) {
@@ -212,7 +162,7 @@ export class SettingsTab extends PluginSettingTab {
         this.bindTimeZone(text.inputEl, error, zoneSetting.descEl)
       })
 
-    const lockHint = zoneSetting.descEl.createSpan({ text: t(' End the running timer to change this.', ' 请先结束当前计时再修改。') })
+    const lockHint = zoneSetting.descEl.createSpan({ text: t('End the running timer to change this.', '请先结束当前计时再修改。') })
     const field = zoneSetting.controlEl.querySelector('input')!
     this.lockControls = locked => {
       field.disabled = locked
@@ -274,6 +224,7 @@ export class SettingsTab extends PluginSettingTab {
   }
 
   private addFocusHoursSetting(setting: Setting) {
+    setting.setClass('op-focus-hours-setting')
     setting.controlEl.addClass('op-focus-hours-controls')
     const timeField = (name: string) => {
       const label = setting.controlEl.createEl('label')
@@ -282,44 +233,74 @@ export class SettingsTab extends PluginSettingTab {
     }
     const start = timeField(t('Start time', '开始时间'))
     const end = timeField(t('End time', '结束时间'))
-    const actions = setting.controlEl.createDiv({ cls: 'op-focus-hours-actions' })
-    const save = actions.createEl('button', { type: 'button', text: t('Save', '保存') })
-    const clear = actions.createEl('button', { type: 'button', text: t('Clear', '清除') })
+    const feedback = setting.settingEl.querySelector<HTMLElement>(':scope > .op-field-message')
+      ?? setting.settingEl.createDiv({ cls: 'op-field-message', attr: { id: crypto.randomUUID(), role: 'status' } })
+    end.setAttribute('aria-errormessage', feedback.id)
     let shownDay = '', storedStart = '', storedEnd = ''
+    let timeout: number | undefined
+    let pendingWrites = 0
+    let revision = 0
+
+    const validate = () => {
+      const issue = start.value && end.value ? focusHoursIssue({ start: start.value, end: end.value }) : null
+      const message = issue ? errorText(issue) : ''
+      if (feedback.textContent !== message) feedback.setText(message)
+      end.setAttribute('aria-invalid', String(!!issue))
+      return !issue
+    }
     const refresh = () => {
       const state = this.plugin.store!.state
       const now = Date.now()
       const day = activePlanDay(state, now)
-      const from = nextOpenFocusHoursDay(state, day, now)
-      const hours = focusHoursOn(state, from)
-      if (day !== shownDay || storedStart !== (hours?.start ?? '') || storedEnd !== (hours?.end ?? '')) {
-        start.value = storedStart = hours?.start ?? ''
-        end.value = storedEnd = hours?.end ?? ''
+      // Only a legacy one-off cutoff redirects edits to a later day.
+      const editDay = state.stops[day] === undefined ? day : nextOpenFocusHoursDay(state, day, now)
+      const hours = focusHoursOn(state, editDay)
+      const savedStart = hours?.start ?? ''
+      const savedEnd = hours?.end ?? ''
+      // A slow write can finish while the user is already editing the next value.
+      if (day !== shownDay || (!pendingWrites && (storedStart !== savedStart || storedEnd !== savedEnd))) {
+        window.clearTimeout(timeout)
+        timeout = undefined
+        start.value = savedStart
+        end.value = savedEnd
         shownDay = day
       }
-      const future = from !== day
-      clear.disabled = !future && !hours
-      save.disabled = !start.value || !end.value || (!future && start.value === storedStart && end.value === storedEnd)
-      if (!save.disabled) {
-        try {
-          validateFocusHours({ start: start.value, end: end.value })
-        } catch {
-          save.disabled = true
-        }
+      storedStart = savedStart
+      storedEnd = savedEnd
+      validate()
+    }
+    const save = async () => {
+      if (timeout === undefined) return
+      window.clearTimeout(timeout)
+      timeout = undefined
+      if (!pendingWrites && start.value === storedStart && end.value === storedEnd) return
+      const edit = revision
+      const hours = start.value ? { start: start.value, end: end.value } : null
+      pendingWrites++
+      try {
+        const saved = await this.plugin.act({ type: 'set-focus-hours', day: shownDay, hours })
+        if (!saved && edit === revision) shownDay = ''
+      } finally {
+        pendingWrites--
+        refresh()
       }
     }
-    const commit = async (hours: FocusHours | null) => {
-      if (await this.plugin.act({ type: 'set-focus-hours', day: shownDay, hours })) shownDay = ''
-      refresh()
+    const edited = () => {
+      revision++
+      window.clearTimeout(timeout)
+      timeout = undefined
+      if (!validate() || start.validity.badInput || end.validity.badInput || !!start.value !== !!end.value) return
+      timeout = window.setTimeout(save, 600)
     }
     for (const input of [start, end]) {
-      input.addEventListener('input', refresh)
+      input.addEventListener('input', edited)
+      input.addEventListener('blur', event => {
+        if (event.relatedTarget !== start && event.relatedTarget !== end) void save()
+      })
       input.addEventListener('keydown', event => {
-        if (event.key === 'Enter' && !save.disabled) { event.preventDefault(); save.click() }
+        if (event.key === 'Enter') void save()
       })
     }
-    save.onclick = () => void commit({ start: start.value, end: end.value })
-    clear.onclick = () => void commit(null)
     this.refreshFocusHours = refresh
     refresh()
   }

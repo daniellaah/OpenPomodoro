@@ -27,6 +27,10 @@ import { TOMATO_ICON } from './tomato-icon.ts'
 
 export const VIEW_TYPE = 'open-pomodoro-plan'
 
+function planDuration(rows: Task[]) {
+  return rows.reduce((total, row) => total + (row.estimate ?? 0) * MINUTE, 0)
+}
+
 function recordCaption(parent: HTMLElement, kind: RecordKind, activity = '', note = '') {
   const caption = parent.createSpan({ cls: 'op-record-caption' })
   caption.createSpan({ cls: 'op-time-kind', text: CATEGORIES[kind].name })
@@ -553,13 +557,13 @@ export class PlannerView extends ItemView implements HoverParent {
     else this.laterEditor = undefined
     if (day === today) {
       const best = weekAverage(state, day)
-      const planned = this.plugin.configuredPlan(state, day).reduce((sum, row) => sum + (row.estimate || 0) * MINUTE, 0)
+      const planned = planDuration(this.plugin.configuredPlan(state, day))
       const updateFocus = renderTodaySummary(page, state, day, planned, now)
       const columns = page.createDiv({ cls: 'op-columns' })
       this.renderTasks(columns, state, day, today, now)
       this.updateSummary = updateFocus
       this.renderNow(columns, state, now, today)
-      this.renderTimeline(page, state, day, today, now, best)
+      this.renderTimeline(page, state, day, today, now, planned, best)
       this.renderNotices(page, state, day)
     } else this.renderHistory(page, state, day, today, now)
     root.tabIndex = -1
@@ -1066,7 +1070,7 @@ export class PlannerView extends ItemView implements HoverParent {
     }
   }
 
-  private renderEmptyHistory(page: HTMLElement, state: Plan, day: string, today: string, now: number, saved: Task[], planShown: boolean) {
+  private renderEmptyHistory(page: HTMLElement, state: Plan, day: string, today: string, now: number, saved: Task[], planned: number, planShown: boolean) {
     const panel = page.createEl('section', { cls: 'op-panel op-empty-history' })
     const previewPlan = saved.length > 0 && !planShown
     panel.createEl('h2', { text: previewPlan ? t('Saved plan', '已保存计划') : t('No records', '暂无记录') })
@@ -1079,9 +1083,8 @@ export class PlannerView extends ItemView implements HoverParent {
         if (moduleCompletion(task, new Map()) === 'tasks') item.createSpan({ cls: 'op-plan-reason', text: t('Tasks done', '任务全做完') })
         renderHistoryTasks(item, state, day, task, planTaskLabel(task))
       }
+      if (planned) panel.createEl('p', { text: t('Plan total ', '计划总时长 ') + minutesText(planned) })
     }
-    const goal = state.goalHoursByDay[day]
-    if (saved.length && goal) panel.createEl('p', { text: t('Daily goal ', '每日目标 ') + minutesText(goal * 60 * MINUTE) })
     const actions = panel.createDiv({ cls: 'op-empty-history-actions' })
     if (previewPlan && day < today) {
       const open = textButton(actions, t('Open plan', '查看计划'), () => {
@@ -1101,7 +1104,7 @@ export class PlannerView extends ItemView implements HoverParent {
     }
     // A timer can still be running on yesterday's plan after midnight.
     if (state.timer && timerDay(state, state.timer) === day) {
-      this.renderTimeline(page, state, day, today, now)
+      this.renderTimeline(page, state, day, today, now, planned)
       return
     }
     const locked = dayLocked(state, day, now)
@@ -1131,17 +1134,18 @@ export class PlannerView extends ItemView implements HoverParent {
       })
     }
     const saved = state.days[day] ? dailyPlan(state, day) : []
+    const planned = planDuration(saved)
     const past = day < today
     const hasPlan = past && (saved.length > 0 || this.addingHistoryModule && !dayLocked(state, day, now))
     if (!records.length) {
       const showPlan = hasPlan && this.historyDetail === 'plan'
       if (showPlan) this.renderTasks(page, state, day, today, now)
-      this.renderEmptyHistory(page, state, day, today, now, saved, showPlan)
+      this.renderEmptyHistory(page, state, day, today, now, saved, planned, showPlan)
       return
     }
     const sum = totals(records)
     const summary = page.createEl('section', { cls: 'op-panel op-history-summary', attr: { 'aria-label': t('Daily totals', '当日汇总') } })
-    if (past) renderHistoryHeadline(summary, state, day, sum, saved.reduce((n, row) => n + (row.estimate ?? 0) * MINUTE, 0))
+    if (past) renderHistoryHeadline(summary, state, day, sum, planned)
     const running = state.timer && timerDay(state, state.timer) === day
     const selected = this.historyDetail ?? (running ? 'timeline' : 'plan')
     let stats = summary
@@ -1156,13 +1160,6 @@ export class PlannerView extends ItemView implements HoverParent {
       const item = facts.createDiv()
       item.createEl('dt', { text: name })
       return item.createEl('dd', { text: value })
-    }
-    const hours = state.goalHoursByDay[day]
-    if (past && hours) {
-      const goal = hours * 60 * MINUTE
-      const cell = fact(t('Daily goal', '每日目标'), minutesText(goal))
-      if (sum.focus >= goal) cell.createEl('small', { cls: 'op-history-result', text: sum.focus === goal
-        ? t('Goal reached', '已达成目标') : t('Exceeded goal by ', '超出目标 ') + intervalText(0, sum.focus - goal) })
     }
     if (!past) {
       fact(t('Focus time', '专注用时'), minutesText(sum.focus))
@@ -1212,7 +1209,7 @@ export class PlannerView extends ItemView implements HoverParent {
         return
       }
     }
-    this.renderTimeline(page, state, day, today, now, null, holes)
+    this.renderTimeline(page, state, day, today, now, planned, null, holes)
     renderHistoryModules(this.app, page, state, day, records, sum)
   }
 
@@ -1398,7 +1395,7 @@ export class PlannerView extends ItemView implements HoverParent {
       this.plugin.run({ type: 'add-sleep', id: crypto.randomUUID(), day, start, end }))
   }
 
-  private renderTimeline(page: HTMLElement, state: Plan, day: string, today: string, now: number, best: WeekAverage | null = null, allGaps = dayGaps(state, day)) {
+  private renderTimeline(page: HTMLElement, state: Plan, day: string, today: string, now: number, planned: number, best: WeekAverage | null = null, allGaps = dayGaps(state, day)) {
     const { settings } = state
     const records = recordsOn(state, day)
     const panel = page.createEl('section', { cls: 'op-panel op-timeline', attr: { 'aria-label': t('Timeline', '时间线') } })
@@ -1425,10 +1422,8 @@ export class PlannerView extends ItemView implements HoverParent {
       }
     }
     // The heading carries only the title (and the range switch on past days): no cutoff chip, alignment or stats strip.
-    const goalHours = day === today ? settings.goalHours : state.goalHoursByDay[day] ?? 0
-    const goal = goalHours * 60 * MINUTE
     const curve = day <= today || records.length || shape.timer
-      ? renderFocusCurve(panel.createDiv(), state, day, shape, day < today, this.chartRange === 'recorded' ? period : null, goal, best, now)
+      ? renderFocusCurve(panel.createDiv(), state, day, shape, day < today, this.chartRange === 'recorded' ? period : null, planned, best, now)
       : undefined
     if (curve) this.resizeCurve = () => curve.refresh(Date.now())
     if (!records.length && !sleep && day <= today && !shape.timer) panel.createDiv({ cls: 'op-hint', text: t('No records for this day.', '当天无记录。') })

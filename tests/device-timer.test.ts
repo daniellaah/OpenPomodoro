@@ -23,7 +23,7 @@ test('timer-only transitions stay on the originating device across restarts and 
   await a.adapter.save({ ...blank, timer }, blank)
   assert.equal(a.writes, 0)
   assert.deepEqual((await a.adapter.load(a.disk, true)).timer, timer)
-  const external = { ...a.disk, goalHoursByDay: { '2026-11-28': 4 } }
+  const external = { ...a.disk, later: [{ id: 'later', text: 'Read', state: 'open' as const }] }
   assert.deepEqual((await a.adapter.load(external)).timer, timer)
   const b = device(external)
   assert.equal((await b.adapter.load(b.disk, true)).timer, null)
@@ -107,4 +107,13 @@ test('upgrading a v9 pending focus handoff preserves its device timer and explic
     })
   const restored = await device.load(shared, true)
   assert.deepEqual(restored.timer, restoredFocus)
+})
+
+test('a pending v11 timer matches the old digest including non-default manual goals', async () => {
+  const shared = { ...emptyPlan(), settings: { ...emptyPlan().settings, goalHours: 9 }, goalHoursByDay: { '2026-11-28': 4 } }
+  const local = { timer: null, pending: { timer, sharedDigest: '1dc5e283f58217ba1c3cbd9bb6c8f3a9a76aa49b987a7a362d221dc03c647b23' } }
+  const adapter = new DeviceTimerStorage(() => local, () => {}, async () => assert.fail('rewrote the shared plan'))
+  const restored = await adapter.load(shared, true)
+  assert.deepEqual(restored.timer, timer)
+  assert.equal('goalHoursByDay' in restored, false)
 })

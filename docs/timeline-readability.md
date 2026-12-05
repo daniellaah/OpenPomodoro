@@ -2,7 +2,7 @@
 
 All records and screenshots below are fictional. The baseline is `c52381ba515237aceb2d316a4e545c6bed9a117b` on `main`.
 
-The fixture uses UTC on November 28, 2026 at 15:00, with a two-hour daily goal:
+The fixture uses UTC on November 28, 2026 at 15:00, with these records:
 
 | Record | Interval |
 | --- | --- |

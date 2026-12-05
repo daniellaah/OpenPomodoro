@@ -116,10 +116,13 @@ test('reopening or moving a cutoff retains the focus recorded at the original cu
 test('early morning hours fall on one date and a past end immediately closes the open day', () => {
   const state = versionSeven()
   const now = at(day, '20:00')
-  for (const invalid of [{ start: '22:00', end: '01:00' }, { start: '08:00', end: '08:00' }]) {
-    assert.throws(() => set(state, invalid, now), /earlier than the end/)
+  for (const invalid of [{ start: '22:00', end: '01:00' }, { start: '08:00', end: '08:00' }, { start: '08:00', end: '23:59' }]) {
+    assert.throws(() => set(state, invalid, now), /later than the start time and before 23:59/)
   }
   assert.throws(() => set(state, { start: '00:00', end: '24:00' }, now), /start and an end/)
+  assert.equal(dayDeadline(set(state, { start: '22:00', end: '23:58' }, now), day), at(day, '23:58'))
+  const existing = { ...state, focusHoursChanges: [{ from: day, hours: { start: '22:00', end: '23:59' }, timeZone: 'UTC' }] }
+  assert.equal(dayDeadline(readPlan(existing), day), at(day, '23:59'))
   const saved = set(state, { start: '00:15', end: '02:00' }, now)
   assert.equal(dayDeadline(saved, day), at(day, '02:00'))
   assert.equal(dayLocked(saved, day, now), true)

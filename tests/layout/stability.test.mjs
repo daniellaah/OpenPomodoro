@@ -23,7 +23,7 @@ const cases = [
 
 function fixture(name) {
   const state = emptyPlan()
-  state.settings = { ...state.settings, moduleFolders: ['Coding', 'Reading', 'Writing'], timeZone: 'UTC', goalHours: 0, notifications: false }
+  state.settings = { ...state.settings, moduleFolders: ['Coding', 'Reading', 'Writing'], timeZone: 'UTC', notifications: false }
   state.tasks = ['Coding', 'Reading', 'Writing'].map(folder => ({
     id: folder, folder, day, note: null, completedAt: null, estimate: 60,
     title: 'A long task title with enough words to wrap in a narrow split pane',
@@ -468,8 +468,6 @@ function readabilityFixture() {
   const record = (id, kind, type, start, end) => ({
     id, kind, type, start, end, title: 'Fictional ' + id, planned: null, taskId: null,
   })
-  state.settings.goalHours = 2
-  state.goalHoursByDay[day] = 2
   state.settings.bestAlignment = 'wake'
   state.records = [
     record('sleep', 'other', 'sleep', at(previous, '23:00'), at(day, '06:30')),
@@ -590,8 +588,8 @@ function historyMetrics() {
   const summary = document.querySelector('.op-history-summary')
   const total = summary.querySelector('.op-summary-total').textContent
   const count = summary.querySelector('.op-tomato-row')?.getAttribute('aria-label')
-  const goal = [...summary.querySelectorAll('dt')].find(el => ['Daily goal', '每日目标'].includes(el.textContent))
-  return [total, count, goal && goal.textContent + ' ' + goal.nextElementSibling.firstChild.textContent].filter(Boolean)
+  const budget = summary.querySelector('.op-summary-goal')?.textContent
+  return [total, count, budget].filter(Boolean)
 }
 
 test('Timeline shows whole-minute progress and historical goals without writing on view', async t => {
@@ -601,8 +599,7 @@ test('Timeline shows whole-minute progress and historical goals without writing 
   const state = readabilityFixture()
   const prior = shiftDay(day, -1)
   state.settings.goalHours = 7
-  delete state.goalHoursByDay[day]
-  state.goalHoursByDay[prior] = 6
+  state.goalHoursByDay = { [prior]: 6 } // An obsolete goal must not supply a missing plan.
   state.records = state.records.filter(r => r.id !== 'second')
   const todayFocus = state.records.find(r => r.id === 'first')
   todayFocus.start = state.records[0].end + 45 * MINUTE
@@ -631,7 +628,7 @@ test('Timeline shows whole-minute progress and historical goals without writing 
   assert.equal(await page.$('.op-cutoff'), null)
   assert.ok(await page.$('.op-pace .op-ahead'))
   // The dashed line is the 7-day average: one 5-hour day in the last week averages 42 minutes.
-  assert.deepEqual(await page.$$eval('.op-end-label', els => els.map(el => el.textContent)), ['目标 7h', '近 7 天平均 42m'])
+  assert.deepEqual(await page.$$eval('.op-end-label', els => els.map(el => el.textContent)), ['近 7 天平均 42m'])
   assert.ok(await page.$('.op-arrow-focus'))
   assert.ok((await page.$$eval('.op-duration-label', els => els.map(el => el.textContent))).includes('45m'))
 
@@ -674,34 +671,32 @@ test('Timeline shows whole-minute progress and historical goals without writing 
   }
 
   await show(prior)
-  assert.deepEqual(await page.evaluate(historyMetrics), ['5h', '1 个番茄', '每日目标 6h'])
+  assert.deepEqual(await page.evaluate(historyMetrics), ['5h', '1 个番茄'])
   assert.deepEqual(await values(), [])
   assert.equal(await page.$('.op-cutoff'), null)
   await show(null)
   assert.equal(await readFile(path, 'utf8'), bytes)
   assert.equal(await modified(), before)
 
-  state.settings.goalHours = 0
-  delete state.goalHoursByDay[prior]
   await page.evaluate(measure, state)
   // measure creates the module folders, so the three 60-minute modules now make up today's plan, already met.
   assert.deepEqual(await values(), ['4h50m', '/ 3h', 1, '今日计划已完成', '4h14m'])
   assert.equal(await page.$eval('.op-goal-progress', bar => bar.getAttribute('aria-valuenow')), '180')
   assert.equal(await page.$eval('.op-goal-fill', el => getComputedStyle(el).background),
     await page.$eval('.op-module-line .op-target-track > span', el => getComputedStyle(el).background))
-  assert.equal(await page.$('.op-curve-goal, .op-goal-label'), null)
+  assert.equal(await page.$eval('.op-goal-label', el => el.textContent), '目标 3h')
   await show(prior)
   assert.deepEqual(await page.evaluate(historyMetrics), ['5h', '1 个番茄'])
   assert.deepEqual(await page.$$eval('.op-focus-curve :is(.op-curve-goal, .op-goal-label, .op-best-label)', els => els.map(el => el.outerHTML)), [])
   await show(null)
-  // A goal equal to the 7-day average total (300 minutes over 7 days) ends at the same height as the dashed line.
-  state.settings.goalHours = 300 / 7 / 60
+  // A 43-minute plan ends beside the 7-day average of 300 / 7 minutes.
+  state.days[day] = [{ ...state.tasks[0], estimate: 43 }]
   await page.evaluate(measure, state)
   assert.ok(await page.$eval('.op-goal-label', goal => {
     const best = document.querySelector('.op-best-label').getBoundingClientRect()
     const box = goal.getBoundingClientRect()
     return box.bottom <= best.top || best.bottom <= box.top
-  }), 'labels stay separate when the goal equals the average total')
+  }), 'labels stay separate when the plan is close to the average total')
   await page.evaluate(measure, JSON.parse(bytes))
   await page.evaluate(() => app.plugins.plugins['open-pomodoro'].act({ type: 'set-best-alignment', value: 'wake' }))
   await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.settings.bestAlignment === 'wake')
@@ -726,7 +721,6 @@ test('history module records reconcile with the saved plan in wide and narrow pa
   state.days[edge] = [task('阅读', 30, edge)]
   state.tasks = state.days[day] = [task('写作', 15, day)]
   state.defaults[missing] = [task('例程', 40, missing)]
-  state.goalHoursByDay[saved] = 2
   state.records = [
     record(saved, '09:00', 25, '写作', '初稿'), record(saved, '10:00', 25, '写作', '修订'),
     record(saved, '11:00', 25, '阅读', '读书'), record(missing, '08:00', 15, '旧模块', '笔记'),
@@ -757,7 +751,7 @@ test('history module records reconcile with the saved plan in wide and narrow pa
   for (const width of [1024, 360]) {
     await page.$eval('.op-view', (view, width) => { view.style.width = width + 'px' }, width)
     assert.deepEqual(await rows(), expected)
-    assert.ok((await page.evaluate(historyMetrics)).includes('每日目标 2h'))
+    assert.ok((await page.evaluate(historyMetrics)).includes('/ 2h15m'))
     assert.ok(await page.$eval('.op-history-modules', section => {
       const bounds = section.getBoundingClientRect()
       return [...section.querySelectorAll(':is(tbody, tfoot) :is(th, td)')].every(cell => {
@@ -818,14 +812,13 @@ test("Today's summary follows the running focus, saved records and editable esti
   const at = (date, time) => Date.parse(date + 'T' + time + ':00Z')
   const state = emptyPlan()
   state.settings = { ...state.settings, timeZone: 'UTC', moduleFolders: ['Writing', 'Reading'],
-    goalHours: 3, focusMinutes: 25, notifications: false }
+    focusMinutes: 25, notifications: false }
   state.focusHoursChanges = [{ from: today, hours: { start: '08:00', end: '22:30' }, timeZone: 'UTC' }]
   state.tasks = state.settings.moduleFolders.map(folder => ({
     id: folder, folder, title: '', note: null, estimate: 60, day: today, completedAt: null,
   }))
   state.days[today] = state.tasks
   state.days[prior] = state.tasks.map(task => ({ ...task, day: prior }))
-  state.goalHoursByDay[prior] = 2
   const record = (date, time, folder, minutes) => ({
     id: date + time, kind: 'focus', type: null, planDay: date, taskId: folder, folder, title: '',
     planned: minutes, start: at(date, time), end: at(date, time) + minutes * MINUTE,
@@ -917,7 +910,7 @@ test("Today's summary follows the running focus, saved records and editable esti
   await click('plan-edit')
   await page.waitForSelector('[data-op-focus="minutes-Reading"]', { hidden: true })
   await click('previous-day')
-  assert.deepEqual(await page.evaluate(historyMetrics), ['2h8m', '2 Pomodoros', 'Daily goal 2h'])
+  assert.deepEqual(await page.evaluate(historyMetrics), ['2h8m', '2 Pomodoros', '/ 2h'])
   await openHistoryTimeline(page)
   assert.deepEqual(await page.$$eval('.op-history-modules tfoot :is(th, td)', els => els.map(el => el.innerText)),
     ['Module plan total', '128 / 120m', '+8m', '2 pomodoros'])
@@ -954,7 +947,6 @@ test("Today's summary follows the running focus, saved records and editable esti
   state.records = state.records.filter(record => record.planDay === prior)
   await page.evaluate(measure, state)
   assert.match(await page.$eval('.op-notice', el => el.innerText), /Yesterday · Plan progress 2h 8m \/ 2h/)
-  state.settings.goalHours = 0
   state.focusHoursChanges = []
   state.records = []
   await page.evaluate(measure, state)
@@ -967,7 +959,7 @@ test('Past days summarize their saved goals independently of live progress', asy
   const today = '2026-11-20'
   const at = (date, time) => Date.parse(date + 'T' + time + ':00Z')
   const state = emptyPlan()
-  state.settings = { ...state.settings, timeZone: 'UTC', goalHours: 3, notifications: false }
+  state.settings = { ...state.settings, timeZone: 'UTC', notifications: false }
   state.tasks = [{ id: 'reading', day: today, title: 'Reading', folder: null, note: null, estimate: 60, completedAt: null }]
   state.days[today] = state.tasks
   const record = (date, time, minutes, kind = 'focus', type = null) => {
@@ -976,7 +968,7 @@ test('Past days summarize their saved goals independently of live progress', asy
       planned: kind === 'other' ? null : minutes, title: '', taskId: null }
   }
   const below = '2026-11-17', exact = '2026-11-18', over = '2026-11-19', missing = '2026-11-16'
-  state.goalHoursByDay = { [below]: 2, [exact]: 2, [over]: 2 }
+  for (const date of [below, exact, over]) state.days[date] = [{ ...state.tasks[0], day: date, estimate: 120 }]
   state.records = [record(missing, '09:00', 35),
     record(below, '09:00', 25), record(below, '09:25', 5, 'break'), record(below, '09:40', 25),
     record(below, '10:05', 10, 'other', 'walk'), record(below, '10:15', 25),
@@ -989,24 +981,25 @@ test('Past days summarize their saved goals independently of live progress', asy
   const show = async date => {
     await page.locator('[data-op-focus="date"]').click()
     await page.locator('.op-calendar [data-day="' + date + '"]').click()
+    await openHistoryTimeline(page)
   }
   const history = async date => {
     await show(date)
     return { metrics: await page.evaluate(historyMetrics), ...await page.evaluate(() => ({
-      result: document.querySelector('.op-history-result')?.innerText ?? null,
+      result: document.querySelector('.op-history-summary .op-remaining')?.innerText ?? null,
       goal: document.querySelector('.op-goal-label')?.textContent ?? null,
       line: document.querySelector('.op-curve-goal')?.getAttribute('y1') ?? null,
     })) }
   }
   const snapshots = []
   for (const [date, focus, count, result] of [
-    [below, '1h 15m', 3, null], [exact, '2h', 1, 'Goal reached'],
-    [over, '2h 15m', 1, 'Exceeded goal by 15m'], [missing, '35m', 1, null],
+    [below, '1h 15m', 3, 'Below plan by 45m'], [exact, '2h', 1, 'Plan met'],
+    [over, '2h 15m', 1, 'Over plan by 15m'], [missing, '35m', 1, null],
   ]) {
     const snapshot = await history(date)
     snapshots.push([date, snapshot])
     const known = [focus.replace(' ', ''), count === 1 ? '1 Pomodoro' : '3 Pomodoros']
-    assert.deepEqual(snapshot.metrics, date === missing ? known : [...known, 'Daily goal 2h'])
+    assert.deepEqual(snapshot.metrics, date === missing ? known : [...known, '/ 2h'])
     assert.equal(snapshot.result, result)
     assert.equal(snapshot.goal, date === missing ? null : 'Goal 2h')
     assert.equal(snapshot.line === null, date === missing)
@@ -1032,7 +1025,7 @@ test('Past days summarize their saved goals independently of live progress', asy
       const bounds = summary.getBoundingClientRect()
       return {
         width: pane.width, totals: above.toString().split('1h15m').length - 1,
-        timelineNext: summary.nextElementSibling.matches('.op-timeline'),
+        timelineNext: summary.nextElementSibling.nextElementSibling.matches('.op-timeline'),
         readable: [...summary.querySelector('.op-summary-figure').children].every(el => {
           const range = document.createRange()
           range.selectNodeContents(el)
@@ -1065,7 +1058,8 @@ test('Past days summarize their saved goals independently of live progress', asy
   }
   assert.equal(await readFile(file, 'utf8'), bytes)
   await page.locator('[data-op-focus="today"]').click()
-  assert.ok(await page.evaluate(() => app.plugins.plugins['open-pomodoro'].act({ type: 'settings', value: { goalHours: 4 } })))
+  const edit = { type: 'save-plan', day: today, basis: planBasis(state, today), rows: [{ ...state.tasks[0], estimate: 90 }] }
+  assert.ok(await page.evaluate(action => app.plugins.plugins['open-pomodoro'].act(action), edit))
   for (const [date, snapshot] of snapshots) assert.deepEqual(await history(date), snapshot)
   await page.locator('[data-op-focus="today"]').click()
   const tick = time => page.evaluate(stamp => {
@@ -1080,8 +1074,8 @@ test('Past days summarize their saved goals independently of live progress', asy
   await tick('10:25')
   await page.locator('[data-op-focus="now-main"]').click()
   await page.waitForFunction(() => document.querySelector('.op-summary-total')?.textContent === '25m')
-  // Today's plan is one 60-minute module, so 35 minutes are left whatever the daily goal says.
-  assert.equal(await page.$eval('.op-remaining', el => el.textContent), '35m to go')
+  // The edited 90-minute plan has 65 minutes left after this session.
+  assert.equal(await page.$eval('.op-remaining', el => el.textContent), '1h 5m to go')
   // The 7-day average at 10:25 is 265 minutes over 7 days by clock time. A saved wake alignment (the 19th woke an hour
   // earlier) no longer changes it.
   for (const [mode, pace] of [['wake', '12m'], ['clock', '12m']]) {
@@ -1523,6 +1517,8 @@ test('open Later notes can be edited in place after an upgrade', async t => {
   const { page, vault } = await openTestVault(t)
   const pluginDir = join(vault, '.obsidian', 'plugins', 'open-pomodoro')
   const state = fixture('ready')
+  state.settings.goalHours = 6
+  state.goalHoursByDay = { [day]: 6 }
   const long = [
     'Plan the book club discussion for Saturday. Bring the paperback, the notes from last month,',
     'and a few questions about the ending. Ask the group which chapter they want to revisit,',
@@ -1563,7 +1559,8 @@ test('open Later notes can be edited in place after an upgrade', async t => {
   }, state)
   await page.click(toggle)
   await checkRows(state.later)
-  const before = await stored()
+  // Starting a device-local break can leave the legacy file untouched until the first shared edit.
+  const before = readPlan(await stored())
   await page.evaluate(() => app.plugins.disablePlugin('open-pomodoro'))
   for (const file of ['main.js', 'styles.css', 'manifest.json']) await copyFile(join('dist', file), join(pluginDir, file))
   await openPlanner(page, vault, 'en', now)
@@ -2629,7 +2626,6 @@ test('curve tooltip compares the selected minute and stays inside a narrow chart
   const state = fixture('ready')
   const start = Date.parse('2026-11-27T12:56:00Z')
   state.records = [{ ...state.records[0], start, end: start + 360 * MINUTE }]
-  state.settings.goalHours = 6
   await page.evaluate(measure, state)
   const curve = '.op-focus-curve'
   const tip = '.op-curve-tooltip'
@@ -3072,7 +3068,7 @@ test('the open planner refreshes when data.json is restored externally', async t
   assert.match(await row.evaluate(el => el.textContent), /Restored from backup/)
 })
 
-test('daily focus hours in Settings preserve a legacy cutoff and reopen today on Save and Clear', async t => {
+test('daily focus hours in Settings autosave edits and clear both fields while preserving a legacy cutoff', async t => {
   const { page, vault } = await openTestVault(t)
   const date = '2026-03-11'
   const stamp = (day, time) => Date.parse(day + 'T' + time + ':00Z')
@@ -3095,14 +3091,18 @@ test('daily focus hours in Settings preserve a legacy cutoff and reopen today on
     return [x, y]
   }))
   const originalPositions = await positions()
-  assert.equal(originalPositions.length, 4)
+  assert.equal(originalPositions.length, 2)
+  assert.equal(await settings.$(controls + ' button'), null)
   const assertSteadyRow = async () => {
     const info = await settings.$eval(controls, el => el.closest('.setting-item').querySelector('.setting-item-info').textContent)
-    assert.equal(info, 'Daily focus hoursSet the hours when focus can start each day.')
+    assert.equal(info, 'Daily focus hours')
     assert.deepEqual(await positions(), originalPositions)
   }
   const values = () => settings.$$eval(controls + ' input', inputs => inputs.map(el => el.value))
-  const button = label => settings.$$eval(controls + ' button', (buttons, label) => buttons.find(b => b.textContent === label).click(), label)
+  const waitForHours = (start, end) => page.waitForFunction((start, end) => {
+    const latest = app.plugins.plugins['open-pomodoro'].store.state.focusHoursChanges[0]
+    return latest && (latest.hours?.start ?? '') === start && (latest.hours?.end ?? '') === end
+  }, {}, start, end)
   const fill = async (start, end) => {
     for (const [name, value] of [['Start time', start], ['End time', end]]) {
       await settings.$eval(field(name), (input, value) => {
@@ -3126,16 +3126,42 @@ test('daily focus hours in Settings preserve a legacy cutoff and reopen today on
   await assertSteadyRow()
   assert.deepEqual(await values(), ['', ''])
   assert.equal(await settings.$(controls + ' select'), null)
+  const assertFeedback = async expected => {
+    const actual = await settings.$eval(field('End time'), input => {
+      const message = input.ownerDocument.getElementById(input.getAttribute('aria-errormessage'))
+      return [input.getAttribute('aria-invalid'), message.textContent, message.checkVisibility()]
+    })
+    assert.deepEqual(actual, [String(!!expected), expected, !!expected])
+  }
+  await assertFeedback('')
   await fill('08:00', '')
   await assertSteadyRow()
-  assert.equal(await settings.$eval(controls + ' button', b => b.disabled), true)
-  await fill('22:00', '01:00')
-  await assertSteadyRow()
-  assert.equal(await settings.$eval(controls + ' button', b => b.disabled), true)
+  await assertFeedback('')
+  assert.equal(await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.focusHoursChanges.length), 0)
+  for (const end of ['01:00', '22:00', '23:59']) {
+    await fill('22:00', end)
+    await assertFeedback('The end time must be later than the start time and before 23:59.')
+    assert.deepEqual(await values(), ['22:00', end])
+    assert.equal(await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.focusHoursChanges.length), 0)
+  }
+  // Finishing an earlier write must preserve edits made while it was pending.
+  await page.evaluate(() => {
+    const plugin = app.plugins.plugins['open-pomodoro']
+    const save = plugin.saveData.bind(plugin)
+    plugin.saveData = async data => {
+      plugin.saveData = save
+      await new Promise(resolve => { window.releaseFocusHoursWrite = resolve })
+      return save(data)
+    }
+  })
+  await fill('22:00', '23:58')
+  await assertFeedback('')
+  await page.waitForFunction(() => !!window.releaseFocusHoursWrite)
   await fill('08:00', '22:30')
+  await page.evaluate(() => window.releaseFocusHoursWrite())
   await assertSteadyRow()
-  await button('Save')
-  await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.focusHoursChanges.length === 1)
+  await assertFeedback('')
+  await waitForHours('08:00', '22:30')
   assert.match(await heading(), /01:00/)
   await tick(date, '01:00')
   assert.match(await heading(), /22:30/)
@@ -3149,22 +3175,23 @@ test('daily focus hours in Settings preserve a legacy cutoff and reopen today on
   assert.equal(await page.$eval('.op-now-actions button', el => el.disabled), false)
   await page.evaluate(() => app.plugins.plugins['open-pomodoro'].act({ type: 'start-break', id: 'test-break' }))
   assert.equal(await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.timer?.kind), 'break')
-  await fill('07:00', '08:00')
+  await fill('07:00', '09:00')
   await assertSteadyRow()
-  assert.equal(await settings.$eval(controls + ' button', b => b.disabled), false)
+  await waitForHours('07:00', '09:00')
   await page.evaluate(() => app.plugins.plugins['open-pomodoro'].act({ type: 'end-break', id: 'test-break' }))
   await fill('08:00', '22:30')
+  await waitForHours('08:00', '22:30')
   await tick(date, '22:31')
   assert.match(await heading(), /Ended at 22:30/)
   await assertSteadyRow()
   assert.equal(await settings.$(controls + ' :disabled'), null)
   const card = () => page.$eval('.op-now', el => el.textContent)
   await fill('08:00', '21:00')
-  await button('Save')
-  await page.waitForFunction(() => document.querySelector('.op-now-title').textContent === 'Done for today')
+  await page.waitForFunction(() =>
+    app.plugins.plugins['open-pomodoro'].store.state.focusHoursChanges.some(change => change.hours?.end === '21:00') &&
+    document.querySelector('.op-now-title').textContent === 'Done for today')
   assert.match(await heading(), /Ended at 21:00/)
   await fill('08:00', '23:00')
-  await button('Save')
   await page.waitForFunction(() => !document.querySelector('.op-now-closed'))
   assert.equal(await page.$eval('.op-phase', el => el.textContent), 'Ready')
   assert.match(await heading(), /Deadline 23:00$/)
@@ -3179,8 +3206,23 @@ test('daily focus hours in Settings preserve a legacy cutoff and reopen today on
   assert.deepEqual(await values(), ['08:00', '23:00'])
   assert.match(await heading(), /Deadline 23:00$/)
   await tick('2026-03-12', '23:01')
-  await button('Clear')
-  await settings.waitForFunction(() => !document.querySelector('.op-focus-hours-controls input').value)
+  // Older vaults could schedule a clear for tomorrow. Today's cutoff can still be edited.
+  await page.evaluate(async () => {
+    const plugin = app.plugins.plugins['open-pomodoro']
+    const state = plugin.store.state
+    await plugin.store.replace({ ...state, focusHoursChanges: [
+      { from: '2026-03-13', hours: null, timeZone: 'UTC' }, ...state.focusHoursChanges,
+    ] })
+    plugin.tick()
+  })
+  assert.deepEqual(await values(), ['08:00', '23:00'])
+  await fill('', '23:00')
+  assert.match(await heading(), /Ended at 23:00/)
+  await fill('', '')
+  await page.waitForFunction(() => {
+    const latest = app.plugins.plugins['open-pomodoro'].store.state.focusHoursChanges[0]
+    return latest.from === '2026-03-12' && latest.hours === null
+  })
   assert.doesNotMatch(await card(), /Closed|Focus ended|Until/)
   assert.doesNotMatch(await heading(), /Deadline|Ended at/)
   assert.equal(await page.$eval('.op-now-actions button', el => el.disabled), false)
@@ -3195,22 +3237,28 @@ test('daily focus hours in Settings preserve a legacy cutoff and reopen today on
 test('settings search opens localized controls and the legacy settings tab saves the same values', async t => {
   const { page, vault } = await openTestVault(t)
   for (const [lang, labels] of [
-    ['en', ['Short break', 'Time zone', 'System notifications', 'Module folders', 'Daily focus hours']],
-    ['zh', ['短休息', '时区', '系统通知', '模块目录', '每日专注时段']],
+    ['en', ['Short break', 'Time zone', 'System notifications', 'Module folders', 'Daily focus hours', 'Long Other time threshold', 'Default gap labels']],
+    ['zh', ['短休息', '时区', '系统通知', '模块目录', '每日专注时段', '其他时间高亮阈值', '默认空档标签']],
   ]) {
     await openPlanner(page, vault, lang, now)
     await page.evaluate(() => app.plugins.plugins['open-pomodoro'].openModuleSettings())
     const settings = await moduleSettingsWindow(page)
     const search = '.setting-search-container input'
-    for (const [label, value, unit] of [
-      [labels[0], '5', 'm'],
-      [lang === 'en' ? 'Daily focus goal' : '每日专注目标', '1', 'h'],
-    ]) {
-      const option = await settings.$$eval('.op-settings .setting-item', (rows, label, value) =>
-        rows.find(row => row.querySelector('.setting-item-name')?.textContent === label)
-          ?.querySelector('option[value="' + value + '"]')?.textContent, label, value)
-      assert.equal(option, value + unit)
+    const groups = await page.evaluate(() => Object.fromEntries(app.setting.activeTab.getSettingDefinitions()
+      .map(group => [group.heading, group.items.map(item => item.name)])))
+    if (lang === 'en') {
+      assert.deepEqual(groups.Day, ['Daily focus hours', 'Time zone'])
+      assert.deepEqual(groups.Timeline, ['Long Other time threshold', 'Default gap labels', '1 · Wash up', '2 · Meal', '3 · Commute'])
+    } else {
+      assert.deepEqual(groups['计划日'], ['每日专注时段', '时区'])
+      assert.deepEqual(groups['时间线'], ['其他时间高亮阈值', '默认空档标签', '1 · 洗漱', '2 · 吃饭', '3 · 通勤'])
     }
+    const names = await settings.$$eval('.op-settings .setting-item-name', rows => rows.map(row => row.textContent))
+    assert.ok(!names.includes(lang === 'en' ? 'Daily focus goal' : '每日专注目标'))
+    const option = await settings.$$eval('.op-settings .setting-item', (rows, label) =>
+      rows.find(row => row.querySelector('.setting-item-name')?.textContent === label)
+        ?.querySelector('option[value="5"]')?.textContent, labels[0])
+    assert.equal(option, '5m')
     if (await page.evaluate(() => typeof app.setting.activeTab.update === 'function')) {
       for (const label of labels) {
         await settings.$eval(search, (input, value) => {
@@ -3945,7 +3993,6 @@ test('one focus task list retains files, folders, remarks and plan IDs through e
 
 function quickLabelFixture(owner = day, left = '08:00:00', right = '09:00:00') {
   const state = fixture('ready')
-  state.goalHoursByDay[owner] = state.settings.goalHours = 2
   const stamp = time => Date.parse(owner + 'T' + time + 'Z')
   const record = { planDay: owner, title: '', planned: null, taskId: null, type: null }
   state.records = [
@@ -4098,17 +4145,39 @@ test('gap label defaults, timer boundaries, long gaps and plan ownership survive
   const original = (await timeline.read()).records
   await page.evaluate(() => app.plugins.plugins['open-pomodoro'].openModuleSettings())
   const settings = await moduleSettingsWindow(page)
-  const field = index => 'select[aria-label="Default gap label ' + index + '"]'
-  const choose = async (index, value) => {
-    await settings.select(field(index), value)
-    await settings.waitForSelector(field(1) + ':enabled')
+  const add = () => settings.locator('button::-p-text(Add label)')
+  const checkOrder = async labels => {
+    await settings.waitForFunction(labels => {
+      const names = [...document.querySelectorAll('.op-settings .setting-item-name')].map(el => el.textContent)
+      return JSON.stringify(names.filter(name => /^\d+ · /.test(name))) === JSON.stringify(labels.map((name, i) => (i + 1) + ' · ' + name))
+    }, {}, labels)
+    assert.deepEqual(await timeline.labels(), labels)
   }
-  assert.deepEqual(await settings.$eval(field(1), el => [...el.options].filter(option => ['sleep', 'other'].includes(option.value))), [])
-  await choose(1, 'commute')
-  assert.deepEqual(await timeline.labels(), ['Commute', 'Meal', 'Wash up'])
-  for (let i = 0; i < 3; i++) await choose(1, '')
-  assert.deepEqual(await timeline.labels(), [])
-  for (const [index, type] of ['shower', 'cooking', 'chores'].entries()) await choose(index + 1, type)
+  const savedLabels = async () => JSON.parse(await readFile(dataFile, 'utf8')).settings.gapLabelDefaults
+  await checkOrder(['Wash up', 'Meal', 'Commute'])
+  assert.equal(await add().map(el => el.disabled).wait(), true)
+  await settings.click('[aria-label="Move up · Commute"]')
+  await checkOrder(['Wash up', 'Commute', 'Meal'])
+  await settings.click('[aria-label="Move down · Wash up"]')
+  await checkOrder(['Commute', 'Wash up', 'Meal'])
+  assert.deepEqual(await savedLabels(), ['commute', 'wash-up', 'meal'])
+  for (const [i, label] of ['Commute', 'Wash up', 'Meal'].entries()) {
+    await settings.click('[aria-label="Remove · ' + label + '"]')
+    await checkOrder(['Commute', 'Wash up', 'Meal'].slice(i + 1))
+  }
+  assert.deepEqual(await savedLabels(), [])
+  const edited = ['Shower', 'Cooking', 'Chores']
+  for (const [i, label] of edited.entries()) {
+    await add().click()
+    const picker = await settings.$('.prompt-input') ? settings : page
+    await picker.waitForSelector('.suggestion-item')
+    const choices = await picker.$$eval('.suggestion-item', els => els.map(el => el.textContent))
+    assert.ok(!choices.some(choice => ['Sleep', 'Other', ...edited.slice(0, i)].includes(choice)))
+    await picker.type('.prompt-input', label)
+    await picker.locator('.suggestion-item::-p-text(' + label + ')').click()
+    await checkOrder(edited.slice(0, i + 1))
+  }
+  assert.deepEqual(await savedLabels(), ['shower', 'cooking', 'chores'])
   await page.evaluate(() => app.setting.close())
   const reopen = async () => {
     await page.evaluate(() => app.workspace.detachLeavesOfType('open-pomodoro-plan'))
@@ -4117,7 +4186,6 @@ test('gap label defaults, timer boundaries, long gaps and plan ownership survive
     await page.waitForSelector('.op-view .op-now')
   }
   await reopen()
-  const edited = ['Shower', 'Cooking', 'Chores']
   await openGapActions(page)
   assert.deepEqual(await timeline.labels(), edited)
   await restartPlanner()
@@ -4269,7 +4337,6 @@ test('multi-activity gap labels rank whole intervals and round-trip through penc
   const afternoon = history(prior, '14:00', 60, 'reading', ['walk'])
   const priorFocus = { ...history(prior, '10:00', 25, null), kind: 'focus', title: 'Reading' }
   after.records.push(meal, afternoon, priorFocus)
-  after.goalHoursByDay[prior] = 2
   await page.evaluate(loadQuickLabelFixture, after)
   const showPrior = () => page.evaluate(date => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(date), prior)
   await showPrior()
@@ -4375,7 +4442,6 @@ test('long Other time highlighting follows recorded durations and a vault-local 
   let page = first
   const state = emptyPlan()
   state.settings.timeZone = 'UTC'
-  state.goalHoursByDay[day] = state.settings.goalHours = 2
   const at = clock => Date.parse(day + 'T' + clock + 'Z')
   const record = (id, kind, type, start, end, planned = null) => ({
     id, kind, type, start: at(start), end: at(end), planDay: day, planned, taskId: null, title: '',
