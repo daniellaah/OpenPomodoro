@@ -1490,6 +1490,8 @@ test('open Later notes can be edited in place after an upgrade', async t => {
   const { page, vault } = await openTestVault(t)
   const pluginDir = join(vault, '.obsidian', 'plugins', 'open-pomodoro')
   const state = fixture('ready')
+  state.settings.goalHours = 6
+  state.goalHoursByDay = { [day]: 6 }
   const long = [
     'Plan the book club discussion for Saturday. Bring the paperback, the notes from last month,',
     'and a few questions about the ending. Ask the group which chapter they want to revisit,',
@@ -1530,7 +1532,8 @@ test('open Later notes can be edited in place after an upgrade', async t => {
   }, state)
   await page.click(toggle)
   await checkRows(state.later)
-  const before = await stored()
+  // Starting a device-local break can leave the legacy file untouched until the first shared edit.
+  const before = readPlan(await stored())
   await page.evaluate(() => app.plugins.disablePlugin('open-pomodoro'))
   for (const file of ['main.js', 'styles.css', 'manifest.json']) await copyFile(join('dist', file), join(pluginDir, file))
   await openPlanner(page, vault, 'en', now)
