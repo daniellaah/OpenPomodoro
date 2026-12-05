@@ -692,7 +692,7 @@ export class PlannerView extends ItemView implements HoverParent {
     if (day < today) {
       const locked = dayLocked(state, day, now)
       const status = locked ? t('Read-only', '只读') : t('Open for edits', '可补录')
-      dateGroup.createSpan({ cls: 'op-history-edit-status', text: status, attr: { 'aria-hidden': 'true' } })
+      if (!locked) dateGroup.createSpan({ cls: 'op-history-edit-status', text: status, attr: { 'aria-hidden': 'true' } })
       date.setAttribute('aria-description', status)
     }
     const forward = iconButton(nav, UI_ICONS.next, t('Next day', '后一天'), () => this.show(shiftDay(day, 1)))
