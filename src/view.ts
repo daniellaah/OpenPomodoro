@@ -11,7 +11,7 @@ import tomatoArtwork from './tomato.svg'
 import { recordedPeriod } from './chart-range.ts'
 import { weekAverage, type WeekAverage, dayShape } from './day-shape.ts'
 import { gapSuggestions } from './gap-suggestions.ts'
-import { renderHistoryHeadline, renderTodaySummary } from './focus-summary.ts'
+import { registerAverageTooltipDismissal, renderHistoryHeadline, renderTodaySummary } from './focus-summary.ts'
 import { renderFocusCurve } from './focus-curve.ts'
 import { addSleep, confirm, renderRecordForm } from './modals.ts'
 import {
@@ -285,6 +285,7 @@ export class PlannerView extends ItemView implements HoverParent {
   getDisplayText() { return 'OpenPomodoro' }
   getIcon() { return TOMATO_ICON }
   async onOpen() {
+    this.register(registerAverageTooltipDismissal(this.contentEl))
     // A press anywhere outside an open part of the timeline closes it: record details fold (with their chevron's motion),
     // the record form closes, the gap's suggested labels collapse and the Later panel shuts. Menus, dialogs, pickers and
     // tooltips opened from them don't count, nor does the pane's own scrollbar.

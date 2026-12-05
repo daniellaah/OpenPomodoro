@@ -6,6 +6,7 @@ import {
   recordsOn, timerDay, totals, wallClock, type Plan, type Totals,
 } from './model.ts'
 import { renderMinutes } from './timeline-duration.ts'
+import tomatoArtwork from './tomato.svg'
 import { tomatoRow } from './tomato-count.ts'
 import { intervalText, minutesText } from './ui.ts'
 
@@ -24,13 +25,13 @@ function focusHeadline(panel: HTMLElement, label: string, goal: number, pomodoro
   }
   if (pomodoros) tomatoRow(figure, pomodoros).addClass('op-summary-tomatoes')
 
-  let bar: HTMLElement | undefined, fill: HTMLElement | undefined, ghost: HTMLElement | undefined
+  let track: HTMLElement | undefined, bar: HTMLElement | undefined, fill: HTMLElement | undefined
   if (goal) {
-    bar = panel.createDiv({ cls: 'op-goal-progress', attr: {
+    track = panel.createDiv({ cls: 'op-goal-track' })
+    bar = track.createDiv({ cls: 'op-goal-progress', attr: {
       role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': Math.round(goal / MINUTE),
       'aria-label': live ? t('Progress through today’s plan', '今日计划进度') : t('Progress through the saved plan', '当日计划进度'),
     } })
-    if (live) ghost = bar.createDiv({ cls: 'op-goal-best', attr: { title: t('7-day average at this moment', '近 7 天此刻平均进度') } })
     fill = bar.createDiv({ cls: 'op-goal-fill' })
   }
   function setProgress(focus: number) {
@@ -38,7 +39,7 @@ function focusHeadline(panel: HTMLElement, label: string, goal: number, pomodoro
     fill.style.width = Math.min(focus / goal, 1) * 100 + '%'
     bar.setAttr('aria-valuenow', Math.floor(Math.min(focus, goal) / MINUTE))
   }
-  return { total, ghost, setProgress }
+  return { total, track, setProgress }
 }
 
 // Compare the two focus durations at whole-minute precision.
@@ -55,10 +56,64 @@ function renderPace(value: HTMLElement, diff: number) {
   renderMinutes(value.createSpan(), delta)
 }
 
-/**
- * Today's headline: focus so far against the day's planned total and one tomato per Pomodoro, with the past week's
- * average at this moment drawn on the same bar and given as a difference beside it.
- */
+/** Listen in the planner's current window, including when its leaf moves to a popout. */
+export function registerAverageTooltipDismissal(root: HTMLElement) {
+  function bind(doc: Document) {
+    const listeners = new AbortController()
+    const options = { signal: listeners.signal }
+    doc.addEventListener('keydown', event => {
+      if (event.key === 'Escape') root.querySelector('.op-average-marker:is(:hover, :focus-within, .op-tip-pinned)')?.addClass('op-tip-dismissed')
+    }, options)
+    doc.addEventListener('pointerdown', event => {
+      const pinned = root.querySelector('.op-average-marker.op-tip-pinned')
+      if (pinned && !event.composedPath().includes(pinned)) {
+        pinned.removeClass('op-tip-pinned')
+        pinned.addClass('op-tip-dismissed')
+      }
+    }, options)
+    return listeners
+  }
+  let listeners = bind(root.ownerDocument)
+  const unwatch = root.onWindowMigrated(win => {
+    listeners.abort()
+    listeners = bind(win.document)
+  })
+  return () => { unwatch(); listeners.abort() }
+}
+
+/** An icon-only reference on the plan track. Its tooltip shares the track's positioning context. */
+function focusAverageMarker(track: HTMLElement, goal: number) {
+  const group = track.createSpan({ cls: 'op-average-marker' })
+  const marker = group.createEl('button', { cls: 'op-goal-average', attr: { type: 'button', 'data-op-focus': 'average-marker' } })
+  marker.createEl('img', { attr: { src: tomatoArtwork, alt: t('7-day average at this time', '近 7 天同刻均值') } })
+  const tip = group.createSpan({ cls: 'op-average-tip', attr: { role: 'tooltip', id: 'op-average-' + crypto.randomUUID() } })
+  marker.setAttr('aria-describedby', tip.id)
+  const average = tip.createEl('strong')
+  const comparison = tip.createSpan()
+
+  // Pointer hover and keyboard focus reveal the same tooltip. A tap can toggle it.
+  group.addEventListener('pointerenter', () => group.removeClass('op-tip-dismissed'))
+  marker.addEventListener('focus', () => group.removeClass('op-tip-dismissed'))
+  marker.addEventListener('click', event => {
+    if (event.pointerType === 'mouse') return
+    const open = !group.hasClass('op-tip-pinned') || group.hasClass('op-tip-dismissed')
+    group.toggleClass('op-tip-pinned', open)
+    group.toggleClass('op-tip-dismissed', !open)
+  })
+  marker.addEventListener('blur', () => group.removeClass('op-tip-pinned'))
+  return (weekNow: number, focus: number, clock: string) => {
+    group.style.setProperty('--op-average-position', Math.min(weekNow / goal, 1) * 100 + '%')
+    average.setText(t('7-day average', '近 7 天同刻均值') + ' · ' + minutesText(weekNow))
+    const diff = focus - weekNow
+    const amount = minutesText(Math.abs(diff))
+    const pace = Math.abs(diff) < MINUTE ? t('level', '今天持平')
+      : diff > 0 ? t(amount + ' ahead', '今天多 ' + amount)
+        : t(amount + ' behind', '今天少 ' + amount)
+    comparison.setText(t('By ' + clock + ' · ' + pace, '截至 ' + clock + '，' + pace))
+  }
+}
+
+/** Today's headline shows the remaining plan budget and offers the same-time comparison on hover. */
 export function renderTodaySummary(page: HTMLElement, state: Plan, day: string, planned: number, now: number) {
   const panel = page.createEl('section', { cls: 'op-panel op-today-summary', attr: { 'aria-label': t('Daily totals', '当日汇总') } })
   const records = recordsOn(state, day)
@@ -67,18 +122,10 @@ export function renderTodaySummary(page: HTMLElement, state: Plan, day: string, 
   const goal = planned
   const week = weekAverage(state, day)
 
-  const { total, ghost, setProgress } = focusHeadline(panel, t('Focus today', '今日专注'), goal, recorded.pomodoros, true)
-  // One line under the bar: what is left of the plan on the left, the 7-day comparison on the right, in one type.
+  const { total, track, setProgress } = focusHeadline(panel, t('Focus today', '今日专注'), goal, recorded.pomodoros, true)
+  const updateMarker = track && week.total > 0 ? focusAverageMarker(track, goal) : undefined
   const detail = panel.createDiv({ cls: 'op-summary-detail op-summary-meta' })
   const remaining = goal ? detail.createDiv({ cls: 'op-remaining' }) : null
-  const weekCell = detail.createDiv({ cls: 'op-pace op-pace-week' })
-  const weekTotal = week.total
-  weekCell.setAttr('title', t('Past 7 days: ' + minutesText(weekTotal) + ' a day on average, compared at the same moment',
-    '近 7 天日均 ' + minutesText(weekTotal) + '，按同一时刻对比'))
-  // The full label, and a short one for narrow panes, where the line under the bar must stay on one line.
-  const weekLabel = weekCell.createSpan({ cls: 'op-pace-label' })
-  weekCell.createSpan({ cls: 'op-pace-short', text: t('7-day', '近 7 天'), attr: { 'aria-hidden': 'true' } })
-  const vsWeek = weekCell.createEl('strong')
   const opens = focusOpensAt(state, day)
   const cutoff = dayDeadline(state, day)
 
@@ -90,14 +137,8 @@ export function renderTodaySummary(page: HTMLElement, state: Plan, day: string, 
     const focus = recorded.focus + (timer ? Math.max(0, stamp - timer.startedAt) : 0)
     const minutes = Math.floor(focus / MINUTE)
     renderMinutes(total, minutes)
-    const weekNow = week.through(stamp)
-    const clock = wallClock(stamp, state.settings)
-    weekLabel.setText(t(`Vs. average focus by ${clock} over the past 7 days`, `相对于过去 7 天截至 ${clock} 的平均专注时长`))
     setProgress(focus)
-    if (ghost) {
-      ghost.style.left = Math.min(weekNow / goal, 1) * 100 + '%'
-      ghost.hidden = weekNow <= 0
-    }
+    updateMarker?.(week.through(stamp), focus, wallClock(stamp, state.settings))
     if (remaining) {
       const goalLeft = goal - minutes * MINUTE
       const left = focusWindowLeft(opens, cutoff, stamp)
@@ -117,7 +158,6 @@ export function renderTodaySummary(page: HTMLElement, state: Plan, day: string, 
         }
       }
     }
-    renderPace(vsWeek, focus - weekNow)
   }
   update(now)
   return update
