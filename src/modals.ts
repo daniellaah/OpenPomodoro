@@ -262,7 +262,8 @@ export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
   time.controlEl.createSpan({ text: 'm', cls: 'op-form-unit' })
   for (const field of ['start', 'end'] as const) {
     const label = field === 'start' ? t('Start time', '开始时间') : t('End time', '结束时间')
-    const group = field === 'end' ? timeGrid.createDiv({ cls: 'op-record-end' }) : timeGrid
+    const withNow = field === 'end' && !isGap
+    const group = withNow ? timeGrid.createDiv({ cls: 'op-record-end' }) : timeGrid
     if (field === 'end') group.createSpan({ cls: 'op-time-arrow', text: '→', attr: { 'aria-hidden': 'true' } })
     const setting = new Setting(group).setName(label).addText(text => {
       fields[field] = text.inputEl
@@ -271,7 +272,7 @@ export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
       text.inputEl.setAttribute('aria-label', label)
       text.setValue(times[field]).onChange(value => setTime(field, value))
     })
-    if (field === 'end' && !isGap) {
+    if (withNow) {
       timeGrid.addClass('op-times-with-now')
       setting.controlEl.addClass('op-end-with-now')
       const now = textButton(setting.controlEl, 'NOW', () => {
