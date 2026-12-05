@@ -186,6 +186,28 @@ for (const [index, language] of ['en', 'zh'].entries()) {
   })
 }
 
+test('paired timer actions share space equally until a label needs more room', async t => {
+  const { page, vault } = await openTestVault(t)
+  await openPlanner(page, vault, 'zh', now)
+  await page.evaluate(measure, fixture('ready'))
+  const { natural, wide, narrow } = await page.$eval('.op-now-actions', row => {
+    const buttons = [...row.children]
+    const widths = () => buttons.map(button => button.getBoundingClientRect().width)
+    for (const button of buttons) button.style.cssText = 'flex: none; width: max-content; max-inline-size: none'
+    const natural = widths()
+    for (const button of buttons) button.removeAttribute('style')
+    const gap = parseFloat(getComputedStyle(row).columnGap)
+    row.style.width = Math.ceil(2 * Math.max(...natural) + gap + 8) + 'px'
+    const wide = widths()
+    // Both labels still fit on one line, but the longer one cannot fit in half the row.
+    row.style.width = Math.ceil(natural[0] + natural[1] + gap + 2) + 'px'
+    return { natural, wide, narrow: widths() }
+  })
+  assert.ok(Math.abs(wide[0] - wide[1]) <= 1, 'ordinary actions should be equal when both labels fit')
+  assert.ok(narrow[0] > narrow[1] + 1, 'the longer Start label should get the extra space')
+  assert.ok(narrow.every((width, index) => width >= natural[index] - 1), 'neither label needs to wrap')
+})
+
 test('stacking the timer card preserves its wide layout in every timer state', async t => {
   const { page, vault } = await openTestVault(t)
   await page.setViewport({ width: 1512, height: 900 })
@@ -216,6 +238,10 @@ test('stacking the timer card preserves its wide layout in every timer state', a
           aligned: Math.abs(card.top - plan.top) <= 1 && Math.abs(card.bottom - plan.bottom) <= 1,
           headerFits: title.top >= header.top && title.bottom <= header.bottom && title.right <= pill.left &&
             pill.top >= header.top && pill.bottom <= header.bottom && pill.right <= header.right,
+          fullWidthDivider: header.left === card.left + 1 && header.right === card.right - 1 &&
+            getComputedStyle(view.querySelector('.op-now-header')).borderBottomWidth === '1px',
+          dividerOffset: header.bottom - box('.op-plan-header').bottom,
+          verticalOffset: (dial.top + dial.bottom - header.bottom - actions.top) / 2,
           ordered: header.bottom <= dial.top && dial.bottom <= actions.top,
           offset: (dial.left + dial.right - card.left - card.right) / 2,
           height: card.height, dial: dial.width, room: box('.op-clock').width,
@@ -231,7 +257,8 @@ test('stacking the timer card preserves its wide layout in every timer state', a
       assert.equal(layout.face, face, context)
       assert.equal(layout.buttons === 0, face === 'closed' || face === 'waiting', context)
       assert.equal(layout.stacked, width <= 1000, context)
-      if (!layout.stacked) assert.ok(layout.aligned, context)
+      assert.ok(layout.fullWidthDivider && Math.abs(layout.verticalOffset) <= 1, context)
+      if (!layout.stacked) assert.ok(layout.aligned && Math.abs(layout.dividerOffset) <= 1, context)
       assert.ok(layout.headerFits && layout.ordered && Math.abs(layout.offset) <= 1, context)
       assert.ok(layout.adjustmentsReachable, context)
       wide ??= layout
