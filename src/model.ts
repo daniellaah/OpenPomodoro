@@ -1579,7 +1579,7 @@ export function moduleStats(records: DailyRecord[]) {
 export function plannedTime(rows: Task[], stats: ReturnType<typeof moduleStats>, timer: FocusTimer | null) {
   let remaining = 0, runningRemaining = 0
   for (const row of rows) {
-    if (!row.estimate || moduleDone(row, stats)) continue
+    if (!row.estimate) continue
     const left = Math.max(0, row.estimate * MINUTE - (stats.get(planModuleKey(row))?.time ?? 0))
     remaining += left
     if (timer && (timer.folder ? timer.folder === row.folder : timer.taskId === row.id && !timer.activityName)) runningRemaining = left
@@ -1614,8 +1614,9 @@ export function runningModuleId(state: Plan, day: string): string | null {
 
 export function moduleCompletion(row: Task, stats: ReturnType<typeof moduleStats>, runningId?: string | null): 'budget' | 'tasks' | undefined {
   if (row.id === runningId) return
-  if (row.children?.length && row.children.every(task => task.done)) return 'tasks'
-  if (row.estimate !== null && (stats.get(planModuleKey(row))?.time ?? 0) >= row.estimate * MINUTE) return 'budget'
+  if (row.estimate !== null && (stats.get(planModuleKey(row))?.time ?? 0) < row.estimate * MINUTE) return
+  if (row.children?.length) return row.children.every(task => task.done) ? 'tasks' : undefined
+  if (row.estimate !== null) return 'budget'
 }
 
 export function moduleDone(row: Task, stats: ReturnType<typeof moduleStats>, runningId?: string | null): boolean {

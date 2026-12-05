@@ -44,11 +44,25 @@ test('v8 fixture preserves both timelines across upgrade and two reloads, withou
     [['Research', 60, undefined], ['Writing', 50, undefined], ['Email', 30, undefined], ['Reading', 25, undefined]])
 })
 
+test('a module finishes only after its checklist and recorded minutes both reach the goal', () => {
+  const coding = { ...dailyPlan(readPlan(fixture()), day)[0], folder: 'Coding', estimate: 180 }
+  const checked = Array.from({ length: 7 }, (_, i) => child(String(i), true))
+  const stats = (minutes: number) => new Map([['Coding', { time: minutes * MINUTE, pomodoros: 4 }]])
+  assert.equal(moduleDone(withTasks(coding, checked), stats(147)), false)
+  assert.equal(moduleDone(withTasks(coding, checked), stats(180)), true)
+  assert.equal(moduleDone(withTasks(coding, [...checked, child('Open')]), stats(181)), false)
+  assert.equal(moduleDone(withTasks(coding, []), stats(180)), true)
+  for (const estimate of [null, 0]) {
+    assert.equal(moduleDone(withTasks({ ...coding, estimate }, checked), stats(0)), true)
+    assert.equal(moduleDone(withTasks({ ...coding, estimate }, [child('Open')]), stats(0)), false)
+  }
+})
+
 test('targets, completion transitions, boundary moves and restoring a group ordinal', () => {
   let state = readPlan(fixture())
-  state = { ...state, records: [] }
+  state = { ...state, records: state.records.filter(record => record.folder === 'Writing') }
   const rows = dailyPlan(state, day)
-  const writing = withTasks(rows.find(row => row.id === 'Writing')!, [child('A'), child('B'), child('C', true)])
+  const writing = withTasks({ ...rows.find(row => row.id === 'Writing')!, estimate: 45 }, [child('A'), child('B'), child('C', true)])
   const research = { ...rows[0], estimate: 30 }, email = rows.find(row => row.id === 'Email')!
   const done = (row: { done: boolean }) => row.done
   const children = writing.children!
@@ -68,7 +82,7 @@ test('targets, completion transitions, boundary moves and restoring a group ordi
   const zero = withTasks(email, [child('Reply', false, 0)])
   assert.equal(zero.estimate, email.estimate)
   assert.equal(moduleDone(zero, new Map()), false)
-  assert.equal(moduleDone(withTasks(zero, [child('Reply', true, 0)]), new Map()), true)
+  assert.equal(moduleDone(withTasks(zero, [child('Reply', true, 0)]), new Map()), false)
   assert.equal(moduleDone(withTasks(zero, []), new Map()), false)
   assert.equal(withTasks(withTasks(email, [child('Reply', false, 20)]), []).estimate, email.estimate)
   const large = withTasks(writing, [child('A', false, 1440), child('B', false, 1440)])

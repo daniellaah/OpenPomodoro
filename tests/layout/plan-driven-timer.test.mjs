@@ -314,7 +314,7 @@ test('discard leaves no record and early finish saves elapsed focus after subtra
   assert.equal((await read(page)).turn.elapsed, 20 * MINUTE)
 })
 
-test('module overspend moves it to the finished group but leaves remaining tasks unchecked', async t => {
+test('a module over its target with unchecked tasks can start another focus', async t => {
   const { page } = await fixture(t, [row('Writing', 60, [task('A', 25), task('B', 25)], 'Writing'), research(120)])
   await manual(page, 'previous', 'Writing', 50)
   await start(page)
@@ -322,11 +322,11 @@ test('module overspend moves it to the finished group but leaves remaining tasks
   await page.waitForSelector(round)
   await moduleOnly(page)
   const state = await read(page)
-  assert.deepEqual(await order(page), ['Research','Writing'])
+  assert.deepEqual(await order(page), ['Writing','Research'])
   assert.equal(focusRecords(state).reduce((n, r) => n + r.end-r.start, 0), 75 * MINUTE)
   assert.ok(state.days[day].find(module => module.id === 'Writing').children.every(child => !child.done))
   await endBreak(page)
-  assert.equal((await start(page)).taskId, 'Research')
+  assert.equal((await start(page)).taskId, 'Writing')
 })
 
 test('cutoff saves the running module once with no prompt and preserves the next day’s starting plan', async t => {
@@ -433,7 +433,7 @@ test('before opening previews the queue head, and no session fits near cutoff', 
 })
 
 test('the start command follows the reordered queue, reports an ended queue and opens an empty plan', async t => {
-  const { page } = await fixture(t, [research(100), writing()])
+  const { page } = await fixture(t, [research(100), { ...writing(), estimate: 180 }])
   const command = () => page.evaluate(() => app.commands.executeCommandById('open-pomodoro:start-focus'))
   assert.equal(await page.$(key('now-choose')), null)
   await page.click('.op-plan-module[data-sort-id=Writing] .op-module-line .op-plan-label')
@@ -462,6 +462,13 @@ test('the start command follows the reordered queue, reports an ended queue and 
     await page.waitForFunction((day, id) => app.plugins.plugins['open-pomodoro'].store.state.days[day]
       .find(row => row.id === 'Writing').children.find(task => task.id === id).done, {}, day, id)
   }
+  await tick(page, 132)
+  await manual(page, 'writing-to-147', 'Writing', 132)
+  assert.equal(await heading(page), 'Writing')
+  assert.ok(await page.$(key('grip-Writing')))
+  await tick(page, 33)
+  await manual(page, 'remaining-writing', 'Writing', 33)
+  assert.ok(await page.$('.op-plan-module[data-sort-id=Writing] .op-plan-check'))
   const count = (await read(page)).records.length
   assert.equal(await page.$eval('.op-now-title', el => el.textContent), 'Queue finished')
   // With the queue ended the card's next step is more plan.
