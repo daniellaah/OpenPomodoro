@@ -1066,9 +1066,9 @@ export class PlannerView extends ItemView implements HoverParent {
     }
   }
 
-  private renderEmptyHistory(page: HTMLElement, state: Plan, day: string, today: string, now: number, saved: Task[]) {
+  private renderEmptyHistory(page: HTMLElement, state: Plan, day: string, today: string, now: number, saved: Task[], planShown: boolean) {
     const panel = page.createEl('section', { cls: 'op-panel op-empty-history' })
-    const previewPlan = saved.length > 0 && this.historyDetail !== 'plan'
+    const previewPlan = saved.length > 0 && !planShown
     panel.createEl('h2', { text: previewPlan ? t('Saved plan', '已保存计划') : t('No records', '暂无记录') })
     if (previewPlan) {
       panel.createEl('p', { cls: 'op-hint', text: t('No records yet.', '尚无记录。') })
@@ -1134,10 +1134,9 @@ export class PlannerView extends ItemView implements HoverParent {
     const past = day < today
     const hasPlan = past && (saved.length > 0 || this.addingHistoryModule && !dayLocked(state, day, now))
     if (!records.length) {
-      if (hasPlan && this.historyDetail === 'plan') {
-        this.renderTasks(page, state, day, today, now)
-      }
-      this.renderEmptyHistory(page, state, day, today, now, saved)
+      const showPlan = hasPlan && this.historyDetail === 'plan'
+      if (showPlan) this.renderTasks(page, state, day, today, now)
+      this.renderEmptyHistory(page, state, day, today, now, saved, showPlan)
       return
     }
     const sum = totals(records)

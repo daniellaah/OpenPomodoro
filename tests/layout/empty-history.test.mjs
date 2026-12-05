@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { emptyPlan, MINUTE } from '../../src/model.ts'
@@ -194,8 +194,11 @@ test('the active plan day bounds history destinations through an overnight cutof
   assert.equal(await read(), original)
 })
 
-test('backfill disappears when a time zone change puts the selected day in the future', async t => {
+test('a saved plan remains visible without backfill when a time zone change moves it into the future', async t => {
   const { page, vault } = await openTestVault(t)
+  const state = emptyPlan()
+  state.days[date(20)] = [{ ...task('Sketching', null, 45), day: date(20) }]
+  await writeFile(join(vault, '.obsidian/plugins/open-pomodoro/data.json'), JSON.stringify(state))
   await openPlanner(page, vault, 'en', at(20, '10:30'))
   const changeZone = timeZone => page.evaluate(timeZone =>
     app.plugins.plugins['open-pomodoro'].run({ type: 'settings', value: { timeZone } }), timeZone)
@@ -205,12 +208,14 @@ test('backfill disappears when a time zone change puts the selected day in the f
   await changeZone('Pacific/Kiritimati')
   assert.match(await text(page, '.op-date-long'), /March 21,/)
   await show(page, 20)
+  await page.locator(key('show-daily-plan')).click()
   assert.equal(await text(page, heading), 'No records')
   assert.deepEqual(await backfill(), ['Add record', 'Log sleep'])
 
   await changeZone('Pacific/Pago_Pago')
   assert.match(await text(page, '.op-date-long'), /March 20,/)
-  assert.equal(await text(page, heading), 'No records')
+  assert.equal(await text(page, heading), 'Saved plan')
+  assert.equal(await text(page, empty + ' li'), 'Sketching · Target 45m')
   assert.deepEqual(await backfill(), [])
   await page.locator(key('today')).click()
   assert.match(await text(page, '.op-date-long'), /March 19,/)
