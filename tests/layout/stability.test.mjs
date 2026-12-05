@@ -216,6 +216,10 @@ test('stacking the timer card preserves its wide layout in every timer state', a
           aligned: Math.abs(card.top - plan.top) <= 1 && Math.abs(card.bottom - plan.bottom) <= 1,
           headerFits: title.top >= header.top && title.bottom <= header.bottom && title.right <= pill.left &&
             pill.top >= header.top && pill.bottom <= header.bottom && pill.right <= header.right,
+          fullWidthDivider: header.left === card.left + 1 && header.right === card.right - 1 &&
+            getComputedStyle(view.querySelector('.op-now-header')).borderBottomWidth === '1px',
+          dividerOffset: header.bottom - box('.op-plan-header').bottom,
+          verticalOffset: (dial.top + dial.bottom - header.bottom - actions.top) / 2,
           ordered: header.bottom <= dial.top && dial.bottom <= actions.top,
           offset: (dial.left + dial.right - card.left - card.right) / 2,
           height: card.height, dial: dial.width, room: box('.op-clock').width,
@@ -231,7 +235,8 @@ test('stacking the timer card preserves its wide layout in every timer state', a
       assert.equal(layout.face, face, context)
       assert.equal(layout.buttons === 0, face === 'closed' || face === 'waiting', context)
       assert.equal(layout.stacked, width <= 1000, context)
-      if (!layout.stacked) assert.ok(layout.aligned, context)
+      assert.ok(layout.fullWidthDivider && Math.abs(layout.verticalOffset) <= 1, context)
+      if (!layout.stacked) assert.ok(layout.aligned && Math.abs(layout.dividerOffset) <= 1, context)
       assert.ok(layout.headerFits && layout.ordered && Math.abs(layout.offset) <= 1, context)
       assert.ok(layout.adjustmentsReachable, context)
       wide ??= layout
