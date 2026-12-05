@@ -7,7 +7,7 @@ import { errorText, t } from './locale.ts'
 import { type App, Notice, PluginSettingTab, requireApiVersion, Setting } from 'obsidian'
 import type OpenPomodoro from './main.ts'
 import { displayCategory, runUiAction } from './ui.ts'
-import { BREAK_OPTIONS, FOCUS_OPTIONS, gapLabelDefaults, focusHoursOn, nextOpenFocusHoursDay, focusHoursIssue, isZone, activePlanDay, type FocusHours, type Settings } from './model.ts'
+import { BREAK_OPTIONS, FOCUS_OPTIONS, gapLabelDefaults, focusHoursOn, nextOpenFocusHoursDay, focusHoursIssue, isZone, activePlanDay, type Settings } from './model.ts'
 
 export const LONG_OTHER_MINUTES = [5, 10, 15, 20, 30, 45, 60, 90, 120]
 
@@ -283,45 +283,72 @@ export class SettingsTab extends PluginSettingTab {
     }
     const start = timeField(t('Start time', '开始时间'))
     const end = timeField(t('End time', '结束时间'))
-    const actions = setting.controlEl.createDiv({ cls: 'op-focus-hours-actions' })
-    const save = actions.createEl('button', { type: 'button', text: t('Save', '保存') })
-    const clear = actions.createEl('button', { type: 'button', text: t('Clear', '清除') })
     const feedback = setting.settingEl.querySelector<HTMLElement>(':scope > .op-field-message')
       ?? setting.settingEl.createDiv({ cls: 'op-field-message', attr: { id: crypto.randomUUID(), role: 'status' } })
     end.setAttribute('aria-errormessage', feedback.id)
     let shownDay = '', storedStart = '', storedEnd = ''
+    let timeout: number | undefined
+    let pendingWrites = 0
+    let revision = 0
+
+    const validate = () => {
+      const issue = start.value && end.value ? focusHoursIssue({ start: start.value, end: end.value }) : null
+      const message = issue ? errorText(issue) : ''
+      if (feedback.textContent !== message) feedback.setText(message)
+      end.setAttribute('aria-invalid', String(!!issue))
+      return !issue
+    }
     const refresh = () => {
       const state = this.plugin.store!.state
       const now = Date.now()
       const day = activePlanDay(state, now)
-      const from = nextOpenFocusHoursDay(state, day, now)
-      const hours = focusHoursOn(state, from)
-      if (day !== shownDay || storedStart !== (hours?.start ?? '') || storedEnd !== (hours?.end ?? '')) {
-        start.value = storedStart = hours?.start ?? ''
-        end.value = storedEnd = hours?.end ?? ''
+      const hours = focusHoursOn(state, nextOpenFocusHoursDay(state, day, now))
+      const savedStart = hours?.start ?? ''
+      const savedEnd = hours?.end ?? ''
+      // A slow write can finish while the user is already editing the next value.
+      if (day !== shownDay || (!pendingWrites && (storedStart !== savedStart || storedEnd !== savedEnd))) {
+        window.clearTimeout(timeout)
+        timeout = undefined
+        start.value = savedStart
+        end.value = savedEnd
         shownDay = day
       }
-      const future = from !== day
-      clear.disabled = !future && !hours
-      const complete = !!start.value && !!end.value
-      const issue = complete ? focusHoursIssue({ start: start.value, end: end.value }) : null
-      const message = issue ? errorText(issue) : ''
-      if (feedback.textContent !== message) feedback.setText(message)
-      end.setAttribute('aria-invalid', String(!!issue))
-      save.disabled = !complete || !!issue || (!future && start.value === storedStart && end.value === storedEnd)
+      storedStart = savedStart
+      storedEnd = savedEnd
+      validate()
     }
-    const commit = async (hours: FocusHours | null) => {
-      if (await this.plugin.act({ type: 'set-focus-hours', day: shownDay, hours })) shownDay = ''
-      refresh()
+    const save = async () => {
+      if (timeout === undefined) return
+      window.clearTimeout(timeout)
+      timeout = undefined
+      if (!pendingWrites && start.value === storedStart && end.value === storedEnd) return
+      const edit = revision
+      const hours = start.value ? { start: start.value, end: end.value } : null
+      pendingWrites++
+      try {
+        const saved = await this.plugin.act({ type: 'set-focus-hours', day: shownDay, hours })
+        if (!saved && edit === revision) shownDay = ''
+      } finally {
+        pendingWrites--
+        refresh()
+      }
+    }
+    const edited = () => {
+      revision++
+      window.clearTimeout(timeout)
+      timeout = undefined
+      if (!validate() || start.validity.badInput || end.validity.badInput || !!start.value !== !!end.value) return
+      timeout = window.setTimeout(save, 600)
     }
     for (const input of [start, end]) {
-      input.addEventListener('input', refresh)
+      input.addEventListener('input', edited)
+      input.addEventListener('blur', event => {
+        if (event.relatedTarget !== start && event.relatedTarget !== end) void save()
+      })
       input.addEventListener('keydown', event => {
-        if (event.key === 'Enter' && !save.disabled) { event.preventDefault(); save.click() }
+        if (event.key === 'Enter') void save()
       })
     }
-    save.onclick = () => void commit({ start: start.value, end: end.value })
-    clear.onclick = () => void commit(null)
     this.refreshFocusHours = refresh
     refresh()
   }

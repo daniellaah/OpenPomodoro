@@ -3000,7 +3000,7 @@ test('the open planner refreshes when data.json is restored externally', async t
   assert.match(await row.evaluate(el => el.textContent), /Restored from backup/)
 })
 
-test('daily focus hours in Settings preserve a legacy cutoff and reopen today on Save and Clear', async t => {
+test('daily focus hours in Settings autosave edits and clear both fields while preserving a legacy cutoff', async t => {
   const { page, vault } = await openTestVault(t)
   const date = '2026-03-11'
   const stamp = (day, time) => Date.parse(day + 'T' + time + ':00Z')
@@ -3023,14 +3023,18 @@ test('daily focus hours in Settings preserve a legacy cutoff and reopen today on
     return [x, y]
   }))
   const originalPositions = await positions()
-  assert.equal(originalPositions.length, 4)
+  assert.equal(originalPositions.length, 2)
+  assert.equal(await settings.$(controls + ' button'), null)
   const assertSteadyRow = async () => {
     const info = await settings.$eval(controls, el => el.closest('.setting-item').querySelector('.setting-item-info').textContent)
     assert.equal(info, 'Daily focus hours')
     assert.deepEqual(await positions(), originalPositions)
   }
   const values = () => settings.$$eval(controls + ' input', inputs => inputs.map(el => el.value))
-  const button = label => settings.$$eval(controls + ' button', (buttons, label) => buttons.find(b => b.textContent === label).click(), label)
+  const waitForHours = (start, end) => page.waitForFunction((start, end) => {
+    const latest = app.plugins.plugins['open-pomodoro'].store.state.focusHoursChanges[0]
+    return latest && (latest.hours?.start ?? '') === start && (latest.hours?.end ?? '') === end
+  }, {}, start, end)
   const fill = async (start, end) => {
     for (const [name, value] of [['Start time', start], ['End time', end]]) {
       await settings.$eval(field(name), (input, value) => {
@@ -3065,22 +3069,31 @@ test('daily focus hours in Settings preserve a legacy cutoff and reopen today on
   await fill('08:00', '')
   await assertSteadyRow()
   await assertFeedback('')
-  assert.equal(await settings.$eval(controls + ' button', b => b.disabled), true)
+  assert.equal(await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.focusHoursChanges.length), 0)
   for (const end of ['01:00', '22:00', '23:59']) {
     await fill('22:00', end)
     await assertFeedback('The end time must be later than the start time and before 23:59.')
     assert.deepEqual(await values(), ['22:00', end])
-    assert.equal(await settings.$eval(controls + ' button', b => b.disabled), true)
+    assert.equal(await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.focusHoursChanges.length), 0)
   }
+  // Finishing an earlier write must preserve edits made while it was pending.
+  await page.evaluate(() => {
+    const plugin = app.plugins.plugins['open-pomodoro']
+    const save = plugin.saveData.bind(plugin)
+    plugin.saveData = async data => {
+      plugin.saveData = save
+      await new Promise(resolve => { window.releaseFocusHoursWrite = resolve })
+      return save(data)
+    }
+  })
   await fill('22:00', '23:58')
   await assertFeedback('')
-  assert.equal(await settings.$eval(controls + ' button', b => b.disabled), false)
+  await page.waitForFunction(() => !!window.releaseFocusHoursWrite)
   await fill('08:00', '22:30')
+  await page.evaluate(() => window.releaseFocusHoursWrite())
   await assertSteadyRow()
   await assertFeedback('')
-  assert.equal(await settings.$eval(controls + ' button', b => b.disabled), false)
-  await button('Save')
-  await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.focusHoursChanges.length === 1)
+  await waitForHours('08:00', '22:30')
   assert.match(await heading(), /01:00/)
   await tick(date, '01:00')
   assert.match(await heading(), /22:30/)
@@ -3094,24 +3107,23 @@ test('daily focus hours in Settings preserve a legacy cutoff and reopen today on
   assert.equal(await page.$eval('.op-now-actions button', el => el.disabled), false)
   await page.evaluate(() => app.plugins.plugins['open-pomodoro'].act({ type: 'start-break', id: 'test-break' }))
   assert.equal(await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.timer?.kind), 'break')
-  await fill('07:00', '08:00')
+  await fill('07:00', '09:00')
   await assertSteadyRow()
-  assert.equal(await settings.$eval(controls + ' button', b => b.disabled), false)
+  await waitForHours('07:00', '09:00')
   await page.evaluate(() => app.plugins.plugins['open-pomodoro'].act({ type: 'end-break', id: 'test-break' }))
   await fill('08:00', '22:30')
+  await waitForHours('08:00', '22:30')
   await tick(date, '22:31')
   assert.match(await heading(), /Ended at 22:30/)
   await assertSteadyRow()
   assert.equal(await settings.$(controls + ' :disabled'), null)
   const card = () => page.$eval('.op-now', el => el.textContent)
   await fill('08:00', '21:00')
-  await button('Save')
   await page.waitForFunction(() =>
     app.plugins.plugins['open-pomodoro'].store.state.focusHoursChanges.some(change => change.hours?.end === '21:00') &&
     document.querySelector('.op-now-title').textContent === 'Done for today')
   assert.match(await heading(), /Ended at 21:00/)
   await fill('08:00', '23:00')
-  await button('Save')
   await page.waitForFunction(() => !document.querySelector('.op-now-closed'))
   assert.equal(await page.$eval('.op-phase', el => el.textContent), 'Ready')
   assert.match(await heading(), /Deadline 23:00$/)
@@ -3126,8 +3138,10 @@ test('daily focus hours in Settings preserve a legacy cutoff and reopen today on
   assert.deepEqual(await values(), ['08:00', '23:00'])
   assert.match(await heading(), /Deadline 23:00$/)
   await tick('2026-03-12', '23:01')
-  await button('Clear')
-  await settings.waitForFunction(() => !document.querySelector('.op-focus-hours-controls input').value)
+  await fill('', '23:00')
+  await waitForHours('08:00', '23:00')
+  await fill('', '')
+  await waitForHours('', '')
   assert.doesNotMatch(await card(), /Closed|Focus ended|Until/)
   assert.doesNotMatch(await heading(), /Deadline|Ended at/)
   assert.equal(await page.$eval('.op-now-actions button', el => el.disabled), false)
