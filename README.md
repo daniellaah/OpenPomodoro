@@ -55,7 +55,7 @@ Check a task when you finish it. Click a note or folder task to open it; Cmd-cli
 
 ![The daily summary above an expanded Writing module and its timer. The folder Chapter 3 is one task.](docs/images/daily-plan-tasks.png)
 
-The summary above today's plan shows today's focus against the total budget for its visible modules, with one tomato per finished Pomodoro. **To go** subtracts all of today's focus, including the current session, and a dot warns when the rest no longer fits in today's focus hours. Hover over or focus the tomato on the progress bar to see the past seven days’ average at the same clock time and how far ahead or behind you are today. A module leaves the queue when it uses up its budget or you check its last open task. If a focus is running, it stays with that module through settlement. If the module has budget left, adding or reopening a task puts it at the back of the queue.
+The summary above today's plan shows today's focus against the total budget for its visible modules, with one tomato per finished Pomodoro. The percentage ring and progress bar include the current focus session. Hover over or focus the tomato on the progress bar to see the past seven days’ average at the same clock time and how far ahead or behind you are today. A module leaves the queue when it uses up its budget or you check its last open task. If a focus is running, it stays with that module through settlement. If the module has budget left, adding or reopening a task puts it at the back of the queue.
 
 **Start** uses the first runnable module. After at least 90 minutes of recorded timer focus on its turn, that module moves behind the other runnable modules. Three 25-minute sessions leave it first. The fourth moves it to the back. Breaks preserve the turn.
 

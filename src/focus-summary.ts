@@ -2,7 +2,7 @@ import { setIcon } from 'obsidian'
 import { weekAverage } from './day-shape.ts'
 import { t } from './locale.ts'
 import {
-  dayDeadline, floorMinute, shiftDay, focusOpensAt, focusWindowLeft, MINUTE,
+  floorMinute, shiftDay, MINUTE,
   recordsOn, timerDay, totals, wallClock, type Plan, type Totals,
 } from './model.ts'
 import { renderMinutes } from './timeline-duration.ts'
@@ -10,9 +10,26 @@ import tomatoArtwork from './tomato.svg'
 import { tomatoRow } from './tomato-count.ts'
 import { intervalText, minutesText } from './ui.ts'
 
+function focusRing(panel: HTMLElement) {
+  const ring = panel.createSvg('svg', { cls: 'op-goal-ring', attr: { viewBox: '0 0 100 100', 'aria-hidden': 'true' } })
+  const circle = { cx: 50, cy: 50, r: 45 }
+  ring.createSvg('circle', { attr: circle })
+  const arc = ring.createSvg('circle', { cls: 'op-goal-arc', attr: { ...circle, pathLength: 100, transform: 'rotate(-90 50 50)' } })
+  const label = ring.createSvg('text', { attr: { x: 50, y: 50, dy: '.35em', 'text-anchor': 'middle' } })
+  return (percent: number) => {
+    arc.setAttr('stroke-dasharray', percent + ' 100')
+    // Reserve 100% for a completed plan, even in the final partial minute.
+    const display = (percent === 100 ? 100 : Math.min(99, Math.round(percent))) + '%'
+    label.textContent = display
+    return display
+  }
+}
+
 /** Shared headline, tomato count and budget bar for live and completed plan days. */
 function focusHeadline(panel: HTMLElement, label: string, goal: number, pomodoros: number, live = false) {
-  const head = panel.createDiv({ cls: 'op-summary-head' })
+  const updateRing = live && goal > 0 ? focusRing(panel) : null
+  const content = updateRing ? panel.createDiv({ cls: 'op-goal-content' }) : panel
+  const head = content.createDiv({ cls: 'op-summary-head' })
   const hero = head.createDiv({ cls: 'op-summary-hero op-total' })
   const heroLabel = hero.createDiv({ cls: 'op-summary-eyebrow', text: label })
   heroLabel.id = 'op-summary-' + crypto.randomUUID()
@@ -27,7 +44,7 @@ function focusHeadline(panel: HTMLElement, label: string, goal: number, pomodoro
 
   let track: HTMLElement | undefined, bar: HTMLElement | undefined, fill: HTMLElement | undefined
   if (goal) {
-    track = panel.createDiv({ cls: 'op-goal-track' })
+    track = content.createDiv({ cls: 'op-goal-track' })
     bar = track.createDiv({ cls: 'op-goal-progress', attr: {
       role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': Math.round(goal / MINUTE),
       'aria-label': live ? t('Progress through today’s plan', '今日计划进度') : t('Progress through the saved plan', '当日计划进度'),
@@ -36,7 +53,9 @@ function focusHeadline(panel: HTMLElement, label: string, goal: number, pomodoro
   }
   function setProgress(focus: number) {
     if (!bar || !fill) return
-    fill.style.width = Math.min(focus / goal, 1) * 100 + '%'
+    const percent = Math.min(focus / goal, 1) * 100
+    fill.style.width = percent + '%'
+    if (updateRing) bar.setAttr('aria-valuetext', updateRing(percent))
     bar.setAttr('aria-valuenow', Math.floor(Math.min(focus, goal) / MINUTE))
   }
   return { total, track, setProgress }
@@ -113,7 +132,7 @@ function focusAverageMarker(track: HTMLElement, goal: number) {
   }
 }
 
-/** Today's headline shows the remaining plan budget and offers the same-time comparison on hover. */
+/** Today's headline compares live focus with the plan and the same-time weekly average. */
 export function renderTodaySummary(page: HTMLElement, state: Plan, day: string, planned: number, now: number) {
   const panel = page.createEl('section', { cls: 'op-panel op-today-summary', attr: { 'aria-label': t('Daily totals', '当日汇总') } })
   const records = recordsOn(state, day)
@@ -124,10 +143,6 @@ export function renderTodaySummary(page: HTMLElement, state: Plan, day: string, 
 
   const { total, track, setProgress } = focusHeadline(panel, t('Focus today', '今日专注'), goal, recorded.pomodoros, true)
   const updateMarker = track && week.total > 0 ? focusAverageMarker(track, goal) : undefined
-  const detail = panel.createDiv({ cls: 'op-summary-detail op-summary-meta' })
-  const remaining = goal ? detail.createDiv({ cls: 'op-remaining' }) : null
-  const opens = focusOpensAt(state, day)
-  const cutoff = dayDeadline(state, day)
 
   let lastMinute: number
   const update = (stamp: number) => {
@@ -139,25 +154,6 @@ export function renderTodaySummary(page: HTMLElement, state: Plan, day: string, 
     renderMinutes(total, minutes)
     setProgress(focus)
     updateMarker?.(week.through(stamp), focus, wallClock(stamp, state.settings))
-    if (remaining) {
-      const goalLeft = goal - minutes * MINUTE
-      const left = focusWindowLeft(opens, cutoff, stamp)
-      remaining.empty()
-      remaining.removeClass('op-warning', 'op-done')
-      if (goalLeft <= 0) {
-        remaining.addClass('op-done')
-        remaining.setText(t('Plan complete', '今日计划已完成'))
-      } else {
-        remaining.appendText(t('', '还差 '))
-        remaining.createEl('strong', { text: minutesText(goalLeft) })
-        remaining.appendText(t(' to go', ''))
-        if (opens !== null && cutoff !== null && (left === null || left < goalLeft)) {
-          // The plan no longer fits in today's focus hours: a dot, with the reason on hover.
-          const why = t('Out of reach within today’s focus hours', '今日时段内无法完成')
-          remaining.createSpan({ cls: 'op-remaining-dot', attr: { role: 'img', title: why, 'aria-label': why } })
-        }
-      }
-    }
   }
   update(now)
   return update

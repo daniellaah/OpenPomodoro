@@ -310,7 +310,7 @@ const acceptanceFolders = ['Coding', 'Project-Deep-Dive']
 const headBudget = '2h 40m'
 
 for (const scenario of ['planned break', 'full overtime', 'discard', 'edit then discard', 'budget floor', 'overlap and hidden modules']) {
-  test('remaining time in the 12:30 focus window · ' + scenario, async t => {
+  test('live focus against the daily plan · ' + scenario, async t => {
     const ten = onAcceptanceDay('10:00')
     const coding = { ...module('Coding', 100, [child('0039'), child('0057')]), day: acceptanceDay }
     const deep = { ...module('Project-Deep-Dive', 60), day: acceptanceDay }
@@ -320,21 +320,19 @@ for (const scenario of ['planned break', 'full overtime', 'discard', 'edit then 
       : floor ? [focus('ninety', '08:30', '10:00')] : []
     const { page, vault } = await fixture(t, [coding, deep], records, acceptanceFolders, ten)
     await run(page, { type: 'set-focus-hours', day: acceptanceDay, hours: { start: '08:00', end: '12:30' } })
-    // Still to go is the plan less today's focus, overlaps counted once; the dot says it no longer fits in the
-    // focus hours left (2h 30m at 10:00, 2h 20m at 10:10, 1h 58m at 10:32).
-    const expect = (remaining, over = false, total = headBudget) => budget(page, total, { remaining, over })
+    const expect = (focus, total = headBudget) => budget(page, total, focus)
     if (overlap) {
-      await expect('2h 10m')
+      await expect('30m')
       assert.match(await page.$eval('.op-plan-module[data-sort-id=Coding] .op-plan-amount', el => el.textContent), /30 \/ 100/)
       await run(page, { type: 'settings', value: { moduleFolders: ['Coding'] } })
-      await expect('1h 10m', false, '1h 40m')
+      await expect('30m', '1h 40m')
       assert.deepEqual(await order(page), ['Coding'])
       await run(page, { type: 'settings', value: { moduleFolders: acceptanceFolders } })
-      await expect('2h 10m')
+      await expect('30m')
       assert.deepEqual(await order(page), acceptanceFolders)
       return
     }
-    await expect(floor ? '1h 10m' : headBudget, !floor)
+    await expect(floor ? '1h 30m' : '0m')
     await click(page, 'now-main')
     await page.waitForSelector('.op-now[data-face=focus]')
     const { id } = (await read(page)).timer
@@ -345,18 +343,18 @@ for (const scenario of ['planned break', 'full overtime', 'discard', 'edit then 
     if (scenario === 'edit then discard') { await time('10:05'); await setTarget(page, 'Coding', 120) }
     await time('10:10')
     const edited = scenario === 'edit then discard'
-    await expect(floor ? '1h' : edited ? '2h 50m' : '2h 30m', !floor, edited ? '3h' : headBudget)
+    await expect(floor ? '1h 40m' : '10m', edited ? '3h' : headBudget)
     const discard = scenario.includes('discard')
     const full = scenario === 'full overtime'
     if (discard) {
       await run(page, { type: 'discard-focus', id })
     } else {
       await time('10:32')
-      await expect(floor ? '38m' : '2h 8m', !floor)
+      await expect(floor ? '2h 2m' : '32m')
       await run(page, full ? { type: 'add-overtime', id, breakId: 'break' } : { type: 'start-break', focusId: id, id: 'break' })
     }
     // Recording only the planned 25 minutes leaves the overtime out of today's focus.
-    const check = () => expect(floor ? '45m' : discard ? (edited ? '3h' : headBudget) : full ? '2h 8m' : '2h 15m', !floor, edited ? '3h' : headBudget)
+    const check = () => expect(floor ? '1h 55m' : discard ? '0m' : full ? '32m' : '25m', edited ? '3h' : headBudget)
     await check()
     await openPlanner(page, vault, 'en', onAcceptanceDay(discard ? '10:10' : '10:32'))
     await check()
@@ -991,20 +989,16 @@ async function openBudgetVault(t, clock, legacy = false) {
   return { ...desktop, seed }
 }
 
-// Today's summary: the planned total after the focus, what is still to go (the plan less today's focus), and a dot
-// when that no longer fits in the focus hours that are left. A day with nothing planned shows neither.
-async function budget(page, planned, { remaining = planned, over = false } = {}) {
-  await page.waitForFunction((planned, remaining, over) => {
+async function budget(page, planned, focus = '0m') {
+  await page.waitForFunction((planned, focus) => {
     const panel = document.querySelector('.op-today-summary')
     if (!panel) return false
     const value = selector => panel.querySelector(selector)?.textContent.replaceAll(' ', '')
-    if (planned === '0m') return !panel.querySelector('.op-summary-goal, .op-remaining')
-    const left = remaining === '0m' ? value('.op-remaining') === 'Plancomplete' : value('.op-remaining strong') === remaining
-    return value('.op-summary-goal') === '/' + planned && left && !!panel.querySelector('.op-remaining-dot') === over
-  }, { timeout: 6000 }, planned.replaceAll(' ', ''), remaining.replaceAll(' ', ''), over).catch(async error => {
-    const seen = await page.$eval('.op-today-summary', el => el.textContent + (el.querySelector('.op-remaining-dot') ? ' [dot]' : ''))
-      .catch(() => 'no summary')
-    throw new Error('Expected ' + JSON.stringify({ planned, remaining, over }) + ', saw ' + seen, { cause: error })
+    const goal = planned === '0m' ? undefined : '/' + planned
+    return value('.op-summary-goal') === goal && value('.op-summary-total') === focus
+  }, { timeout: 6000 }, planned.replaceAll(' ', ''), focus.replaceAll(' ', '')).catch(async error => {
+    const seen = await page.$eval('.op-today-summary', el => el.textContent).catch(() => 'no summary')
+    throw new Error('Expected ' + JSON.stringify({ planned, focus }) + ', saw ' + seen, { cause: error })
   })
 }
 
@@ -1087,28 +1081,28 @@ test('today starts from defaults, updates its budget live, and moves Later by dr
   await log('sources-1', research, sources, 'Sources', '09:00', '09:25')
   await log('sources-2', research, sources, 'Sources', '09:25', '09:50')
   await log('reading', reading, null, '', '10:00', '10:15')
-  await budget(page, '2h 55m', { remaining: '1h 40m' })
+  await budget(page, '2h 55m', '1h 15m')
   await click(page, 'now-main')
   await page.waitForSelector('.op-running-record')
   await clockTime(page, '10:25')
-  await budget(page, '2h 55m', { remaining: '1h 30m' })
+  await budget(page, '2h 55m', '1h 25m')
   // Under 15 minutes the record button waits; Discard gives the focus up after confirming.
   await page.locator('.op-now-actions .op-now-discard').click()
   await page.locator('.op-form .mod-warning').click()
-  await budget(page, '2h 55m', { remaining: '1h 40m' })
+  await budget(page, '2h 55m', '1h 15m')
   assert.equal((await read(page)).records.length, 7)
   await clockTime(page, '21:30')
-  await budget(page, '2h 55m', { remaining: '1h 40m', over: true })
+  await budget(page, '2h 55m', '1h 15m')
   if (process.env.OPENPOMODORO_BUDGET_SCREENSHOT) await (await page.$('.op-today-summary')).screenshot({ path: process.env.OPENPOMODORO_BUDGET_SCREENSHOT })
   await click(page, 'done-' + figures)
-  await budget(page, '2h 55m', { remaining: '1h 40m', over: true })
+  await budget(page, '2h 55m', '1h 15m')
   await expand(page, 'Email')
   await click(page, 'done-' + email)
-  await budget(page, '2h 55m', { remaining: '1h 40m', over: true })
+  await budget(page, '2h 55m', '1h 15m')
   await clockTime(page, '21:31')
-  await budget(page, '2h 55m', { remaining: '1h 40m', over: true })
+  await budget(page, '2h 55m', '1h 15m')
   await run(page, { type: 'set-focus-hours', day, hours: null })
-  await budget(page, '2h 55m', { remaining: '1h 40m' })
+  await budget(page, '2h 55m', '1h 15m')
   await run(page, { type: 'set-focus-hours', day, hours })
   const before = await read(page)
   await page.setViewport({ width: 1280, height: 1400 })
@@ -1145,7 +1139,7 @@ test('today starts from defaults, updates its budget live, and moves Later by dr
     assert.deepEqual((await read(page)).later, [printer])
   }
   await clockTime(page, '22:00')
-  await budget(page, '2h 55m', { remaining: '1h 40m', over: true })
+  await budget(page, '2h 55m', '1h 15m')
   await checkPrior(page, seed)
 })
 
@@ -1188,7 +1182,7 @@ test('Undo move restores Later after an overtime break settles automatically', a
 
 test('first open after cutoff rejects Later drops and keyboard moves, preserving note and history', async t => {
   const { page, seed } = await openBudgetVault(t, '22:05')
-  await budget(page, '1h 30m', { over: true })
+  await budget(page, '1h 30m')
   assert.equal(await page.$(key('plan-add')), null)
   await click(page, 'later')
   await page.setViewport({ width: 1280, height: 1400 })
