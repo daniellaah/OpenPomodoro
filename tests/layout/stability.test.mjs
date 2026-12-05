@@ -2368,7 +2368,7 @@ test('timeline selects real vault targets, saves remarks and renders historical 
   assert.deepEqual(await shownNotes(), ['第一稿'])
   await edit()
   await chooseKind('break')
-  assert.deepEqual(await page.$$eval(form + ' .setting-item[hidden] .setting-item-name', els => els.map(el => el.textContent)), ['任务', '备注'])
+  assert.deepEqual(await page.$$eval(form + ' .setting-item[hidden] .setting-item-name', els => els.map(el => el.textContent)), ['任务', '本轮备注'])
   await page.$eval(save, button => button.click())
   await page.waitForFunction(() => !document.querySelector('.op-form'))
   assert.ok((await rowText()).includes('休息'))
@@ -3967,6 +3967,47 @@ test('focus file details retain remarks and missing paths in a narrow pane', asy
   assert.equal(await page.$(list + ' :is(a,button)'), null)
   assert.equal(await page.$$eval(list + ' li', els => els.length), 12)
   assert.ok(await page.$eval(list, el => el.scrollWidth <= el.clientWidth + 1))
+})
+
+test('file note labels wrap above full-width inputs in wide and narrow record editors', async t => {
+  const { page, vault } = await openTestVault(t)
+  await openPlanner(page, vault, 'zh', now)
+  const state = fixture('ready')
+  const titles = ['LeetCode_0005_Longest_Palindromic_Substring.md',
+    'LeetCode_0019_Remove_Nth_Node_From_End_of_List.md', 'LeetCode_0198_House_Robber.md']
+  state.records[0].tasks = titles.map(title => ({ id: title, title, path: 'Coding/' + title }))
+  state.records[0].tasks[0].comment = '中心扩展法'
+  await page.evaluate(async tasks => {
+    await app.vault.createFolder('Coding')
+    for (const task of tasks) await app.vault.create(task.path, '')
+  }, state.records[0].tasks)
+  await page.evaluate(measure, state)
+  await page.locator('[data-op-focus="record-record-0"]').click()
+  await waitForEditor(page)
+  assert.equal(await page.$eval('.op-record-task-list .op-line-label', el => el.textContent), '文件备注')
+  for (const width of [1200, 360]) {
+    await page.setViewport({ width, height: 900 })
+    await motionSettled(page)
+    const layout = await page.$eval('.op-record-task-list', list => {
+      const session = list.querySelector('.op-task-comment-input').getBoundingClientRect()
+      return [...list.querySelectorAll('.op-task-entry')].map(label => {
+        const title = label.querySelector('span')
+        const text = document.createRange()
+        text.selectNodeContents(title)
+        const lines = [...text.getClientRects()]
+        const input = label.control.getBoundingClientRect()
+        return { title: title.textContent, lines: lines.length,
+          aligned: Math.abs(input.left - session.left) <= 1 && Math.abs(input.right - session.right) <= 1
+            && lines.every(line => Math.abs(line.left - input.left) <= 1 && line.right <= input.right + 1 && line.bottom < input.top) }
+      })
+    })
+    assert.deepEqual(layout.map(item => item.title), titles)
+    assert.ok(layout.every(item => item.aligned), JSON.stringify({ width, layout }))
+    if (width === 360) assert.ok(layout[1].lines > 1)
+    if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
+      await (await page.$('.op-record-task-field')).screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'file-notes-' + width + '.png') })
+    }
+  }
 })
 
 test('one focus task list retains files, folders, remarks and plan IDs through edits and a desktop restart', async t => {

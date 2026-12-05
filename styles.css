@@ -1114,10 +1114,11 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-activity-picker > .op-record-icon { position: absolute; inset-inline-start: 8px; top: 50%; transform: translateY(-50%); pointer-events: none; }
 .op-record-form textarea.op-form-wide { min-height: 64px; resize: vertical; padding: 8px 10px; }
 .op-record-form .op-record-task-list { display: grid; grid-template-columns: minmax(0, 1fr); }
-.op-task-entry { display: grid; gap: 4px 12px; min-width: 0; }
-.op-task-entry + .op-task-entry { padding-top: 6px; border-top: 1px solid var(--op-border); }
+.op-record-task-field > :is(.setting-item-info, .setting-item-control) { grid-column: -2 / -1; text-align: start; }
+.op-task-entry { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; text-align: start; }
+.op-task-entry > span { white-space: normal; overflow-wrap: anywhere; }
+.op-task-entry + .op-task-entry { margin-top: 6px; }
 .op-task-entry input { width: 100%; }
-.op-task-entry > input:only-child { grid-column: 1 / -1; }
 .op-task-body > input[type="text"] { width: 100%; min-width: 0; }
 .op-record-activities, .op-record-links { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .op-record-link-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding-inline-start: 7px; background: var(--background-secondary); border-radius: 5px; }
@@ -1144,7 +1145,6 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
   .op-times-with-now input[type="datetime-local"] { width: max-content; }
   .op-time-arrow { display: block; line-height: 32px; }
   .op-record-times .setting-item-info { display: none; }
-  .op-task-entry { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
   .op-record-details .op-field-message { grid-column: 2; }
 }
 .op-record-disclosure, .op-history-summary details { scroll-margin-block: 12px; }
