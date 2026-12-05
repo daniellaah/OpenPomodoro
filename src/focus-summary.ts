@@ -11,17 +11,24 @@ import { tomatoRow } from './tomato-count.ts'
 import { intervalText, minutesText } from './ui.ts'
 
 function focusRing(panel: HTMLElement) {
-  const ring = panel.createSvg('svg', { cls: 'op-goal-ring', attr: { viewBox: '0 0 100 100', 'aria-hidden': 'true' } })
+  const ring = panel.createSvg('svg', { cls: 'op-goal-ring', attr: { 'aria-hidden': 'true' } })
+  // Only the artwork scales with the ring. The label uses CSS pixels at both pane sizes.
+  const dial = ring.createSvg('svg', { attr: { viewBox: '0 0 100 100' } })
   const circle = { cx: 50, cy: 50, r: 45 }
-  ring.createSvg('circle', { attr: circle })
-  const arc = ring.createSvg('circle', { cls: 'op-goal-arc', attr: { ...circle, pathLength: 100, transform: 'rotate(-90 50 50)' } })
-  const label = ring.createSvg('text', { attr: { x: 50, y: 50, dy: '.35em', 'text-anchor': 'middle' } })
+  dial.createSvg('circle', { attr: circle })
+  const arc = dial.createSvg('circle', { cls: 'op-goal-arc', attr: { ...circle, pathLength: 100, transform: 'rotate(-90 50 50)' } })
+  const label = ring.createSvg('text', { attr: { x: '50%', y: '50%', dy: '.35em', 'text-anchor': 'middle', lengthAdjust: 'spacingAndGlyphs' } })
+  const digits = label.createSvg('tspan')
+  label.createSvg('tspan', { cls: 'op-goal-percent-sign' }).textContent = '%'
   return (percent: number) => {
     arc.setAttr('stroke-dasharray', percent + ' 100')
     // Reserve 100% for a completed plan, even in the final partial minute.
-    const display = (percent === 100 ? 100 : Math.min(99, Math.round(percent))) + '%'
-    label.textContent = display
-    return display
+    const display = String(percent === 100 ? 100 : Math.min(99, Math.round(percent)))
+    digits.textContent = display
+    // Fit the three-digit label inside the 64px opening without reducing its height.
+    if (percent === 100) label.setAttr('textLength', '58')
+    else label.removeAttribute('textLength')
+    return display + '%'
   }
 }
 

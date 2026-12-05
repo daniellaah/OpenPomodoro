@@ -907,7 +907,12 @@ test("Today's summary follows the running focus, saved records and editable esti
       const ring = panel.querySelector('.op-goal-ring').getBoundingClientRect()
       const title = panel.querySelector('.op-summary-eyebrow').getBoundingClientRect()
       const track = panel.querySelector('.op-goal-progress').getBoundingClientRect()
+      const fontSize = selector => {
+        const el = panel.querySelector(selector)
+        return parseFloat(getComputedStyle(el).fontSize) * (el.getScreenCTM?.().a ?? 1)
+      }
       return {
+        sizes: ['.op-goal-ring text', '.op-goal-percent-sign', '.op-summary-total', '.op-summary-goal'].map(fontSize),
         aligned: ring.right < title.left && Math.abs(ring.width - ring.height) < 1 &&
           Math.abs(ring.top - title.top) <= 1 && Math.abs(ring.bottom - track.bottom) <= 1,
         width: viewport.width, visible: box.top >= viewport.top && box.bottom <= viewport.bottom,
@@ -922,7 +927,7 @@ test("Today's summary follows the running focus, saved records and editable esti
         }),
       }
     }, width)
-    assert.deepEqual(layout, { aligned: true, width, visible: true, fullSizeUnits: true, fits: true })
+    assert.deepEqual(layout, { sizes: [26, 23, 23, 23], aligned: true, width, visible: true, fullSizeUnits: true, fits: true })
     if (capture && process.env.OPENPOMODORO_EVIDENCE_DIR) {
       const clip = await page.evaluate(() => {
         const top = document.querySelector('.op-toolbar').getBoundingClientRect()
@@ -1007,6 +1012,18 @@ test("Today's summary follows the running focus, saved records and editable esti
   await page.evaluate(measure, state)
   assert.equal(await page.$eval('.op-goal-ring', ring => ring.textContent), '75%')
   assert.equal(await page.$eval('.op-goal-progress', bar => bar.getAttribute('aria-valuetext')), '75%')
+
+  // The longest percentage must fit inside the painted ring, including in the smaller desktop dial.
+  state.records = [{ ...partial, end: partial.start + 2 * MINUTE }]
+  await page.evaluate(measure, state)
+  for (const width of [1024, 360]) {
+    await checkWidth(width)
+    const fits = await page.$eval('.op-goal-ring', ring => {
+      const label = ring.querySelector('text')
+      return label.textContent === '100%' && label.getBoundingClientRect().width < ring.clientWidth * .8
+    })
+    assert.ok(fits, '100% fits inside the ring at ' + width + 'px')
+  }
 })
 
 test('Past days summarize their saved goals independently of live progress', async t => {
