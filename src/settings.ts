@@ -252,7 +252,9 @@ export class SettingsTab extends PluginSettingTab {
       const state = this.plugin.store!.state
       const now = Date.now()
       const day = activePlanDay(state, now)
-      const hours = focusHoursOn(state, nextOpenFocusHoursDay(state, day, now))
+      // Only a legacy one-off cutoff redirects edits to a later day.
+      const editDay = state.stops[day] === undefined ? day : nextOpenFocusHoursDay(state, day, now)
+      const hours = focusHoursOn(state, editDay)
       const savedStart = hours?.start ?? ''
       const savedEnd = hours?.end ?? ''
       // A slow write can finish while the user is already editing the next value.

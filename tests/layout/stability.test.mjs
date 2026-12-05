@@ -3206,10 +3206,23 @@ test('daily focus hours in Settings autosave edits and clear both fields while p
   assert.deepEqual(await values(), ['08:00', '23:00'])
   assert.match(await heading(), /Deadline 23:00$/)
   await tick('2026-03-12', '23:01')
+  // Older vaults could schedule a clear for tomorrow. Today's cutoff can still be edited.
+  await page.evaluate(async () => {
+    const plugin = app.plugins.plugins['open-pomodoro']
+    const state = plugin.store.state
+    await plugin.store.replace({ ...state, focusHoursChanges: [
+      { from: '2026-03-13', hours: null, timeZone: 'UTC' }, ...state.focusHoursChanges,
+    ] })
+    plugin.tick()
+  })
+  assert.deepEqual(await values(), ['08:00', '23:00'])
   await fill('', '23:00')
-  await waitForHours('08:00', '23:00')
+  assert.match(await heading(), /Ended at 23:00/)
   await fill('', '')
-  await waitForHours('', '')
+  await page.waitForFunction(() => {
+    const latest = app.plugins.plugins['open-pomodoro'].store.state.focusHoursChanges[0]
+    return latest.from === '2026-03-12' && latest.hours === null
+  })
   assert.doesNotMatch(await card(), /Closed|Focus ended|Until/)
   assert.doesNotMatch(await heading(), /Deadline|Ended at/)
   assert.equal(await page.$eval('.op-now-actions button', el => el.disabled), false)
