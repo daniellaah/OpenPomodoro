@@ -19,7 +19,9 @@ function focusRing(panel: HTMLElement) {
   return (percent: number) => {
     arc.setAttr('stroke-dasharray', percent + ' 100')
     // Reserve 100% for a completed plan, even in the final partial minute.
-    label.textContent = (percent === 100 ? 100 : Math.min(99, Math.round(percent))) + '%'
+    const display = (percent === 100 ? 100 : Math.min(99, Math.round(percent))) + '%'
+    label.textContent = display
+    return display
   }
 }
 
@@ -53,7 +55,7 @@ function focusHeadline(panel: HTMLElement, label: string, goal: number, pomodoro
     if (!bar || !fill) return
     const percent = Math.min(focus / goal, 1) * 100
     fill.style.width = percent + '%'
-    updateRing?.(percent)
+    if (updateRing) bar.setAttr('aria-valuetext', updateRing(percent))
     bar.setAttr('aria-valuenow', Math.floor(Math.min(focus, goal) / MINUTE))
   }
   return { total, track, setProgress }

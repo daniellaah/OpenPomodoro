@@ -1585,6 +1585,17 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-tomato-row.op-summary-tomatoes { gap: 3px; margin-inline-start: 6px; }
 .op-tomato-row.op-summary-tomatoes .op-tomato { width: 28px; height: 28px; }
 
+/* Keep a long row of tomatoes accessible without moving the goal track below the ring. */
+.op-goal-content .op-summary-hero { width: 100%; }
+.op-goal-content .op-summary-figure { flex-wrap: nowrap; }
+.op-goal-content :is(.op-summary-total, .op-summary-goal) { flex: none; }
+.op-goal-content .op-summary-tomatoes {
+  min-width: 0;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
 /* Plan footer: what still fits before the cutoff, and when the plan would be done. */
 
 /* Plan rows, layout A: minutes and bar on one line beside the title; tasks hang from the chevron on a tree line. */
@@ -1944,7 +1955,7 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
 @container op-planner (max-width: 440px) {
   .op-today-summary:has(> .op-goal-ring) { padding-inline: 12px; column-gap: 10px; }
   .op-goal-ring { width: 94px; height: 94px; }
-  .op-goal-content .op-summary-figure { column-gap: 5px; }
+  .op-goal-content .op-summary-figure { flex-wrap: wrap; column-gap: 5px; }
   .op-goal-content :is(.op-summary-total, .op-summary-goal) { font-size: 22px; }
   .op-goal-content .op-summary-tomatoes { flex-basis: 100%; margin-inline-start: 0; }
   .op-goal-content .op-goal-track { margin-top: 8px; }

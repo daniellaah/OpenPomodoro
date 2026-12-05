@@ -896,7 +896,7 @@ test("Today's summary follows the running focus, saved records and editable esti
   await page.waitForSelector(tip, { hidden: true })
   await page.keyboard.press('Tab')
   await page.setViewport({ width: 1400, height: 900 })
-  for (const width of [1024, 360]) {
+  const checkWidth = async (width, capture = false) => {
     const layout = await page.$eval('.op-view', async (pane, width) => {
       pane.style.width = width + 'px'
       pane.scrollTop = 0
@@ -923,7 +923,7 @@ test("Today's summary follows the running focus, saved records and editable esti
       }
     }, width)
     assert.deepEqual(layout, { aligned: true, width, visible: true, fullSizeUnits: true, fits: true })
-    if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
+    if (capture && process.env.OPENPOMODORO_EVIDENCE_DIR) {
       const clip = await page.evaluate(() => {
         const top = document.querySelector('.op-toolbar').getBoundingClientRect()
         const bottom = document.querySelector('.op-today-summary').getBoundingClientRect().bottom
@@ -932,6 +932,7 @@ test("Today's summary follows the running focus, saved records and editable esti
       await page.screenshot({ clip, path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'today-summary-' + width + '.png') })
     }
   }
+  for (const width of [1024, 360]) await checkWidth(width, true)
   await page.$eval('.op-view', pane => pane.style.removeProperty('width'))
   // Edit mode turns planned minutes into fields; Escape restores a typed value without saving it.
   await click('plan-edit')
@@ -992,6 +993,20 @@ test("Today's summary follows the running focus, saved records and editable esti
   // With no reference, the plan remains and the marker stays hidden.
   assert.equal(await page.$(marker), null)
   assert.deepEqual(await snapshot(), { values: ['0m', '/ 2h', 0, null], bar: 0, ring: '0%', hasFooter: false })
+
+  // A crowded tomato row must not push the track below the ring.
+  state.days[today] = state.tasks.map(task => ({ ...task, estimate: 240 }))
+  state.records = Array.from({ length: 8 }, (_, hour) => record(today, String(hour).padStart(2, '0') + ':00', 'Writing', 25))
+  await page.evaluate(measure, state)
+  assert.equal(await page.$$eval('.op-summary-tomatoes img', els => els.length), 8)
+  for (const width of [480, 360]) await checkWidth(width)
+
+  state.days[today] = [{ ...state.tasks[0], estimate: 2 }]
+  const partial = record(today, '08:00', 'Writing', 1)
+  state.records = [{ ...partial, end: partial.start + 1.5 * MINUTE }]
+  await page.evaluate(measure, state)
+  assert.equal(await page.$eval('.op-goal-ring', ring => ring.textContent), '75%')
+  assert.equal(await page.$eval('.op-goal-progress', bar => bar.getAttribute('aria-valuetext')), '75%')
 })
 
 test('Past days summarize their saved goals independently of live progress', async t => {
