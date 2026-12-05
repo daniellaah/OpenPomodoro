@@ -12,11 +12,20 @@ function isDeviceState(value: unknown): value is DeviceState {
     && typeof pending.sharedDigest === 'string' && /^[0-9a-f]{64}$/.test(pending.sharedDigest))
 }
 
-async function digest(plan: Plan, version = plan.version as number): Promise<string> {
+async function digest(plan: Plan, raw?: unknown): Promise<string> {
+  const version = isObject(raw) ? Number(raw.version) : plan.version
   const snapshot = readStoredPlan({ ...plan, timer: null })
-  // An interrupted version 7 handoff identifies the shared snapshot in its original format.
-  const { focusHoursChanges, ...previousFormat } = snapshot
-  const data = new TextEncoder().encode(JSON.stringify(version === 7 ? { ...previousFormat, version } : { ...snapshot, version }))
+  let wire: object = { ...snapshot, version }
+  // Pending handoffs hash the normalized snapshot in its original field order.
+  if (isObject(raw) && (version < 11 || 'goalHoursByDay' in raw || (isObject(raw.settings) && 'goalHours' in raw.settings))) {
+    const { version: _currentVersion, focusHoursChanges, days, ...rest } = snapshot
+    const { timeZone, bestAlignment, notifications, ...beforeGoal } = snapshot.settings
+    const hours = isObject(raw.settings) ? raw.settings.goalHours : undefined
+    const goalHours = typeof hours === 'number' && Number.isInteger(hours) && hours >= 0 && hours <= 24 ? hours : 6
+    wire = { version, ...(version === 7 ? {} : { focusHoursChanges }), days, goalHoursByDay: raw.goalHoursByDay ?? {},
+      ...rest, settings: { ...beforeGoal, goalHours, timeZone, bestAlignment, notifications } }
+  }
+  const data = new TextEncoder().encode(JSON.stringify(wire))
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', data))
   return Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('')
 }
@@ -40,7 +49,7 @@ export class DeviceTimerStorage {
     let timer = local ? local.timer : migrateLegacy ? shared.timer : null
     if (local?.pending) {
       const completed = timer && shared.records.some(record => record.id === timer!.id)
-      if (completed || await digest(shared, isObject(raw) ? Number(raw.version) : shared.version) === local.pending.sharedDigest) timer = local.pending.timer
+      if (completed || await digest(shared, raw) === local.pending.sharedDigest) timer = local.pending.timer
     }
     if (timer && shared.records.some(record => record.id === timer!.id)) timer = null
     const version = isObject(raw) ? Number(raw.version) : shared.version

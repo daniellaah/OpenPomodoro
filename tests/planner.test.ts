@@ -657,10 +657,10 @@ test('module settings import dated and default folders once and respect removal 
 
 test('settings fall back to their defaults one by one, and a day cannot move under a running timer', () => {
   assert.deepEqual(readSettings({ focusMinutes: 50, shortBreak: 7, timeZone: 'Mars/Olympus', dayStartHour: 6, focusEndHour: 5, goalHours: 0 }), {
-    ...DEFAULT_SETTINGS, focusMinutes: 50, dayStartHour: 6, goalHours: 0,
+    ...DEFAULT_SETTINGS, focusMinutes: 50, dayStartHour: 6,
   })
   assert.throws(() => reduce(focus(), { type: 'settings', value: { ...settings, dayStartHour: 5 } }, start), /running timer/)
-  assert.equal(reduce(focus(), { type: 'settings', value: { ...settings, goalHours: 8 } }, start).settings.goalHours, 8)
+  assert.equal(reduce(focus(), { type: 'settings', value: { ...settings, notifications: false } }, start).settings.notifications, false)
 })
 
 test('Other items have independent identities, targets, defaults and historical records', () => {
@@ -987,15 +987,12 @@ test('a planned-time menu choice applies only to the focus that opened the menu'
   assert.equal(reduce(other, action, now), other)
 })
 
-test('historical focus goals survive settings changes and missing legacy snapshots stay unknown', () => {
-  const { goalHoursByDay: _, ...legacy } = plan()
-  const imported = readPlan(legacy)
-  assert.deepEqual(imported.goalHoursByDay, {})
-  const first = reduce(imported, { type: 'settings', value: { goalHours: 4 } }, start)
-  const nextDay = shiftDay(day, 1)
-  const next = reduce(first, { type: 'settings', value: { goalHours: 0 } }, dayStart(nextDay, settings))
-  assert.deepEqual(readPlan(next).goalHoursByDay, { [day]: 4, [nextDay]: 0 })
-  assert.throws(() => readPlan({ ...next, goalHoursByDay: { [day]: -1 } }))
+test('legacy manual goals are ignored while the saved plan and records survive an upgrade', () => {
+  const original = plan()
+  const imported = readPlan({ ...original, settings: { ...original.settings, goalHours: 7 }, goalHoursByDay: { [day]: 4 } })
+  assert.deepEqual(imported, readPlan(original))
+  assert.equal('goalHours' in imported.settings, false)
+  assert.equal('goalHoursByDay' in imported, false)
 })
 
 test('manual folder focus keeps its attribution and words across reload, moves and a range-only edit', () => {

@@ -119,7 +119,7 @@ test('history shows only saved modules and allows backfill only while the select
   assert.equal(await text(page, heading), 'Saved plan')
   assert.match(await text(page, empty), /No records yet\./)
   assert.deepEqual(await page.$$eval(empty + ' li', rows => rows.map(row => row.textContent)), ['Writing · Target 1h 30m', 'Sketching · Target 45m'])
-  assert.match(await text(page, empty), /Daily goal 6h/)
+  assert.match(await text(page, empty), /Plan total 2h 15m/)
   assert.equal(await page.$('.op-focus-curve, .op-history-modules'), null)
   assert.equal(await read(), original)
   if (process.env.OPENPOMODORO_EVIDENCE_DIR) {

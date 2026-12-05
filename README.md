@@ -41,7 +41,7 @@ Requires **Obsidian Desktop 1.9.10 or later**.
 | --- | --- |
 | Plan | Set a focus target for each folder or standalone task. |
 | Timer | Choose a 25–60 minute session and optionally link a file or subfolder to it. |
-| Timeline | Review focus and breaks, fill gaps, and compare the day with your goal and the past 7 days. |
+| Timeline | Review focus and breaks, fill gaps, and compare focus time with the day’s plan and the past 7 days. |
 | Later | Capture thoughts while focusing. Move a note into today’s plan, mark it done, or remove it. |
 
 <details>

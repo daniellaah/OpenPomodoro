@@ -76,7 +76,7 @@ export class SettingsTab extends PluginSettingTab {
       })])]
     }
 
-    const numeric = (key: 'focusMinutes' | 'shortBreak' | 'longBreak' | 'longBreakEvery' | 'goalHours', name: string, desc: string, options: Record<string, string>) =>
+    const numeric = (key: 'focusMinutes' | 'shortBreak' | 'longBreak' | 'longBreakEvery', name: string, desc: string, options: Record<string, string>) =>
       row(name, desc, setting => {
         setting.addDropdown(dropdown => {
           dropdown.addOptions(options).setValue(String(this.plugin.store!.state.settings[key])).onChange(async value => {
@@ -110,8 +110,6 @@ export class SettingsTab extends PluginSettingTab {
       group(t('Day', '计划日'), [
         row(t('Daily focus hours', '每日专注时段'), undefined,
           setting => this.addFocusHoursSetting(setting)),
-        numeric('goalHours', t('Daily focus goal', '每日专注目标'), t('Drawn on the timeline.', '目标显示在时间线上。'),
-          { ...numbered(Array.from({ length: 12 }, (_, index) => index + 1), 'h'), '0': t('None', '无') }),
         row(t('Long Other time threshold', '其他时间高亮阈值'),
           t('Highlight Other time records of at least this length on this device. Sleep is excluded.',
             '在此设备上，高亮达到该时长的其他时间记录，睡眠除外。'), setting => {

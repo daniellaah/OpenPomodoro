@@ -31,8 +31,6 @@ export type Settings = {
   longBreakEvery: number
   /** Retained to interpret older settings during migration. */
   dayStartHour: number
-  /** Daily focus goal in hours; 0 for none. */
-  goalHours: number
   /** An IANA time zone, or '' for the computer's own. */
   timeZone: string
   bestAlignment: 'clock' | 'wake'
@@ -45,7 +43,7 @@ export function gapLabelDefaults(settings: Settings): string[] {
 
 export const DEFAULT_SETTINGS: Settings = {
   moduleFolders: [],
-  focusMinutes: 25, shortBreak: 5, longBreak: 15, longBreakEvery: 3, dayStartHour: 4, goalHours: 6,
+  focusMinutes: 25, shortBreak: 5, longBreak: 15, longBreakEvery: 3, dayStartHour: 4,
   timeZone: '', notifications: true, bestAlignment: 'clock',
 }
 
@@ -143,7 +141,6 @@ export type Plan = {
   /** Most recent first. Each setting applies until the next change, including days the vault was closed. */
   focusHoursChanges: FocusHoursChange[]
   days: DayPlans
-  goalHoursByDay: Record<string, number>
   stops: Record<string, number>
   defaults: DayPlans
   later: LaterNote[]
@@ -461,7 +458,7 @@ export const floorMinute = (time: number) => Math.floor(time / MINUTE) * MINUTE
 // --- Reading saved data ---------------------------------------------------------------------------------------------
 
 export function emptyPlan(): Plan {
-  return { version: 11, focusHoursChanges: [], days: {}, goalHoursByDay: {}, stops: {}, defaults: {}, later: [], tasks: [], records: [], timer: null, settings: { ...DEFAULT_SETTINGS, moduleFolders: [] } }
+  return { version: 11, focusHoursChanges: [], days: {}, stops: {}, defaults: {}, later: [], tasks: [], records: [], timer: null, settings: { ...DEFAULT_SETTINGS, moduleFolders: [] } }
 }
 
 export function isObject(value: unknown): value is Record<string, unknown> {
@@ -556,7 +553,7 @@ export function isTimer(value: unknown): value is Timer {
 
 export function readSettings(value: unknown): Settings {
   const saved = isObject(value) ? value : {}
-  const whole = (name: 'dayStartHour' | 'longBreakEvery' | 'goalHours', low: number, high: number) => {
+  const whole = (name: 'dayStartHour' | 'longBreakEvery', low: number, high: number) => {
     const value = saved[name]
     return isWhole(value, low, high) ? value : DEFAULT_SETTINGS[name]
   }
@@ -571,7 +568,6 @@ export function readSettings(value: unknown): Settings {
     longBreak: BREAK_OPTIONS.includes(saved.longBreak as number) ? saved.longBreak as number : DEFAULT_SETTINGS.longBreak,
     longBreakEvery: whole('longBreakEvery', 2, 12),
     dayStartHour,
-    goalHours: whole('goalHours', 0, 24),
     timeZone: typeof saved.timeZone === 'string' && isZone(saved.timeZone) ? saved.timeZone : '',
     bestAlignment: saved.bestAlignment === 'wake' ? 'wake' : 'clock',
     notifications: typeof saved.notifications === 'boolean' ? saved.notifications : DEFAULT_SETTINGS.notifications,
@@ -771,8 +767,6 @@ function readSnapshot(value: unknown): StoredPlan {
   const defaults = value.version >= 7 ? value.defaults : {}
   if (!plans(value.days) || !plans(defaults) || (value.version < 7 && !plans(value.routines)) || (value.version === 4 && (!Array.isArray(value.closed) || !value.closed.every(isDay)))
     || !Array.isArray(value.later) || !value.later.every(isLaterNote)) throw new Error(UNREADABLE)
-  const goals = value.goalHoursByDay === undefined ? {} : value.goalHoursByDay
-  if (!isObject(goals) || !Object.entries(goals).every(([day, hours]) => isDay(day) && isWhole(hours, 0, 24))) throw new Error(UNREADABLE)
   const stops = value.stops ?? {}
   if (!isObject(stops) || !Object.entries(stops).every(([day, stamp]) => isDay(day) && isTime(stamp))) throw new Error(UNREADABLE)
   if (new Set(value.later.map(note => note.id)).size !== value.later.length) throw new Error(UNREADABLE)
@@ -785,7 +779,7 @@ function readSnapshot(value: unknown): StoredPlan {
       else deadlines[day] = state.stops[day]
     }
   }
-  return { ...state, stops: deadlines, days: value.days, goalHoursByDay: goals as Record<string, number>,
+  return { ...state, stops: deadlines, days: value.days,
     defaults: Object.fromEntries(Object.entries(defaults).map(([day, rows]) => [day, defaultRows(rows)])), later: value.later }
 
 }
@@ -1248,9 +1242,7 @@ export function reduce(state: Plan, action: Action, now: number, available = all
   if (action.type === 'start-focus' || (state.timer?.kind === 'focus' && state.timer.id !== next.timer?.id)) {
     next = updateTurn(state, next, state.timer?.kind === 'focus' ? timerDay(state, state.timer) : day, available)
   }
-  const goal = next.settings.goalHours
-  if (next.goalHoursByDay[day] === goal) return next
-  return { ...next, goalHoursByDay: { ...next.goalHoursByDay, [day]: goal } }
+  return next
 }
 
 function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-module-availability' }>, now: number, available = allModules): Plan {
