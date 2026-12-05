@@ -11,7 +11,7 @@ import { BREAK_OPTIONS, FOCUS_OPTIONS, gapLabelDefaults, focusHoursOn, nextOpenF
 
 export const LONG_OTHER_MINUTES = [5, 10, 15, 20, 30, 45, 60, 90, 120]
 
-const numbered = (values: number[], unit: string) => Object.fromEntries(values.map(value => [String(value), value + ' ' + unit]))
+const numbered = (values: number[], unit: string) => Object.fromEntries(values.map(value => [String(value), value + unit]))
 
 type SettingRow = { name: string; desc?: string; render: (setting: Setting) => void }
 
@@ -87,7 +87,6 @@ export class SettingsTab extends PluginSettingTab {
         })
       })
     const folderHint = t('Search by folder name or path. Select a result to add it as a module.', '可按目录名或路径搜索，选中结果即可添加模块。')
-    const minutes = t('minutes', '分钟')
     return [
       group(t('Task modules', '任务模块'), [
         row(t('Module folders', '模块目录'), settings.moduleFolders.length ? folderHint : t('No modules configured yet. ', '尚未配置任务模块。') + folderHint,
@@ -103,20 +102,20 @@ export class SettingsTab extends PluginSettingTab {
         row(t('Default plan', '默认计划'), undefined, setting => { this.refreshDefaultPlan = defaultPlanSetting(setting, this.plugin) }),
       ]),
       group(t('Timer', '计时器'), [
-        numeric('focusMinutes', t('Focus', '专注'), t('The length the dial offers first. Change it for one pomodoro with − and + on the dial.', '默认专注时长。可用表盘的 − 和 ＋ 调整单次时长。'), numbered(FOCUS_OPTIONS, minutes)),
-        numeric('shortBreak', t('Short break', '短休息'), t('The default break after a pomodoro. Adjust the current break with − and + on the dial.', '每个番茄结束后默认的休息时长，休息中可用表盘上的 − 和 + 调整。'), numbered(BREAK_OPTIONS, minutes)),
-        numeric('longBreak', t('Long break', '长休息'), t('Replaces the short break after several pomodoros in a row.', '连续完成指定数量的番茄后使用长休息。'), numbered(BREAK_OPTIONS, minutes)),
-        numeric('longBreakEvery', t('Long break after', '长休息间隔'), t('Ten minutes away from focus begin the count again.', '离开专注十分钟后，连续番茄数重新计算。'), numbered([2, 3, 4, 5, 6], t('pomodoros', '个番茄'))),
+        numeric('focusMinutes', t('Focus', '专注'), t('The length the dial offers first. Change it for one pomodoro with − and + on the dial.', '默认专注时长。可用表盘的 − 和 ＋ 调整单次时长。'), numbered(FOCUS_OPTIONS, 'm')),
+        numeric('shortBreak', t('Short break', '短休息'), t('The default break after a pomodoro. Adjust the current break with − and + on the dial.', '每个番茄结束后默认的休息时长，休息中可用表盘上的 − 和 + 调整。'), numbered(BREAK_OPTIONS, 'm')),
+        numeric('longBreak', t('Long break', '长休息'), t('Replaces the short break after several pomodoros in a row.', '连续完成指定数量的番茄后使用长休息。'), numbered(BREAK_OPTIONS, 'm')),
+        numeric('longBreakEvery', t('Long break after', '长休息间隔'), t('The count resets after 10m away from focus.', '离开专注 10m 后，连续番茄数重新计算。'), numbered([2, 3, 4, 5, 6], t(' pomodoros', ' 个番茄'))),
       ]),
       group(t('Day', '计划日'), [
         row(t('Daily focus hours', '每日专注时段'), t('Set the hours when focus can start each day.', '设置每天可以开始专注的时段。'),
           setting => this.addFocusHoursSetting(setting)),
         numeric('goalHours', t('Daily focus goal', '每日专注目标'), t('Drawn on the timeline.', '目标显示在时间线上。'),
-          { ...numbered(Array.from({ length: 12 }, (_, index) => index + 1), t('hours', '小时')), '0': t('None', '无') }),
+          { ...numbered(Array.from({ length: 12 }, (_, index) => index + 1), 'h'), '0': t('None', '无') }),
         row(t('Long Other time threshold', '其他时间高亮阈值'),
           t('Highlight Other time records of at least this length on this device. Sleep is excluded.',
             '在此设备上，高亮达到该时长的其他时间记录，睡眠除外。'), setting => {
-            setting.addDropdown(dropdown => dropdown.addOptions(numbered(LONG_OTHER_MINUTES, minutes))
+            setting.addDropdown(dropdown => dropdown.addOptions(numbered(LONG_OTHER_MINUTES, 'm'))
               .setValue(String(this.plugin.longOtherMinutes)).onChange(value => this.plugin.setLongOtherMinutes(Number(value))))
           }),
         row(t('Default gap labels', '默认空档标签'),

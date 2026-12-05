@@ -491,7 +491,7 @@ export class DailyPlanList {
         } })
         input.value = String(row.estimate ?? 0)
         input.dataset.opFocus = 'minutes-' + row.id
-        field.createSpan({ text: t('min', '分钟') })
+        field.createSpan({ text: 'm' })
         input.onfocus = () => input.select()
         input.onkeydown = event => {
           if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); input.blur(); this.focus('minutes-' + row.id) }
@@ -517,7 +517,7 @@ export class DailyPlanList {
         spent.createEl('strong', { text: String(Math.floor(time / MINUTE)) })
         spent.createSpan({ cls: 'op-plan-slash', text: ' / ' })
         spent.createSpan({ cls: 'op-plan-target-number', text: String(row.estimate ?? 0) })
-        spent.appendText(t(' min', ' 分钟'))
+        spent.appendText('m')
       }
       if (!editing && row.estimate) {
         const target = row.estimate * MINUTE

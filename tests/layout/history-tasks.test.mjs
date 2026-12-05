@@ -74,7 +74,7 @@ test('Writing history reconciles task and module focus, preserves the vault and 
   const original = await read()
   await show(page, day)
   assert.equal(await page.$('.op-tasks'), null)
-  assert.equal(await text(page, '.op-history-modules tbody td'), '45 / 90 min')
+  assert.equal(await text(page, '.op-history-modules tbody td'), '45 / 90m')
   assert.equal(await text(page, summary), 'Show 3 tasks (1 done)')
   assert.equal(await page.$eval(summary, el => el.ariaLabel), 'Writing · Show 3 tasks (1 done)')
   assert.equal(await page.$(details + '[open]'), null)
@@ -143,9 +143,9 @@ test('overlap and midnight use saved task IDs, including zero targets and remove
   assert.deepEqual(await rows(page), [[title, 'Done · time unavailable']])
   await remove('old')
   assert.equal(await page.$(details), null)
-  assert.equal(await text(page, '.op-history-modules tbody td'), '30 / 15 min')
+  assert.equal(await text(page, '.op-history-modules tbody td'), '30 / 15m')
   await page.locator('.op-module-link').click()
-  assert.match(await text(page, '.op-module-records'), /23:50–Next day 00:1015 min/)
+  assert.match(await text(page, '.op-module-records'), /23:50–Next day 00:1015m/)
 })
 
 test('a zero-record saved plan keeps mark times across reopen and reload, using the planner calendar', async t => {

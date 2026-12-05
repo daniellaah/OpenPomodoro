@@ -68,7 +68,7 @@ async function tick(page, minutes) {
 }
 async function start(page, length = 25) {
   for (let i = 25; i < length; i += 5) await press(page, 'longer')
-  assert.equal(await page.$eval(key('now-main'), el => el.textContent), 'Start ' + length + ' min')
+  assert.equal(await page.$eval(key('now-main'), el => el.textContent), 'Start ' + length + 'm')
   await press(page, 'now-main')
   // A resize redraw can replace the focused button before Enter arrives; press again if the timer did not start.
   if (!await page.waitForSelector('[data-face="focus"]', { timeout: 2000 }).catch(() => null)) {
@@ -87,7 +87,7 @@ async function menu(page, trigger, text) {
 async function record(page, minutes = 25, how = 'bell') {
   await tick(page, minutes)
   // Early (from 15 minutes) and overtime saves are both the card's main button; Discard only shows before 15 minutes.
-  if (how === 'bell') await menu(page, 'now-options', 'Record only ' + minutes + ' min & rest')
+  if (how === 'bell') await menu(page, 'now-options', 'Record only ' + minutes + 'm & rest')
   else await press(page, 'now-main')
   await page.waitForSelector('[data-face="break"]')
 }
@@ -242,7 +242,7 @@ for (const width of [360, 1024]) test('record tasks once, edit after dismissal, 
   await press(page, 'completed-Writing')
   await page.waitForSelector(key('done-' + outline) + ':checked')
   await tick(page, 17)
-  await menu(page, 'now-options', 'Record only 25 min & rest')
+  await menu(page, 'now-options', 'Record only 25m & rest')
   await page.waitForSelector(round)
   const before = await read(page)
   assert.equal(before.timer.kind, 'break')
@@ -372,7 +372,7 @@ test('legacy removed, module-only and running links keep their IDs and metadata 
   let page = desk.page
   assert.equal((await read(page)).timer.id, 'already-running')
   await tick(page, 5)
-  await menu(page, 'now-options', 'Record only 25 min & rest')
+  await menu(page, 'now-options', 'Record only 25m & rest')
   await page.waitForSelector('[data-face="break"]')
   await page.waitForSelector(round)
   assert.equal(await page.$eval(round + ' input:checked', input => input.value), outline)
@@ -423,7 +423,7 @@ test('before opening previews the queue head, and no session fits near cutoff', 
   await tick(page, 14 * 60)
   await press(page, 'longer')
   assert.equal(await page.$eval(key('longer'), el => el.disabled), true)
-  assert.match(await panel(page), /Start 30 min/)
+  assert.match(await panel(page), /Start 30m/)
   await tick(page, 6)
   // No session fits: the dial counts down to the cutoff and a break is the only thing left to start.
   await page.waitForSelector('.op-now[data-face="near"]')

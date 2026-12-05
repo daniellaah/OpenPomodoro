@@ -220,7 +220,7 @@ test('A running focus shows a linked task even when it has the module’s name',
 test('Discard removes the running focus and its trailing gap', async t => {
   const { page, press, focusTotal, read } = await openFixture(t)
   // Before 15 minutes the main button waits to record and Discard sits beside it.
-  assert.deepEqual(await page.$$eval('.op-now-actions button', els => els.map(el => el.textContent)), ['Record after 15 min', 'Discard'])
+  assert.deepEqual(await page.$$eval('.op-now-actions button', els => els.map(el => el.textContent)), ['Record after 15m', 'Discard'])
   assert.equal(await page.$eval(key('now-main'), el => el.disabled), true)
   await press(key('now-other'))
   await press('.modal .mod-warning')
@@ -235,7 +235,7 @@ for (const endBreak of [true, false]) {
   test('Saving focus replaces its row and then ' + (endBreak ? 'saves' : 'cancels') + ' the separate break', async t => {
     const { page, press, read, advance, focusTotal } = await openFixture(t)
     await advance('13:55')
-    assert.equal(await page.$eval(timerButton, el => el.textContent), 'Record 15 min & rest')
+    assert.equal(await page.$eval(timerButton, el => el.textContent), 'Record 15m & rest')
     await press(timerButton)
     const row = key('timeline-record-' + timer.id)
     await page.waitForSelector(row)
@@ -252,7 +252,7 @@ for (const endBreak of [true, false]) {
     assert.notEqual(breakId, timer.id)
     await focusTotal(90, 4)
     if (endBreak) await advance('14:00')
-    assert.equal(await page.$eval(timerButton, el => el.textContent), endBreak ? 'End break · 5 min elapsed' : 'Cancel break')
+    assert.equal(await page.$eval(timerButton, el => el.textContent), endBreak ? 'End break · 5m elapsed' : 'Cancel break')
     await press(timerButton)
     await page.waitForSelector('.op-running-record', { hidden: true })
     const final = await read()

@@ -10,10 +10,10 @@ const now = Date.parse(day + 'T15:00:00Z')
 const widths = [1512, 1024, 768, 640, 480, 360]
 const cases = [
   { name: 'ready', badge: ['Ready', '准备'] },
-  { name: 'focus', action: ['Record 20 min & rest', '记录 20 分钟并休息'], badge: ['Focusing', '专注中'] },
-  { name: 'focus overtime', action: ['Record 62 min & rest', '记录 62 分钟并休息'], badge: ['Overtime', '超时'] },
+  { name: 'focus', action: ['Record 20m & rest', '记录 20m 并休息'], badge: ['Focusing', '专注中'] },
+  { name: 'focus overtime', action: ['Record 62m & rest', '记录 62m 并休息'], badge: ['Overtime', '超时'] },
   { name: 'break', action: ['End break', '结束休息'], badge: ['On break', '休息中'] },
-  { name: 'break overtime', action: ['End break · 7 min elapsed', '结束休息 · 已休 7 分钟'], badge: ['Overtime', '超时'] },
+  { name: 'break overtime', action: ['End break · 7m elapsed', '结束休息 · 已休 7m'], badge: ['Overtime', '超时'] },
   { name: 'past deadline', badge: ['Closed', '已截止'] },
   { name: 'limited', badge: ['Ready', '准备'] },
   { name: 'near deadline', badge: ['Ready', '准备'] },
@@ -367,7 +367,7 @@ for (const language of ['en', 'zh']) {
     await page.evaluate(measure, state)
     const zh = language === 'zh'
     const times = zh ? ['入睡 00:21', '起床 07:17', '首个专注 09:44'] : ['Asleep 00:21', 'Wake 07:17', 'First focus 09:44']
-    const durations = zh ? ['6小时56分', '2小时27分'] : ['6h 56m', '2h 27m']
+    const durations = ['6h 56m', '2h 27m']
     for (const viewport of widths) {
       await page.setViewport({ width: viewport, height: 900 })
       // Exercise the exact threshold as well as the full pane and narrow phone layouts.
@@ -402,7 +402,7 @@ for (const language of ['en', 'zh']) {
       assert.ok(sample.count > state.records.length) // Includes recorded gaps.
       if (viewport === 1024) assert.equal(sample.width, 720)
       // Span labels use the same duration wording as the record rows.
-      if (sample.width >= 720) for (const label of [...times, ...(zh ? ['6小时 56分', '2小时 27分'] : durations)]) assert.ok(sample.labels.includes(label), label + ' in ' + sample.labels.join(' | '))
+      if (sample.width >= 720) for (const label of [...times, ...durations]) assert.ok(sample.labels.includes(label), label + ' in ' + sample.labels.join(' | '))
       assert.ok(!sample.summaryText.includes('00:21–07:17'))
       assert.ok(!sample.summaryText.includes('07:17–09:44'))
       assert.ok(!sample.summaryText.includes(durations[0]))
@@ -413,7 +413,7 @@ for (const language of ['en', 'zh']) {
     await page.keyboard.press('Tab')
     assert.equal(await page.$eval(meal, rect => document.activeElement === rect), true)
     assert.match(await page.$eval('.op-curve-tooltip', el => el.innerText), /07:47–08:47/)
-    assert.match(await page.$eval(meal, el => el.getAttribute('aria-label')), zh ? /吃饭.*1小时/ : /meal.*1h/i)
+    assert.match(await page.$eval(meal, el => el.getAttribute('aria-label')), zh ? /吃饭.*1h/ : /meal.*1h/i)
     assert.equal(await page.$eval(meal, el => getComputedStyle(el).getPropertyValue('--op-record-color') === getComputedStyle(document.querySelector('.op-record-preview')).getPropertyValue('--op-record-color')), true)
     await page.keyboard.press('Enter')
     assert.equal(await page.evaluate(() => document.activeElement.matches('.op-record[data-activity="meal"]')), true)
@@ -511,7 +511,7 @@ for (const language of ['en', 'zh']) {
     assert.deepEqual(await page.evaluate(timelineSnapshot), baseline)
     assert.equal(await readFile(join(pluginDir, 'data.json'), 'utf8'), stored, 'opening the fixture must not migrate or rewrite it')
     const zh = language === 'zh'
-    assert.equal(baseline.focus, zh ? '1小时' : '1h')
+    assert.equal(baseline.focus, '1h')
     assert.deepEqual(baseline.ranges.map(row => row.time), ['Previous day 23:00–06:30', '06:30–08:00', '08:00–08:25', '08:25–09:00', '09:00–09:35'].map(time => zh ? time.replace('Previous day', '前一日') : time))
     // The summary card leads with today's focus; the timeline heading carries no stats disclosure or alignment switch.
     const summary = await page.evaluate(() => ({
@@ -590,15 +590,15 @@ test('Timeline shows whole-minute progress and historical goals without writing 
   ]).flat())
   const show = day => page.evaluate(day => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(day), day)
   // No module folder exists yet, so nothing is planned: no planned total and nothing left to do.
-  assert.deepEqual(await values(), ['4小时50分', null, 1, null, '4小时14分'])
+  assert.deepEqual(await values(), ['4h50m', null, 1, null, '4h14m'])
   assert.equal(await page.$eval('.op-pace-label', el => el.textContent), '相对于过去 7 天截至 20:10 的平均专注时长')
   // Today carries no cutoff chip; only a locked past day says when it ended.
   assert.equal(await page.$('.op-cutoff'), null)
   assert.ok(await page.$('.op-pace .op-ahead'))
   // The dashed line is the 7-day average: one 5-hour day in the last week averages 42 minutes.
-  assert.deepEqual(await page.$$eval('.op-end-label', els => els.map(el => el.textContent)), ['目标 7小时', '近 7 天平均 42分'])
+  assert.deepEqual(await page.$$eval('.op-end-label', els => els.map(el => el.textContent)), ['目标 7h', '近 7 天平均 42m'])
   assert.ok(await page.$('.op-arrow-focus'))
-  assert.ok((await page.$$eval('.op-duration-label', els => els.map(el => el.textContent))).includes('45分'))
+  assert.ok((await page.$$eval('.op-duration-label', els => els.map(el => el.textContent))).includes('45m'))
 
   for (const theme of ['light', 'dark']) {
     await page.evaluate(theme => {
@@ -641,7 +641,7 @@ test('Timeline shows whole-minute progress and historical goals without writing 
 
   await show(prior)
   const historyMetrics = () => page.$$eval('.op-history-metrics > *', els => els.map(el => el.textContent))
-  assert.deepEqual(await historyMetrics(), ['5小时', '1 个番茄', '每日目标 6小时'])
+  assert.deepEqual(await historyMetrics(), ['5h', '1 个番茄', '每日目标 6h'])
   assert.deepEqual(await values(), [])
   assert.equal(await page.$('.op-cutoff'), null)
   await show(null)
@@ -652,13 +652,13 @@ test('Timeline shows whole-minute progress and historical goals without writing 
   delete state.goalHoursByDay[prior]
   await page.evaluate(measure, state)
   // measure creates the module folders, so the three 60-minute modules now make up today's plan, already met.
-  assert.deepEqual(await values(), ['4小时50分', '/ 3小时', 1, '今日计划已完成', '4小时14分'])
+  assert.deepEqual(await values(), ['4h50m', '/ 3h', 1, '今日计划已完成', '4h14m'])
   assert.equal(await page.$eval('.op-goal-progress', bar => bar.getAttribute('aria-valuenow')), '180')
   assert.equal(await page.$eval('.op-goal-fill', el => getComputedStyle(el).background),
     await page.$eval('.op-module-line .op-target-track > span', el => getComputedStyle(el).background))
   assert.equal(await page.$('.op-curve-goal, .op-goal-label'), null)
   await show(prior)
-  assert.deepEqual(await historyMetrics(), ['5小时', '1 个番茄'])
+  assert.deepEqual(await historyMetrics(), ['5h', '1 个番茄'])
   assert.deepEqual(await page.$$eval('.op-focus-curve :is(.op-curve-goal, .op-goal-label, .op-best-label)', els => els.map(el => el.outerHTML)), [])
   await show(null)
   // A goal equal to the 7-day average total (300 minutes over 7 days) ends at the same height as the dashed line.
@@ -712,9 +712,9 @@ test('history module records reconcile with the saved plan in wide and narrow pa
   const rows = () => page.$$eval('.op-history-modules :is(tbody, tfoot) tr', els =>
     els.map(el => [...el.children].map(cell => cell.innerText)))
   const expected = [
-    ['写作', '50 / 90 分钟', '−40 分钟', '2 个番茄'],
-    ['阅读', '25 / 45 分钟', '−20 分钟', '1 个番茄'],
-    ['模块计划合计', '75 / 135 分钟', '−60 分钟', '3 个番茄'],
+    ['写作', '50 / 90m', '−40m', '2 个番茄'],
+    ['阅读', '25 / 45m', '−20m', '1 个番茄'],
+    ['模块计划合计', '75 / 135m', '−60m', '3 个番茄'],
   ]
   await show(saved)
   const trigger = '.op-history-modules tbody tr:first-child button'
@@ -723,7 +723,7 @@ test('history module records reconcile with the saved plan in wide and narrow pa
   for (const width of [1024, 360]) {
     await page.$eval('.op-view', (view, width) => { view.style.width = width + 'px' }, width)
     assert.deepEqual(await rows(), expected)
-    assert.match(await page.$eval('.op-history-metrics', el => el.innerText), /每日目标 2小时/)
+    assert.match(await page.$eval('.op-history-metrics', el => el.innerText), /每日目标 2h/)
     assert.ok(await page.$eval('.op-history-modules', section => {
       const bounds = section.getBoundingClientRect()
       return [...section.querySelectorAll(':is(tbody, tfoot) :is(th, td)')].every(cell => {
@@ -739,7 +739,7 @@ test('history module records reconcile with the saved plan in wide and narrow pa
     }
     await page.focus(trigger)
     await page.keyboard.press('Enter')
-    assert.deepEqual(await details(), [['09:00–09:25', '25 分钟', '初稿'], ['10:00–10:25', '25 分钟', '修订']])
+    assert.deepEqual(await details(), [['09:00–09:25', '25m', '初稿'], ['10:00–10:25', '25m', '修订']])
     assert.equal(await page.evaluate(() => document.activeElement.textContent), '返回模块')
     if (width === 1024 && process.env.OPENPOMODORO_EVIDENCE_DIR) {
       const modal = await page.$('.modal:has(.op-module-records)')
@@ -750,15 +750,15 @@ test('history module records reconcile with the saved plan in wide and narrow pa
   }
   await show(edge)
   assert.deepEqual(await rows(), [
-    ['阅读', '0 / 30 分钟', '暂无专注记录', '0 个番茄'],
-    ['散记', '15 分钟', '计划外', '2 个番茄'],
-    ['模块计划合计', '0 / 30 分钟', '−30 分钟', '0 个番茄'],
+    ['阅读', '0 / 30m', '暂无专注记录', '0 个番茄'],
+    ['散记', '15m', '计划外', '2 个番茄'],
+    ['模块计划合计', '0 / 30m', '−30m', '0 个番茄'],
   ])
   await page.locator('.op-history-modules tbody button').click()
-  assert.deepEqual(await details(), [['08:00:00–08:10:30', '10 分钟 30 秒', '摘录'], ['08:10–08:15', '4 分钟 30 秒', '批注', '已扣除重叠用时']])
+  assert.deepEqual(await details(), [['08:00:00–08:10:30', '10m 30 秒', '摘录'], ['08:10–08:15', '4m 30 秒', '批注', '已扣除重叠用时']])
   await page.keyboard.press('Escape')
   await show(missing)
-  assert.deepEqual(await rows(), [['旧模块', '15 分钟', '未保存计划', '1 个番茄'], ['合计', '15 分钟', '未保存计划', '1 个番茄']])
+  assert.deepEqual(await rows(), [['旧模块', '15m', '未保存计划', '1 个番茄'], ['合计', '15m', '未保存计划', '1 个番茄']])
   assert.equal(await readFile(file, 'utf8'), bytes)
 
   await page.locator('[data-op-focus="today"]').click()
@@ -773,7 +773,7 @@ test('history module records reconcile with the saved plan in wide and narrow pa
   await show(saved)
   assert.deepEqual(await rows(), expected)
   await page.locator(trigger).click()
-  assert.deepEqual(await details(), [['09:00–09:25', '25 分钟', '初稿'], ['10:00–10:25', '25 分钟', '修订']])
+  assert.deepEqual(await details(), [['09:00–09:25', '25m', '初稿'], ['10:00–10:25', '25m', '修订']])
 })
 
 test("Today's summary follows the running focus, saved records and editable estimates", async t => {
@@ -829,7 +829,7 @@ test("Today's summary follows the running focus, saved records and editable esti
     row.querySelector('.op-task-title').innerText, row.querySelector('.op-plan-amount').textContent.trim(),
     row.querySelector('.op-target-track > span').style.width,
   ]))
-  assert.deepEqual(rows.sort(), [['Reading', '17 / 60 min', '28.3333%'], ['Writing', '63 / 60 min', '100%']])
+  assert.deepEqual(rows.sort(), [['Reading', '17 / 60m', '28.3333%'], ['Writing', '63 / 60m', '100%']])
   const summaryFill = await page.$eval('.op-goal-fill', el => getComputedStyle(el).background)
   const moduleFills = await page.$$eval('.op-module-line .op-target-track > span', els => els.map(el => getComputedStyle(el).background))
   assert.deepEqual(moduleFills, [summaryFill, summaryFill])
@@ -882,7 +882,7 @@ test("Today's summary follows the running focus, saved records and editable esti
   assert.deepEqual(await page.$$eval('.op-history-metrics > *', els => els.map(el => el.innerText)),
     ['2h 8m', '2 pomodoros', 'Daily goal 2h'])
   assert.deepEqual(await page.$$eval('.op-history-modules tfoot :is(th, td)', els => els.map(el => el.innerText)),
-    ['Module plan total', '128 / 120 min', '+8 min', '2 pomodoros'])
+    ['Module plan total', '128 / 120m', '+8m', '2 pomodoros'])
   assert.equal(await page.$('.op-today-summary'), null)
   await click('today')
   assert.equal(await readFile(file, 'utf8'), bytes)
@@ -1152,23 +1152,23 @@ test('the interval advances until the first timer starts, with a combined marker
   // The wake-to-first-focus interval is spoken in the chart's label and drawn as a span with its length.
   const legend = () => page.$eval('.op-focus-curve', svg => svg.getAttribute('aria-label'))
   const spans = () => page.$$eval('.op-duration-label', els => els.map(el => el.textContent))
-  assert.match(await legend(), /已 1小时13分 · 进行中（07:17–08:30）/)
-  assert.deepEqual(await spans(), ['6小时 56分', '1小时 13分'])
+  assert.match(await legend(), /已 1h 13m · 进行中（07:17–08:30）/)
+  assert.deepEqual(await spans(), ['6h 56m', '1h 13m'])
   await page.evaluate(stamp => {
     window.plannerTestTime = stamp
     app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.paintTimer(stamp)
   }, at('08:31'))
-  assert.match(await legend(), /已 1小时14分 · 进行中（07:17–08:31）/)
-  assert.deepEqual(await spans(), ['6小时 56分', '1小时 14分'])
+  assert.match(await legend(), /已 1h 14m · 进行中（07:17–08:31）/)
+  assert.deepEqual(await spans(), ['6h 56m', '1h 14m'])
   state.timer = { kind: 'focus', id: 'live', planned: 25, taskId: null, title: '', startedAt: at('08:31') }
   await page.evaluate(measure, state)
-  assert.match(await legend(), /首个专注 08:31，间隔 1小时14分/)
-  assert.deepEqual(await spans(), ['6小时 56分', '1小时 14分'])
+  assert.match(await legend(), /首个专注 08:31，间隔 1h 14m/)
+  assert.deepEqual(await spans(), ['6h 56m', '1h 14m'])
   assert.ok(await page.$('.op-mark-first'))
   state.timer.startedAt = at('07:17')
   await page.evaluate(measure, state)
-  assert.match(await legend(), /首个专注 07:17，间隔 0分钟/)
-  assert.deepEqual(await spans(), ['6小时 56分'])
+  assert.match(await legend(), /首个专注 07:17，间隔 0m/)
+  assert.deepEqual(await spans(), ['6h 56m'])
   assert.equal(await page.$('.op-mark-first, .op-arrow-focus'), null)
   const live = '.op-activity-segment[data-kind="focus"]'
   const width = await page.$eval(live, el => el.width.baseVal.value)
@@ -1294,7 +1294,7 @@ test('the focus button shows whole elapsed minutes in the saved record before an
   state.timer.planned = 25
   // Before 15 minutes the main button waits to record and the round can only be discarded.
   const initial = await page.evaluate(measure, state)
-  assert.deepEqual(initial.actions, ['Record after 15 min', 'Discard'])
+  assert.deepEqual(initial.actions, ['Record after 15m', 'Discard'])
   assert.equal(initial.firstDisabled, true)
   const labelAt = clock => page.evaluate(time => {
     window.plannerTestTime = time
@@ -1308,17 +1308,17 @@ test('the focus button shows whole elapsed minutes in the saved record before an
     const record = await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.records.find(r => r.id === 'focus'))
     assert.deepEqual([record.start, record.end], [state.timer.startedAt, at(finish)])
     const minutes = Math.floor((record.end - record.start) / MINUTE)
-    assert.equal(label, `Record ${minutes} min & rest`)
+    assert.equal(label, `Record ${minutes}m & rest`)
     // Both finishes cross one more wall-clock minute than the number of whole minutes elapsed.
     assert.equal(await duration.evaluate(el => el.textContent), (minutes + 1) + 'm')
   }
-  assert.equal(await labelAt('09:15:30'), 'Record 15 min & rest')
+  assert.equal(await labelAt('09:15:30'), 'Record 15m & rest')
   await finishAndCheckRecord('09:16:10')
 
   await page.evaluate(measure, state)
-  assert.equal(await labelAt('09:25:30'), 'Record 25 min & rest')
-  assert.equal(await labelAt('09:26:29.999'), 'Record 25 min & rest')
-  assert.equal(await labelAt('09:26:30'), 'Record 26 min & rest')
+  assert.equal(await labelAt('09:25:30'), 'Record 25m & rest')
+  assert.equal(await labelAt('09:26:29.999'), 'Record 25m & rest')
+  assert.equal(await labelAt('09:26:30'), 'Record 26m & rest')
   await finishAndCheckRecord('09:27:10')
 })
 
@@ -1333,7 +1333,7 @@ test('overtime commands keep the full focus and the menu can record just the pla
     if (choice === 'planned') {
       await page.click('.op-record-options')
       const item = await page.waitForSelector('.menu .menu-item:not(.is-label)')
-      assert.equal((await item.evaluate(el => el.textContent)).trim(), 'Record only 60 min & rest')
+      assert.equal((await item.evaluate(el => el.textContent)).trim(), 'Record only 60m & rest')
       await item.click()
     } else {
       await page.evaluate(id => app.commands.executeCommandById('open-pomodoro:' + id), choice)
@@ -1816,7 +1816,7 @@ test('minute range labels and manual handoffs ignore accidental timers', async t
   ]
   await page.evaluate(measure, state)
   const duration = id => page.$eval('[data-op-focus="record-' + id + '"]', button => button.closest('li').querySelector('.op-record-length').textContent)
-  assert.equal(await duration('session'), '49分')
+  assert.equal(await duration('session'), '49m')
   assert.equal(await page.$('[data-op-focus="record-brief"]'), null)
   await page.click('[data-op-focus="record-session"]')
   assert.equal(await page.$eval('.op-form-time input', field => field.value), '49')
@@ -1849,12 +1849,12 @@ test('Add record continues from the exact last end once a full minute is free', 
     await waitForEditor(page)
     assert.deepEqual(await page.$$eval(form + ' input[type="datetime-local"]', fields => fields.map(el => el.value)),
       [day + 'T19:37', day + 'T19:37'])
-    assert.match(await message(), /at least one free minute/)
+    assert.match(await message(), /at least 1m of free time/)
     await page.click(form + ' label:has(input[value="break"])')
     await setClock(ended + MINUTE - 1)
     await page.click('.op-end-with-now button')
     await page.click(form + ' .mod-cta')
-    assert.match(await message(), /at least one free minute/)
+    assert.match(await message(), /at least 1m of free time/)
     await setClock(ended + MINUTE)
     if (ended === opened) {
       await page.keyboard.press('Escape')
@@ -2336,7 +2336,7 @@ test('curve and timeline rows preview each other and navigate only on activation
   assert.equal(await scroll(), position)
   await hover('14:55')
   assert.equal(await page.$('.op-record-preview'), null)
-  assert.match(await readout(), /1小时 14分/)
+  assert.match(await readout(), /1h 14m/)
   await hover('16:00')
   assert.match(await readout(), /尚未开始/)
   assert.equal(await page.$('.op-record-preview'), null)
@@ -2480,7 +2480,7 @@ test('the timeline and locked history show unassigned gaps and preserve recorded
   }, { day, now })
   assert.deepEqual(await ranges(), expected)
   assert.equal(await page.$('.op-gap-row-actions, .op-add-record'), null)
-  assert.equal(await page.$eval('[data-history-day] summary', el => el.textContent), '3 分 · 2 段')
+  assert.equal(await page.$eval('[data-history-day] summary', el => el.textContent), '3m · 2 段')
   assert.deepEqual(await page.$$eval('[data-history-day] button', els => els.map(el => el.textContent)), expected)
 })
 
@@ -2555,11 +2555,11 @@ test('curve tooltip compares the selected minute and stays inside a narrow chart
   await page.keyboard.press('ArrowLeft')
   await page.keyboard.press('ArrowRight')
   assert.equal(await value('.op-tip-time'), '15:37')
-  assert.equal(await value('.op-tip-focus strong'), '0分')
-  // The comparison line is the 7-day average: yesterday's 2小时 41分 by 15:37, over seven days.
+  assert.equal(await value('.op-tip-focus strong'), '0m')
+  // The comparison line is the 7-day average: yesterday's 2h 41m by 15:37, over seven days.
   assert.ok((await page.$eval(tip + ' .op-tip-best', el => el.textContent)).startsWith('近 7 天均值'))
-  assert.equal(await value('.op-tip-best strong'), '23分')
-  assert.equal(await value('.op-tip-delta'), '23分 落后近 7 天均值')
+  assert.equal(await value('.op-tip-best strong'), '23m')
+  assert.equal(await value('.op-tip-delta'), '23m 落后近 7 天均值')
   const marks = await page.$$eval('.op-curve-guide, .op-curve-best-point, .op-curve-cursor', els =>
     els.filter(el => el.getAttribute('visibility') === 'visible').map(el => el.getAttribute('cx') ?? el.getAttribute('x1')))
   assert.equal(marks.length, 3)
@@ -2582,7 +2582,7 @@ test('curve tooltip compares the selected minute and stays inside a narrow chart
   await page.$eval(curve, svg => svg.focus({ preventScroll: true }))
   await page.keyboard.press('ArrowLeft')
   assert.equal(await page.$eval('.op-tip-best', el => el.hidden), true)
-  assert.equal(await value('.op-tip-focus strong'), '0分')
+  assert.equal(await value('.op-tip-focus strong'), '0m')
 })
 
 test('planner controls and focus follow the view into a popout window', async t => {
@@ -3118,6 +3118,15 @@ test('settings search opens localized controls and the legacy settings tab saves
     await page.evaluate(() => app.plugins.plugins['open-pomodoro'].openModuleSettings())
     const settings = await moduleSettingsWindow(page)
     const search = '.setting-search-container input'
+    for (const [label, value, unit] of [
+      [labels[0], '5', 'm'],
+      [lang === 'en' ? 'Daily focus goal' : '每日专注目标', '1', 'h'],
+    ]) {
+      const option = await settings.$$eval('.op-settings .setting-item', (rows, label, value) =>
+        rows.find(row => row.querySelector('.setting-item-name')?.textContent === label)
+          ?.querySelector('option[value="' + value + '"]')?.textContent, label, value)
+      assert.equal(option, value + unit)
+    }
     if (await page.evaluate(() => typeof app.setting.activeTab.update === 'function')) {
       for (const label of labels) {
         await settings.$eval(search, (input, value) => {
@@ -4458,12 +4467,12 @@ test('history calendar browses recorded plan days and commits only the chosen da
   assert.equal(await activeDay(), '2026-12-01')
   await press('ArrowLeft')
   assert.equal(await activeDay(), '2026-11-30')
-  assert.equal(await label('2026-11-30'), 'Monday, November 30, 2026, Has records, 75 focus minutes')
+  assert.equal(await label('2026-11-30'), 'Monday, November 30, 2026, Has records, 75m focus')
   for (const day of ['2026-11-29', '2026-11-28']) {
-    assert.match(await label(day), /Has records, 0 focus minutes$/)
+    assert.match(await label(day), /Has records, 0m focus$/)
     assert.equal(await page.$eval(cell(day), el => getComputedStyle(el, '::after').borderTopWidth), '2px')
   }
-  assert.match(await label('2026-11-27'), /No records, 0 focus minutes$/)
+  assert.match(await label('2026-11-27'), /No records, 0m focus$/)
   await press('ArrowUp')
   assert.equal(await activeDay(), '2026-11-23')
   await press('ArrowDown')
@@ -4476,7 +4485,7 @@ test('history calendar browses recorded plan days and commits only the chosen da
   await focusedTrigger()
   assert.equal(await page.$eval('.op-history-metrics strong', el => el.textContent), '1h 15m')
   assert.ok(await page.$('.op-timeline [data-op-focus="record-overnight-focus"]'))
-  assert.match(await page.$eval('.op-history-modules tbody', el => el.textContent), /Coding75 min/)
+  assert.match(await page.$eval('.op-history-modules tbody', el => el.textContent), /Coding75m/)
 
   await press('Enter')
   await press('ArrowLeft')
@@ -4485,7 +4494,7 @@ test('history calendar browses recorded plan days and commits only the chosen da
   const session = await page.createCDPSession()
   try {
     const { nodes } = await session.send('Accessibility.getFullAXTree')
-    const day = nodes.find(node => node.role.value === 'gridcell' && node.name?.value === 'Monday, November 30, 2026, Has records, 75 focus minutes')
+    const day = nodes.find(node => node.role.value === 'gridcell' && node.name?.value === 'Monday, November 30, 2026, Has records, 75m focus')
     assert.ok(day?.properties.some(property => property.name === 'selected' && property.value.value === true))
   } finally { await session.detach() }
   const borders = await page.$eval(selected, el => [getComputedStyle(el).borderColor, getComputedStyle(el).color])
@@ -4495,7 +4504,7 @@ test('history calendar browses recorded plan days and commits only the chosen da
   }
   await page.click('.op-calendar [aria-label="Previous month"]')
   await page.click('.op-calendar [aria-label="Next month"]')
-  assert.match(await label('2026-11-30'), /Has records, 75 focus minutes$/)
+  assert.match(await label('2026-11-30'), /Has records, 75m focus$/)
   await press('Escape')
   await focusedTrigger()
   assert.ok(await page.$('.op-timeline [data-op-focus="record-overnight-focus"]'))
@@ -4550,7 +4559,7 @@ test('history gap totals link to the same rows on editable and locked days', asy
   }
   const start = at('09:55')
   const toggle = key('gap-actions-' + start)
-  const total = '3 小时 35 分 · 2 段'
+  const total = '3h 35m · 2 段'
   await check(total, ranges)
   await locate(0, ranges[0])
   // The row's merge buttons now come before its + button, which unfolds the labels.
@@ -4591,14 +4600,14 @@ test('history gap totals link to the same rows on editable and locked days', asy
       if (action === 'label-meal') await press(key('apply-labels-' + start))
     }
     await page.waitForSelector(key('timeline-gap-' + start), { hidden: true })
-    await check('1 小时 30 分 · 1 段', ranges.slice(1))
+    await check('1h 30m · 1 段', ranges.slice(1))
   }
 
   const overnight = quickLabelFixture(owner)
   overnight.records = [{ ...overnight.records[1], start: at('22:00'), end: at('23:00') }]
   overnight.timer = { kind: 'focus', id: 'running', title: 'Fictional timer', taskId: null, folder: null, note: null, planned: 25, startedAt: at('23:55'), planDay: owner }
   await page.evaluate(loadQuickLabelFixture, overnight)
-  await check('55 分 · 1 段', ['23:00–23:55'])
+  await check('55m · 1 段', ['23:00–23:55'])
   await locate(0, '23:00–23:55')
   const live = name => key(name + '-' + at('23:00'))
   await press(live('gap-actions'))
@@ -4609,7 +4618,7 @@ test('history gap totals link to the same rows on editable and locked days', asy
   }
   await press(live('apply-labels'))
   await page.waitForSelector('.op-record-gap', { hidden: true })
-  await check('0 分 · 0 段', [])
+  await check('0m · 0 段', [])
   const saved = await quickLabelTimeline(page).read()
   assert.deepEqual(saved.timer, overnight.timer)
   assert.equal(saved.records.length, 2)

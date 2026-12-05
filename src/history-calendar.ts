@@ -70,7 +70,7 @@ export function openHistoryCalendar(app: App, state: Plan, selected: string, tod
       const minutes = Math.floor(totals(records).focus / MINUTE)
       const status = records.length ? t('Has records', '有记录') : t('No records', '无记录')
       const label = dayText(day, longDay) + t(', ', '，') + status
-        + t(`, ${minutes} focus ${minutes === 1 ? 'minute' : 'minutes'}`, `，专注 ${minutes} 分钟`)
+        + t(`, ${minutes}m focus`, `，专注 ${minutes}m`)
       const cell = textButton(week, String(Number(day.slice(-2))), () => { chosen = day; modal.close() })
       cell.dataset.day = day
       cell.setAttribute('role', 'gridcell')
