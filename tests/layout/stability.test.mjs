@@ -1775,15 +1775,19 @@ test('pending plan, Later and time zone changes survive redraw, failure and retr
   assert.equal(await page.$eval(key('later-add'), el => el.value), 'keep typing')
   assert.equal(await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.days['2026-11-28'].find(row => row.id === 'Reading').estimate), 90)
 
+  // This regression also runs against released plugin assets with an inline Delete button.
+  const inlineDelete = await page.$(key('later-dropped-note'))
+  const deleteFocus = inlineDelete ? 'later-dropped-note' : 'later-menu-note'
+  const remove = () => inlineDelete ? activate(deleteFocus) : laterMenuAction(page, 'note', 'Delete')
   await activate('later-done-note')
   await redraw()
-  await laterMenuAction(page, 'note', 'Delete')
+  await remove()
   assert.equal(await calls(), 3)
   await finish('throw')
   const notices = await page.evaluate(() => Array.from(activeWindow.document.querySelectorAll('.notice'), el => el.textContent))
   assert.equal(notices.filter(text => text.includes('Unexpected UI write failure')).length, 1)
-  await laterMenuAction(page, 'note', 'Delete')
-  await laterMenuAction(page, 'note', 'Delete')
+  await remove()
+  await remove()
   assert.equal(await calls(), 4)
   await page.type(key('later-add'), ' after deleting')
   await finish('save')
@@ -1796,7 +1800,7 @@ test('pending plan, Later and time zone changes survive redraw, failure and retr
   await finish('reject')
   await activate('later-undo')
   await finish('save')
-  assert.equal(await focused(), 'later-menu-note')
+  assert.equal(await focused(), deleteFocus)
 
   await activate('later-done-note')
   await finish('save')
