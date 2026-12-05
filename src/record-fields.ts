@@ -124,7 +124,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
     const row = previous && selected === recordedDayChoice ? planModuleForFocus(rows, previous) : rows.find(row => row.id === selected?.id)
     return row?.children ?? []
   }
-  const task = new Setting(parent).setName(t('Task', '任务'))
+  const task = new Setting(parent).setName(t('Session note', '本轮备注'))
   task.settingEl.addClass('op-record-task-field')
   const announce = () => parent.dispatchEvent(new Event('change', { bubbles: true }))
   const multiple = activities.length ? header.createDiv({ cls: 'op-record-activities' }) : undefined
@@ -178,8 +178,12 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
     task.controlEl.empty()
     if (kind !== 'focus' || !selected) return
     const comment = task.controlEl.createEl('input', { cls: 'op-task-comment-input', type: 'text',
-      value: sessionComment ?? '', placeholder: t('Session note', '本轮备注'), attr: { maxlength: NOTES_LIMIT, 'aria-label': t('Session note', '本轮备注') } })
+      value: sessionComment ?? '', attr: { maxlength: NOTES_LIMIT, 'aria-label': t('Session note', '本轮备注') } })
     comment.oninput = () => { sessionComment = comment.value }
+    if (assignments.size) {
+      const onlyFiles = [...assignments.values()].every(item => item.path && app.vault.getFileByPath(item.path))
+      task.controlEl.createDiv({ cls: 'op-line-label', text: onlyFiles ? t('File notes', '文件备注') : t('Task notes', '任务备注') })
+    }
     for (const item of assignments.values()) {
       const label = task.controlEl.createEl('label', { cls: 'op-task-entry' })
       label.createSpan({ text: item.title })
@@ -276,7 +280,6 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
     moduleError.empty()
     pickFolder.removeAttribute('aria-invalid')
     moduleError.hidden = kind !== 'focus'
-    task.setName(t('Notes', '备注'))
     notes.settingEl.hidden = kind === 'focus'
     activity.dataset.kind = kind
     activity.hidden = kind === 'break' || (kind === 'other' && activities.length > 0)
