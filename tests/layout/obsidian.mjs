@@ -90,3 +90,9 @@ export async function openPlanner(page, vault, language, now) {
   }, vault, language, now)
   await page.waitForSelector('.op-view .op-now', { visible: true })
 }
+
+/** Days with saved modules open on the plan. Record-only days open on the timeline. */
+export async function openHistoryTimeline(page) {
+  const button = await page.$('[data-op-focus="history-timeline"][aria-pressed="false"]')
+  if (button) await button.click()
+}

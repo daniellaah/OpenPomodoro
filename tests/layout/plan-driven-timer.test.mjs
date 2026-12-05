@@ -3,7 +3,7 @@ import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import test from 'node:test'
 import { emptyPlan, MINUTE, planBasis } from '../../src/model.ts'
-import { openPlanner, openTestVault } from './obsidian.mjs'
+import { openHistoryTimeline, openPlanner, openTestVault } from './obsidian.mjs'
 
 const day = '2026-11-30'
 const at = time => Date.parse(day + 'T' + time + ':00Z')
@@ -486,6 +486,7 @@ test('a midnight settlement without a cutoff stays editable on the original plan
   assert.deepEqual([saved.id, saved.taskId, saved.planDay, saved.start, saved.end, saved.tasks ?? []],
     [timer.id, 'Writing', day, at('23:00'), at('23:25'), []])
   await page.$eval(key('previous-day'), button => button.click())
+  await openHistoryTimeline(page)
   await page.$eval(key('record-' + saved.id), button => button.click())
   await page.waitForSelector('.op-record-form:not([inert])', { visible: true })
   await page.$eval('.op-record-form input[value="' + draft + '"]', input => input.click())

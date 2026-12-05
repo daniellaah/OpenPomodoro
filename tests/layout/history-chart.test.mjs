@@ -96,7 +96,7 @@ async function assertCumulative(page, from, stamp, minutes) {
 async function figures(page) {
   return page.evaluate(() => {
     const text = selector => document.querySelector(selector)?.textContent
-    return { history: text('.op-history-metrics strong'),
+    return { history: text('.op-history-summary .op-summary-total'),
       durations: [...document.querySelectorAll('.op-record[data-kind="focus"] .op-record-length')].map(el => el.textContent),
       chart: document.querySelector('.op-focus-curve').getAttribute('aria-label'),
       goal: text('.op-goal-label'), height: document.querySelector('.op-curve-goal').y1.baseVal.value,
@@ -168,7 +168,7 @@ test('past chart ranges preserve legacy days, cumulative values, navigation and 
   assert.equal((await page.$$('.op-mark-wake, .op-mark-sleep')).length, 2)
   await assertNavigation(page, 'break-A', '09:25–09:30', '5m')
   const a = await figures(page)
-  assert.deepEqual([a.history, a.goal, a.durations], ['1h 45m', 'Goal 2h', ['25m', '25m', '55m']])
+  assert.deepEqual([a.history, a.goal, a.durations], ['1h45m', 'Goal 2h', ['25m', '25m', '55m']])
   assert.match(a.chart, /Cumulative focus 105 minutes/)
   await assertCumulative(page, at(19, '23:00'), at(20, '09:30'), 25)
   await assertCumulative(page, at(19, '23:00'), at(20, '14:00'), 80)

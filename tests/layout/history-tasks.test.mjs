@@ -3,7 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import test from 'node:test'
 import { emptyPlan } from '../../src/model.ts'
-import { openPlanner, openTestVault } from './obsidian.mjs'
+import { openHistoryTimeline, openPlanner, openTestVault } from './obsidian.mjs'
 
 const day = '2026-03-19', next = '2026-03-20'
 // Kiritimati is already on March 20 while a system clock in UTC still reads March 19.
@@ -22,6 +22,7 @@ const rows = page => page.$$eval(details + '[open] li', items => items.map(item 
 async function show(page, selected) {
   await page.locator(key('date')).click()
   await page.locator('.op-calendar [data-day="' + selected + '"]').click()
+  await openHistoryTimeline(page)
 }
 async function fixture(t, modules, records, now = stamp('12:00', next), locked = false) {
   const { page, vault } = await openTestVault(t)
@@ -132,16 +133,21 @@ test('overlap and midnight use saved task IDs, including zero targets and remove
     assert.ok(layout.fits)
     if (width === 360) assert.ok(layout.nameHeight > 32)
   }
-  await page.locator(key('show-daily-plan')).click()
-  assert.equal(await page.evaluate(() => document.activeElement.dataset.opFocus), 'plan-add')
+  await page.locator(key('history-plan')).click()
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.opFocus), 'history-plan')
   await openModule(page)
   async function remove(id) {
     await page.locator(key('remove-' + id)).click()
     await page.waitForSelector(key('done-' + id), { hidden: true })
   }
   await remove('active')
+  await openHistoryTimeline(page)
+  await page.locator(summary).click()
   assert.deepEqual(await rows(page), [[title, 'Done · time unavailable']])
+  await page.locator(key('history-plan')).click()
+  await openModule(page)
   await remove('old')
+  await openHistoryTimeline(page)
   assert.equal(await page.$(details), null)
   assert.equal(await text(page, '.op-history-modules tbody td'), '30 / 15m')
   await page.locator('.op-module-link').click()
@@ -194,7 +200,7 @@ test('locked history opens a read-only plan and a recorded date without a plan o
   assert.equal(await page.$('.op-tasks'), null)
   await page.locator(summary).click()
   assert.deepEqual(await rows(page), [['Reached', 'Unfinished'], ['Legacy', 'Done · time unavailable']])
-  await page.locator(key('show-daily-plan')).click()
+  await page.locator(key('history-plan')).click()
   await openModule(page)
   assert.equal(await page.$eval(key('done-Legacy'), el => el.disabled), true)
   assert.equal(await page.$(key('plan-add')), null)
