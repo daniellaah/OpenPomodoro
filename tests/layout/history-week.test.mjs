@@ -135,7 +135,10 @@ test('all seven daily reports match the readable, keyboard-operated 360px histor
   await pick(page, march(13))
   await page.$eval('.op-view', pane => { pane.style.width = '360px' })
   const values = ['15m', 'Under 1m', '50m', '1h 15m', '0m focus · Has activity', 'No records', '25m']
-  assert.match(await text(page, '.op-week-total'), /2h 45m.*6 recorded days/)
+  assert.equal(await page.$('.op-history-week h2'), null)
+  assert.equal(await page.$eval('.op-history-week', el => el.getAttribute('aria-label')), 'Seven-day focus')
+  assert.equal(await text(page, '.op-week-total strong'), '2h 45m')
+  assert.equal(await page.$eval('.op-week-total', el => el.title), '6 recorded days')
   const bars = await page.$$eval('.op-week-track', tracks => tracks.map(track => track.firstElementChild?.style.height ?? null))
   assert.equal(bars[3], '100%')
   assert.equal(bars[4], null)

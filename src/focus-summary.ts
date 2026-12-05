@@ -1,6 +1,6 @@
 import { setIcon } from 'obsidian'
 import { weekAverage } from './day-shape.ts'
-import { dayText, t } from './locale.ts'
+import { t } from './locale.ts'
 import {
   dayDeadline, floorMinute, shiftDay, focusOpensAt, focusWindowLeft, MINUTE,
   recordsOn, timerDay, totals, wallClock, type Plan, type Totals,
@@ -125,7 +125,7 @@ export function renderTodaySummary(page: HTMLElement, state: Plan, day: string, 
 
 /** A historical budget belongs to the stored day. Its comparison uses two completed days. */
 export function renderHistoryHeadline(summary: HTMLElement, state: Plan, day: string, sum: Totals, budget: number) {
-  const headline = focusHeadline(summary, dayText(day) + ' · ' + (budget ? t('Focus / plan', '专注 / 计划') : t('Focus time', '专注用时')), budget, sum.pomodoros)
+  const headline = focusHeadline(summary, budget ? t('Focus / plan', '专注 / 计划') : t('Focus', '专注'), budget, sum.pomodoros)
   if (sum.focus > 0 && sum.focus < MINUTE) headline.total.setText(intervalText(0, sum.focus))
   else renderMinutes(headline.total, Math.floor(sum.focus / MINUTE))
   headline.setProgress(sum.focus)

@@ -1069,7 +1069,7 @@ export class PlannerView extends ItemView implements HoverParent {
   private renderEmptyHistory(page: HTMLElement, state: Plan, day: string, today: string, now: number, saved: Task[]) {
     const panel = page.createEl('section', { cls: 'op-panel op-empty-history' })
     const previewPlan = saved.length > 0 && this.historyDetail !== 'plan'
-    panel.createEl('h2', { text: previewPlan ? t('Saved plan', '已保存计划') : t('No records for this day', '这一天没有记录') })
+    panel.createEl('h2', { text: previewPlan ? t('Saved plan', '已保存计划') : t('No records', '暂无记录') })
     if (previewPlan) {
       panel.createEl('p', { cls: 'op-hint', text: t('No records yet.', '尚无记录。') })
       const list = panel.createEl('ul')
@@ -1084,7 +1084,7 @@ export class PlannerView extends ItemView implements HoverParent {
     if (saved.length && goal) panel.createEl('p', { text: t('Daily goal ', '每日目标 ') + minutesText(goal * 60 * MINUTE) })
     const actions = panel.createDiv({ cls: 'op-empty-history-actions' })
     if (previewPlan && day < today) {
-      const open = textButton(actions, t('Show daily plan', '显示每日计划'), () => {
+      const open = textButton(actions, t('Open plan', '查看计划'), () => {
         this.historyDetail = 'plan'
         this.render()
         const first = this.focusControl('plan-add') ?? this.contentEl.querySelector<HTMLElement>('.op-plan-expand')
@@ -1110,7 +1110,7 @@ export class PlannerView extends ItemView implements HoverParent {
     if (day < today && locked) panel.createEl('p', { text: t('Sleep not recorded', '未记录睡眠') })
     if (day <= today && !locked) {
       if (!this.editor) {
-        const add = textButton(actions, t('Add record', '补录记录'), () => this.addRecord())
+        const add = textButton(actions, t('Add record', '补录'), () => this.addRecord())
         add.dataset.opFocus = 'add-record'
       }
       textButton(actions, t('Log sleep', '填写睡眠'), () => this.logSleep(state, day)).dataset.opFocus = 'sleep-' + day
@@ -1149,7 +1149,7 @@ export class PlannerView extends ItemView implements HoverParent {
     if (hasPlan && selected === 'plan') {
       const details = summary.createEl('details', { cls: 'op-history-stats' })
       details.dataset.historyDisclosure = 'stats-' + day
-      details.createEl('summary', { text: t('More stats', '更多统计') }).dataset.opFocus = 'history-stats'
+      details.createEl('summary', { text: t('Stats', '统计') }).dataset.opFocus = 'history-stats'
       stats = details
     }
     const facts = stats.createEl('dl', { cls: past ? 'op-history-secondary' : '' })

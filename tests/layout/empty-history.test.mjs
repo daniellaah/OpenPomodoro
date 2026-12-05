@@ -65,7 +65,7 @@ test('blank history jumps to the nearest completed plan day in the March 20 fixt
   ]) {
     const original = await seed({ records, days: days ?? {} })
     await show(page, selected)
-    assert.equal(await text(page, heading), 'No records for this day')
+    assert.equal(await text(page, heading), 'No records')
     assert.equal(await page.$('.op-focus-curve, .op-history-modules, .op-history-summary'), null)
     if (target === null) {
       assert.equal(await page.$(jump), null)
@@ -95,7 +95,7 @@ test('history shows only saved modules and allows backfill only while the select
   ]) {
     const original = await seed(data)
     await show(page, 12)
-    assert.equal(await text(page, heading), 'No records for this day')
+    assert.equal(await text(page, heading), 'No records')
     assert.doesNotMatch(await text(page, empty), /Daily goal|Default study|Saved plan/)
     assert.equal(await page.$('.op-focus-curve, .op-history-modules'), null)
     assert.ok(await page.$(key('add-record')))
@@ -105,7 +105,7 @@ test('history shows only saved modules and allows backfill only while the select
   const original = await seed({ defaults, days: { [date(12)]: modules, [date(13)]: [task('Drawing', null, null)] },
     goalHoursByDay, records: [record(8)], stops: { [date(10)]: at(10, '18:00'), [date(13)]: at(13, '20:00') } })
   await show(page, 10)
-  assert.equal(await text(page, heading), 'No records for this day')
+  assert.equal(await text(page, heading), 'No records')
   assert.equal(await page.$(key('add-record') + ', ' + key('sleep-' + date(10))), null)
   assert.ok(await page.$(jump))
   assert.ok(await page.$eval(heading, el => el.getBoundingClientRect().bottom <= el.closest('.op-view').getBoundingClientRect().bottom))
@@ -205,12 +205,12 @@ test('backfill disappears when a time zone change puts the selected day in the f
   await changeZone('Pacific/Kiritimati')
   assert.match(await text(page, '.op-date-long'), /March 21,/)
   await show(page, 20)
-  assert.equal(await text(page, heading), 'No records for this day')
+  assert.equal(await text(page, heading), 'No records')
   assert.deepEqual(await backfill(), ['Add record', 'Log sleep'])
 
   await changeZone('Pacific/Pago_Pago')
   assert.match(await text(page, '.op-date-long'), /March 20,/)
-  assert.equal(await text(page, heading), 'No records for this day')
+  assert.equal(await text(page, heading), 'No records')
   assert.deepEqual(await backfill(), [])
   await page.locator(key('today')).click()
   assert.match(await text(page, '.op-date-long'), /March 19,/)

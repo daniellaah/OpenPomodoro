@@ -1113,10 +1113,9 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-view .op-task-body .op-task-title { display: block; margin: 0; border: 0; padding: 0; line-height: 1.45; }
 
 .op-history-week { padding: 16px 20px; }
-.op-week-header { display: flex; align-items: center; gap: 4px; }
-.op-view .op-week-header h2 { margin-inline-end: auto; font-size: var(--font-ui-small); }
+.op-week-header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 8px; }
 .op-week-range, .op-week-total, .op-week-date { color: var(--op-muted); font-size: var(--font-ui-smaller); }
-.op-week-total { display: flex; align-items: baseline; gap: 8px; margin: 8px 0; }
+.op-week-total { display: flex; align-items: baseline; gap: 8px; margin-inline-end: auto; }
 .op-week-total strong { color: var(--op-ink); font-size: 24px; }
 .op-week-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
 .op-view .op-history-week .op-week-days button {

@@ -12,7 +12,6 @@ export function renderHistoryWeek(page: HTMLElement, state: Plan, selected: stri
   const title = t('Seven-day focus', '七日专注回顾')
   const section = page.createEl('section', { cls: 'op-panel op-history-week', attr: { 'aria-label': title } })
   const header = section.createDiv({ cls: 'op-week-header' })
-  header.createEl('h2', { text: title })
   const days = Array.from({ length: 7 }, (_, index) => shiftDay(end, index - 6))
   const reports = days.map(day => {
     const records = day === selected ? selectedRecords : recordsOn(state, day)
@@ -23,6 +22,13 @@ export function renderHistoryWeek(page: HTMLElement, state: Plan, selected: stri
   const previous = shiftDay(end, -7)
   const next = shiftDay(end, 7)
   const nextEnd = next > latest ? latest : next
+  const weekTotal = reports.reduce((sum, report) => sum + report.focus, 0)
+  const count = reports.filter(report => report.recorded).length
+  const recordedDays = t(`${count} recorded ${count === 1 ? 'day' : 'days'}`, `${count} 天有记录`)
+  const caption = header.createDiv({ cls: 'op-week-total', attr: { title: recordedDays } })
+  caption.createEl('strong', { text: intervalText(0, weekTotal) })
+  caption.createSpan({ text: t('Total focus', '累计专注') })
+  caption.createSpan({ cls: 'op-sr-only', text: ' · ' + recordedDays })
   header.createSpan({ cls: 'op-week-range', text: dayText(days[0], monthDay) + ' – ' + dayText(end, monthDay) })
   iconButton(header, UI_ICONS.previous, t('Previous seven days', '前七天'),
     () => show(shiftDay(previous, offset), previous)).dataset.opFocus = 'week-back'
@@ -36,11 +42,6 @@ export function renderHistoryWeek(page: HTMLElement, state: Plan, selected: stri
   forward.dataset.opFocus = 'week-forward'
   forward.disabled = end === latest
 
-  const weekTotal = reports.reduce((sum, report) => sum + report.focus, 0)
-  const count = reports.filter(report => report.recorded).length
-  const caption = section.createDiv({ cls: 'op-week-total' })
-  caption.createEl('strong', { text: intervalText(0, weekTotal) })
-  caption.createSpan({ text: t(`total · ${count} recorded ${count === 1 ? 'day' : 'days'}`, `累计 · ${count} 天有记录`) })
   const peak = Math.max(...reports.map(report => report.focus))
   const grid = section.createDiv({ cls: 'op-week-days' })
   for (const { day, focus, recorded } of reports) {
