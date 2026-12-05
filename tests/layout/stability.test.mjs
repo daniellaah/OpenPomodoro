@@ -627,13 +627,12 @@ test('Timeline shows whole-minute progress and historical goals without writing 
           overlap: labels.some((b, i) => labels.slice(i + 1).some(c => c.left < b.right && b.left < c.right && c.top < b.bottom && b.top < c.bottom)),
           overflow: panel.scrollWidth - panel.clientWidth,
           plotGap: chart.top - box('.op-timeline-heading').bottom,
-          unit: parseFloat(getComputedStyle(document.querySelector('.op-summary-total small')).fontSize),
           markers: panel.querySelectorAll('.op-mark-label').length,
         }
       })
       assert.deepEqual([layout.clipped, layout.overlap], [false, false], theme + ' at ' + width)
       // At 360px the plot is about 230px wide: a marker label that cannot fit in either row is left out.
-      assert.ok(layout.overflow <= 1 && layout.plotGap >= 0 && layout.plotGap <= 20 && layout.unit < 20 && layout.markers >= (width === 360 ? 3 : 4), theme + ' at ' + width + ' ' + JSON.stringify(layout))
+      assert.ok(layout.overflow <= 1 && layout.plotGap >= 0 && layout.plotGap <= 20 && layout.markers >= (width === 360 ? 3 : 4), theme + ' at ' + width + ' ' + JSON.stringify(layout))
       if (process.env.OPENPOMODORO_EVIDENCE_DIR && (theme === 'light' && width === 1024 || theme === 'dark' && width === 360)) {
         await mkdir(process.env.OPENPOMODORO_EVIDENCE_DIR, { recursive: true })
         await page.$eval('.op-timeline', el => el.scrollIntoView({ block: 'start' }))
@@ -859,6 +858,8 @@ test("Today's summary follows the running focus, saved records and editable esti
       const paceLabel = panel.querySelector('.op-pace-short').checkVisibility() ? '.op-pace-short' : '.op-pace-label'
       return {
         width: viewport.width, visible: box.top >= viewport.top && box.bottom <= viewport.bottom,
+        fullSizeUnits: [...panel.querySelectorAll('.op-summary-figure small')].every(unit =>
+          getComputedStyle(unit).fontSize === getComputedStyle(unit.parentElement).fontSize),
         fits: [...panel.querySelectorAll(`.op-summary-eyebrow, .op-summary-figure, .op-remaining, ${paceLabel}, .op-pace-week strong, small`)].every(el => {
           const span = document.createRange()
           span.selectNodeContents(el)
@@ -868,7 +869,7 @@ test("Today's summary follows the running focus, saved records and editable esti
         }),
       }
     }, width)
-    assert.deepEqual(layout, { width, visible: true, fits: true })
+    assert.deepEqual(layout, { width, visible: true, fullSizeUnits: true, fits: true })
     if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
       const clip = await page.evaluate(() => {
         const top = document.querySelector('.op-toolbar').getBoundingClientRect()

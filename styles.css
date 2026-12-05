@@ -534,9 +534,9 @@
 .op-summary-eyebrow { color: var(--op-muted); font-size: 12px; line-height: 1.4; }
 .op-summary-figure { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin-top: 2px; font-variant-numeric: tabular-nums; }
 .op-summary-total { font-size: 32px; line-height: 1.15; font-weight: 700; letter-spacing: -.01em; color: var(--op-ink); }
-.op-summary-total .op-duration-part small { font-size: 15px; font-weight: 600; margin-inline-start: 1px; }
+.op-summary-figure .op-duration-part small { font-size: inherit; font-weight: 500; }
+.op-summary-figure .op-duration-part + .op-duration-part { margin-inline-start: .22em; }
 .op-summary-goal { color: var(--op-muted); font-size: 15px; font-weight: 500; }
-.op-summary-goal .op-duration-part small { font-size: 12px; font-weight: 500; }
 .op-summary-percent { padding: 1px 7px; border-radius: 999px; background: var(--op-selection); color: var(--op-accent); font-size: 12px; font-weight: 600; align-self: center; }
 .op-focus-summary { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin: 0; }
 .op-focus-summary > div { display: flex; flex-direction: column; justify-content: center; min-width: 84px; padding: 6px 12px; border: 1px solid var(--op-border); border-radius: 8px; background: var(--background-secondary); }
@@ -1566,7 +1566,6 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 /* Totals read as one figure: "25分 / 11小时" in one type, then a tomato per Pomodoro. */
 .op-summary-figure { align-items: center; gap: 4px 10px; }
 .op-summary-goal { color: var(--op-ink); font-size: 32px; line-height: 1.15; font-weight: 700; letter-spacing: -.01em; }
-.op-summary-goal .op-duration-part small { font-size: 15px; font-weight: 600; margin-inline-start: 1px; }
 .op-tomato-row.op-summary-tomatoes { gap: 3px; margin-inline-start: 6px; }
 .op-tomato-row.op-summary-tomatoes .op-tomato { width: 28px; height: 28px; }
 
@@ -1917,7 +1916,6 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
 /* Narrow panes: a smaller headline keeps today's total, the plan and the tomatoes on one line as the running focus adds up. */
 @container op-planner (max-width: 440px) {
   .op-summary-total, .op-summary-goal { font-size: 26px; }
-  .op-summary-total .op-duration-part small, .op-summary-goal .op-duration-part small { font-size: 13px; }
   .op-tomato-row.op-summary-tomatoes .op-tomato { width: 24px; height: 24px; }
 }
 
