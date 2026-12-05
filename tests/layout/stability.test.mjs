@@ -2380,6 +2380,8 @@ test('the end time stays fully readable after selecting NOW in narrow and wide p
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'en', now)
   await page.evaluate(measure, fixture('ready'))
+  // A vault theme can enlarge the native picker independently of the form's rem-based columns.
+  await page.addStyleTag({ content: '@media (min-width: 800px) { .op-record-times input[type="datetime-local"] { font-size: 17px; } }' })
   for (const trigger of ['.op-add-record', '[data-op-focus="record-record-0"]']) {
     await page.$eval(trigger, button => button.click())
     await waitForEditor(page)
@@ -2407,7 +2409,7 @@ test('the end time stays fully readable after selecting NOW in narrow and wide p
       assert.equal(layout.value, day + 'T15:00')
       assert.ok(layout.width >= layout.fullWidth - 1, `end time at ${width}px needs ${layout.fullWidth}px, has ${layout.width}px`)
       assert.ok(layout.fits, 'time controls overflow the form at ' + width)
-      if (width === 1512) assert.ok(layout.adjacent)
+      if (width >= 820) assert.ok(layout.adjacent, 'NOW should sit beside the fully visible end time at ' + width)
     }
     await page.keyboard.press('Escape')
     await page.waitForSelector('.op-record-form', { hidden: true })

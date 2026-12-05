@@ -262,8 +262,9 @@ export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
   time.controlEl.createSpan({ text: 'm', cls: 'op-form-unit' })
   for (const field of ['start', 'end'] as const) {
     const label = field === 'start' ? t('Start time', '开始时间') : t('End time', '结束时间')
-    if (field === 'end') timeGrid.createSpan({ cls: 'op-time-arrow', text: '→', attr: { 'aria-hidden': 'true' } })
-    const setting = new Setting(timeGrid).setName(label).addText(text => {
+    const group = field === 'end' ? timeGrid.createDiv({ cls: 'op-record-end' }) : timeGrid
+    if (field === 'end') group.createSpan({ cls: 'op-time-arrow', text: '→', attr: { 'aria-hidden': 'true' } })
+    const setting = new Setting(group).setName(label).addText(text => {
       fields[field] = text.inputEl
       text.inputEl.type = 'datetime-local'
       text.inputEl.title = t('Time zone · ', '时区 · ') + (settings.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone)
