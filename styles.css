@@ -1463,11 +1463,10 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-module-line.op-task-current { background: var(--op-selection); }
 .op-plan-label { display: flex; flex-direction: column; justify-content: center; gap: 2px; }
 .op-plan-title-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
-.op-plan-label .op-task-title { font-size: var(--font-ui-medium); font-weight: 600; line-height: 1.35; }
-.op-task-done .op-plan-label .op-task-title { font-weight: 500; }
+.op-plan-label .op-task-title { font-size: var(--font-ui-medium); line-height: 1.35; }
 .op-plan-amount { display: grid; justify-items: end; gap: 6px; min-width: 200px; color: var(--op-muted); }
 .op-plan-spent { white-space: nowrap; justify-self: end; }
-.op-plan-spent strong { color: var(--op-ink); font-size: var(--font-ui-medium); font-weight: 600; }
+.op-plan-spent-number { color: var(--op-ink); font-size: var(--font-ui-medium); }
 .op-plan-amount .op-target-track { width: 200px; height: 6px; margin: 0; border-radius: 999px; }
 .op-plan-amount .op-plan-over { white-space: nowrap; }
 .op-view .op-tasks button.op-plan-expand { color: var(--op-muted); }
@@ -1506,9 +1505,8 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 /* Pomodoro counts: the timer's tomato and "× n", in the summary chip and in each module's own column. */
 .op-tomato-count { display: inline-flex; align-items: center; gap: 4px; color: var(--op-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .op-tomato-count .op-tomato { flex: none; width: 20px; height: 20px; object-fit: contain; }
-.op-tomato-times { font-weight: 600; }
 .op-tomato-none .op-tomato { filter: grayscale(1); opacity: .35; }
-.op-tomato-none .op-tomato-times { color: var(--text-faint); font-weight: 500; }
+.op-tomato-none .op-tomato-times { color: var(--text-faint); }
 .op-tomato-count.op-plan-poms { font-size: var(--font-ui-small); }
 /* The same size as the tomatoes beside today's total. */
 .op-tomato-count.op-plan-poms .op-tomato { width: 28px; height: 28px; margin-block: -4px; }

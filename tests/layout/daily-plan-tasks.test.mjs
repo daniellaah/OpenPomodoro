@@ -515,14 +515,21 @@ test('running focus and elapsed time belong to the module before attribution', a
   assert.equal(await page.$eval('.op-round-tasks input', el => el.value), title)
 })
 
-test('plan minute slashes align across mixed recorded and target digit counts', async t => {
+test('plan rows use regular text and align minute slashes across mixed digit counts', async t => {
   const writing = module('Writing', 60)
   const { page } = await fixture(t, [writing, module('Reading', 120), module('Research', 10080)],
     [record('focus', writing, 75)])
   assert.equal(await page.$eval('.op-plan-module[data-sort-id="Research"] .op-plan-target-number', el => el.textContent), '10080')
+  for (const selector of ['.op-task-title', '.op-tomato-times', '.op-plan-spent-number']) {
+    const weights = await page.$$eval('.op-module-line ' + selector, items => items.map(el => getComputedStyle(el).fontWeight))
+    assert.deepEqual(weights, ['400', '400', '400'], selector)
+  }
   const positions = await page.$$eval('.op-plan-slash', items => items.map(el => el.getBoundingClientRect().left))
   assert.equal(positions.length, 3)
   assert.ok(Math.max(...positions) - Math.min(...positions) < 1, positions.join(', '))
+  if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
+    await (await page.$('.op-tasks')).screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'plan-row-text.png') })
+  }
 })
 
 test('editing a legacy default in Settings preserves a recorded day and its 1500-minute module', async t => {
