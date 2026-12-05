@@ -3,7 +3,7 @@ import { RECORD_TYPES } from './catalog.ts'
 import { folderSearch } from './settings-folder-search.ts'
 import { defaultPlanSetting } from './default-plan-settings.ts'
 import { describeSettingRow } from './modals.ts'
-import { t } from './locale.ts'
+import { errorText, t } from './locale.ts'
 import { type App, Notice, PluginSettingTab, requireApiVersion, Setting } from 'obsidian'
 import type OpenPomodoro from './main.ts'
 import { displayCategory, runUiAction } from './ui.ts'
@@ -108,7 +108,7 @@ export class SettingsTab extends PluginSettingTab {
         numeric('longBreakEvery', t('Long break after', '长休息间隔'), t('The count resets after 10m away from focus.', '离开专注 10m 后，连续番茄数重新计算。'), numbered([2, 3, 4, 5, 6], t(' pomodoros', ' 个番茄'))),
       ]),
       group(t('Day', '计划日'), [
-        row(t('Daily focus hours', '每日专注时段'), t('Choose when focus can start. Both times must be on the same day.', '设置每天可以开始专注的时段。开始和结束须在同一天。'),
+        row(t('Daily focus hours', '每日专注时段'), undefined,
           setting => this.addFocusHoursSetting(setting)),
         numeric('goalHours', t('Daily focus goal', '每日专注目标'), t('Drawn on the timeline.', '目标显示在时间线上。'),
           { ...numbered(Array.from({ length: 12 }, (_, index) => index + 1), 'h'), '0': t('None', '无') }),
@@ -305,15 +305,7 @@ export class SettingsTab extends PluginSettingTab {
       clear.disabled = !future && !hours
       const complete = !!start.value && !!end.value
       const issue = complete ? focusHoursIssue({ start: start.value, end: end.value }) : null
-      let message = ''
-      if (issue === 'overnight') {
-        message = t(`Focus hours cannot span midnight. Choose an end time after ${start.value} on the same day.`,
-          `专注时段不能跨午夜，请选择当天晚于 ${start.value} 的结束时间。`)
-      } else if (issue === 'equal') {
-        message = t('Both times are the same. Choose a later end time.', '开始和结束时间相同，请把结束时间调晚。')
-      } else if (issue === 'format') {
-        message = t('Enter each time as hours and minutes.', '请按小时和分钟填写时间。')
-      }
+      const message = issue ? errorText(issue) : ''
       if (feedback.textContent !== message) feedback.setText(message)
       end.setAttribute('aria-invalid', String(!!issue))
       save.disabled = !complete || !!issue || (!future && start.value === storedStart && end.value === storedEnd)

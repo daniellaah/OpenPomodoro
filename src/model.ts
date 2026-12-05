@@ -377,16 +377,14 @@ export function restoreSystemFocusHours(state: Plan, now: number): Plan {
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/
 
 export function focusHoursIssue({ start, end }: FocusHours) {
-  if (!CLOCK.test(start) || !CLOCK.test(end)) return 'format'
-  if (start === end) return 'equal'
-  if (start > end) return 'overnight'
+  if (!CLOCK.test(start) || !CLOCK.test(end)) return 'Enter both a start and an end time.'
+  if (end <= start || end >= '23:59') return 'The end time must be later than the start time and before 23:59.'
   return null
 }
 
 export function validateFocusHours(hours: FocusHours) {
   const issue = focusHoursIssue(hours)
-  if (issue === 'format') throw new Error('Enter both a start and an end time.')
-  if (issue) throw new Error('The start must be earlier than the end on the same day.')
+  if (issue) throw new Error(issue)
 }
 
 /** Both endpoints use this calendar date, including the hours just after midnight. */

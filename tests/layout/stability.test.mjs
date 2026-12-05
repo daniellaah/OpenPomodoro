@@ -3026,7 +3026,7 @@ test('daily focus hours in Settings preserve a legacy cutoff and reopen today on
   assert.equal(originalPositions.length, 4)
   const assertSteadyRow = async () => {
     const info = await settings.$eval(controls, el => el.closest('.setting-item').querySelector('.setting-item-info').textContent)
-    assert.equal(info, 'Daily focus hoursChoose when focus can start. Both times must be on the same day.')
+    assert.equal(info, 'Daily focus hours')
     assert.deepEqual(await positions(), originalPositions)
   }
   const values = () => settings.$$eval(controls + ' input', inputs => inputs.map(el => el.value))
@@ -3066,13 +3066,15 @@ test('daily focus hours in Settings preserve a legacy cutoff and reopen today on
   await assertSteadyRow()
   await assertFeedback('')
   assert.equal(await settings.$eval(controls + ' button', b => b.disabled), true)
-  await fill('22:00', '01:00')
-  await assertFeedback('Focus hours cannot span midnight. Choose an end time after 22:00 on the same day.')
-  assert.deepEqual(await values(), ['22:00', '01:00'])
-  assert.equal(await settings.$eval(controls + ' button', b => b.disabled), true)
-  await fill('22:00', '22:00')
-  await assertFeedback('Both times are the same. Choose a later end time.')
-  assert.equal(await settings.$eval(controls + ' button', b => b.disabled), true)
+  for (const end of ['01:00', '22:00', '23:59']) {
+    await fill('22:00', end)
+    await assertFeedback('The end time must be later than the start time and before 23:59.')
+    assert.deepEqual(await values(), ['22:00', end])
+    assert.equal(await settings.$eval(controls + ' button', b => b.disabled), true)
+  }
+  await fill('22:00', '23:58')
+  await assertFeedback('')
+  assert.equal(await settings.$eval(controls + ' button', b => b.disabled), false)
   await fill('08:00', '22:30')
   await assertSteadyRow()
   await assertFeedback('')
