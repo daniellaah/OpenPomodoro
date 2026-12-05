@@ -438,13 +438,14 @@
 .op-duration svg { width: 16px; height: 16px; }
 .op-duration[aria-disabled="true"] { opacity: .48; }
 .op-now-actions {
+  --op-action-gap: 8px;
   display: flex;
   justify-content: center;
   align-items: stretch;
-  gap: 8px;
+  gap: var(--op-action-gap);
 }
 .op-view button.op-now-button {
-  flex: 0 1 50%;
+  flex: 1 1 auto;
   min-width: 0;
   min-height: 38px;
   height: auto;
@@ -454,7 +455,10 @@
 }
 
 .op-now-actions { min-block-size: max(38px, 2.7em); }
-.op-now-actions > button.op-now-button:only-child { flex: 1; }
+/* Equal halves when both labels fit. A longer label can take the space its partner can spare. */
+.op-now-actions:has(> .op-now-button + .op-now-button:not(.op-now-discard)) > .op-now-button {
+  max-inline-size: calc-size(max-content, max(size, (100% - var(--op-action-gap)) / 2));
+}
 .op-now-actions.op-overtime-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px; }
 .op-view .op-now-actions button.op-record-options { width: 38px; min-height: 38px; height: auto; border-color: var(--op-border); }
 .op-status-time { min-inline-size: max(7ch, 4em); text-align: end; }
@@ -877,7 +881,6 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
   .op-now-header { min-block-size: max(112px, 7em); }
 
   .op-now-actions { justify-content: center; }
-  .op-view button.op-now-button { flex: 1 1 auto; }
   .op-record {
     grid-template-columns: auto minmax(0,1fr) auto;
     grid-template-areas: "icon title action" "meta meta action";
@@ -1557,8 +1560,6 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-now-later form input { width: 100%; height: var(--input-height, 30px); }
 /* Reserved rows (no thought input, nothing to press) hold their place without showing anything. */
 .op-now-later:empty, .op-now-actions:empty { visibility: hidden; }
-/* Buttons share the row by their labels' length, so a long one ("End break · 7 min elapsed") does not wrap. */
-.op-view .op-now-actions button.op-now-button { flex: 1 1 auto; }
 .op-view .op-now-actions button.op-now-discard { flex: 0 0 auto; padding-inline: 18px; color: var(--op-muted); }
 .op-view .op-now-actions button.op-now-discard:hover { color: var(--text-error); }
 .op-view .op-now-actions button.op-solid:disabled { opacity: .55; cursor: default; }

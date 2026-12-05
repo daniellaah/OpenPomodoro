@@ -186,6 +186,28 @@ for (const [index, language] of ['en', 'zh'].entries()) {
   })
 }
 
+test('paired timer actions share space equally until a label needs more room', async t => {
+  const { page, vault } = await openTestVault(t)
+  await openPlanner(page, vault, 'zh', now)
+  await page.evaluate(measure, fixture('ready'))
+  const { natural, wide, narrow } = await page.$eval('.op-now-actions', row => {
+    const buttons = [...row.children]
+    const widths = () => buttons.map(button => button.getBoundingClientRect().width)
+    for (const button of buttons) button.style.cssText = 'flex: none; width: max-content; max-inline-size: none'
+    const natural = widths()
+    for (const button of buttons) button.removeAttribute('style')
+    const gap = parseFloat(getComputedStyle(row).columnGap)
+    row.style.width = Math.ceil(2 * Math.max(...natural) + gap + 8) + 'px'
+    const wide = widths()
+    // Both labels still fit on one line, but the longer one cannot fit in half the row.
+    row.style.width = Math.ceil(natural[0] + natural[1] + gap + 2) + 'px'
+    return { natural, wide, narrow: widths() }
+  })
+  assert.ok(Math.abs(wide[0] - wide[1]) <= 1, 'ordinary actions should be equal when both labels fit')
+  assert.ok(narrow[0] > narrow[1] + 1, 'the longer Start label should get the extra space')
+  assert.ok(narrow.every((width, index) => width >= natural[index] - 1), 'neither label needs to wrap')
+})
+
 test('stacking the timer card preserves its wide layout in every timer state', async t => {
   const { page, vault } = await openTestVault(t)
   await page.setViewport({ width: 1512, height: 900 })
