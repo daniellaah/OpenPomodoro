@@ -358,8 +358,7 @@ for (const scenario of ['planned break', 'full overtime', 'discard', 'edit then 
     await check()
     await openPlanner(page, vault, 'en', onAcceptanceDay(discard ? '10:10' : '10:32'))
     await check()
-    // A module that has used its budget is finished: a check stands in for its grip.
-    if (floor) assert.equal(await page.$eval('.op-plan-module[data-sort-id=Coding] .op-plan-lead', el => el.ariaLabel), 'Finished')
+    if (floor) assert.ok(await page.$(key('grip-Coding')))
   })
 }
 
@@ -466,8 +465,8 @@ test('inline targets, typed/file/folder tasks, persistent pointer and keyboard o
     if (id === file) await click(page, 'completed-' + writing)
     await page.waitForFunction(id => [...document.querySelectorAll('.op-child-line:not(.op-child-add)')].at(-1).dataset.sortId === id, {}, id)
   }
-  assert.deepEqual(await order(page), [research, email, writing])
-  assert.ok(await page.$('.op-plan-module[data-sort-id="' + writing + '"] .op-module-line.op-task-done'))
+  assert.deepEqual(await order(page), [research, writing, email])
+  assert.ok(await page.$(key('grip-' + writing)))
   assert.ok(await page.$('.op-task-viewport > .op-child-add:first-child + .op-completed-row'))
   await click(page, 'done-' + text)
   assert.deepEqual(await childOrder(page), [text, file, folder])
@@ -586,7 +585,7 @@ test('fresh plan handles first/last targets, automatic and manual completion, an
   assert.equal((await rows(page))[1].estimate, 15)
   assert.deepEqual(await page.$$eval('.op-plan-module[data-sort-id="Email"] .op-plan-amount', els => els.map(el => el.textContent)), ['0 / 15m'])
   await click(page, 'done-' + reply)
-  assert.equal(await page.$eval('.op-plan-module[data-sort-id="Email"] .op-module-line', el => el.classList.contains('op-task-done')), true)
+  assert.ok(await page.$(key('grip-Email')))
   assert.equal(await page.$(key('done-' + reply)), null)
   assert.equal(await page.$eval(key('completed-Email'), el => el.getAttribute('aria-expanded')), 'false')
   await click(page, 'completed-Email')
@@ -606,7 +605,7 @@ test('fresh plan handles first/last targets, automatic and manual completion, an
 })
 
 test('drag and keyboard respect group boundaries, and removal preserves recorded time', async t => {
-  const writing = module('Writing',75,[child('A'),child('B'),child('C',true)])
+  const writing = module('Writing',25,[child('A'),child('B'),child('C',true)])
   const reading = module('Reading',25)
   const evidence = record('focus-A', writing, 25, writing.children[0])
   const readRecord = { ...record('focus-reading',reading,25), start: now - 60*MINUTE, end: now - 35*MINUTE }
@@ -627,7 +626,7 @@ test('drag and keyboard respect group boundaries, and removal preserves recorded
   assert.deepEqual(await order(page), ['Research',email,'Reading','Writing'])
   assert.equal(await page.$(key('plan-undo')), null)
   assert.deepEqual(await childOrder(page), ['C'])
-  assert.match(await page.$eval('.op-plan-module[data-sort-id=Writing] .op-plan-amount', el => el.textContent), /25 \/ 75/)
+  assert.match(await page.$eval('.op-plan-module[data-sort-id=Writing] .op-plan-amount', el => el.textContent), /25 \/ 25/)
   await remove(page, 'C')
   assert.deepEqual((await read(page)).records, [evidence, readRecord])
   await remove(page, email, 'module')

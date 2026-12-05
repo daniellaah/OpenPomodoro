@@ -152,24 +152,27 @@ test('rotation at 90 actual minutes survives breaks and reloads, with or without
   }
 })
 
-test('an exceeded budget ends the module with its checklist intact; increasing the budget requeues it last', () => {
+test('an exceeded budget keeps the module in the queue until its checklist is finished', () => {
   const a = { ...row('A'), estimate: 60, children: ['1','2','3','4'].map(id => ({ ...task, id })) }
   let state = save(plan(), [a, row('B')])
   state = reduce(state, { type: 'add-record', id: 'prior', record: {
     kind: 'focus', taskId: 'A', type: null, title: '', start: now - 50 * MINUTE, end: now } }, now)
   state = reduce(focus(state), { type: 'start-break', id: 'break' }, now + 25 * MINUTE)
   const stats = moduleStats(recordsOn(state, day))
-  assert.equal(moduleCompletion(a, stats), 'budget')
+  assert.equal(moduleCompletion(a, stats), undefined)
   assert.equal(plannedTime([a], stats, null)(now), 0)
   assert.equal(totals(recordsOn(state, day)).focus, 75 * MINUTE)
+  assert.deepEqual(state.days[day].map(row => row.id), ['A','B'])
+  assert.equal(state.days[day][0].children?.filter(task => !task.done).length, 4)
+  const done = { ...a, children: a.children.map(child => ({ ...child, done: true })) }
+  state = save(state, [done, row('B')])
   assert.deepEqual(state.days[day].map(row => row.id), ['B','A'])
-  assert.equal(state.days[day][1].children?.filter(task => !task.done).length, 4)
-  state = save(state, [{ ...a, estimate: 100 }, row('B')])
+  state = save(state, [{ ...done, estimate: 100 }, row('B')])
   assert.deepEqual(state.days[day].map(row => row.id), ['B','A'])
   assert.equal(plannedTime([state.days[day][1]], stats, null)(now), 25 * MINUTE)
 })
 
-test('finishing the checklist releases the unused budget; reopening restores its remaining minutes', () => {
+test('finishing the checklist keeps the module eligible for its remaining minutes', () => {
   const a = { ...row('A'), estimate: 90, children: [task] }
   let state = save(plan(), [a])
   state = reduce(state, { type: 'add-record', id: 'prior', record: {
@@ -179,10 +182,10 @@ test('finishing the checklist releases the unused budget; reopening restores its
   state = reduce(state, { type: 'save-plan', day, basis: planBasis(state, day), rows: [completed] }, now + 8 * MINUTE)
   state = reduce(state, { type: 'start-break', id: 'break' }, now + 25 * MINUTE)
   assert.equal(state.records.at(-1)?.taskId, 'A')
-  assert.equal(suggestedModule(state, day), undefined)
+  assert.equal(suggestedModule(readPlan(state), day)?.id, 'A')
   const stats = moduleStats(recordsOn(state, day))
-  assert.equal(moduleCompletion(completed, stats), 'tasks')
-  assert.equal(plannedTime([completed], stats, null)(now), 0)
+  assert.equal(moduleCompletion(completed, stats), undefined)
+  assert.equal(plannedTime([completed], stats, null)(now), 30 * MINUTE)
   assert.equal(totals(recordsOn(state, day)).focus, 60 * MINUTE)
   for (const children of [[task], [...completed.children, { ...task, id: 'new' }], []]) {
     const queued = save(state, [{ ...completed, children }])
@@ -201,7 +204,7 @@ test('a new plan day starts the same default module with a fresh turn', () => {
   assert.notEqual(next.turn?.id, first.turn?.id)
 })
 
-test('a live module stays reorderable until save or discard, with immediate zero remaining and Tasks done taking precedence', () => {
+test('checking the last task keeps live minutes counting down and only saved focus can meet the target', () => {
   const base = save(plan(), [{ ...row('A'), estimate: 50, children: [task] }, row('B')])
   const used = reduce(base, { type: 'add-record', id: 'previous', record: {
     kind: 'focus', type: null, taskId: 'A', title: '', start: now - 25 * MINUTE, end: now } }, now)
@@ -213,11 +216,11 @@ test('a live module stays reorderable until save or discard, with immediate zero
   assert.deepEqual(marked.days[day].map(row => row.id), ['A', 'B'])
   const current = marked.days[day][0], stats = moduleStats(recordsOn(marked, day))
   assert.equal(moduleCompletion(current, stats, 'A'), undefined)
-  assert.equal(plannedTime([current], stats, marked.timer?.kind === 'focus' ? marked.timer : null)(now + 8 * MINUTE), 0)
+  assert.equal(plannedTime([current], stats, marked.timer?.kind === 'focus' ? marked.timer : null)(now + 8 * MINUTE), 17 * MINUTE)
   const moved = save(marked, [b, current])
   assert.deepEqual(moved.days[day].map(row => row.id), ['B', 'A'])
   const discarded = reduce(marked, { type: 'discard-focus', id: 'timer' }, now + 10 * MINUTE)
-  assert.deepEqual(discarded.days[day].map(row => row.id), ['B', 'A'])
+  assert.deepEqual(discarded.days[day].map(row => row.id), ['A', 'B'])
   const saved = reduce(marked, { type: 'start-break', id: 'rest' }, now + 25 * MINUTE)
   assert.deepEqual(saved.days[day].map(row => row.id), ['B', 'A'])
   assert.equal(moduleCompletion(saved.days[day][1], moduleStats(recordsOn(saved, day))), 'tasks')
@@ -333,27 +336,23 @@ test('remaining time uses the same overlap accounting as the module row and only
   assert.equal(suggestedModule(overlapping, day, row => row.id !== 'A')?.id, 'B')
 })
 
-test('undoing the last checked task removal restores the original ended position; a budget increase alone cannot reopen checked tasks', () => {
+test('undo restores a finished module in place and raising its target reopens it with all tasks checked', () => {
   const a = { ...row('A'), estimate: 60, children: [{ ...task, done: true, completedAt: now }] }
-  const closed = { ...row('closed'), children: [{ ...task, done: true }] }
-  const base = save(plan(), [row('B'), a, closed])
-  const removed = save(base, [row('B'), { ...a, children: [] }, closed])
-  assert.deepEqual(removed.days[day].map(row => row.id), ['B', 'A', 'closed'])
+  const closed = { ...row('closed'), estimate: 0 }
+  const spent = reduce(plan(), { type: 'add-record', id: 'prior', record: { kind: 'focus', taskId: 'A', title: '', type: null,
+    start: now - 75 * MINUTE, end: now } }, now)
+  const base = save(spent, [row('B'), a, closed])
+  const removed = save(base, [row('B'), closed])
   const undo = reduce(removed, { type: 'save-plan', day, rows: [row('B'), a, closed], basis: planBasis(removed, day),
     restoreModulePosition: { id: a.id, indexInGroup: 0 } }, now)
   assert.deepEqual(undo.days[day].map(row => row.id), ['B', 'A', 'closed'])
-  assert.equal(plannedTime([undo.days[day][1]], new Map(), null)(now), 0)
-  const spent = reduce(base, { type: 'add-record', id: 'prior', record: { kind: 'focus', taskId: 'A', title: '', type: null,
-    start: now - 75 * MINUTE, end: now } }, now)
+  const stats = moduleStats(recordsOn(undo, day))
+  assert.equal(moduleCompletion(undo.days[day][1], stats), 'tasks')
   const changed = { ...a, estimate: 120 }
-  const raised = save(spent, [changed, row('B'), closed])
-  const stats = moduleStats(recordsOn(raised, day))
-  assert.equal(moduleCompletion(changed, stats), 'tasks')
-  assert.equal(plannedTime([changed], stats, null)(now), 0)
-  const open = { ...changed, children: [task] }
-  const reopened = save(raised, [open, row('B'), closed])
-  assert.deepEqual(reopened.days[day].map(row => row.id), ['B','A','closed'])
-  assert.equal(plannedTime([reopened.days[day][1]], stats, null)(now), 45 * MINUTE)
+  const raised = save(undo, [changed, row('B'), closed])
+  assert.deepEqual(raised.days[day].map(row => row.id), ['B','A','closed'])
+  assert.equal(moduleCompletion(changed, stats), undefined)
+  assert.equal(plannedTime([changed], stats, null)(now), 45 * MINUTE)
 })
 
 test('a holder that ends during its break and re-enters starts a fresh turn, even when it is still first', () => {
@@ -361,7 +360,7 @@ test('a holder that ends during its break and re-enters starts a fresh turn, eve
   const base = save(plan(), [a])
   const resting = reduce(focus(base), { type: 'start-break', id: 'rest' }, now + 25 * MINUTE)
   assert.equal(resting.turn?.elapsed, 25 * MINUTE)
-  for (const ended of [{ ...a, children: [{ ...task, done: true }] }, { ...a, estimate: 25 }]) {
+  for (const ended of [{ ...a, estimate: 25, children: [{ ...task, done: true }] }, { ...a, estimate: 25, children: [] }]) {
     const finished = save(resting, [ended])
     assert.equal(suggestedModule(finished, day), undefined)
     const reopened = save(readPlan(finished), [a])
