@@ -1,7 +1,7 @@
 /** Stable storage IDs shared by the planner model and the localized activity picker. */
 export const ACTIVITY_TYPES: { id: string; name: [string, string]; icons: string[]; offered?: boolean }[] = [
   { id: 'meal', name: ['Meal', '吃饭'], icons: ['utensils'] },
-  { id: 'poop', name: ['Poop', '如厕'], icons: ['toilet', 'bath'] },
+  { id: 'poop', name: ['Restroom', '上厕所'], icons: ['toilet', 'bath'] },
   { id: 'rest', name: ['Rest', '小憩'], icons: ['eye-closed', 'eye-off'] },
   { id: 'distracted', name: ['Distracted', '分心'], icons: ['smartphone'] },
   { id: 'walk', name: ['Walk', '散步'], icons: ['footprints'] },
@@ -26,6 +26,9 @@ export const ACTIVITY_TYPES: { id: string; name: [string, string]; icons: string
   { id: 'game', name: ['Game', '游戏'], icons: ['gamepad-2', 'gamepad'] },
   { id: 'other', name: ['Other', '其他'], icons: ['shapes', 'circle'] },
 ]
+
+/** Ordered choices for appending an activity to a multi-activity record. */
+export const COMMON_ACTIVITIES = ['wash-up', 'meal', 'poop', 'chores', 'commute', 'exercise', 'rest', 'chat', 'distracted'] as const
 
 const gapLabels = new Set(ACTIVITY_TYPES.filter(type => type.offered !== false && type.id !== 'sleep' && type.id !== 'other').map(type => type.id))
 
