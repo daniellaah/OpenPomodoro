@@ -56,8 +56,33 @@ function renderPace(value: HTMLElement, diff: number) {
   renderMinutes(value.createSpan(), delta)
 }
 
+/** Listen in the planner's current window, including when its leaf moves to a popout. */
+export function registerAverageTooltipDismissal(root: HTMLElement) {
+  function bind(doc: Document) {
+    const listeners = new AbortController()
+    const options = { signal: listeners.signal }
+    doc.addEventListener('keydown', event => {
+      if (event.key === 'Escape') root.querySelector('.op-average-marker:is(:hover, :focus-within, .op-tip-pinned)')?.addClass('op-tip-dismissed')
+    }, options)
+    doc.addEventListener('pointerdown', event => {
+      const pinned = root.querySelector('.op-average-marker.op-tip-pinned')
+      if (pinned && !event.composedPath().includes(pinned)) {
+        pinned.removeClass('op-tip-pinned')
+        pinned.addClass('op-tip-dismissed')
+      }
+    }, options)
+    return listeners
+  }
+  let listeners = bind(root.ownerDocument)
+  const unwatch = root.onWindowMigrated(win => {
+    listeners.abort()
+    listeners = bind(win.document)
+  })
+  return () => { unwatch(); listeners.abort() }
+}
+
 /** An icon-only reference on the plan track. Its tooltip shares the track's positioning context. */
-function focusAverageMarker(track: HTMLElement) {
+function focusAverageMarker(track: HTMLElement, goal: number) {
   const group = track.createSpan({ cls: 'op-average-marker' })
   const marker = group.createEl('button', { cls: 'op-goal-average', attr: { type: 'button', 'data-op-focus': 'average-marker' } })
   marker.createEl('img', { attr: { src: tomatoArtwork, alt: t('7-day average at this time', '近 7 天同刻均值') } })
@@ -76,8 +101,7 @@ function focusAverageMarker(track: HTMLElement) {
     group.toggleClass('op-tip-dismissed', !open)
   })
   marker.addEventListener('blur', () => group.removeClass('op-tip-pinned'))
-  return (weekNow: number, goal: number, focus: number, clock: string) => {
-    group.hidden = weekNow <= 0
+  return (weekNow: number, focus: number, clock: string) => {
     group.style.setProperty('--op-average-position', Math.min(weekNow / goal, 1) * 100 + '%')
     average.setText(t('7-day average', '近 7 天同刻均值') + ' · ' + minutesText(weekNow))
     const diff = focus - weekNow
@@ -99,7 +123,7 @@ export function renderTodaySummary(page: HTMLElement, state: Plan, day: string, 
   const week = weekAverage(state, day)
 
   const { total, track, setProgress } = focusHeadline(panel, t('Focus today', '今日专注'), goal, recorded.pomodoros, true)
-  const updateMarker = track && focusAverageMarker(track)
+  const updateMarker = track && week.total > 0 ? focusAverageMarker(track, goal) : undefined
   const detail = panel.createDiv({ cls: 'op-summary-detail op-summary-meta' })
   const remaining = goal ? detail.createDiv({ cls: 'op-remaining' }) : null
   const opens = focusOpensAt(state, day)
@@ -114,7 +138,7 @@ export function renderTodaySummary(page: HTMLElement, state: Plan, day: string, 
     const minutes = Math.floor(focus / MINUTE)
     renderMinutes(total, minutes)
     setProgress(focus)
-    updateMarker?.(week.through(stamp), goal, focus, wallClock(stamp, state.settings))
+    updateMarker?.(week.through(stamp), focus, wallClock(stamp, state.settings))
     if (remaining) {
       const goalLeft = goal - minutes * MINUTE
       const left = focusWindowLeft(opens, cutoff, stamp)

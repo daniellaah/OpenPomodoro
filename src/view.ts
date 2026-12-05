@@ -11,7 +11,7 @@ import tomatoArtwork from './tomato.svg'
 import { recordedPeriod } from './chart-range.ts'
 import { weekAverage, type WeekAverage, dayShape } from './day-shape.ts'
 import { gapSuggestions } from './gap-suggestions.ts'
-import { renderHistoryHeadline, renderTodaySummary } from './focus-summary.ts'
+import { registerAverageTooltipDismissal, renderHistoryHeadline, renderTodaySummary } from './focus-summary.ts'
 import { renderFocusCurve } from './focus-curve.ts'
 import { addSleep, confirm, renderRecordForm } from './modals.ts'
 import {
@@ -281,19 +281,11 @@ export class PlannerView extends ItemView implements HoverParent {
   getDisplayText() { return 'OpenPomodoro' }
   getIcon() { return TOMATO_ICON }
   async onOpen() {
-    // Escape can dismiss the average tooltip while the pointer is on it and focus is elsewhere.
-    this.registerDomEvent(this.contentEl.doc, 'keydown', event => {
-      if (event.key === 'Escape') this.contentEl.querySelector('.op-average-marker:is(:hover, :focus-within)')?.addClass('op-tip-dismissed')
-    })
+    this.register(registerAverageTooltipDismissal(this.contentEl))
     // A press anywhere outside an open part of the timeline closes it: record details fold (with their chevron's motion),
     // the record form closes, the gap's suggested labels collapse and the Later panel shuts. Menus, dialogs, pickers and
     // tooltips opened from them don't count, nor does the pane's own scrollbar.
     this.registerDomEvent(this.contentEl.doc, 'pointerdown', event => {
-      const pinned = this.contentEl.querySelector('.op-average-marker.op-tip-pinned')
-      if (pinned && !event.composedPath().includes(pinned)) {
-        pinned.removeClass('op-tip-pinned')
-        pinned.addClass('op-tip-dismissed')
-      }
       const target = event.target instanceof Element ? event.target : null
       if (!target || target.closest('.menu, .modal-container, .suggestion-container, .tooltip')) return
       // The pane's empty margins count as outside; only its scrollbar doesn't.

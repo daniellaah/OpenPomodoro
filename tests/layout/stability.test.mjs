@@ -854,7 +854,7 @@ test("Today's summary follows the running focus, saved records and editable esti
   const snapshot = () => page.$eval('.op-today-summary', panel => ({
     values: [panel.querySelector('.op-summary-total').textContent, panel.querySelector('.op-summary-goal')?.textContent ?? null,
       panel.querySelectorAll('.op-summary-tomatoes .op-tomato').length, panel.querySelector('.op-remaining')?.textContent ?? null,
-      panel.querySelector('.op-average-tip > span').textContent],
+      panel.querySelector('.op-average-tip > span')?.textContent ?? null],
     bar: panel.querySelector('.op-goal-fill') ? parseFloat(panel.querySelector('.op-goal-fill').style.width) / 100 : null,
     outOfReach: !!panel.querySelector('.op-remaining-dot'),
   }))
@@ -982,11 +982,19 @@ test("Today's summary follows the running focus, saved records and editable esti
   assert.match(await page.$eval('.op-notice', el => el.innerText), /Yesterday · Plan progress 2h 8m \/ 2h/)
   state.settings.goalHours = 0
   state.focusHoursChanges = []
+  // A week with focus later in the day has a valid zero average at this earlier clock time.
+  await tick('09:00')
+  state.records = [record(prior, '10:00', 'Writing', 25), record(today, '08:00', 'Writing', 10)]
+  await page.evaluate(measure, state)
+  await page.hover(marker)
+  await page.waitForSelector(tip, { visible: true })
+  assert.equal(await page.$eval(tip + ' strong', el => el.textContent), '7-day average · 0m')
+  assert.equal(await page.$eval(tip + ' span', el => el.textContent), 'By 09:00 · 10m ahead')
   state.records = []
   await page.evaluate(measure, state)
   // With no reference, the plan remains and the marker stays hidden.
-  assert.equal(await page.$eval(marker, el => el.checkVisibility()), false)
-  assert.deepEqual(await snapshot(), { values: ['0m', '/ 2h', 0, '2h to go', 'By 22:31 · level'], bar: 0, outOfReach: false })
+  assert.equal(await page.$(marker), null)
+  assert.deepEqual(await snapshot(), { values: ['0m', '/ 2h', 0, '2h to go', null], bar: 0, outOfReach: false })
 })
 
 test('Past days summarize their saved goals independently of live progress', async t => {
@@ -2699,11 +2707,17 @@ test('planner controls and focus follow the view into a popout window', async t 
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'en', now)
   const state = fixture('ready')
+  const prior = state.records[0]
+  state.records.push({ ...prior, id: 'prior-focus', start: prior.start - 24 * 60 * MINUTE, end: prior.end - 24 * 60 * MINUTE })
   await page.evaluate(measure, state)
 
   const edit = '[data-op-focus="record-record-0"]'
   async function checkControls(target) {
     await target.bringToFront()
+    await target.hover('.op-goal-average')
+    await target.waitForSelector('.op-average-tip', { visible: true })
+    await target.keyboard.press('Escape')
+    await target.waitForSelector('.op-average-tip', { hidden: true })
     const clock = '.op-clock-reading'
     const before = await target.$eval(clock, el => el.textContent)
     await target.click('.op-longer')
