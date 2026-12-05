@@ -1357,6 +1357,12 @@ test('overtime commands keep the full focus and the menu can record just the pla
   }
 })
 
+async function laterMenuAction(page, id, label) {
+  await page.click('[data-op-focus="later-menu-' + id + '"]')
+  const action = await page.waitForSelector('.menu-item ::-p-text(' + label + ')')
+  await action.click()
+}
+
 test('timeline edits and Later deletions keep the scrolled pane in place', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'en', now)
@@ -1432,23 +1438,57 @@ test('timeline edits and Later deletions keep the scrolled pane in place', async
   await settle()
   assert.ok(Math.abs(await rowTop() - y) <= 1, 'updates above the viewport should keep the visible record in place')
   await page.click('.op-later-toggle')
-  const panel = '.op-later'
-  const last = panel + ' li:last-child .op-danger'
+  const panel = '.op-later-body'
+  const last = panel + ' li:last-child [aria-haspopup]'
   await center(last)
   const bottom = await scroll(panel)
-  await page.click(last)
+  await laterMenuAction(page, '59', 'Delete')
   await page.waitForSelector('[data-op-focus="later-undo"]')
   await unchanged(bottom, panel)
   await page.click('[data-op-focus="later-undo"]')
   await page.waitForFunction(() => document.querySelectorAll('.op-later-list li').length === 60)
-  const remove = panel + ' li:nth-child(40) .op-danger'
+  const remove = panel + ' li:nth-child(40) [aria-haspopup]'
   await center(remove)
   const beforeDelete = await scroll(panel)
   assert.ok(beforeDelete > 0)
-  await page.click(remove)
+  await laterMenuAction(page, '39', 'Delete')
   await page.waitForFunction(() => document.querySelectorAll('.op-later-list li').length === 59)
   await unchanged(beforeDelete, panel)
-  assert.equal(await active(), 'later-dropped-40')
+  assert.equal(await active(), 'later-menu-40')
+})
+
+test('Later keeps quick entry below the checklist in wide and narrow panes', async t => {
+  const { page, vault } = await openTestVault(t)
+  await openPlanner(page, vault, 'zh', now)
+  const state = fixture('ready')
+  state.later = ['dp 学习', 'backtracking 学习'].map((text, i) => ({ id: String(i), text, state: 'open' }))
+  await page.evaluate(measure, state)
+  await page.click('.op-later-toggle')
+  await motionSettled(page)
+  for (const width of [1512, 360]) {
+    await page.setViewport({ width, height: 949 })
+    const layout = await page.$eval('.op-later', panel => {
+      const header = panel.querySelector('.op-later-header')
+      const list = panel.querySelector('ul')
+      const form = panel.querySelector('form')
+      return {
+        count: header.querySelector('.op-count').textContent,
+        actions: [...list.children].map(row => row.querySelectorAll('button').length),
+        fits: panel.scrollWidth <= panel.clientWidth && panel.getBoundingClientRect().right <= window.innerWidth,
+        ordered: header.getBoundingClientRect().bottom <= list.getBoundingClientRect().top
+          && list.getBoundingClientRect().bottom <= form.getBoundingClientRect().top,
+      }
+    })
+    assert.deepEqual(layout, { count: '2', actions: [2, 2], fits: true, ordered: true })
+    if (width === 1512 && process.env.OPENPOMODORO_LATER_POPOVER_SCREENSHOT)
+      await (await page.$('.op-later')).screenshot({ path: process.env.OPENPOMODORO_LATER_POPOVER_SCREENSHOT })
+  }
+  await page.type('[data-op-focus="later-add"]', '明天复习')
+  await page.keyboard.press('Enter')
+  await page.waitForFunction(() => document.querySelector('.op-later-header .op-count')?.textContent === '3')
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('.op-later', { hidden: true })
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.opFocus), 'later')
 })
 
 test('open Later notes can be edited in place after an upgrade', async t => {
@@ -1471,7 +1511,7 @@ test('open Later notes can be edited in place after an upgrade', async t => {
   const toggle = '.op-later-toggle'
   const input = '.op-later-editor textarea'
   const key = id => '[data-op-focus="' + id + '"]'
-  const rows = () => page.$$eval('.op-later-list li > span:first-child', spans => spans.map(span => span.textContent))
+  const rows = () => page.$$eval('.op-later-list li > span', spans => spans.map(span => span.textContent))
   const stored = async () => JSON.parse(await readFile(join(pluginDir, 'data.json'), 'utf8'))
   const checkRows = async expected => {
     await motionSettled(page)
@@ -1479,7 +1519,7 @@ test('open Later notes can be edited in place after an upgrade', async t => {
     assert.deepEqual((await stored()).later, expected)
   }
   const edit = async (id, from, to) => {
-    await page.click(key('later-edit-' + id))
+    await laterMenuAction(page, id, 'Edit')
     await motionSettled(page)
     assert.equal(await page.$eval(input, el => el.value), from)
     await page.keyboard.type(to)
@@ -1539,7 +1579,7 @@ test('open Later notes can be edited in place after an upgrade', async t => {
   await page.click(toggle)
   await checkRows(expected)
 
-  await page.click(key('later-edit-long'))
+  await laterMenuAction(page, 'long', 'Edit')
   await motionSettled(page)
   assert.equal(await page.$eval(input, el => el.value), long)
   await page.keyboard.press('ArrowRight')
@@ -1735,15 +1775,19 @@ test('pending plan, Later and time zone changes survive redraw, failure and retr
   assert.equal(await page.$eval(key('later-add'), el => el.value), 'keep typing')
   assert.equal(await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.days['2026-11-28'].find(row => row.id === 'Reading').estimate), 90)
 
+  // This regression also runs against released plugin assets with an inline Delete button.
+  const inlineDelete = await page.$(key('later-dropped-note'))
+  const deleteFocus = inlineDelete ? 'later-dropped-note' : 'later-menu-note'
+  const remove = () => inlineDelete ? activate(deleteFocus) : laterMenuAction(page, 'note', 'Delete')
   await activate('later-done-note')
   await redraw()
-  await press('later-dropped-note')
+  await remove()
   assert.equal(await calls(), 3)
   await finish('throw')
   const notices = await page.evaluate(() => Array.from(activeWindow.document.querySelectorAll('.notice'), el => el.textContent))
   assert.equal(notices.filter(text => text.includes('Unexpected UI write failure')).length, 1)
-  await activate('later-dropped-note')
-  await press('later-dropped-note')
+  await remove()
+  await remove()
   assert.equal(await calls(), 4)
   await page.type(key('later-add'), ' after deleting')
   await finish('save')
@@ -1756,7 +1800,7 @@ test('pending plan, Later and time zone changes survive redraw, failure and retr
   await finish('reject')
   await activate('later-undo')
   await finish('save')
-  assert.equal(await focused(), 'later-dropped-note')
+  assert.equal(await focused(), deleteFocus)
 
   await activate('later-done-note')
   await finish('save')

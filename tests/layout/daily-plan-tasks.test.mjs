@@ -1111,8 +1111,9 @@ test('today starts from defaults, updates its budget live, and moves Later by dr
       await dragPrinter(page, reading, true)
     } else {
       // Start at the add field and navigate through the item and destination menus.
-      for (let i = 0; i < 10 && await page.evaluate(() => document.activeElement.dataset.opFocus !== 'later-menu-printer'); i++)
-        await page.keyboard.press('Tab')
+      await page.keyboard.down('Shift')
+      await page.keyboard.press('Tab')
+      await page.keyboard.up('Shift')
       assert.equal(await page.evaluate(() => document.activeElement.dataset.opFocus), 'later-menu-printer')
       await page.keyboard.press('Enter')
       await page.waitForSelector('.menu-item')
