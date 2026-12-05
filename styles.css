@@ -541,6 +541,17 @@
 .op-view .op-timeline-controls :is(.op-alignment, .op-chart-range) button[aria-pressed="true"] { background: var(--op-selection); color: var(--op-ink); font-weight: 600; }
 .op-view .op-timeline-controls :is(.op-alignment, .op-chart-range) button:focus-visible { outline: 2px solid var(--op-accent); }
 .op-today-summary { padding: 18px 20px 16px; }
+.op-today-summary:has(> .op-goal-ring) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 14px;
+}
+.op-goal-ring { display: block; align-self: start; width: 80px; height: 80px; }
+.op-goal-ring circle { fill: none; stroke: var(--op-coral-track); stroke-width: 10; }
+.op-goal-ring .op-goal-arc { stroke: var(--op-coral); stroke-linecap: round; }
+.op-goal-ring .op-goal-arc[stroke-dasharray="0 100"] { visibility: hidden; }
+.op-goal-ring text { fill: var(--op-ink); font-size: 25px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.op-goal-content { display: flex; flex-direction: column; justify-content: space-between; min-width: 0; }
 .op-summary-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; }
 .op-summary-hero { min-width: 0; }
 .op-summary-eyebrow { color: var(--op-muted); font-size: 12px; line-height: 1.4; }
@@ -561,10 +572,6 @@
 .op-focus-hours { display: flex; flex-wrap: wrap; gap: 0 6px; }
 .op-focus-hours-left::before { content: '·'; margin-inline-end: 6px; }
 .op-focus-hours-left.op-ended { color: var(--text-faint); }
-.op-remaining strong { color: var(--op-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
-.op-remaining.op-warning { color: var(--text-warning); }
-.op-remaining.op-warning strong { color: inherit; }
-.op-remaining.op-done { color: color-mix(in srgb, var(--text-success) 70%, var(--op-ink)); font-weight: 600; }
 .op-plan-footer {
   display: flex;
   flex-wrap: wrap;
@@ -1730,13 +1737,10 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 @keyframes op-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.025) translateY(-.6%); } }
 @keyframes op-doze { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(1px); } }
 
-/* Summary, layout A: one line under the bar, "still to go" on the left and the 7-day comparison on the right, one type. */
 .op-summary-detail.op-summary-meta { justify-content: space-between; align-items: center; margin-top: 10px; font-size: 13px; color: var(--op-muted); }
 .op-summary-meta .op-pace-week { margin-inline-start: auto; }
 .op-summary-meta strong { color: var(--op-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
 .op-summary-meta strong .op-duration-part small { font-size: 11px; font-weight: 500; }
-.op-summary-meta .op-remaining.op-done { color: var(--op-ink); font-weight: 600; }
-.op-remaining-dot { display: inline-block; width: 6px; height: 6px; margin-inline-start: 7px; border-radius: 50%; background: var(--text-warning); vertical-align: 2px; cursor: help; }
 
 /* The interactive marker is a sibling of the progressbar so it remains accessible. */
 .op-goal-track { position: relative; margin-top: 14px; }
@@ -1935,6 +1939,15 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
 @container op-planner (max-width: 440px) {
   .op-summary-total, .op-summary-goal { font-size: 26px; }
   .op-tomato-row.op-summary-tomatoes .op-tomato { width: 24px; height: 24px; }
+}
+
+@container op-planner (max-width: 440px) {
+  .op-today-summary:has(> .op-goal-ring) { padding-inline: 12px; column-gap: 10px; }
+  .op-goal-ring { width: 94px; height: 94px; }
+  .op-goal-content .op-summary-figure { column-gap: 5px; }
+  .op-goal-content :is(.op-summary-total, .op-summary-goal) { font-size: 22px; }
+  .op-goal-content .op-summary-tomatoes { flex-basis: 100%; margin-inline-start: 0; }
+  .op-goal-content .op-goal-track { margin-top: 8px; }
 }
 
 /* Narrow panes: slimmer row furniture leaves the module name room for a line, and the minutes block keeps one width in
