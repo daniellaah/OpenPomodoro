@@ -555,7 +555,7 @@
 .op-focus-summary dt { color: var(--op-muted); font-size: 11px; line-height: 1.4; }
 .op-focus-summary dd { display: flex; align-items: center; gap: 5px; margin: 1px 0 0; font-size: 16px; line-height: 1.3; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .op-focus-summary dd .op-duration-part small { font-size: 12px; font-weight: 500; }
-.op-goal-progress { position: relative; height: 8px; margin: 14px 0 0; border-radius: 999px; background: var(--background-modifier-border); overflow: hidden; }
+.op-goal-progress { position: relative; height: 8px; border-radius: 999px; background: var(--background-modifier-border); overflow: hidden; }
 .op-goal-progress > div { position: absolute; inset-block: 0; inset-inline-start: 0; border-radius: inherit; transition: width 400ms ease; }
 .op-summary-detail { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 16px; margin-top: 8px; color: var(--op-muted); font-size: 12px; line-height: 1.4; }
 .op-focus-hours { display: flex; flex-wrap: wrap; gap: 0 6px; }
@@ -581,7 +581,6 @@
 .op-duration-part { display: inline-block; }
 .op-duration-part + .op-duration-part { margin-inline-start: 2px; }
 .op-duration-part small { font-size: 13px; font-weight: 500; }
-.op-pace { cursor: help; }
 .op-curve-frame { position: relative; margin-block: 8px 12px; }
 .op-end-label, .op-duration-label { paint-order: stroke; stroke: var(--op-surface); stroke-width: 3px; stroke-linejoin: round; }
 .op-focus-curve text.op-goal-label { fill: var(--op-accent); }
@@ -1742,11 +1741,28 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-summary-meta .op-remaining.op-done { color: var(--op-ink); font-weight: 600; }
 .op-remaining-dot { display: inline-block; width: 6px; height: 6px; margin-inline-start: 7px; border-radius: 50%; background: var(--text-warning); vertical-align: 2px; cursor: help; }
 
-/* Center the comparison tomato on the historical average, including at the ends of the track. */
-.op-goal-progress { overflow: visible; }
-.op-goal-average {
-  position: absolute; top: 50%; transform: translate(-50%, -50%); z-index: 1;
-  width: 24px; height: 24px; max-width: none; cursor: help;
+/* The interactive marker is a sibling of the progressbar so it remains accessible. */
+.op-goal-track { position: relative; margin-top: 14px; }
+.op-average-marker { position: absolute; inset: 0; pointer-events: none; }
+.op-average-marker[hidden] { display: none; }
+.op-view button.op-goal-average {
+  position: absolute; left: var(--op-average-position); top: 50%; transform: translate(-50%, -50%);
+  width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: transparent;
+  box-shadow: none; cursor: help; pointer-events: auto;
+}
+.op-goal-average img { display: block; width: 26px; height: 26px; }
+.op-goal-average:focus-visible { outline: 2px solid var(--op-accent); }
+.op-average-tip {
+  --op-tip-width: min(100%, 17em);
+  position: absolute; z-index: 2; bottom: calc(50% + 16px);
+  left: clamp(0px, calc(var(--op-average-position) - var(--op-tip-width) / 2), calc(100% - var(--op-tip-width)));
+  box-sizing: border-box; width: var(--op-tip-width); padding: 6px 10px; border-radius: 7px;
+  background: var(--color-base-100); color: var(--color-base-00);
+  font-size: 12px; line-height: 1.45; text-align: center; visibility: hidden;
+}
+.op-average-tip strong, .op-average-tip > span { display: block; }
+.op-average-marker:not(.op-tip-dismissed):is(:hover, :has(:focus-visible), .op-tip-pinned) .op-average-tip {
+  visibility: visible; pointer-events: auto;
 }
 
 /* Timeline list: the add row shares the record rows' time / icon / title tracks, with an empty time slot. */
@@ -1913,11 +1929,6 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
 .op-summary-detail.op-summary-meta { flex-wrap: nowrap; }
 .op-summary-meta .op-remaining { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .op-summary-meta .op-pace-week { flex: none; }
-.op-pace-short { display: none; }
-@container op-planner (max-width: 440px) {
-  .op-pace-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .op-pace-short { display: inline; }
-}
 .op-pace-arrow { display: inline-flex; }
 .op-pace-arrow svg { width: 13px; height: 13px; stroke-width: 2.6; }
 
