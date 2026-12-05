@@ -3208,10 +3208,10 @@ test('settings search opens localized controls and the legacy settings tab saves
       .map(group => [group.heading, group.items.map(item => item.name)])))
     if (lang === 'en') {
       assert.deepEqual(groups.Day, ['Daily focus hours', 'Time zone'])
-      assert.deepEqual(groups.Timeline, ['Long Other time threshold', 'Default gap labels'])
+      assert.deepEqual(groups.Timeline, ['Long Other time threshold', 'Default gap labels', '1 · Wash up', '2 · Meal', '3 · Commute'])
     } else {
       assert.deepEqual(groups['计划日'], ['每日专注时段', '时区'])
-      assert.deepEqual(groups['时间线'], ['其他时间高亮阈值', '默认空档标签'])
+      assert.deepEqual(groups['时间线'], ['其他时间高亮阈值', '默认空档标签', '1 · 洗漱', '2 · 吃饭', '3 · 通勤'])
     }
     const names = await settings.$$eval('.op-settings .setting-item-name', rows => rows.map(row => row.textContent))
     assert.ok(!names.includes(lang === 'en' ? 'Daily focus goal' : '每日专注目标'))
@@ -4105,17 +4105,39 @@ test('gap label defaults, timer boundaries, long gaps and plan ownership survive
   const original = (await timeline.read()).records
   await page.evaluate(() => app.plugins.plugins['open-pomodoro'].openModuleSettings())
   const settings = await moduleSettingsWindow(page)
-  const field = index => 'select[aria-label="Default gap label ' + index + '"]'
-  const choose = async (index, value) => {
-    await settings.select(field(index), value)
-    await settings.waitForSelector(field(1) + ':enabled')
+  const add = () => settings.locator('button::-p-text(Add label)')
+  const checkOrder = async labels => {
+    await settings.waitForFunction(labels => {
+      const names = [...document.querySelectorAll('.op-settings .setting-item-name')].map(el => el.textContent)
+      return JSON.stringify(names.filter(name => /^\d+ · /.test(name))) === JSON.stringify(labels.map((name, i) => (i + 1) + ' · ' + name))
+    }, {}, labels)
+    assert.deepEqual(await timeline.labels(), labels)
   }
-  assert.deepEqual(await settings.$eval(field(1), el => [...el.options].filter(option => ['sleep', 'other'].includes(option.value))), [])
-  await choose(1, 'commute')
-  assert.deepEqual(await timeline.labels(), ['Commute', 'Meal', 'Wash up'])
-  for (let i = 0; i < 3; i++) await choose(1, '')
-  assert.deepEqual(await timeline.labels(), [])
-  for (const [index, type] of ['shower', 'cooking', 'chores'].entries()) await choose(index + 1, type)
+  const savedLabels = async () => JSON.parse(await readFile(dataFile, 'utf8')).settings.gapLabelDefaults
+  await checkOrder(['Wash up', 'Meal', 'Commute'])
+  assert.equal(await add().map(el => el.disabled).wait(), true)
+  await settings.click('[aria-label="Move up · Commute"]')
+  await checkOrder(['Wash up', 'Commute', 'Meal'])
+  await settings.click('[aria-label="Move down · Wash up"]')
+  await checkOrder(['Commute', 'Wash up', 'Meal'])
+  assert.deepEqual(await savedLabels(), ['commute', 'wash-up', 'meal'])
+  for (const [i, label] of ['Commute', 'Wash up', 'Meal'].entries()) {
+    await settings.click('[aria-label="Remove · ' + label + '"]')
+    await checkOrder(['Commute', 'Wash up', 'Meal'].slice(i + 1))
+  }
+  assert.deepEqual(await savedLabels(), [])
+  const edited = ['Shower', 'Cooking', 'Chores']
+  for (const [i, label] of edited.entries()) {
+    await add().click()
+    const picker = await settings.$('.prompt-input') ? settings : page
+    await picker.waitForSelector('.suggestion-item')
+    const choices = await picker.$$eval('.suggestion-item', els => els.map(el => el.textContent))
+    assert.ok(!choices.some(choice => ['Sleep', 'Other', ...edited.slice(0, i)].includes(choice)))
+    await picker.type('.prompt-input', label)
+    await picker.locator('.suggestion-item::-p-text(' + label + ')').click()
+    await checkOrder(edited.slice(0, i + 1))
+  }
+  assert.deepEqual(await savedLabels(), ['shower', 'cooking', 'chores'])
   await page.evaluate(() => app.setting.close())
   const reopen = async () => {
     await page.evaluate(() => app.workspace.detachLeavesOfType('open-pomodoro-plan'))
@@ -4124,7 +4146,6 @@ test('gap label defaults, timer boundaries, long gaps and plan ownership survive
     await page.waitForSelector('.op-view .op-now')
   }
   await reopen()
-  const edited = ['Shower', 'Cooking', 'Chores']
   await openGapActions(page)
   assert.deepEqual(await timeline.labels(), edited)
   await restartPlanner()

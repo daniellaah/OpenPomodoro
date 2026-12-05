@@ -762,7 +762,7 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-picker-chevron svg { width: 12px; height: 12px; vertical-align: middle; margin-inline-start: 4px; }
 .op-form .setting-item-control > button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .op-record-gap { color: var(--op-muted); }
-.op-gap-description, .op-gap-actions, .op-gap-labels, .op-gap-defaults {
+.op-gap-description, .op-gap-actions, .op-gap-labels {
   display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
 }
 .op-gap-actions { min-width: 0; gap: 4px 6px; }

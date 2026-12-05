@@ -1,10 +1,10 @@
 import { isGapLabel, MAX_GAP_LABELS } from './activity-types.ts'
-import { RECORD_TYPES } from './catalog.ts'
+import { RECORD_TYPES, typeName } from './catalog.ts'
 import { folderSearch } from './settings-folder-search.ts'
 import { defaultPlanSetting } from './default-plan-settings.ts'
 import { describeSettingRow } from './modals.ts'
 import { errorText, t } from './locale.ts'
-import { type App, Notice, PluginSettingTab, requireApiVersion, Setting } from 'obsidian'
+import { type App, FuzzySuggestModal, Notice, PluginSettingTab, requireApiVersion, Setting } from 'obsidian'
 import type OpenPomodoro from './main.ts'
 import { displayCategory, runUiAction } from './ui.ts'
 import { BREAK_OPTIONS, FOCUS_OPTIONS, gapLabelDefaults, focusHoursOn, nextOpenFocusHoursDay, focusHoursIssue, isZone, activePlanDay, type Settings } from './model.ts'
@@ -26,12 +26,24 @@ function group(heading: string, items: SettingRow[]) {
   return { type: 'group' as const, cls: 'op-settings', heading, items }
 }
 
+class GapLabelPicker extends FuzzySuggestModal<string> {
+  constructor(app: App, private selected: string[], private choose: (id: string) => void) {
+    super(app)
+    this.setPlaceholder(t('Search labels', '搜索标签'))
+  }
+
+  getItems() { return RECORD_TYPES.map(type => type.id).filter(id => isGapLabel(id) && !this.selected.includes(id)) }
+  getItemText(id: string) { return typeName(id) }
+  onChooseItem(id: string) { this.choose(id) }
+}
+
 export class SettingsTab extends PluginSettingTab {
   private readonly plugin: OpenPomodoro
   private indexedFolders?: string[]
   private lockControls?: (locked: boolean) => void
   private savingZone?: { value: string; fields: Set<HTMLInputElement> }
-  private refreshGapDefaults?: () => void
+  private indexedGapLabels: string[] = []
+  private gapLabelWrites = Promise.resolve()
   private refreshFocusHours?: () => void
   private refreshDefaultPlan?: () => void
 
@@ -42,14 +54,16 @@ export class SettingsTab extends PluginSettingTab {
 
   refreshPlanControls() {
     // Structural changes must also refresh the search index while the tab is closed.
-    const folders = this.plugin.store?.state.settings.moduleFolders
-    if (folders?.length !== this.indexedFolders?.length || folders?.some((path, i) => path !== this.indexedFolders?.[i])) {
+    const settings = this.plugin.store?.state.settings
+    const folders = settings?.moduleFolders
+    const labels = settings ? gapLabelDefaults(settings) : []
+    if (labels.length !== this.indexedGapLabels.length || labels.some((id, i) => id !== this.indexedGapLabels[i])
+      || folders?.length !== this.indexedFolders?.length || folders?.some((path, i) => path !== this.indexedFolders?.[i])) {
       this.refreshDefinitions()
       return
     }
     if (!this.containerEl.isConnected) return
     this.lockControls?.(!!this.plugin.store?.state.timer)
-    this.refreshGapDefaults?.()
     this.refreshFocusHours?.()
     this.refreshDefaultPlan?.()
   }
@@ -66,6 +80,7 @@ export class SettingsTab extends PluginSettingTab {
   getSettingDefinitions() {
     const settings = this.plugin.store?.state.settings
     this.indexedFolders = settings?.moduleFolders
+    this.indexedGapLabels = settings ? gapLabelDefaults(settings) : []
     if (!settings) {
       return [group('', [row('OpenPomodoro', this.plugin.loadError || t('OpenPomodoro is loading.', '正在读取计划…'), setting => {
         if (this.plugin.loadError) setting.addButton(button => button.setButtonText(t('Retry loading plan', '重新读取计划')).onClick(async () => {
@@ -118,7 +133,7 @@ export class SettingsTab extends PluginSettingTab {
           setting.addDropdown(dropdown => dropdown.addOptions(numbered(LONG_OTHER_MINUTES, 'm'))
             .setValue(String(this.plugin.longOtherMinutes)).onChange(value => this.plugin.setLongOtherMinutes(Number(value))))
         }),
-        row(t('Default gap labels', '默认空档标签'), undefined, setting => this.addGapDefaults(setting)),
+        ...this.gapLabelRows(this.indexedGapLabels),
       ]),
       group(t('Notifications', '通知'), [
         row(t('System notifications', '系统通知'), t('Notify when focus or break time is up while Obsidian is in the background.', 'Obsidian 在后台时，专注或休息时间到会发出通知。'),
@@ -144,43 +159,43 @@ export class SettingsTab extends PluginSettingTab {
     }
   }
 
-  private addGapDefaults(setting: Setting) {
-    setting.controlEl.addClass('op-gap-defaults')
-    const options = RECORD_TYPES.filter(type => isGapLabel(type.id))
-    const fields: HTMLSelectElement[] = []
-    let saving = false
-    const refresh = () => {
-      const labels = gapLabelDefaults(this.plugin.store!.state.settings)
-      fields.forEach((field, index) => {
-        field.value = labels[index] ?? ''
-        field.disabled = saving || index > labels.length
-      })
-    }
-    for (let index = 0; index < MAX_GAP_LABELS; index++) {
-      setting.addDropdown(dropdown => {
-        const field = dropdown.selectEl
-        field.setAttribute('aria-label', t('Default gap label ', '默认空档标签 ') + (index + 1))
-        fields.push(field)
-        dropdown.addOption('', t('None', '无'))
-        for (const type of options) dropdown.addOption(type.id, type.name)
-        dropdown.onChange(async value => {
-          const labels = [...gapLabelDefaults(this.plugin.store!.state.settings)]
-          const previous = labels.indexOf(value)
-          if (previous >= 0) labels[previous] = labels[index] ?? ''
-          labels[index] = value
-          saving = true
-          fields.forEach(field => { field.disabled = true })
-          try {
-            await this.set({ gapLabelDefaults: labels.filter(Boolean) })
-          } finally {
-            saving = false
-            refresh()
-          }
-        })
-      })
-    }
-    this.refreshGapDefaults = refresh
-    refresh()
+  // Apply each edit to the last saved order, including clicks made during a write.
+  private editGapLabels(edit: (labels: string[]) => string[]) {
+    this.gapLabelWrites = this.gapLabelWrites.then(async () => {
+      const current = gapLabelDefaults(this.plugin.store!.state.settings)
+      const next = edit(current)
+      if (next !== current) await this.set({ gapLabelDefaults: next })
+    })
+  }
+
+  private gapLabelRows(labels: string[]) {
+    const move = (id: string, step: number) => this.editGapLabels(current => {
+      const from = current.indexOf(id)
+      const to = from + step
+      if (from < 0 || to < 0 || to >= current.length) return current
+      const next = [...current]
+      next.splice(from, 1)
+      next.splice(to, 0, id)
+      return next
+    })
+    return [
+      row(t('Default gap labels', '默认空档标签'), undefined, setting => {
+        setting.setHeading().addButton(button => button.setButtonText(t('Add label', '添加标签'))
+          .setDisabled(labels.length >= MAX_GAP_LABELS).onClick(() => {
+            new GapLabelPicker(this.app, labels, id => this.editGapLabels(current =>
+              current.length >= MAX_GAP_LABELS || current.includes(id) ? current : [...current, id])).open()
+          }))
+      }),
+      ...labels.map((id, i) => row((i + 1) + ' · ' + typeName(id), undefined, setting => {
+        const name = ' · ' + typeName(id)
+        setting.addExtraButton(button => button.setIcon('arrow-up').setTooltip(t('Move up', '上移') + name)
+          .setDisabled(i === 0).onClick(() => move(id, -1)))
+        setting.addExtraButton(button => button.setIcon('arrow-down').setTooltip(t('Move down', '下移') + name)
+          .setDisabled(i === labels.length - 1).onClick(() => move(id, 1)))
+        setting.addExtraButton(button => button.setIcon('x').setTooltip(t('Remove', '移除') + name)
+          .onClick(() => this.editGapLabels(current => current.filter(label => label !== id))))
+      })),
+    ]
   }
 
   private addFolderSearch(setting: Setting) {
