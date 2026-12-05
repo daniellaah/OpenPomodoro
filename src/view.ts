@@ -181,7 +181,7 @@ function preserveTimelinePosition(pane: HTMLElement, list: HTMLElement) {
   }
 }
 
-const scrollPanes = ['.op-later', '.op-history-modules']
+const scrollPanes = ['.op-later-body', '.op-history-modules']
 type Kept = {
   active: HTMLElement | SVGElement | null
   selection?: [start: number, end: number, direction: 'forward' | 'backward' | 'none']
@@ -1234,7 +1234,7 @@ export class PlannerView extends ItemView implements HoverParent {
     const input = element.createEl('textarea', { attr: { rows: 2, 'aria-label': t('Edit Later note', '编辑稍后条目') } })
     if (note.text.length <= LATER_TEXT_LIMIT) input.maxLength = LATER_TEXT_LIMIT
     input.value = note.text
-    const editKey = 'later-edit-' + note.id
+    const editKey = 'later-menu-' + note.id
     const close = () => {
       if (this.laterEditor?.element !== element) return
       element.inert = true
@@ -1278,31 +1278,34 @@ export class PlannerView extends ItemView implements HoverParent {
     const notes = state.later.filter(note => note.state === 'open')
     const editor = this.laterEditor
     if (editor && !notes.some(note => note.id === editor.id)) this.laterEditor = undefined
-    if (!notes.length) parent.createEl('p', { cls: 'op-hint', text: t('Nothing saved for later.', '稍后清单为空。') })
-    const list = notes.length ? parent.createEl('ul', { cls: 'op-later-list' }) : undefined
+    const body = parent.createDiv({ cls: 'op-later-body' })
+    if (!notes.length) body.createEl('p', { cls: 'op-hint', text: t('Nothing saved for later.', '稍后清单为空。') })
+    const list = notes.length ? body.createEl('ul', { cls: 'op-later-list' }) : undefined
     for (const [index, note] of notes.entries()) {
       const row = list!.createEl('li')
       if (this.laterEditor?.id === note.id) {
         row.appendChild(this.laterEditor.element)
         continue
       }
-      row.createSpan({ text: note.text })
-      this.planList.laterItem(row, state, day, modules, note)
-      iconButton(row, UI_ICONS.edit, t('Edit Later note', '编辑稍后条目'), () => this.editLater(note)).dataset.opFocus = 'later-edit-' + note.id
-      for (const value of ['done', 'dropped'] as const) {
-        const neighbor = notes[index + 1] ?? notes[index - 1]
-        const button = textButton(row, value === 'done' ? t('Done', '完成') : t('Delete', '删除'), () =>
-          this.changeLater(button, { id: note.id, expected: value }, value, neighbor ? 'later-' + value + '-' + neighbor.id : 'later-undo'),
-          value === 'dropped' ? 'op-danger' : undefined)
-        button.dataset.opFocus = 'later-' + value + '-' + note.id
-      }
+      const neighbor = notes[index + 1] ?? notes[index - 1]
+      const done = iconButton(row, 'circle', t('Mark as done', '标记完成') + ' · ' + note.text, () =>
+        this.changeLater(done, { id: note.id, expected: 'done' }, 'done', neighbor ? 'later-done-' + neighbor.id : 'later-undo'), 'op-later-done')
+      done.dataset.opFocus = 'later-done-' + note.id
+      row.createSpan({ cls: 'op-later-text', text: note.text })
+      this.planList.laterItem(row, state, day, modules, note, (menu, trigger) => {
+        menu.addItem(item => item.setTitle(t('Edit', '编辑')).setIcon(UI_ICONS.edit).onClick(() => this.editLater(note)))
+        menu.addItem(item => item.setTitle(t('Delete', '删除')).setIcon(UI_ICONS.remove).onClick(() => {
+          trigger.focus({ preventScroll: true })
+          this.changeLater(trigger, { id: note.id, expected: 'dropped' }, 'dropped', neighbor ? 'later-menu-' + neighbor.id : 'later-undo')
+        }))
+      })
     }
     // Show Undo in the same redraw as the removal, so a scrolled list never briefly shrinks twice.
     const receipt = [...Array.from(this.pendingLater.values()).reverse(), this.undoNote].find(item =>
       item && state.later.some(note => note.id === item.id && note.state === item.expected))
     if (receipt) {
       const undo = textButton(parent, t('Undo', '撤销'), () =>
-        this.changeLater(undo, receipt, 'open', 'later-' + receipt.expected + '-' + receipt.id))
+        this.changeLater(undo, receipt, 'open', (receipt.expected === 'done' ? 'later-done-' : 'later-menu-') + receipt.id))
       undo.dataset.opFocus = 'later-undo'
     }
   }
@@ -1326,14 +1329,22 @@ export class PlannerView extends ItemView implements HoverParent {
 
   private renderLater(page: HTMLElement, state: Plan) {
     const panel = page.querySelector<HTMLElement>('.op-toolbar')!.createEl('section', { cls: 'op-panel op-later' })
-    const toggle = page.querySelector<HTMLElement>('.op-later-toggle')!
-    toggle.id ||= crypto.randomUUID()
-    panel.setAttribute('aria-labelledby', toggle.id)
+    const header = panel.createDiv({ cls: 'op-later-header' })
+    const title = header.createEl('h2')
+    title.id = crypto.randomUUID()
+    panel.setAttribute('aria-labelledby', title.id)
+    drawIcon(title.createSpan({ cls: 'op-button-icon' }), ...UI_ICONS.later)
+    title.createSpan({ text: t('Later', '稍后') })
+    title.createSpan({ cls: 'op-count', text: String(state.later.filter(note => note.state === 'open').length) })
+    const dismiss = () => this.closeLater(true)
+    iconButton(header, UI_ICONS.close, t('Close Later', '关闭稍后'), dismiss).dataset.opFocus = 'later-close'
+    this.noteList(panel, state)
     const form = panel.createEl('form', { cls: 'op-later-form' })
-    const input = form.createEl('input', { attr: { type: 'text', maxlength: LATER_TEXT_LIMIT, placeholder: t('Save a thought for later', '记下稍后处理的想法'), 'aria-label': t('Later note', '稍后速记') } })
+    const input = form.createEl('input', { attr: { type: 'text', maxlength: LATER_TEXT_LIMIT, placeholder: t('Jot down a thought…', '记个想法…'), 'aria-label': t('Later note', '稍后速记') } })
     input.dataset.opFocus = 'later-add'
     input.value = this.laterText
-    const add = form.createEl('button', { cls: 'mod-cta', text: t('Add', '添加'), attr: { type: 'submit' } })
+    const add = form.createEl('button', { cls: 'mod-cta op-later-add', attr: { type: 'submit', 'aria-label': t('Add', '添加'), title: t('Add', '添加') } })
+    drawIcon(add, 'arrow-right')
     add.disabled = !input.value.trim()
     input.oninput = () => {
       this.laterText = input.value
@@ -1352,10 +1363,7 @@ export class PlannerView extends ItemView implements HoverParent {
       }
       else { input.disabled = false; add.disabled = !input.value.trim() }
     }
-    const dismiss = () => this.closeLater(true)
-    iconButton(form, UI_ICONS.close, t('Close Later', '关闭稍后'), dismiss)
     panel.onkeydown = event => { if (event.key === 'Escape' && !event.isComposing) dismiss() }
-    this.noteList(panel, state)
   }
 
   private renderNotices(page: HTMLElement, state: Plan, day: string) {

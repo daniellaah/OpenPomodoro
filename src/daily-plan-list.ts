@@ -167,7 +167,8 @@ export class DailyPlanList {
     } finally { this.pending = false; this.redraw() }
   }
 
-  laterItem(element: HTMLElement, state: Plan, day: string, rows: Task[], note: LaterNote) {
+  laterItem(element: HTMLElement, state: Plan, day: string, rows: Task[], note: LaterNote,
+    noteActions: (menu: Menu, trigger: HTMLButtonElement) => void) {
     const editable = () => day === activePlanDay(state, Date.now()) && !dayLocked(state, day, Date.now())
     const menuButton = iconButton(element, 'ellipsis', t('Later note options', '稍后条目选项'), () => menuAt(menuButton, menu => {
       menu.addItem(item => item.setTitle(t('Move to module…', '移至模块…')).setDisabled(!editable() || !rows.length).onClick(() =>
@@ -175,7 +176,9 @@ export class DailyPlanList {
           for (const row of rows) choices.addItem(item => item.setTitle(planTaskLabel(row)).onClick(() =>
             void this.moveLater(state, day, note, row)))
         })))
+      noteActions(menu, menuButton)
     }))
+    menuButton.setAttribute('aria-haspopup', 'menu')
     menuButton.dataset.opFocus = 'later-menu-' + note.id
     if (!editable() || !rows.length) return
     element.addClass('op-later-movable')
