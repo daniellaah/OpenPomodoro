@@ -4238,7 +4238,7 @@ test('multi-activity gap labels rank whole intervals and round-trip through penc
   }
   await row(added.id, '08:45–09:30', '45m', 'Wash up, Commute, Meal')
   const meal = history(prior, '12:00', 30, 'meal')
-  const afternoon = history(prior, '14:00', 60, 'meal', ['walk'])
+  const afternoon = history(prior, '14:00', 60, 'reading', ['walk'])
   const priorFocus = { ...history(prior, '10:00', 25, null), kind: 'focus', title: 'Reading' }
   after.records.push(meal, afternoon, priorFocus)
   after.goalHoursByDay[prior] = 2
@@ -4271,16 +4271,15 @@ test('multi-activity gap labels rank whole intervals and round-trip through penc
     await showPrior()
   }
   const checkRoutine = async () => {
-    await row(routine.id, '07:00–08:00', '1h', 'Wash up, Commute, Walk')
+    await row(routine.id, '07:00–08:00', '1h', 'Wash up, Commute, Exercise')
     const persisted = (await quickLabelTimeline(page).read()).records.find(record => record.id === routine.id)
     assert.deepEqual(persisted.links, routine.links)
   }
   await edit(routine.id)
   assert.deepEqual(await activities(), ['Remove Wash up', 'Remove Meal', 'Remove Commute'])
   const options = await page.$eval(add, el => [...el.options].map(option => option.value))
-  assert.ok(options.includes('walk'))
-  for (const id of ['other', 'sleep', 'wash-up', 'meal', 'commute']) assert.ok(!options.includes(id))
-  await page.select(add, 'walk')
+  assert.deepEqual(options, ['', 'poop', 'chores', 'exercise', 'rest', 'chat', 'distracted'])
+  await page.select(add, 'exercise')
   await remove('Meal')
   if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
     const editor = await page.$(form)
@@ -4296,17 +4295,24 @@ test('multi-activity gap labels rank whole intervals and round-trip through penc
   await relaunch()
   await checkRoutine()
   await edit(routine.id)
-  assert.deepEqual(await activities(), ['Remove Wash up', 'Remove Commute', 'Remove Walk'])
+  assert.deepEqual(await activities(), ['Remove Wash up', 'Remove Commute', 'Remove Exercise'])
   assert.deepEqual(await page.$$eval(form + ' input[type="datetime-local"]', els => els.map(el => el.value)),
     [prior + 'T07:00', prior + 'T08:00'])
   assert.equal(await page.$eval(form + ' textarea', el => el.value), routine.title)
-  await remove('Walk')
+  await remove('Exercise')
   await remove('Wash up')
   await save()
   await row(routine.id, '07:00–08:00', '1h', 'Commute')
 
   await edit(afternoon.id)
-  await remove('Meal')
+  assert.deepEqual(await page.$eval(add, el => [...el.options].map(option => option.value)),
+    ['', 'wash-up', 'meal', 'poop', 'chores', 'commute', 'exercise', 'rest', 'chat', 'distracted'])
+  await page.select(add, 'chores')
+  await save()
+  await row(afternoon.id, '14:00–15:00', '1h', 'Reading, Walk, Chores')
+  await edit(afternoon.id)
+  await remove('Chores')
+  await remove('Reading')
   await remove('Walk')
   await page.waitForSelector(single, { visible: true })
   assert.equal(await page.$eval(single, el => el.value), 'other')

@@ -1,5 +1,5 @@
 import { type App, Setting } from 'obsidian'
-import { isGapLabel } from './activity-types.ts'
+import { COMMON_ACTIVITIES } from './activity-types.ts'
 import { TaskPathPicker } from './task-path-picker.ts'
 import { t } from './locale.ts'
 import { NOTES_LIMIT, webAddress, dailyPlan, planModuleForFocus, recordDay, recordLinkValue, type Plan, type RecordInput, type RecordLink, type RecordKind, type Task, type TimeRecord } from './model.ts'
@@ -149,8 +149,8 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
     }
     const add = multiple.createEl('select', { attr: { 'aria-label': t('Add activity', '添加活动') } })
     add.createEl('option', { value: '', text: t('Add activity', '添加活动') })
-    for (const entry of RECORD_TYPES) {
-      if (isGapLabel(entry.id) && !activities.includes(entry.id)) add.createEl('option', { value: entry.id, text: entry.name })
+    for (const id of COMMON_ACTIVITIES) {
+      if (!activities.includes(id)) add.createEl('option', { value: id, text: typeName(id) })
     }
     add.disabled = add.options.length < 2
     add.onchange = () => {
