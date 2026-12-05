@@ -3104,7 +3104,9 @@ test('daily focus hours in Settings preserve a legacy cutoff and reopen today on
   const card = () => page.$eval('.op-now', el => el.textContent)
   await fill('08:00', '21:00')
   await button('Save')
-  await page.waitForFunction(() => document.querySelector('.op-now-title').textContent === 'Done for today')
+  await page.waitForFunction(() =>
+    app.plugins.plugins['open-pomodoro'].store.state.focusHoursChanges.some(change => change.hours?.end === '21:00') &&
+    document.querySelector('.op-now-title').textContent === 'Done for today')
   assert.match(await heading(), /Ended at 21:00/)
   await fill('08:00', '23:00')
   await button('Save')
