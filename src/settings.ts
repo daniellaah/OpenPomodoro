@@ -7,7 +7,7 @@ import { t } from './locale.ts'
 import { type App, Notice, PluginSettingTab, requireApiVersion, Setting } from 'obsidian'
 import type OpenPomodoro from './main.ts'
 import { displayCategory, runUiAction } from './ui.ts'
-import { BREAK_OPTIONS, FOCUS_OPTIONS, gapLabelDefaults, focusHoursOn, nextOpenFocusHoursDay, validateFocusHours, isZone, activePlanDay, type FocusHours, type Settings } from './model.ts'
+import { BREAK_OPTIONS, FOCUS_OPTIONS, gapLabelDefaults, focusHoursOn, nextOpenFocusHoursDay, focusHoursIssue, isZone, activePlanDay, type FocusHours, type Settings } from './model.ts'
 
 export const LONG_OTHER_MINUTES = [5, 10, 15, 20, 30, 45, 60, 90, 120]
 
@@ -108,7 +108,7 @@ export class SettingsTab extends PluginSettingTab {
         numeric('longBreakEvery', t('Long break after', '长休息间隔'), t('The count resets after 10m away from focus.', '离开专注 10m 后，连续番茄数重新计算。'), numbered([2, 3, 4, 5, 6], t(' pomodoros', ' 个番茄'))),
       ]),
       group(t('Day', '计划日'), [
-        row(t('Daily focus hours', '每日专注时段'), t('Set the hours when focus can start each day.', '设置每天可以开始专注的时段。'),
+        row(t('Daily focus hours', '每日专注时段'), t('Choose when focus can start. Both times must be on the same day.', '设置每天可以开始专注的时段。开始和结束须在同一天。'),
           setting => this.addFocusHoursSetting(setting)),
         numeric('goalHours', t('Daily focus goal', '每日专注目标'), t('Drawn on the timeline.', '目标显示在时间线上。'),
           { ...numbered(Array.from({ length: 12 }, (_, index) => index + 1), 'h'), '0': t('None', '无') }),
@@ -274,6 +274,7 @@ export class SettingsTab extends PluginSettingTab {
   }
 
   private addFocusHoursSetting(setting: Setting) {
+    setting.setClass('op-focus-hours-setting')
     setting.controlEl.addClass('op-focus-hours-controls')
     const timeField = (name: string) => {
       const label = setting.controlEl.createEl('label')
@@ -285,6 +286,9 @@ export class SettingsTab extends PluginSettingTab {
     const actions = setting.controlEl.createDiv({ cls: 'op-focus-hours-actions' })
     const save = actions.createEl('button', { type: 'button', text: t('Save', '保存') })
     const clear = actions.createEl('button', { type: 'button', text: t('Clear', '清除') })
+    const feedback = setting.settingEl.querySelector<HTMLElement>(':scope > .op-field-message')
+      ?? setting.settingEl.createDiv({ cls: 'op-field-message', attr: { id: crypto.randomUUID(), role: 'status' } })
+    end.setAttribute('aria-errormessage', feedback.id)
     let shownDay = '', storedStart = '', storedEnd = ''
     const refresh = () => {
       const state = this.plugin.store!.state
@@ -299,14 +303,20 @@ export class SettingsTab extends PluginSettingTab {
       }
       const future = from !== day
       clear.disabled = !future && !hours
-      save.disabled = !start.value || !end.value || (!future && start.value === storedStart && end.value === storedEnd)
-      if (!save.disabled) {
-        try {
-          validateFocusHours({ start: start.value, end: end.value })
-        } catch {
-          save.disabled = true
-        }
+      const complete = !!start.value && !!end.value
+      const issue = complete ? focusHoursIssue({ start: start.value, end: end.value }) : null
+      let message = ''
+      if (issue === 'overnight') {
+        message = t(`Focus hours cannot span midnight. Choose an end time after ${start.value} on the same day.`,
+          `专注时段不能跨午夜，请选择当天晚于 ${start.value} 的结束时间。`)
+      } else if (issue === 'equal') {
+        message = t('Both times are the same. Choose a later end time.', '开始和结束时间相同，请把结束时间调晚。')
+      } else if (issue === 'format') {
+        message = t('Enter each time as hours and minutes.', '请按小时和分钟填写时间。')
       }
+      if (feedback.textContent !== message) feedback.setText(message)
+      end.setAttribute('aria-invalid', String(!!issue))
+      save.disabled = !complete || !!issue || (!future && start.value === storedStart && end.value === storedEnd)
     }
     const commit = async (hours: FocusHours | null) => {
       if (await this.plugin.act({ type: 'set-focus-hours', day: shownDay, hours })) shownDay = ''

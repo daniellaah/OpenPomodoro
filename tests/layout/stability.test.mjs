@@ -3026,7 +3026,7 @@ test('daily focus hours in Settings preserve a legacy cutoff and reopen today on
   assert.equal(originalPositions.length, 4)
   const assertSteadyRow = async () => {
     const info = await settings.$eval(controls, el => el.closest('.setting-item').querySelector('.setting-item-info').textContent)
-    assert.equal(info, 'Daily focus hoursSet the hours when focus can start each day.')
+    assert.equal(info, 'Daily focus hoursChoose when focus can start. Both times must be on the same day.')
     assert.deepEqual(await positions(), originalPositions)
   }
   const values = () => settings.$$eval(controls + ' input', inputs => inputs.map(el => el.value))
@@ -3054,14 +3054,29 @@ test('daily focus hours in Settings preserve a legacy cutoff and reopen today on
   await assertSteadyRow()
   assert.deepEqual(await values(), ['', ''])
   assert.equal(await settings.$(controls + ' select'), null)
+  const assertFeedback = async expected => {
+    const actual = await settings.$eval(field('End time'), input => {
+      const message = input.ownerDocument.getElementById(input.getAttribute('aria-errormessage'))
+      return [input.getAttribute('aria-invalid'), message.textContent, message.checkVisibility()]
+    })
+    assert.deepEqual(actual, [String(!!expected), expected, !!expected])
+  }
+  await assertFeedback('')
   await fill('08:00', '')
   await assertSteadyRow()
+  await assertFeedback('')
   assert.equal(await settings.$eval(controls + ' button', b => b.disabled), true)
   await fill('22:00', '01:00')
-  await assertSteadyRow()
+  await assertFeedback('Focus hours cannot span midnight. Choose an end time after 22:00 on the same day.')
+  assert.deepEqual(await values(), ['22:00', '01:00'])
+  assert.equal(await settings.$eval(controls + ' button', b => b.disabled), true)
+  await fill('22:00', '22:00')
+  await assertFeedback('Both times are the same. Choose a later end time.')
   assert.equal(await settings.$eval(controls + ' button', b => b.disabled), true)
   await fill('08:00', '22:30')
   await assertSteadyRow()
+  await assertFeedback('')
+  assert.equal(await settings.$eval(controls + ' button', b => b.disabled), false)
   await button('Save')
   await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.focusHoursChanges.length === 1)
   assert.match(await heading(), /01:00/)

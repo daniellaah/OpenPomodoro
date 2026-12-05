@@ -913,7 +913,7 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-form .op-record-notes { display: grid; gap: 6px; }
 .op-form .op-record-notes .setting-item-control { justify-content: stretch; }
 .op-form .op-form-wide { width: 100%; min-width: 0; }
-.op-settings .op-zone-setting { flex-wrap: wrap; }
+.op-settings :is(.op-zone-setting, .op-focus-hours-setting) { flex-wrap: wrap; }
 .setting-item > .op-field-message {
   flex-basis: 100%;
   color: var(--text-error);
