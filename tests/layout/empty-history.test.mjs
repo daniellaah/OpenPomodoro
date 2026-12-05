@@ -76,7 +76,7 @@ test('blank history jumps to the nearest completed plan day in the March 20 fixt
       const arrived = records.find(row => row.planDay === date(target) || row.id.endsWith('-' + target))
       assert.ok(await page.$(key('timeline-record-' + arrived.id)))
       if (target === 20) assert.ok(await page.$('.op-now'))
-      else assert.equal(await text(page, '.op-history-metrics strong'), arrived.kind === 'focus' ? '25m' : '0m')
+      else assert.equal(await text(page, '.op-history-summary .op-summary-total'), arrived.kind === 'focus' ? '25m' : '0m')
     }
     assert.equal(await read(), original)
   }
@@ -138,7 +138,7 @@ test('history shows only saved modules and allows backfill only while the select
   await page.click('.op-record-form .mod-cta')
   await page.waitForSelector('.op-record[data-kind="break"]')
   assert.equal(await page.$(empty), null)
-  assert.equal(await text(page, '.op-history-metrics strong'), '0m')
+  assert.equal(await text(page, '.op-history-summary .op-summary-total'), '0m')
   const saved = JSON.parse(await read())
   assert.equal(saved.records.at(-1).planDay, date(11))
 })

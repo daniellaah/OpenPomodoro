@@ -3,7 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { emptyPlan, MINUTE } from '../../src/model.ts'
-import { openPlanner, openTestVault } from './obsidian.mjs'
+import { openHistoryTimeline, openPlanner, openTestVault } from './obsidian.mjs'
 
 const history = '2026-03-09', today = '2026-03-10'
 const now = Date.parse(today + 'T10:00Z')
@@ -93,6 +93,7 @@ test('focus headings, chart labels and disclosures survive a tracked rename and 
   for (const id of todayIds) await checkRow('today-' + id, ...expected[id])
   await checkCharts('today-')
   await page.click(key('previous-day'))
+  await openHistoryTimeline(page)
   for (const [id, fields] of Object.entries(expected)) await checkRow(id, ...fields)
   await checkCharts('')
   for (const [id, caption] of [['rest', '休息'], ['meal', '其他 · 吃饭'], ['sleep', '其他 · 睡眠']]) {
@@ -209,6 +210,7 @@ test('focus headings, chart labels and disclosures survive a tracked rename and 
   await writeFile(data, JSON.stringify(saved))
   await openPlanner(page, vault, 'zh', now)
   await page.click(key('previous-day'))
+  await openHistoryTimeline(page)
   for (const id of ['M1', 'M1b', 'M5']) await checkRenamed(id)
   assert.deepEqual(JSON.parse(await readFile(data, 'utf8')), saved)
 })

@@ -87,9 +87,11 @@ To log an activity that just ended, open **Add record** at the bottom of the tim
 
 Use the date control to browse earlier days. Choose the edit button on a record to change its time fields. For **Focus**, choose a module and select the tasks you worked on that day. The module receives the full session time once. The number beside a focus heading counts its tasks. Selecting a planned file from the file picker binds the same task as its checkbox. Reference links and URLs stay in the details. Expand the record to see its tasks in plan order, followed by any removed tasks under their saved titles. Links and remarks also appear in the expanded record. **Break** accepts a remark. **Other** covers activities such as sleep and wash-up.
 
-In History, expand a module's task count to see each task's status and when you marked it done. The module row shows actual focus against the day's budget.
+In History, the seven bars show the daily focus totals. Select a day to compare its focus with its saved plan budget and the previous day's recorded focus. **0m** means the day has activity with no focus, and **—** means it has no records. Use the arrows beside the date range to browse another seven days.
 
-![Writing used 45 of its 90 minutes. Two tasks are unfinished and Outline was marked done at 09:20.](docs/images/history-task-details.png)
+**Plan & tasks** opens the saved daily plan. Switch to **Timeline** to inspect or correct a record and review the module breakdown. Dates without a saved plan open on their records. Locked dates remain available for review. In the breakdown, expand a module's task count to see when each task was marked done.
+
+![Seven days of focus above the selected day's 1h 40m of focus, its 2h plan, and the time spent on writing, reading and development.](docs/images/history-trends.png)
 
 Timers store exact timestamps. The timeline displays ranges and durations at minute boundaries, with seconds shown for intervals shorter than one minute. Reports sum elapsed time before formatting and assign overlapping time to the earlier interval. When a manual edit crosses a neighboring endpoint by less than a minute, it snaps to that endpoint. Larger or contained conflicts need a manual correction. Ending a timer before a full minute clears it. Older timer sessions under a minute remain in storage and are excluded from the timeline, totals, and overlap checks.
 

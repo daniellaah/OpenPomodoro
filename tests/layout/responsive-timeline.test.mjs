@@ -65,7 +65,7 @@ function snapshot(page) {
   return page.evaluate(() => ({
     rows: [...document.querySelectorAll('.op-record')].map(el => ['.op-record-time', '.op-record-length, .op-running-marker']
       .map(s => el.querySelector(s).textContent)),
-    totals: [...document.querySelectorAll('.op-today-summary :is(.op-summary-figure, .op-summary-meta), .op-history-summary dd, .op-history-metrics > *')].map(el => el.textContent),
+    totals: [...document.querySelectorAll('.op-today-summary :is(.op-summary-figure, .op-summary-meta), .op-history-summary dd, .op-history-summary .op-summary-figure')].map(el => el.textContent),
     chart: [...document.querySelectorAll('.op-activity-segment[aria-label]')].map(el => el.ariaLabel),
   }))
 }

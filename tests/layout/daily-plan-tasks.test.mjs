@@ -3,7 +3,7 @@ import { copyFile, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import test from 'node:test'
 import { emptyPlan, MINUTE, planBasis } from '../../src/model.ts'
-import { openPlanner, openTestVault } from './obsidian.mjs'
+import { openHistoryTimeline, openPlanner, openTestVault } from './obsidian.mjs'
 
 const day = '2026-12-02', earlier = '2026-11-30', now = Date.parse(day + 'T12:00Z')
 const key = id => '[data-op-focus="' + id + '"]'
@@ -824,6 +824,7 @@ test('record editor links multiple tasks, clears or retains removed tasks, and f
     await plugin.store.replace(state)
     app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(earlier)
   }, earlier, day)
+  await openHistoryTimeline(page)
   await click(page,'record-prior')
   assert.deepEqual(await labels(), ['Previous task'])
   await choose('previous'); await saveRecord(page)
@@ -834,9 +835,10 @@ async function timelineSnapshot(page, selected) {
   return page.evaluate(selected => {
     const view = app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view
     view.show(selected)
+    view.contentEl.querySelector('[data-op-focus="history-timeline"]')?.click()
     const pane = view.contentEl
     return {
-      total: pane.querySelector('.op-history-metrics strong, .op-total dd')?.textContent,
+      total: pane.querySelector('.op-history-summary .op-summary-total, .op-history-metrics strong, .op-total dd')?.textContent,
       records: [...pane.querySelectorAll('.op-record[data-kind=focus]')].map(row => [
         row.dataset.opFocus, row.querySelector('.op-record-time').textContent, row.querySelector('.op-record-length').textContent,
       ]),
@@ -889,11 +891,11 @@ test('version 8 disposable vault upgrades once, preserves both days and survives
       await recordFormClosed(page)
     }
     await page.evaluate(earlier => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(earlier),earlier)
-    await click(page, 'show-daily-plan')
     await expand(page,'Writing')
     assert.deepEqual(await order(page), ['Email','Writing'])
     assert.match(await page.$eval('.op-plan-module[data-sort-id=Writing]', el => el.textContent), /30 \/ 30m.*Draft the cover letter/)
     assert.equal(await page.$eval('.op-child-line input[type=checkbox]', el => el.checked), true)
+    await openHistoryTimeline(page)
     assert.equal((await page.$$('.op-record[data-kind=focus]')).length, 1)
     const data = await readFile(join(dir,'data.json'),'utf8')
     disk ??= data
@@ -1010,9 +1012,9 @@ async function checkPrior(page, seed, legacy = false) {
   assert.equal(state.days['2026-12-01'], undefined)
   await page.evaluate(earlier => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(earlier), earlier)
   assert.equal(await page.$('.op-plan-budget'), null)
-  assert.match(await page.$eval('.op-history-metrics', el => el.textContent), legacy ? /^20m1 pomodoro/ : /^2h 5m3 pomodoros/)
+  assert.equal(await page.$eval('.op-history-summary .op-summary-total', el => el.textContent), legacy ? '20m' : '2h5m')
+  assert.equal((await page.$$('.op-history-summary .op-tomato')).length, legacy ? 1 : 3)
   if (legacy) {
-    await click(page, 'show-daily-plan')
     await expand(page, 'Writing')
     assert.match(await page.$eval('.op-child-line', el => el.textContent), /Chapter 3 outline/)
     const [writing, email] = state.days[earlier]
