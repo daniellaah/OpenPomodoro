@@ -93,6 +93,6 @@ export async function openPlanner(page, vault, language, now) {
 
 /** Days with saved modules open on the plan. Record-only days open on the timeline. */
 export async function openHistoryTimeline(page) {
-  const button = await page.$('[data-op-focus="history-timeline"][aria-pressed="false"]')
-  if (button) await button.click()
+  // A pending vault refresh can replace the button between a lookup and a later click.
+  await page.evaluate(() => document.querySelector('[data-op-focus="history-timeline"][aria-pressed="false"]')?.click())
 }
