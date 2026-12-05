@@ -197,18 +197,21 @@
   border: 0;
 }
 .op-now {
-  padding: 20px 24px;
+  --op-timer-inset: 24px;
+  padding: 0 0 20px;
   display: grid;
   grid-template-rows: auto 1fr auto;
   grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
+  gap: 14px;
 }
 .op-now-header {
   display: flex;
   justify-content: space-between;
-  align-items: flex-start;
+  align-items: center;
   gap: 8px;
-  min-block-size: max(104px, 6.5em);
+  min-block-size: 55px;
+  padding: 8px var(--op-timer-inset);
+  border-block-end: 1px solid var(--op-border);
 }
 .op-now-title {
   min-width: 0;
@@ -261,7 +264,12 @@
 }
 .op-phase-icon svg { display: block; width: 100%; height: 100%; }
 
+/* The dial and the focus-note slot share the middle row. Equal clearance on
+   both sides of the dial keeps it centred when the note appears or disappears. */
+.op-clock, .op-now-later { grid-area: 2 / 1; }
+.op-clock, .op-now-later, .op-now-actions { margin-inline: var(--op-timer-inset); }
 .op-clock {
+  margin-block: var(--input-height, 30px);
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -837,12 +845,20 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-path-group:not(:first-child) { margin-top: 4px; border-top: 1px solid var(--background-modifier-border); padding-top: 10px; }
 
 @container op-planner (width > 1000px) {
+  /* Shared rows keep the headings aligned even when a module name wraps. */
+  .op-columns:has(> .op-now) { grid-template-rows: auto 1fr auto; row-gap: 0; }
+  .op-columns:has(> .op-now) > :is(.op-now, .op-tasks) {
+    display: grid;
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+    row-gap: 0;
+  }
+  .op-columns > .op-now > .op-clock { margin-block: calc(var(--input-height, 30px) + 14px); }
+  .op-columns > .op-now > .op-now-later { margin-block-end: 14px; }
+  .op-columns > .op-now > .op-now-actions { align-self: start; }
+  .op-columns > .op-tasks > .op-plan-modules { align-self: start; }
   .op-columns .op-table th.op-pomodoros-head { width: 12%; }
   .op-columns .op-table th.op-spent-head { width: 35%; }
-  .op-columns .op-now:not(.op-day-card) { grid-template-rows: auto auto auto; align-content: start; }
-  /* Beside a taller plan the timer fills the row: title on top, buttons on the bottom edge, dial centred between. */
-  .op-columns > .op-now:not(.op-day-card) { display: flex; flex-direction: column; }
-  .op-columns > .op-now:not(.op-day-card) > .op-clock { flex: 1 1 auto; align-content: center; }
   /* Beside a plan taller than the pane, the buttons stay in reach at the bottom of the screen while the card scrolls. */
   .op-columns > .op-now:not(.op-day-card) > .op-now-actions { position: sticky; bottom: 12px; z-index: 1; }
 }
@@ -872,9 +888,8 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
   .op-table :is(th,td) { padding-inline: 4px; }
   .op-table :is(th,td):first-child { padding-left: 6px; }
   .op-table :is(th,td):last-child { padding-right: 6px; }
-  .op-columns > .op-now { padding: 16px; }
+  .op-columns > .op-now { --op-timer-inset: 16px; padding-block-end: 16px; }
   .op-now-title { font-size: 17px; }
-  .op-now-header { min-block-size: max(112px, 7em); }
 
   .op-now-actions { justify-content: center; }
   .op-view button.op-now-button { flex: 1 1 auto; }
@@ -1373,7 +1388,7 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-record-form .op-record-details > .setting-item[hidden] { display: none; }
 
 .op-plan-header, .op-module-line, .op-child-line { display: flex; align-items: center; gap: 5px; }
-.op-plan-header { justify-content: space-between; padding: 10px 14px; }
+.op-plan-header { justify-content: space-between; padding: 10px 14px; border-block-end: 1px solid var(--op-border); }
 .op-later-movable > .op-later-text { cursor: grab; touch-action: none; user-select: none; }
 .op-moving-later .op-later { opacity: 0; pointer-events: none; }
 .op-plan-module.op-drop-module { outline: 2px solid var(--interactive-accent); outline-offset: -2px; }
@@ -1475,7 +1490,7 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-plan-empty-title { font-size: var(--font-ui-medium); font-weight: 600; }
 .op-plan-empty-hint { max-width: 28em; color: var(--op-muted); font-size: var(--font-ui-small); }
 .op-view .op-tasks button.op-plan-empty-add { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; cursor: pointer; }
-.op-plan-modules:has(.op-plan-empty) > .op-plan-empty { border-block-start: 1px solid var(--op-border); }
+.op-plan-modules > .op-plan-module:first-child { border-block-start: 0; }
 
 .op-plan-footer { padding: 12px 18px; background: transparent; border-block-start: 1px solid var(--op-border); }
 
@@ -1540,8 +1555,6 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 
 /* Timer card: one tomato size in every state, a phase-only pill, a title area sized to its content,
    a length stepper under the dial and a main button paired with a quieter one. */
-.op-now { grid-template-rows: none; align-content: start; gap: 14px; }
-.op-view .op-now-header { min-block-size: 0; align-items: center; }
 .op-now-title { font-size: 20px; }
 /* Ready and focus: two brighter orange-reds, with more of the colour in the text so it does not turn brown. */
 .op-phase[data-phase="ready"] { --op-lamp-color: #f0884a; --op-lamp-ink: 60%; }
@@ -1552,7 +1565,7 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-phase[data-phase="waiting"] { --op-lamp-color: var(--color-blue, #4a72c4); }
 .op-phase { gap: 7px; padding: 0 11px 0 10px; }
 .op-phase .op-phase-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-.op-now-later { min-block-size: var(--input-height, 30px); }
+.op-now-later { align-self: end; min-block-size: var(--input-height, 30px); }
 .op-now-later form { margin: 0; }
 .op-now-later form input { width: 100%; height: var(--input-height, 30px); }
 /* Reserved rows (no thought input, nothing to press) hold their place without showing anything. */
