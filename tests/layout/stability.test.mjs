@@ -2907,10 +2907,10 @@ test('a saved overnight plan accepts the last edit and exposes its read-only his
   const date = key('date')
   const status = '.op-history-edit-status'
   const read = async () => JSON.parse(await readFile(dataFile, 'utf8'))
-  const assertStatus = async expected => {
-    const locked = expected === '已截止 · 只读' || expected === 'Closed · Read-only'
-    assert.equal(await page.$eval(status, el => el.textContent), expected.split(' · ').at(-1))
-    assert.equal(await page.$eval(date, el => el.getAttribute('aria-description')), expected.split(' · ').at(-1))
+  const assertStatus = async (expected, locked) => {
+    if (locked) assert.equal(await page.$(status), null)
+    else assert.equal(await page.$eval(status, el => el.textContent), expected)
+    assert.equal(await page.$eval(date, el => el.getAttribute('aria-description')), expected)
     await openHistoryTimeline(page)
     assert.equal(await page.$('.op-timeline .op-add-record, .op-timeline .op-record .op-row-action') === null, locked, expected)
   }
@@ -2943,7 +2943,7 @@ test('a saved overnight plan accepts the last edit and exposes its read-only his
   assert.equal(await page.$(status), null)
 
   await page.click(key('previous-day'))
-  await assertStatus('已截止 · 只读')
+  await assertStatus('只读', true)
   assert.equal(await page.$eval('.op-sleep-slot', el => el.innerText), '未记录睡眠')
   assert.equal(await page.$('.op-add-record, .op-scrub, .op-record-form, .op-log-sleep, .op-sleep-slot button, .op-gap-row-actions, [data-op-focus^="gap-actions-"], .op-record > button'), null)
   await page.focus('[data-history-day] summary')
@@ -2961,7 +2961,7 @@ test('a saved overnight plan accepts the last edit and exposes its read-only his
   await page.evaluate(() => app.plugins.plugins['open-pomodoro'].open())
 
   await page.click(key('previous-day'))
-  await assertStatus('可补录')
+  await assertStatus('可补录', false)
   assert.equal(await page.$eval('.op-sleep-slot button', el => el.innerText), '填写睡眠')
   assert.ok(await page.$(key('record-earlier')))
   assert.ok(await page.$('.op-add-record'))
@@ -2969,13 +2969,13 @@ test('a saved overnight plan accepts the last edit and exposes its read-only his
   assert.equal(await page.$eval('.op-sleep-times input[readonly]', el => el.value), previous)
   await page.keyboard.press('Escape')
   await page.click(key('next-day'))
-  await assertStatus('已截止 · 只读')
+  await assertStatus('只读', true)
   assert.deepEqual(await read(), before)
   if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
     await openPlanner(page, vault, 'en', cutoff)
-    for (const [file, label] of [['read-only', 'Closed · Read-only'], ['editable', 'Open for edits']]) {
+    for (const [file, label] of [['read-only', 'Read-only'], ['editable', 'Open for edits']]) {
       await page.click(key('previous-day'))
-      await assertStatus(label)
+      await assertStatus(label, file === 'read-only')
       await (await page.$('.op-date-nav')).screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'history-' + file + '.png') })
     }
   }
