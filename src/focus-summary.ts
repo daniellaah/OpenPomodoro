@@ -6,6 +6,7 @@ import {
   recordsOn, timerDay, totals, wallClock, type Plan, type Totals,
 } from './model.ts'
 import { renderMinutes } from './timeline-duration.ts'
+import tomatoArtwork from './tomato.svg'
 import { tomatoRow } from './tomato-count.ts'
 import { intervalText, minutesText } from './ui.ts'
 
@@ -24,13 +25,13 @@ function focusHeadline(panel: HTMLElement, label: string, goal: number, pomodoro
   }
   if (pomodoros) tomatoRow(figure, pomodoros).addClass('op-summary-tomatoes')
 
-  let bar: HTMLElement | undefined, fill: HTMLElement | undefined, ghost: HTMLElement | undefined
+  let bar: HTMLElement | undefined, fill: HTMLElement | undefined, averageMarker: HTMLElement | undefined
   if (goal) {
     bar = panel.createDiv({ cls: 'op-goal-progress', attr: {
       role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': Math.round(goal / MINUTE),
       'aria-label': live ? t('Progress through today’s plan', '今日计划进度') : t('Progress through the saved plan', '当日计划进度'),
     } })
-    if (live) ghost = bar.createDiv({ cls: 'op-goal-best', attr: { title: t('7-day average at this moment', '近 7 天此刻平均进度') } })
+    if (live) averageMarker = bar.createEl('img', { cls: 'op-goal-average', attr: { src: tomatoArtwork, alt: '' } })
     fill = bar.createDiv({ cls: 'op-goal-fill' })
   }
   function setProgress(focus: number) {
@@ -38,7 +39,7 @@ function focusHeadline(panel: HTMLElement, label: string, goal: number, pomodoro
     fill.style.width = Math.min(focus / goal, 1) * 100 + '%'
     bar.setAttr('aria-valuenow', Math.floor(Math.min(focus, goal) / MINUTE))
   }
-  return { total, ghost, setProgress }
+  return { total, averageMarker, setProgress }
 }
 
 // Compare the two focus durations at whole-minute precision.
@@ -67,7 +68,7 @@ export function renderTodaySummary(page: HTMLElement, state: Plan, day: string, 
   const goal = planned
   const week = weekAverage(state, day)
 
-  const { total, ghost, setProgress } = focusHeadline(panel, t('Focus today', '今日专注'), goal, recorded.pomodoros, true)
+  const { total, averageMarker, setProgress } = focusHeadline(panel, t('Focus today', '今日专注'), goal, recorded.pomodoros, true)
   // One line under the bar: what is left of the plan on the left, the 7-day comparison on the right, in one type.
   const detail = panel.createDiv({ cls: 'op-summary-detail op-summary-meta' })
   const remaining = goal ? detail.createDiv({ cls: 'op-remaining' }) : null
@@ -94,9 +95,10 @@ export function renderTodaySummary(page: HTMLElement, state: Plan, day: string, 
     const clock = wallClock(stamp, state.settings)
     weekLabel.setText(t(`Vs. average focus by ${clock} over the past 7 days`, `相对于过去 7 天截至 ${clock} 的平均专注时长`))
     setProgress(focus)
-    if (ghost) {
-      ghost.style.left = Math.min(weekNow / goal, 1) * 100 + '%'
-      ghost.hidden = weekNow <= 0
+    if (averageMarker) {
+      averageMarker.style.left = Math.min(weekNow / goal, 1) * 100 + '%'
+      averageMarker.hidden = weekNow <= 0
+      averageMarker.title = t(`Past 7 days by ${clock}, on average`, `近 7 天截至 ${clock} 的平均专注时长`) + ' · ' + minutesText(weekNow)
     }
     if (remaining) {
       const goalLeft = goal - minutes * MINUTE

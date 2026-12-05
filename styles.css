@@ -557,7 +557,6 @@
 .op-focus-summary dd .op-duration-part small { font-size: 12px; font-weight: 500; }
 .op-goal-progress { position: relative; height: 8px; margin: 14px 0 0; border-radius: 999px; background: var(--background-modifier-border); overflow: hidden; }
 .op-goal-progress > div { position: absolute; inset-block: 0; inset-inline-start: 0; border-radius: inherit; transition: width 400ms ease; }
-.op-goal-best { background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--op-muted) 30%, transparent) 0 3px, transparent 3px 6px); box-shadow: inset -2px 0 0 color-mix(in srgb, var(--op-muted) 70%, transparent); }
 .op-summary-detail { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 16px; margin-top: 8px; color: var(--op-muted); font-size: 12px; line-height: 1.4; }
 .op-focus-hours { display: flex; flex-wrap: wrap; gap: 0 6px; }
 .op-focus-hours-left::before { content: '·'; margin-inline-end: 6px; }
@@ -1743,14 +1742,12 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-summary-meta .op-remaining.op-done { color: var(--op-ink); font-weight: 600; }
 .op-remaining-dot { display: inline-block; width: 6px; height: 6px; margin-inline-start: 7px; border-radius: 50%; background: var(--text-warning); vertical-align: 2px; cursor: help; }
 
-/* The 7-day average is a thin tick on the bar, in the same muted ink as "比近 7 天均值" below it. */
+/* Center the comparison tomato on the historical average, including at the ends of the track. */
 .op-goal-progress { overflow: visible; }
-.op-goal-progress > .op-goal-best {
-  inset-block: -4px; inset-inline-start: auto; z-index: 1; width: 2px; margin-inline-start: -1px;
-  border-radius: 1px; background: color-mix(in srgb, var(--op-ink) 55%, transparent);
-  box-shadow: 0 0 0 1.5px var(--op-surface); transition: left 400ms ease; cursor: help;
+.op-goal-average {
+  position: absolute; top: 50%; transform: translate(-50%, -50%); z-index: 1;
+  width: 24px; height: 24px; max-width: none; cursor: help;
 }
-.op-goal-progress > .op-goal-best[hidden] { display: none; }
 
 /* Timeline list: the add row shares the record rows' time / icon / title tracks, with an empty time slot. */
 .op-view .op-records button.op-add-record {

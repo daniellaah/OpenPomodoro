@@ -687,6 +687,14 @@ test('Timeline shows whole-minute progress and historical goals without writing 
   // measure creates the module folders, so the three 60-minute modules now make up today's plan, already met.
   assert.deepEqual(await values(), ['4h50m', '/ 3h', 1, '今日计划已完成', '4h14m'])
   assert.equal(await page.$eval('.op-goal-progress', bar => bar.getAttribute('aria-valuenow')), '180')
+  await page.waitForFunction(() => document.querySelector('.op-goal-average')?.naturalWidth > 0)
+  assert.ok(await page.$eval('.op-goal-average', marker => {
+    const track = marker.parentElement.getBoundingClientRect()
+    const icon = marker.getBoundingClientRect()
+    // 250 minutes of yesterday's session by 20:10, averaged over seven days, on a 180-minute plan.
+    const reference = track.left + track.width * (250 / 7 / 180)
+    return icon.width > 0 && Math.abs(icon.left + icon.width / 2 - reference) < 1
+  }))
   assert.equal(await page.$eval('.op-goal-fill', el => getComputedStyle(el).background),
     await page.$eval('.op-module-line .op-target-track > span', el => getComputedStyle(el).background))
   assert.equal(await page.$('.op-curve-goal, .op-goal-label'), null)
