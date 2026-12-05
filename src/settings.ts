@@ -110,6 +110,10 @@ export class SettingsTab extends PluginSettingTab {
       group(t('Day', '计划日'), [
         row(t('Daily focus hours', '每日专注时段'), undefined,
           setting => this.addFocusHoursSetting(setting)),
+        row(t('Time zone', '时区'), t('Leave empty to use system time, or enter an IANA zone such as America/Los_Angeles.', '留空跟随系统，也可输入时区名称，例如 Asia/Shanghai。'),
+          setting => this.addTimeZoneSetting(setting)),
+      ]),
+      group(t('Timeline', '时间线'), [
         row(t('Long Other time threshold', '其他时间高亮阈值'),
           t('Highlight Other time records of at least this length on this device. Sleep is excluded.',
             '在此设备上，高亮达到该时长的其他时间记录，睡眠除外。'), setting => {
@@ -119,8 +123,6 @@ export class SettingsTab extends PluginSettingTab {
         row(t('Default gap labels', '默认空档标签'),
           t('Fill unused timeline suggestions in this order. Choose an existing label to swap positions, or None to remove it.',
             '按此顺序补足时间线建议。选择已有标签可交换位置，选择「无」可移除。'), setting => this.addGapDefaults(setting)),
-        row(t('Time zone', '时区'), t('Leave empty to use system time, or enter an IANA zone such as America/Los_Angeles.', '留空跟随系统，也可输入时区名称，例如 Asia/Shanghai。'),
-          setting => this.addTimeZoneSetting(setting)),
       ]),
       group(t('Notifications', '通知'), [
         row(t('System notifications', '系统通知'), t('Notify when focus or break time is up while Obsidian is in the background.', 'Obsidian 在后台时，专注或休息时间到会发出通知。'),

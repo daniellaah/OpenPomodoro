@@ -3197,13 +3197,22 @@ test('daily focus hours in Settings autosave edits and clear both fields while p
 test('settings search opens localized controls and the legacy settings tab saves the same values', async t => {
   const { page, vault } = await openTestVault(t)
   for (const [lang, labels] of [
-    ['en', ['Short break', 'Time zone', 'System notifications', 'Module folders', 'Daily focus hours']],
-    ['zh', ['短休息', '时区', '系统通知', '模块目录', '每日专注时段']],
+    ['en', ['Short break', 'Time zone', 'System notifications', 'Module folders', 'Daily focus hours', 'Long Other time threshold', 'Default gap labels']],
+    ['zh', ['短休息', '时区', '系统通知', '模块目录', '每日专注时段', '其他时间高亮阈值', '默认空档标签']],
   ]) {
     await openPlanner(page, vault, lang, now)
     await page.evaluate(() => app.plugins.plugins['open-pomodoro'].openModuleSettings())
     const settings = await moduleSettingsWindow(page)
     const search = '.setting-search-container input'
+    const groups = await page.evaluate(() => Object.fromEntries(app.setting.activeTab.getSettingDefinitions()
+      .map(group => [group.heading, group.items.map(item => item.name)])))
+    if (lang === 'en') {
+      assert.deepEqual(groups.Day, ['Daily focus hours', 'Time zone'])
+      assert.deepEqual(groups.Timeline, ['Long Other time threshold', 'Default gap labels'])
+    } else {
+      assert.deepEqual(groups['计划日'], ['每日专注时段', '时区'])
+      assert.deepEqual(groups['时间线'], ['其他时间高亮阈值', '默认空档标签'])
+    }
     const names = await settings.$$eval('.op-settings .setting-item-name', rows => rows.map(row => row.textContent))
     assert.ok(!names.includes(lang === 'en' ? 'Daily focus goal' : '每日专注目标'))
     const option = await settings.$$eval('.op-settings .setting-item', (rows, label) =>
