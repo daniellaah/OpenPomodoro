@@ -517,7 +517,7 @@ export class DailyPlanList {
       }
       if (!editing) {
         const spent = amount.createSpan({ cls: 'op-plan-spent' })
-        spent.createEl('strong', { text: String(Math.floor(time / MINUTE)) })
+        spent.createSpan({ cls: 'op-plan-spent-number', text: String(Math.floor(time / MINUTE)) })
         spent.createSpan({ cls: 'op-plan-slash', text: ' / ' })
         spent.createSpan({ cls: 'op-plan-target-number', text: String(row.estimate ?? 0) })
         spent.appendText('m')
