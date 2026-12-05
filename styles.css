@@ -550,7 +550,8 @@
 .op-goal-ring circle { fill: none; stroke: var(--op-coral-track); stroke-width: 10; }
 .op-goal-ring .op-goal-arc { stroke: var(--op-coral); stroke-linecap: round; }
 .op-goal-ring .op-goal-arc[stroke-dasharray="0 100"] { visibility: hidden; }
-.op-goal-ring text { fill: var(--op-ink); font-size: 25px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.op-goal-ring text { fill: var(--op-ink); font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.8px; }
+.op-goal-ring .op-goal-percent-sign { font-size: 23px; }
 .op-goal-content { display: flex; flex-direction: column; justify-content: space-between; min-width: 0; }
 .op-summary-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; }
 .op-summary-hero { min-width: 0; }
@@ -1587,8 +1588,9 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 
 /* Keep a long row of tomatoes accessible without moving the goal track below the ring. */
 .op-goal-content .op-summary-hero { width: 100%; }
-.op-goal-content .op-summary-figure { flex-wrap: nowrap; }
-.op-goal-content :is(.op-summary-total, .op-summary-goal) { flex: none; }
+.op-goal-content .op-summary-figure { flex-wrap: nowrap; min-height: 37px; }
+.op-goal-content :is(.op-summary-total, .op-summary-goal) { flex: none; font-size: 23px; font-weight: 650; }
+.op-goal-content .op-duration-part small { font-weight: inherit; }
 .op-goal-content .op-summary-tomatoes {
   min-width: 0;
   flex-wrap: nowrap;
@@ -1953,10 +1955,9 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
 }
 
 @container op-planner (max-width: 440px) {
-  .op-today-summary:has(> .op-goal-ring) { padding-inline: 12px; column-gap: 10px; }
+  .op-today-summary:has(> .op-goal-ring) { padding-inline: 12px; column-gap: 6px; }
   .op-goal-ring { width: 94px; height: 94px; }
   .op-goal-content .op-summary-figure { flex-wrap: wrap; column-gap: 5px; }
-  .op-goal-content :is(.op-summary-total, .op-summary-goal) { font-size: 22px; }
   .op-goal-content .op-summary-tomatoes { flex-basis: 100%; margin-inline-start: 0; }
   .op-goal-content .op-goal-track { margin-top: 8px; }
 }
