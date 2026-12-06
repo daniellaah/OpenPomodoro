@@ -1797,17 +1797,17 @@ export class PlannerView extends ItemView implements HoverParent {
           : { type: 'add-record', id, gap: selected, record: {
               kind: 'break', type: null, title: '', taskId: null, start: gap.start, end: gap.end,
             } })
-        if (!saved) return
-        if (this.editor?.day === day && this.editor.key === 'gap-' + gap.start) this.editor = undefined
-        if (!activities) {
-          this.undoGapBreak = this.plugin.store?.state.records.find(record => record.id === id)
-          this.render()
-        }
-        restoreFocus('undo-break-' + id, 'record-' + id)
       } finally {
         this.pendingGapWrites.delete(key)
         if (!saved) this.render()
       }
+      if (!saved) return
+      if (this.editor?.day === day && this.editor.key === 'gap-' + gap.start) this.editor = undefined
+      if (!activities) {
+        this.undoGapBreak = this.plugin.store?.state.records.find(record => record.id === id)
+        this.render()
+      }
+      restoreFocus('undo-break-' + id, 'record-' + id)
     })
     const timer = state.timer
     const nextKind = next?.kind ?? (timer && timer.startedAt === gap.end && timerDay(state, timer) === day ? timer.kind : undefined)
