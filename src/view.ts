@@ -833,6 +833,7 @@ export class PlannerView extends ItemView implements HoverParent {
     if (current.name === 'idle' && available.length && !waiting && (this.nextModule || modules.some(row => row.id !== head?.id))) {
       const choose = title.createEl('button', { cls: 'op-choose-module', attr: { type: 'button', 'aria-haspopup': 'menu',
         'aria-label': t('Choose module for next focus', '选择下一轮专注模块') + ' · ' + titleText } })
+      choose.title = titleText
       choose.dataset.opFocus = 'now-choose'
       choose.createSpan({ text: titleText })
       drawIcon(choose.createSpan({ attr: { 'aria-hidden': 'true' } }), 'chevron-down')

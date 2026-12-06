@@ -237,10 +237,9 @@
   color: inherit;
   font: inherit;
   letter-spacing: inherit;
-  white-space: normal;
   text-align: start;
 }
-.op-choose-module > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.op-choose-module > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .op-choose-module svg { display: block; width: 16px; height: 16px; color: var(--op-muted); }
 .op-view button.op-choose-module:hover { background: var(--background-modifier-hover); }
 .op-view button.op-choose-module:focus-visible { outline: 2px solid var(--op-accent); }
