@@ -15,7 +15,7 @@ import { renderFocusCurve } from './focus-curve.ts'
 import { addSleep, confirm, renderRecordForm } from './modals.ts'
 import {
   accountedSpans, availableFocusMinutes, BREAK_OPTIONS, EARLY_FINISH_MS, MAX_RECORD_MS, MINUTE, suggestRecordRange, dayLocked, floorMinute, dayDeadline, focusOpensAt, dayGaps, gapLabelDefaults, phase,
-  categoryName, LATER_TEXT_LIMIT, isManualRecord, recordsOn, shiftDay, sleepOn, dailyPlan, planProgress, hasFocusBudget, suggestedModule, moduleCompletion, moduleStats, totals, wallClock, activePlanDay, nearestRecordedDay, timerDay,
+  categoryName, LATER_TEXT_LIMIT, isManualRecord, recordsOn, shiftDay, sleepOn, dailyPlan, hasFocusBudget, suggestedModule, moduleCompletion, totals, wallClock, activePlanDay, nearestRecordedDay, timerDay,
   planModuleKey, planModuleForFocus, recordDay, recordLinkedItems, type LaterNote, type Timer, type TimeRecord, type DailyRecord, type Plan, type RecordKind, type RecordLink, type Task,
 } from './model.ts'
 import { activityNames, CATEGORIES, GAP_ICONS, UI_ICONS, recordIcons, recordTitle, typeName } from './catalog.ts'
@@ -241,7 +241,6 @@ export class PlannerView extends ItemView implements HoverParent {
   private expandedGap?: { key: string; types: string[] }
   private readonly pendingGapLabels = new Set<string>()
   private editor?: { day: string; key: string; start: number; element: HTMLElement; close: () => void; dirty: () => boolean; refreshLabels: () => void }
-  private hidden = new Set<string>()
   private expandedRecords = new Set<string>()
   private chartRange: 'recorded' | 'full' = 'recorded'
   private updateSummary?: (now: number) => void
@@ -570,7 +569,6 @@ export class PlannerView extends ItemView implements HoverParent {
       this.updateSummary = updateFocus
       this.renderNow(columns, state, now, today)
       this.renderTimeline(page, state, day, today, now, planned, best)
-      this.renderNotices(page, state, day)
     } else this.renderHistory(page, state, day, today, now)
     root.tabIndex = -1
     root.onkeydown = event => {
@@ -1390,31 +1388,6 @@ export class PlannerView extends ItemView implements HoverParent {
       else { input.disabled = false; add.disabled = !input.value.trim() }
     }
     panel.onkeydown = event => { if (event.key === 'Escape' && !event.isComposing) dismiss() }
-  }
-
-  private renderNotices(page: HTMLElement, state: Plan, day: string) {
-    const records = recordsOn(state, day)
-    const yesterday = shiftDay(day, -1)
-    const prior = recordsOn(state, yesterday)
-    const hidden = (key: string) => this.hidden.has(key) || this.app.loadLocalStorage('open-pomodoro:' + key) === true
-    const notice = (key: string, text: string, label: string, run: () => void) => {
-      if (hidden(key)) return
-      const panel = page.createDiv({ cls: 'op-panel op-notice' })
-      panel.createSpan({ text })
-      textButton(panel, label, run)
-      iconButton(panel, UI_ICONS.close, t('Dismiss', '收起'), () => {
-        this.hidden.add(key); this.app.saveLocalStorage('open-pomodoro:' + key, true); this.render()
-      })
-    }
-    if (!records.some(record => record.kind === 'focus') && !state.timer && (totals(prior).focus || totals(prior).pomodoros)) {
-      const progress = planProgress(dailyPlan(state, yesterday), moduleStats(prior))
-      const sum = totals(prior)
-      const facts = [t('Yesterday', '昨天'), t('Plan progress ', '计划进度 ') + minutesText(progress.focus) + ' / ' + minutesText(progress.target),
-        sum.pomodoros + t(' pomodoros', ' 个番茄'),
-        intervalText(0, gapDuration(dayGaps(state, yesterday))) + t(' unrecorded', ' 未记录'),
-        t('Later ', '稍后 ') + state.later.filter(note => note.state === 'open').length]
-      notice('recap-' + yesterday, facts.join(' · '), t('Open day review', '查看昨日回顾'), () => this.show(yesterday))
-    }
   }
 
   // --- Timeline -----------------------------------------------------------------------------------------------------
