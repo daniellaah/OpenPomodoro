@@ -1493,7 +1493,7 @@ function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-modul
         title: '', taskId: null, start: action.gap.start, end: action.gap.end,
       } : action.record
       const input = recordInput(state, action.id, record, now, action.gap)
-      const day = action.type === 'label-gap' ? action.gap.day : recordDay(state, input)
+      const day = action.gap && (action.type === 'label-gap' || input.kind === 'break') ? action.gap.day : recordDay(state, input)
       requireOpenDay(state, day, now)
       return saveTimelineRecord(state, { ...input, planDay: day, id: action.id, planned: null }, today)
     }

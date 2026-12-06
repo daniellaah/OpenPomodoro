@@ -373,6 +373,20 @@ test('short gaps extend existing non-focus rows in the daily view without changi
   ])
 })
 
+test('a break filling a selected gap belongs to its displayed plan day after a timezone change', () => {
+  const owner = shiftDay(day, -1)
+  const left = { id: 'left', kind: 'focus' as const, type: null, title: '', taskId: null, planned: 25,
+    start: at('09:00'), end: at('09:25'), planDay: owner }
+  const right = { ...left, id: 'right', start: at('09:32'), end: at('09:57') }
+  const state = { ...plan(), records: [left, right] }
+  const gap = { day: owner, start: left.end, end: right.start }
+  const record = { kind: 'break' as const, type: null, title: '', taskId: null, start: gap.start, end: gap.end }
+  const next = reduce(state, { type: 'add-record', id: 'rest', record, gap }, at('10:00'))
+  assert.equal(next.records.at(-1)?.planDay, owner)
+  assert.deepEqual(dayGaps(next, owner), [])
+  assert.equal(totals(recordsOn(next, owner)).rest, 7 * minute)
+})
+
 test('partial focus fills leave both confirmed remainders visible after restoring the plan', () => {
   const first = { id: 'first', kind: 'focus' as const, type: null, title: '', taskId: 'a', planned: 25,
     start: at('09:00'), end: at('09:25') + 59_900 }
