@@ -89,6 +89,8 @@ async function tabToSleep(page, id) {
 
 async function assertCumulative(page, from, stamp, minutes) {
   // Inspect an exact time with the chart's own five-minute keyboard steps.
+  // Keep hover from moving the cursor as focusing the chart scrolls it into view.
+  await page.mouse.move(0, 0)
   await page.$eval(chart, svg => svg.focus())
   await page.keyboard.press('Home')
   for (let n = from; n < stamp; n += 5 * MINUTE) await page.keyboard.press('ArrowRight')
@@ -151,6 +153,20 @@ async function checksums(vault) {
   assert.ok(hashes['.obsidian/plugins/open-pomodoro/data.json'])
   return hashes
 }
+
+test('Today fits a seven-day average above the goal on a whole-hour grid', async t => {
+  const previousWeek = Array.from({ length: 7 }, (_, i) => record('focus-' + i, 'focus', 18 + i, '08:00', '17:12'))
+  const { page } = await openFixture(t, [...previousWeek, record('today', 'focus', 25, '09:00', '10:00')], { [date(25)]: 480 })
+  assert.deepEqual(await ticks(page), ['0h', '2h', '4h', '6h', '8h', '10h'])
+  assert.equal(await page.$eval('.op-best-label', el => el.textContent), '7-day avg 9h 12m')
+  assert.equal(await page.$eval('.op-goal-label', el => el.textContent), 'Goal 8h')
+  const goalY = await page.$eval('.op-curve-goal', line => line.y1.baseVal.value)
+  const gridY = await page.$$eval('.op-curve-grid', lines => lines.map(line => line.y1.baseVal.value))
+  assert.equal(goalY, gridY[4])
+  if (process.env.OPENPOMODORO_HOUR_GRID_SCREENSHOT) {
+    await (await page.$('.op-curve-frame')).screenshot({ path: process.env.OPENPOMODORO_HOUR_GRID_SCREENSHOT })
+  }
+})
 
 test('past chart ranges preserve legacy days, cumulative values, navigation and vault files', async t => {
   const desktop = await openFixture(t, [
@@ -234,8 +250,7 @@ test('past chart ranges preserve legacy days, cumulative values, navigation and 
   assert.deepEqual(await checksums(desktop.vault), before)
   await show(page, null)
   assert.equal(await mode(page), null)
-  // Today's chart now compares against the 7-day average rather than the personal best, so its scale is lower.
-  assert.deepEqual(await ticks(page), ['0h', '0.3h', '0.7h', '1h'])
+  assert.deepEqual(await ticks(page), ['0h', '1h'])
   assert.equal(await page.$eval(chart, svg => svg.getAttribute('aria-valuenow')), '720')
   assert.ok(await page.$('.op-mark-now'))
   await assertRange(page, '00:00', 'Next day 00:00', 1440)
@@ -264,7 +279,7 @@ test('history chart fits a narrow pane and preserves either choice across a 45-m
   await show(page, 24)
   for (const [choice, label] of [['recorded', 'Recorded period'], ['full', 'Full day']]) {
     await select(page, choice)
-    assert.deepEqual(await ticks(page), ['0m', '20m', '40m', '60m', '80m'])
+    assert.deepEqual(await ticks(page), ['0h', '1h', '2h'])
     if (choice === 'recorded') {
       const times = await page.$$eval(chart + ' text[y="258"]', els => els.map(el => el.textContent))
       assert.deepEqual(times.sort(), ['09:45', '10:00', '10:30', '11:00', '11:30', '11:40'])

@@ -1,4 +1,4 @@
-import { MINUTE, floorMinute, wallClock, type Settings, type TimeRecord } from './model.ts'
+import { HOUR, MINUTE, floorMinute, wallClock, type Settings, type TimeRecord } from './model.ts'
 
 export type ChartRange = { begin: number; end: number }
 
@@ -20,13 +20,11 @@ export function recordedPeriod(full: ChartRange, records: TimeRecord[]): ChartRa
   return { begin, end: begin + 60 * MINUTE }
 }
 
-/** Choose 2–4 equal intervals that cover all focus and the saved goal. */
-export function historyTicks(maximum: number) {
-  const minutes = Math.ceil(maximum / MINUTE)
-  const step = minutes > 120 ? Math.ceil(minutes / 240) * 60
-    : [5, 10, 15, 20, 30].find(value => 4 * value >= minutes)!
-  const count = Math.max(2, Math.ceil(minutes / step))
-  return Array.from({ length: count + 1 }, (_, i) => i * step * MINUTE)
+/** Cover the plotted durations with at most five whole-hour intervals. */
+export function focusHourTicks(maximum: number) {
+  const step = Math.max(1, Math.ceil(maximum / (5 * HOUR))) * HOUR
+  const count = Math.max(1, Math.ceil(maximum / step))
+  return Array.from({ length: count + 1 }, (_, i) => i * step)
 }
 
 /** Find local clock boundaries, including across offset changes in the planner's zone. */

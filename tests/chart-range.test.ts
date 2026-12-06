@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { historyTicks, recordedPeriod, recordedTicks } from '../src/chart-range.ts'
-import { emptyPlan, MINUTE, wallClock, type TimeRecord } from '../src/model.ts'
+import { focusHourTicks, recordedPeriod, recordedTicks } from '../src/chart-range.ts'
+import { emptyPlan, HOUR, MINUTE, wallClock, type TimeRecord } from '../src/model.ts'
 
 const full = { begin: 0, end: 1440 * MINUTE }
 function span(type: string, start: number, end: number): TimeRecord {
@@ -18,14 +18,16 @@ test('recorded period covers sleep, naps and other activities, including sub-min
   assert.equal(recordedPeriod({ begin: 0, end: 60 * MINUTE }, [span('meal', 20, 21)]), null)
 })
 
-test('historical grids cover the plotted total and goal with 3–5 uniform, whole-unit labels', () => {
-  for (const minutes of [0, 1, 26, 60, 75, 119.9, 120, 120.1, 153, 311, 1440, 1501]) {
-    const ticks = historyTicks(minutes * MINUTE)
-    const top = ticks.at(-1)!
-    assert.ok(top >= minutes * MINUTE && ticks.length >= 3 && ticks.length <= 5)
-    assert.equal(ticks[0], 0)
-    const unit = top <= 120 * MINUTE ? 5 * MINUTE : 60 * MINUTE
-    assert.ok(ticks.every((value, i) => value % unit === 0 && value === i * ticks[1]))
+test('focus grids cover the maximum with evenly spaced whole hours', () => {
+  for (const [maximum, hours] of [
+    [0, [0, 1]],
+    [25 * MINUTE, [0, 1]],
+    [8 * HOUR, [0, 2, 4, 6, 8]],
+    [8 * HOUR + 1, [0, 2, 4, 6, 8, 10]],
+    [9 * HOUR, [0, 2, 4, 6, 8, 10]],
+    [24 * HOUR, [0, 5, 10, 15, 20, 25]],
+  ] as const) {
+    assert.deepEqual(focusHourTicks(maximum), hours.map(hour => hour * HOUR))
   }
 })
 

@@ -1,14 +1,11 @@
 import { dayClock, intervalRange, minutesText } from './ui.ts'
 import { t } from './locale.ts'
-import { historyTicks, recordedTicks, type ChartRange } from './chart-range.ts'
+import { focusHourTicks, recordedTicks, type ChartRange } from './chart-range.ts'
 import { focusThrough as at, type DayShape, type WeekAverage } from './day-shape.ts'
 import { dayLocked } from './model.ts'
 import { wakeLabels } from './wake-labels.ts'
 import { drawAnnotations } from './curve-annotations.ts'
-import { MINUTE, floorMinute, wallClock, type Plan, type TimeRecord } from './model.ts'
-
-const HOUR = 60 * MINUTE
-const hours = (time: number) => Math.round(time / HOUR * 10) / 10 + 'h'
+import { HOUR, MINUTE, floorMinute, wallClock, type Plan, type TimeRecord } from './model.ts'
 
 type Interval = { start: number; end: number }
 type LinkedRow = Interval & { row: HTMLElement; label: string }
@@ -70,8 +67,7 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
   svg.setAttribute('aria-keyshortcuts', 'ArrowLeft ArrowRight ArrowUp ArrowDown Home End Enter')
   const hint = t('Use ← → to explore. Click or press Enter to locate a time span.', '用 ← → 浏览，点击或按 Enter 定位到对应时段。')
   svg.setAttribute('aria-description', hint)
-  const legacyCeiling = Math.max(HOUR, Math.ceil(Math.max(total, goal, bestTotal) / HOUR) * HOUR)
-  const ticks = past ? historyTicks(Math.max(total, goal)) : [0, legacyCeiling / 3, legacyCeiling * 2 / 3, legacyCeiling]
+  const ticks = focusHourTicks(Math.max(total, goal, bestTotal))
   const ceiling = ticks[ticks.length - 1]
   let width = 0
   const x = (stamp: number) => left + (width - 8 - left) * Math.min(1, Math.max(0, (stamp - begin) / (end - begin)))
@@ -237,7 +233,7 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
     }
     for (const sum of ticks) {
       plot.createSvg('line', { cls: 'op-curve-grid', attr: { x1: left, x2: right, y1: y(sum), y2: y(sum) } })
-      plot.createSvg('text', { attr: { x: left - 8, y: y(sum) + 4, 'text-anchor': 'end' } }).textContent = past && ceiling <= 2 * HOUR ? sum / MINUTE + 'm' : hours(sum)
+      plot.createSvg('text', { attr: { x: left - 8, y: y(sum) + 4, 'text-anchor': 'end' } }).textContent = sum / HOUR + 'h'
     }
     const step = (width < 420 ? 6 : end - begin > 16 * HOUR || width < 680 ? 4 : 2) * HOUR
     const tickLabel = (stamp: number, anchor: string, label: string) => {
