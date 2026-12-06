@@ -1,9 +1,8 @@
 import { type App, Setting } from 'obsidian'
-import { COMMON_ACTIVITIES } from './activity-types.ts'
 import { TaskPathPicker } from './task-path-picker.ts'
 import { t } from './locale.ts'
-import { NOTES_LIMIT, webAddress, dailyPlan, planModuleForFocus, recordDay, recordLinkValue, type Plan, type RecordInput, type RecordLink, type RecordKind, type Task, type TimeRecord } from './model.ts'
-import { CATEGORIES, RECORD_TYPES, UI_ICONS, recordIcons, typeName } from './catalog.ts'
+import { NOTES_LIMIT, webAddress, dailyPlan, gapLabelDefaults, planModuleForFocus, recordDay, recordLinkValue, type Plan, type RecordInput, type RecordLink, type RecordKind, type Task, type TimeRecord } from './model.ts'
+import { CATEGORIES, UI_ICONS, recordIcons, typeName } from './catalog.ts'
 import { displayCategory, planTaskLabel, drawIcon, textButton } from './ui.ts'
 import { bindSessionTask, taskForPath, taskSnapshot, type PlanTask, type TaskAssignment } from './plan-list.ts'
 
@@ -48,7 +47,7 @@ export function renderRecordTasks(parent: HTMLElement, tasks: PlanTask[], select
 }
 
 export function recordFields(app: App, parent: HTMLElement, initialKind: RecordKind, record: TimeRecord | undefined,
-  openModuleMenu: OpenModuleMenu, planDay: () => string, currentState: () => Plan) {
+  openModuleMenu: OpenModuleMenu, planDay: () => string, currentState: () => Plan, isGap: boolean) {
   let kind = initialKind
   const previous = record?.kind === 'focus' ? record : undefined
   let selectionDay = planDay()
@@ -113,9 +112,17 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   const activityIcon = activity.createSpan({ cls: 'op-record-icon', attr: { 'aria-hidden': 'true' } })
   const types = activity.createEl('select')
   types.setAttribute('aria-label', t('Activity type', '活动类型'))
-  for (const entry of RECORD_TYPES) if (entry.offered !== false || entry.id === otherType) types.createEl('option', { value: entry.id, text: entry.name })
-  if (otherType && !Array.from(types.options).some(option => option.value === otherType)) types.createEl('option', { value: otherType, text: typeName(otherType) })
-  types.value = otherType ?? 'other'
+  let labels = gapLabelDefaults(currentState().settings)
+  function renderTypes() {
+    types.empty()
+    const choices = new Set(labels)
+    if (!isGap) choices.add('sleep')
+    if (otherType) choices.add(otherType)
+    choices.add('other')
+    for (const id of choices) types.createEl('option', { value: id, text: typeName(id) })
+    types.value = otherType ?? 'other'
+  }
+  renderTypes()
   types.onchange = () => { otherType = types.value; refresh() }
   const taskChoice = new Setting(parent).setName(t('Tasks', '任务'))
   const childSelect = taskChoice.controlEl.createDiv({ cls: 'op-record-plan-choice', attr: { role: 'group', 'aria-label': t('Tasks', '任务') } })
@@ -149,7 +156,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
     }
     const add = multiple.createEl('select', { attr: { 'aria-label': t('Add activity', '添加活动') } })
     add.createEl('option', { value: '', text: t('Add activity', '添加活动') })
-    for (const id of COMMON_ACTIVITIES) {
+    for (const id of labels) {
       if (!activities.includes(id)) add.createEl('option', { value: id, text: typeName(id) })
     }
     add.disabled = add.options.length < 2
@@ -304,6 +311,13 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   }
   refresh()
   return {
+    refreshLabels() {
+      const next = gapLabelDefaults(currentState().settings)
+      if (labels.length === next.length && labels.every((id, i) => id === next[i])) return
+      labels = next
+      renderTypes()
+      renderActivities()
+    },
     /** Everything the form would save, read without validating, so a caller can tell whether anything changed. */
     snapshot() {
       return JSON.stringify([kind, links, activities, otherType, memo.value, selected?.id, sessionComment, [...assignments.values()]])

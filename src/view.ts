@@ -10,12 +10,11 @@ import { timerFace, drawTimerFace } from './timer-face.ts'
 import tomatoArtwork from './tomato.svg'
 import { recordedPeriod } from './chart-range.ts'
 import { weekAverage, type WeekAverage, dayShape } from './day-shape.ts'
-import { gapSuggestions } from './gap-suggestions.ts'
 import { registerAverageTooltipDismissal, renderHistoryHeadline, renderTodaySummary } from './focus-summary.ts'
 import { renderFocusCurve } from './focus-curve.ts'
 import { addSleep, confirm, renderRecordForm } from './modals.ts'
 import {
-  accountedSpans, availableFocusMinutes, BREAK_OPTIONS, EARLY_FINISH_MS, MAX_RECORD_MS, MINUTE, suggestRecordRange, dayLocked, floorMinute, dayDeadline, focusOpensAt, dayGaps, phase,
+  accountedSpans, availableFocusMinutes, BREAK_OPTIONS, EARLY_FINISH_MS, MAX_RECORD_MS, MINUTE, suggestRecordRange, dayLocked, floorMinute, dayDeadline, focusOpensAt, dayGaps, gapLabelDefaults, phase,
   categoryName, LATER_TEXT_LIMIT, isManualRecord, recordsOn, shiftDay, sleepOn, dailyPlan, planProgress, suggestedModule, moduleCompletion, moduleStats, totals, wallClock, activePlanDay, nearestRecordedDay, timerDay,
   planModuleKey, planModuleForFocus, recordDay, recordLinkedItems, type LaterNote, type Timer, type TimeRecord, type DailyRecord, type Plan, type RecordKind, type RecordLink, type Task,
 } from './model.ts'
@@ -241,7 +240,7 @@ export class PlannerView extends ItemView implements HoverParent {
   private deferredFocus?: { target: HTMLElement | SVGElement; selection: Kept['selection']; cancel: () => void }
   private expandedGap?: { key: string; types: string[] }
   private readonly pendingGapLabels = new Set<string>()
-  private editor?: { day: string; key: string; start: number; element: HTMLElement; close: () => void; dirty: () => boolean }
+  private editor?: { day: string; key: string; start: number; element: HTMLElement; close: () => void; dirty: () => boolean; refreshLabels: () => void }
   private hidden = new Set<string>()
   private expandedRecords = new Set<string>()
   private chartRange: 'recorded' | 'full' = 'recorded'
@@ -420,8 +419,7 @@ export class PlannerView extends ItemView implements HoverParent {
     }
     const day = this.day ?? activePlanDay(state, Date.now())
     if (this.day) this.historyDetail = 'timeline'
-    this.editor = { key, start: draft.start, element, day, close, dirty: () => false }
-    const { first, dirty } = renderRecordForm(this.app, element, {
+    const { first, dirty, refreshLabels } = renderRecordForm(this.app, element, {
       state, draft, record, isGap,
       close: () => { if (this.editor?.element === element) close() },
       currentState: () => this.plugin.store!.state,
@@ -435,7 +433,7 @@ export class PlannerView extends ItemView implements HoverParent {
       },
       remove: record ? () => this.plugin.run({ type: 'delete-record', id: record.id, expected: record }) : undefined,
     })
-    this.editor.dirty = dirty
+    this.editor = { key, start: draft.start, element, day, close, dirty, refreshLabels }
     element.onkeydown = event => { if (event.key === 'Escape') { event.preventDefault(); close() } }
     this.render()
     first.focus({ preventScroll: true })
@@ -552,6 +550,7 @@ export class PlannerView extends ItemView implements HoverParent {
     if (this.selectionDay !== today || state.timer?.kind === 'focus') this.selectionDay = today
     if (state.timer?.kind !== 'focus') this.focusThought = ''
     if (this.editor && (this.editor.day !== day || dayLocked(state, day, now))) this.editor = undefined
+    this.editor?.refreshLabels()
     const page = root.createDiv({ cls: 'op-page' })
     this.renderToolbar(page, state, day, today, now)
     if (this.later) this.renderLater(page, state)
@@ -1722,7 +1721,7 @@ export class PlannerView extends ItemView implements HoverParent {
     row.tabIndex = -1
     if (locked) return row
     const key = gapKey(day, gap)
-    const labels = gapSuggestions(state, day)(gap)
+    const labels = gap.end - gap.start <= MAX_RECORD_MS ? gapLabelDefaults(settings) : []
     const draft = this.expandedGap?.key === key && labels.length ? this.expandedGap : undefined
     // Merge up, merge down and log, as one row of outlined icon squares that match the records' edit button.
     const actions = row.createDiv({ cls: 'op-gap-row-actions' })

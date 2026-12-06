@@ -2,7 +2,7 @@
  *  a user can make. `reduce` answers with the next state or throws the sentence the user is shown. */
 
 import { groupRows, markPlanTask, restoreRow, bindSessionTask, syncRecordTasks, taskSnapshot, taskForPath, type PlanTask, type TaskAssignment } from './plan-list.ts'
-import { isGapLabel, MAX_GAP_LABELS } from './activity-types.ts'
+import { isGapLabel } from './activity-types.ts'
 
 export const MINUTE = 60_000
 export const SHORT_GAP_MS = 5 * MINUTE
@@ -560,7 +560,7 @@ export function readSettings(value: unknown): Settings {
   const dayStartHour = whole('dayStartHour', 0, 12)
   return {
     ...(Array.isArray(saved.gapLabelDefaults) ? {
-      gapLabelDefaults: [...new Set(saved.gapLabelDefaults.filter(isGapLabel))].slice(0, MAX_GAP_LABELS),
+      gapLabelDefaults: [...new Set(saved.gapLabelDefaults.filter(isGapLabel))],
     } : {}),
     moduleFolders: Array.isArray(saved.moduleFolders) ? [...new Set(saved.moduleFolders.filter(isText))] : [],
     focusMinutes: FOCUS_OPTIONS.includes(saved.focusMinutes as number) ? saved.focusMinutes as number : DEFAULT_SETTINGS.focusMinutes,
