@@ -175,7 +175,7 @@ export type Action =
   | { type: 'move-task'; id: string; target: string; after: boolean }
   | { type: 'refresh-module-availability' }
   | { type: 'rename-note'; from: string; to: string }
-  | { type: 'start-focus'; tasks?: TaskAssignment[]; links?: RecordLink[]; id: string; taskId: string | null; activityName?: string; title?: string; note?: string | null; minutes: number }
+  | { type: 'start-focus'; manualDay?: string; tasks?: TaskAssignment[]; links?: RecordLink[]; id: string; taskId: string | null; activityName?: string; title?: string; note?: string | null; minutes: number }
   | { type: 'stop-focus' | 'add-overtime'; id: string; breakId: string }
   | { type: 'discard-focus' | 'end-break'; id: string }
   | { type: 'start-break'; id: string; minutes?: number; focusId?: string }
@@ -1414,7 +1414,9 @@ function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-modul
         throw new Error(now >= cutoff ? 'Focus ended at ' + wallClock(cutoff, settings) + ' today.'
           : 'Choose a focus that can finish by ' + wallClock(cutoff, settings) + '.')
       }
-      const task = suggestedModule(state, today, row => available(row, state))
+      const task = action.manualDay === undefined ? suggestedModule(state, today, row => available(row, state))
+        : action.manualDay === today && dailyPlan(state, today).find(row =>
+          row.id === action.taskId && hasFocusBudget(row) && available(row, state))
       if (!task || task.id !== action.taskId) throw new Error('Choose a module from the plan for this date.')
       const note = task.folder ? action.note ?? null : task.note
       const selected = [...(action.tasks ?? [])]
@@ -1674,10 +1676,14 @@ export function suggestedModule(state: Plan, day: string, available: (row: Task)
   return eligibleModules(state, day, available)[0]
 }
 
+export function hasFocusBudget(row: Task) {
+  return (row.estimate ?? 0) > 0
+}
+
 function eligibleModules(state: Plan, day: string, available: (row: Task) => boolean) {
   const stats = moduleStats(recordsOn(state, day))
   const running = runningModuleId(state, day)
-  const open = dailyPlan(state, day).filter(row => available(row) && (row.id === running || ((row.estimate ?? 0) > 0 && !moduleDone(row, stats))))
+  const open = dailyPlan(state, day).filter(row => available(row) && (row.id === running || (hasFocusBudget(row) && !moduleDone(row, stats))))
   const absent = state.unavailableModules?.day === day ? state.unavailableModules.ids : undefined
   if (!absent?.length) return open
   const returning = new Set(absent)
@@ -1716,12 +1722,15 @@ function updateTurn(previous: Plan, next: Plan, day: string, available: Availabl
   const saved = timer?.kind === 'focus' && record?.id === timer.id && next.records !== previous.records ? record : undefined
   if (!starting && !saved) return next
   next = restoreAvailableModules(next, day, available)
-  const open = eligibleModules(next, day, row => available(row, next))
+  // Use the queue before starting: a running focus temporarily makes even a finished module eligible.
+  const queueState = starting ? previous : next
+  const open = eligibleModules(queueState, day, row => available(row, queueState))
   // A folder can disappear and return between sessions. Only absences observed during a turn affect queue order.
   const unavailable = dailyPlan(next, day).filter(row => !available(row, next)).map(row => row.id)
   const { unavailableModules, ...rest } = next
   next = unavailable.length ? { ...rest, unavailableModules: { day, ids: unavailable } } : rest
   const holder = open[0]
+  if (starting && starting.taskId !== holder?.id) return next
   const prior = previous.turn?.day === day ? previous.turn : undefined
   if (!holder) {
     if (!prior) return next
