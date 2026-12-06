@@ -4199,11 +4199,26 @@ test('a seven-minute gap between focus sessions can be logged as a break and und
   assert.deepEqual([record.kind, record.start, record.end, record.planDay], ['break', start, end, day])
   assert.deepEqual(totals(after.records), { ...totals(before.records), rest: 7 * MINUTE })
   assert.equal(await page.$('.op-record-gap, .op-record-form'), null)
+  // Sync replaces record objects even when only an unrelated setting has changed.
+  await page.evaluate(loadQuickLabelFixture, after)
+  assert.ok(await page.$(undo))
   await page.focus(undo)
   await page.keyboard.press('Enter')
   await page.waitForSelector(shortcut)
   assert.deepEqual((await read()).records, before.records)
+
+  await page.click(shortcut)
+  await page.waitForSelector(undo)
+  await page.$eval(undo, el => { el.click(); el.click() })
+  await page.waitForSelector(shortcut)
+  assert.equal(await page.$('.notice'), null)
+  await page.click(shortcut)
+  await page.waitForSelector(undo)
+  const changed = await read()
+  changed.records.at(-1).title = 'Edited on another device'
+  await page.evaluate(loadQuickLabelFixture, changed)
   assert.equal(await page.$(undo), null)
+  assert.equal((await read()).records.at(-1).title, 'Edited on another device')
 })
 
 test('configured gap labels take precedence over recorded activity, save once through the timeline, and reject a stale row', async t => {
