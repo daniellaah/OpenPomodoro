@@ -439,6 +439,7 @@ test('choose a finished module from the timer for one extra Pomodoro', async t =
   await page.setViewport({ width: 1400, height: 950 })
   await manual(page, 'coding-so-far', 'Coding', 200)
   assert.equal(await heading(page), project.id)
+  assert.equal(await page.$eval(key('now-choose'), button => getComputedStyle(button).borderWidth), '0px')
   await menu(page, 'now-choose', coding.id)
   assert.equal(await heading(page), coding.id)
   assert.equal(await page.$eval('.op-task-current', el => el.parentElement.dataset.sortId), coding.id)
@@ -447,8 +448,10 @@ test('choose a finished module from the timer for one extra Pomodoro', async t =
   await menu(page, 'now-choose', 'Follow plan order')
   assert.equal(await heading(page), project.id)
   await menu(page, 'now-choose', coding.id)
-  if (process.env.OPENPOMODORO_MODULE_SCREENSHOT)
+  if (process.env.OPENPOMODORO_MODULE_SCREENSHOT) {
+    await page.click('.op-now .op-phase')
     await (await page.$('.op-columns')).screenshot({ path: process.env.OPENPOMODORO_MODULE_SCREENSHOT })
+  }
   assert.equal((await start(page)).taskId, coding.id)
   assert.equal(await page.$(key('now-choose')), null)
   await record(page)
