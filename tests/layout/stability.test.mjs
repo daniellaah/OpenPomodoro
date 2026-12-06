@@ -3105,9 +3105,9 @@ test('a saved overnight plan accepts the last edit and exposes its read-only his
   await page.focus(key('linked-overnight-0'))
   await page.keyboard.press('Enter')
   await page.waitForFunction(path => app.workspace.getActiveFile()?.path === path, {}, note)
-  await page.evaluate(() => app.plugins.plugins['open-pomodoro'].open())
-
-  await page.click(key('previous-day'))
+  // Switch back through the workspace tab after following the linked note.
+  await page.locator('.workspace-tab-header[data-type="open-pomodoro-plan"]').click()
+  await page.locator(key('previous-day')).click()
   await assertStatus('可补录', false)
   assert.equal(await page.$eval('.op-sleep-slot button', el => el.innerText), '填写睡眠')
   assert.ok(await page.$(key('record-earlier')))
