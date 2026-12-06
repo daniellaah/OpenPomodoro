@@ -16,7 +16,7 @@ import { renderFocusCurve } from './focus-curve.ts'
 import { addSleep, confirm, renderRecordForm } from './modals.ts'
 import {
   accountedSpans, availableFocusMinutes, BREAK_OPTIONS, EARLY_FINISH_MS, MAX_RECORD_MS, MINUTE, suggestRecordRange, dayLocked, floorMinute, dayDeadline, focusOpensAt, dayGaps, phase,
-  categoryName, LATER_TEXT_LIMIT, isManualRecord, recordsOn, shiftDay, sleepOn, dailyPlan, planProgress, suggestedModule, moduleCompletion, moduleStats, totals, wallClock, activePlanDay, nearestRecordedDay, timerDay,
+  categoryName, LATER_TEXT_LIMIT, isManualRecord, recordsOn, shiftDay, sleepOn, dailyPlan, planProgress, hasFocusBudget, suggestedModule, moduleCompletion, moduleStats, totals, wallClock, activePlanDay, nearestRecordedDay, timerDay,
   planModuleKey, planModuleForFocus, recordDay, recordLinkedItems, type LaterNote, type Timer, type TimeRecord, type DailyRecord, type Plan, type RecordKind, type RecordLink, type Task,
 } from './model.ts'
 import { activityNames, CATEGORIES, GAP_ICONS, UI_ICONS, recordIcons, recordTitle, typeName } from './catalog.ts'
@@ -227,7 +227,7 @@ export class PlannerView extends ItemView implements HoverParent {
   private day: string | null = null
   private historyWeekEnd?: string
   private focusThought = ''
-  /** What the user chose for the next focus on this task; null when they cleared it. Absent, the task carries over. */
+  private nextModule?: { day: string; id: string }
   private nextFocusMinutes?: number
   private nextDeadlineUpdate = Infinity
   private later = false
@@ -245,7 +245,6 @@ export class PlannerView extends ItemView implements HoverParent {
   private hidden = new Set<string>()
   private expandedRecords = new Set<string>()
   private chartRange: 'recorded' | 'full' = 'recorded'
-  private selectionDay = ''
   private updateSummary?: (now: number) => void
   private resizeCurve?: () => void
   private stopTimelineTracking?: () => void
@@ -465,14 +464,15 @@ export class PlannerView extends ItemView implements HoverParent {
       new Notice(t('Too little time before today’s focus cutoff.', '距离今日专注截止时间不足一个番茄。'))
       return
     }
-    const task = this.chosen(state, today)
-    if (!task) {
+    const manual = this.nextModule
+    const taskId = manual?.id ?? this.chosen(state, today)?.id
+    if (!taskId) {
       if (this.plugin.configuredPlan(state, today).length) new Notice(queueEnded())
       else this.addTask()
       return
     }
     const saved = await this.plugin.act({
-      type: 'start-focus', id: crypto.randomUUID(), taskId: task.id,
+      type: 'start-focus', id: crypto.randomUUID(), taskId, manualDay: manual?.day,
       // Tasks are chosen when the round ends, from the module's planned tasks.
       note: null,
       minutes,
@@ -500,6 +500,12 @@ export class PlannerView extends ItemView implements HoverParent {
   }
 
   private chosen(state: Plan, today: string): Task | undefined {
+    if (this.nextModule) {
+      const selected = this.nextModule.day === today && this.plugin.configuredPlan(state, today)
+        .find(row => row.id === this.nextModule?.id && hasFocusBudget(row))
+      if (selected) return selected
+      this.nextModule = undefined
+    }
     return suggestedModule(state, today, row => this.plugin.moduleAvailable(row, state))
   }
 
@@ -549,7 +555,7 @@ export class PlannerView extends ItemView implements HoverParent {
     if (this.day === today) this.day = null
     const day = this.day ?? today
     if (day >= today) this.historyWeekEnd = undefined
-    if (this.selectionDay !== today || state.timer?.kind === 'focus') this.selectionDay = today
+    if (state.timer || this.nextModule?.day !== today) this.nextModule = undefined
     if (state.timer?.kind !== 'focus') this.focusThought = ''
     if (this.editor && (this.editor.day !== day || dayLocked(state, day, now))) this.editor = undefined
     const page = root.createDiv({ cls: 'op-page' })
@@ -818,11 +824,33 @@ export class PlannerView extends ItemView implements HoverParent {
     pill.createSpan({ cls: 'op-phase-icon op-phase-dot', attr: { 'aria-hidden': 'true' } })
     pill.createSpan({ text: phaseLabels[phaseName] })
     const title = heading.createEl('h2', { cls: 'op-now-title' })
-    title.createSpan({ text: running ? current.timer.activityName || (task ? planTaskLabel(task) : t('Other', '其他'))
+    const titleText = running ? current.timer.activityName || (task ? planTaskLabel(task) : t('Other', '其他'))
       : resting ? t('Break', '休息')
       : closed ? t('Done for today', '今日已截止')
       : waiting ? t('Focus opens at ' + dayClock(opens, today, settings), dayClock(opens, today, settings) + ' 开始专注')
-      : nextLabel || (done ? queueEnded() : t('Nothing planned yet', '还没有计划')) })
+      : nextLabel || (done ? queueEnded() : t('Nothing planned yet', '还没有计划'))
+    const modules = rows.filter(hasFocusBudget)
+    if (current.name === 'idle' && available.length && !waiting && (this.nextModule || modules.some(row => row.id !== head?.id))) {
+      const choose = title.createEl('button', { cls: 'op-choose-module', attr: { type: 'button', 'aria-haspopup': 'menu',
+        'aria-label': t('Choose module for next focus', '选择下一轮专注模块') + ' · ' + titleText } })
+      choose.dataset.opFocus = 'now-choose'
+      choose.createSpan({ text: titleText })
+      drawIcon(choose.createSpan({ attr: { 'aria-hidden': 'true' } }), 'chevron-down')
+      choose.onclick = () => {
+        const menu = new Menu().setUseNativeMenu(false)
+        const select = (row?: Task) => {
+          this.nextModule = row ? { day: today, id: row.id } : undefined
+          this.render()
+          this.contentEl.querySelector<HTMLElement>('[data-op-focus="now-choose"]')?.focus({ preventScroll: true })
+        }
+        menu.addItem(item => item.setTitle(t('Follow plan order', '按计划顺序')).setChecked(!this.nextModule).onClick(() => select()))
+        menu.addSeparator()
+        for (const row of modules) menu.addItem(item => item.setTitle(planTaskLabel(row))
+          .setChecked(row.id === this.nextModule?.id).onClick(() => select(row)))
+        const { left, bottom } = choose.getBoundingClientRect()
+        menu.showAtPosition({ x: left, y: bottom }, choose.ownerDocument)
+      }
+    } else title.createSpan({ text: titleText })
     // The card carries no detail lines: the title, the pill, the dial and the buttons say everything.
 
     // Every state keeps the rows below the dial at the same height, so the dial and buttons never move when a phase changes:

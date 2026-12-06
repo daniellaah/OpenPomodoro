@@ -224,6 +224,26 @@
   letter-spacing: -.3px;
 }
 .op-now-title > span:last-child { overflow-wrap: anywhere; }
+.op-view button.op-choose-module {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  height: auto;
+  padding: 2px 4px;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  white-space: normal;
+  text-align: start;
+}
+.op-choose-module > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.op-choose-module svg { display: block; width: 16px; height: 16px; color: var(--op-muted); }
+.op-view button.op-choose-module:hover { background: var(--background-modifier-hover); }
+.op-view button.op-choose-module:focus-visible { outline: 2px solid var(--op-accent); }
 .op-phase {
   display: inline-flex;
   align-items: center;
@@ -485,7 +505,7 @@
 .op-window, .op-hint { color: var(--op-muted); font-size: 12px; }
 .op-table .op-empty { height: 130px; text-align: center; }
 .op-view .op-empty p + p { margin-top: 6px; }
-.op-now-heading { min-width: 0; }
+.op-now-heading { flex: 1; min-width: 0; }
 .op-now-heading > .op-hint { margin-top: 10px; color: var(--op-muted); line-height: 1.5; overflow-wrap: anywhere; }
 /* The host positions its menu before showAtPosition returns. Match only its fixed section path. */
 .menu:has(> .menu-scroll > .menu-group > [data-section="open-pomodoro-tasks"]) {
