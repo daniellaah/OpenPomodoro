@@ -89,6 +89,8 @@ async function tabToSleep(page, id) {
 
 async function assertCumulative(page, from, stamp, minutes) {
   // Inspect an exact time with the chart's own five-minute keyboard steps.
+  // Keep hover from moving the cursor as focusing the chart scrolls it into view.
+  await page.mouse.move(0, 0)
   await page.$eval(chart, svg => svg.focus())
   await page.keyboard.press('Home')
   for (let n = from; n < stamp; n += 5 * MINUTE) await page.keyboard.press('ArrowRight')
