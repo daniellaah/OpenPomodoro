@@ -27,13 +27,8 @@ export const ACTIVITY_TYPES: { id: string; name: [string, string]; icons: string
   { id: 'other', name: ['Other', '其他'], icons: ['shapes', 'circle'] },
 ]
 
-/** Ordered choices for appending an activity to a multi-activity record. */
-export const COMMON_ACTIVITIES = ['wash-up', 'meal', 'poop', 'chores', 'commute', 'exercise', 'rest', 'chat', 'distracted'] as const
-
 const gapLabels = new Set(ACTIVITY_TYPES.filter(type => type.offered !== false && type.id !== 'sleep' && type.id !== 'other').map(type => type.id))
 
 export function isGapLabel(id: unknown): id is string {
   return typeof id === 'string' && gapLabels.has(id)
 }
-
-export const MAX_GAP_LABELS = 3

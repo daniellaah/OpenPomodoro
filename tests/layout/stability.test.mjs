@@ -3105,9 +3105,9 @@ test('a saved overnight plan accepts the last edit and exposes its read-only his
   await page.focus(key('linked-overnight-0'))
   await page.keyboard.press('Enter')
   await page.waitForFunction(path => app.workspace.getActiveFile()?.path === path, {}, note)
-  await page.evaluate(() => app.plugins.plugins['open-pomodoro'].open())
-
-  await page.click(key('previous-day'))
+  // Switch back through the workspace tab after following the linked note.
+  await page.locator('.workspace-tab-header[data-type="open-pomodoro-plan"]').click()
+  await page.locator(key('previous-day')).click()
   await assertStatus('可补录', false)
   assert.equal(await page.$eval('.op-sleep-slot button', el => el.innerText), '填写睡眠')
   assert.ok(await page.$(key('record-earlier')))
@@ -4175,12 +4175,13 @@ function quickLabelTimeline(page) {
   return { read, labels, click }
 }
 
-test('gap labels rank local activity, save once through the timeline, and reject a stale row', async t => {
+test('configured gap labels take precedence over recorded activity, save once through the timeline, and reject a stale row', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'en', now)
   const { read, labels, click } = quickLabelTimeline(page)
   const state = quickLabelFixture(day, '08:00:00.123', '09:00:00.456')
   const [left, right] = state.records
+  state.settings.gapLabelDefaults = ['commute', 'meal', 'exercise', 'walk']
   const history = (type, daysAgo, time, minutes) => {
     const owner = shiftDay(day, -daysAgo)
     const start = Date.parse(owner + 'T' + time + 'Z')
@@ -4197,9 +4198,9 @@ test('gap labels rank local activity, save once through the timeline, and reject
   Object.assign(left, { kind: 'other', type: 'sleep', start: left.end - 8 * 60 * MINUTE })
   await page.evaluate(loadQuickLabelFixture, state)
   await openGapActions(page, left.end)
-  assert.deepEqual(await labels(), ['Commute', 'Meal', 'Walk'])
-  assert.deepEqual(await page.$$eval('.op-gap-labels button', els => els.map(el => el.getAttribute('aria-label'))).then(names => names.slice(0, 3)),
-    ['Commute', 'Meal', 'Walk'].map(name => 'Label 08:00–09:00 as ' + name))
+  assert.deepEqual(await labels(), ['Commute', 'Meal', 'Exercise', 'Walk'])
+  assert.deepEqual(await page.$$eval('.op-gap-labels button', els => els.map(el => el.getAttribute('aria-label'))).then(names => names.slice(0, 4)),
+    ['Commute', 'Meal', 'Exercise', 'Walk'].map(name => 'Label 08:00–09:00 as ' + name))
   if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
     const list = await page.$('.op-records')
     await list.screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'gap-labels.png') })
@@ -4208,7 +4209,7 @@ test('gap labels rank local activity, save once through the timeline, and reject
   const firstButton = '[aria-label="Label 08:00–09:00 as Commute"]'
   await focusWindow(page)
   await page.focus(firstButton)
-  for (const next of ['Meal', 'Walk', 'Other…', 'Merge into previous', 'Merge into next']) {
+  for (const next of ['Meal', 'Exercise', 'Walk', 'Other…', 'Merge into previous', 'Merge into next']) {
     await page.keyboard.press('Tab')
     const label = await page.evaluate(() => document.activeElement.getAttribute('aria-label') ?? document.activeElement.textContent)
     assert.ok(label.includes(next), label)
@@ -4237,7 +4238,7 @@ test('gap labels rank local activity, save once through the timeline, and reject
   state.records = [left, right, history('commute', 1, '08:20', 20)]
   await page.evaluate(loadQuickLabelFixture, state)
   await openGapActions(page, left.end)
-  assert.deepEqual(await labels(), ['Commute', 'Wash up', 'Meal'])
+  assert.deepEqual(await labels(), ['Commute', 'Meal', 'Exercise', 'Walk'])
   const partial = { kind: 'other', type: 'nap', title: '', taskId: null, start: left.end + 10 * MINUTE, end: left.end + 25 * MINUTE }
   const before = await read()
   for (const label of ['commute', 'meal']) await page.click('[data-op-focus="label-' + label + '-' + left.end + '"]')
@@ -4287,7 +4288,7 @@ test('gap label defaults, timer boundaries, long gaps and plan ownership survive
   }
   const savedLabels = async () => JSON.parse(await readFile(dataFile, 'utf8')).settings.gapLabelDefaults
   await checkOrder(['Wash up', 'Meal', 'Commute'])
-  assert.equal(await add().map(el => el.disabled).wait(), true)
+  assert.equal(await add().map(el => el.disabled).wait(), false)
   await settings.click('[aria-label="Move up · Commute"]')
   await checkOrder(['Wash up', 'Commute', 'Meal'])
   await settings.click('[aria-label="Move down · Wash up"]')
@@ -4298,7 +4299,7 @@ test('gap label defaults, timer boundaries, long gaps and plan ownership survive
     await checkOrder(['Commute', 'Wash up', 'Meal'].slice(i + 1))
   }
   assert.deepEqual(await savedLabels(), [])
-  const edited = ['Shower', 'Cooking', 'Chores']
+  const edited = ['Shower', 'Cooking', 'Chores', 'Nap']
   for (const [i, label] of edited.entries()) {
     await add().click()
     const picker = await settings.$('.prompt-input') ? settings : page
@@ -4309,7 +4310,7 @@ test('gap label defaults, timer boundaries, long gaps and plan ownership survive
     await picker.locator('.suggestion-item::-p-text(' + label + ')').click()
     await checkOrder(edited.slice(0, i + 1))
   }
-  assert.deepEqual(await savedLabels(), ['shower', 'cooking', 'chores'])
+  assert.deepEqual(await savedLabels(), ['shower', 'cooking', 'chores', 'nap'])
   await page.evaluate(() => app.setting.close())
   const reopen = async () => {
     await page.evaluate(() => app.workspace.detachLeavesOfType('open-pomodoro-plan'))
@@ -4324,6 +4325,19 @@ test('gap label defaults, timer boundaries, long gaps and plan ownership survive
   await openGapActions(page)
   assert.deepEqual(await timeline.labels(), edited)
   assert.deepEqual((await timeline.read()).records, original)
+  await page.click(GAP_ADD)
+  await waitForEditor(page)
+  const gapTypes = () => page.$eval('.op-record-form select[aria-label="Activity type"]', el => [...el.options].map(option => option.text))
+  assert.deepEqual(await gapTypes(), [...edited, 'Other'])
+  await page.evaluate(() => app.plugins.plugins['open-pomodoro'].run({ type: 'settings', value: { gapLabelDefaults: [] } }))
+  assert.deepEqual(await gapTypes(), ['Other'])
+  await page.click('.op-record-form ::-p-aria(Cancel)')
+  await page.waitForSelector('.op-record-form', { hidden: true })
+  await page.click(GAP_ADD)
+  await waitForEditor(page)
+  assert.deepEqual(await gapTypes(), ['Other'])
+  await page.click('.op-record-form ::-p-aria(Cancel)')
+  await page.waitForSelector('.op-record-form', { hidden: true })
 
   const owner = '2026-11-27'
   const zone = quickLabelFixture(owner, '02:25:00', '03:15:00')
@@ -4396,7 +4410,7 @@ test('gap label defaults, timer boundaries, long gaps and plan ownership survive
   assert.deepEqual((await timeline.read()).records, last.records)
 })
 
-test('multi-activity gap labels rank whole intervals and round-trip through pencil edits and desktop restarts', async t => {
+test('multi-activity gap labels follow settings and round-trip through pencil edits and desktop restarts', async t => {
   const { page: first, vault, restart } = await openTestVault(t)
   let page = first
   const today = '2026-11-20', prior = '2026-11-19'
@@ -4415,13 +4429,10 @@ test('multi-activity gap labels rank whole intervals and round-trip through penc
   state.records.push(routine, history(prior, '06:00', 20, 'commute'), history('2026-11-18', '06:00', 20, 'commute'),
     history('2026-11-18', '07:00', 60, 'meal', ['commute']), history('2026-11-17', '07:00', 60, 'meal'))
   for (let i = 4; i <= 7; i++) state.records.push(history(shiftDay(today, -i), '18:00', 30, 'walk'))
-  const ranked = ['Meal', 'Commute', 'Wash up']
+  state.settings.gapLabelDefaults = ['meal', 'commute', 'wash-up', 'exercise', 'chores']
   await page.evaluate(loadQuickLabelFixture, state)
   await openGapActions(page, state.records[0].end)
-  assert.deepEqual(await quickLabelTimeline(page).labels(), ranked)
-  for (const day of [prior, '2026-11-18']) state.records.push(history(day, '08:05', 10, 'commute'))
-  await page.evaluate(loadQuickLabelFixture, state)
-  assert.deepEqual(await quickLabelTimeline(page).labels(), ranked)
+  assert.deepEqual(await quickLabelTimeline(page).labels(), ['Meal', 'Commute', 'Wash up', 'Exercise', 'Chores'])
   const focusFigures = async day => {
     const snapshot = await quickLabelTimeline(page).read()
     const { focus, pomodoros } = totals(recordsOn(snapshot, day))
@@ -4465,7 +4476,7 @@ test('multi-activity gap labels rank whole intervals and round-trip through penc
     assert.deepEqual(text, [range, duration, activities])
   }
   await row(added.id, '08:45–09:30', '45m', 'Wash up, Commute, Meal')
-  const meal = history(prior, '12:00', 30, 'meal')
+  const meal = history(prior, '12:00', 30, 'cooking')
   const afternoon = history(prior, '14:00', 60, 'reading', ['walk'])
   const priorFocus = { ...history(prior, '10:00', 25, null), kind: 'focus', title: 'Reading' }
   after.records.push(meal, afternoon, priorFocus)
@@ -4505,7 +4516,7 @@ test('multi-activity gap labels rank whole intervals and round-trip through penc
   await edit(routine.id)
   assert.deepEqual(await activities(), ['Remove Wash up', 'Remove Meal', 'Remove Commute'])
   const options = await page.$eval(add, el => [...el.options].map(option => option.value))
-  assert.deepEqual(options, ['', 'poop', 'chores', 'exercise', 'rest', 'chat', 'distracted'])
+  assert.deepEqual(options, ['', 'exercise', 'chores'])
   await page.select(add, 'exercise')
   await remove('Meal')
   if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
@@ -4533,7 +4544,7 @@ test('multi-activity gap labels rank whole intervals and round-trip through penc
 
   await edit(afternoon.id)
   assert.deepEqual(await page.$eval(add, el => [...el.options].map(option => option.value)),
-    ['', 'wash-up', 'meal', 'poop', 'chores', 'commute', 'exercise', 'rest', 'chat', 'distracted'])
+    ['', 'meal', 'commute', 'wash-up', 'exercise', 'chores'])
   await page.select(add, 'chores')
   await save()
   await row(afternoon.id, '14:00–15:00', '1h', 'Reading, Walk, Chores')
@@ -4546,18 +4557,18 @@ test('multi-activity gap labels rank whole intervals and round-trip through penc
   await save()
   await row(afternoon.id, '14:00–15:00', '1h', '')
 
-  await row(meal.id, '12:00–12:30', '30m', 'Meal')
+  await row(meal.id, '12:00–12:30', '30m', 'Cooking')
   await edit(meal.id)
   assert.equal(await page.$(add), null)
-  assert.equal(await page.$eval(single, el => el.value), 'meal')
-  await page.select(single, 'walk')
+  assert.equal(await page.$eval(single, el => el.value), 'cooking')
+  await page.select(single, 'wash-up')
   await save()
   await relaunch()
   await row(routine.id, '07:00–08:00', '1h', 'Commute')
   await row(afternoon.id, '14:00–15:00', '1h', '')
-  await row(meal.id, '12:00–12:30', '30m', 'Walk')
+  await row(meal.id, '12:00–12:30', '30m', 'Wash up')
   const records = (await quickLabelTimeline(page).read()).records
-  for (const [id, type] of [[routine.id, 'commute'], [afternoon.id, 'other'], [meal.id, 'walk']]) {
+  for (const [id, type] of [[routine.id, 'commute'], [afternoon.id, 'other'], [meal.id, 'wash-up']]) {
     const record = records.find(record => record.id === id)
     assert.equal(record.type, type)
     assert.equal(Object.hasOwn(record, 'additionalTypes'), false)

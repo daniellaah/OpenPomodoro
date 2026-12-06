@@ -1,10 +1,14 @@
 import { type App, FuzzySuggestModal } from 'obsidian'
-import { isGapLabel, MAX_GAP_LABELS } from './activity-types.ts'
+import { isGapLabel } from './activity-types.ts'
 import { RECORD_TYPES, typeName } from './catalog.ts'
 import { t } from './locale.ts'
 import type OpenPomodoro from './main.ts'
 import { gapLabelDefaults, type Settings } from './model.ts'
 import { row, type SettingRow } from './settings-row.ts'
+
+function availableLabels(selected: string[]) {
+  return RECORD_TYPES.map(type => type.id).filter(id => isGapLabel(id) && !selected.includes(id))
+}
 
 class GapLabelPicker extends FuzzySuggestModal<string> {
   constructor(app: App, private selected: string[], private choose: (id: string) => void) {
@@ -12,7 +16,7 @@ class GapLabelPicker extends FuzzySuggestModal<string> {
     this.setPlaceholder(t('Search labels', '搜索标签'))
   }
 
-  getItems() { return RECORD_TYPES.map(type => type.id).filter(id => isGapLabel(id) && !this.selected.includes(id)) }
+  getItems() { return availableLabels(this.selected) }
   getItemText(id: string) { return typeName(id) }
   onChooseItem(id: string) { this.choose(id) }
 }
@@ -54,9 +58,9 @@ export class GapLabelSettings {
     return [
       row(t('Default gap labels', '默认空档标签'), undefined, setting => {
         setting.setHeading().addButton(button => button.setButtonText(t('Add label', '添加标签'))
-          .setDisabled(labels.length >= MAX_GAP_LABELS).onClick(() => {
+          .setDisabled(!availableLabels(labels).length).onClick(() => {
             new GapLabelPicker(this.plugin.app, labels, id => this.editGapLabels(current =>
-              current.length >= MAX_GAP_LABELS || current.includes(id) ? current : [...current, id])).open()
+              current.includes(id) ? current : [...current, id])).open()
           }))
       }),
       ...labels.map((id, i) => row((i + 1) + ' · ' + typeName(id), undefined, setting => {

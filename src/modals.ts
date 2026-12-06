@@ -290,7 +290,7 @@ export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
   }
   const subjectParent = contentEl.createDiv({ cls: 'op-record-details' })
   const subject = recordFields(app, subjectParent, record?.kind ?? options.draft.kind, record, options.openModuleMenu,
-    () => focusRecordDay(options.currentState(), start, record), options.currentState)
+    () => focusRecordDay(options.currentState(), start, record), options.currentState, isGap)
 
   describeSettings(contentEl)
   for (const key of ['length', 'start', 'end'] as const) {
@@ -341,5 +341,5 @@ export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
     remove.setAttribute('aria-label', t('Delete record', '删除记录'))
     setTooltip(remove, t('Delete record', '删除记录'))
   }
-  return { first: fields.length, dirty }
+  return { first: fields.length, dirty, refreshLabels: subject.refreshLabels }
 }
