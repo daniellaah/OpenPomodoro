@@ -1057,16 +1057,15 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-table:not(.op-editing) .op-order-slot .op-grip { opacity: 0; }
 .op-table:not(.op-editing) .op-task:is(:hover, :focus-within) .op-grip { opacity: 1; }
 .op-table:not(.op-editing) .op-task[data-sort-id]:is(:hover, :focus-within) .op-order-number { visibility: hidden; }
-.op-plan-actions, .op-later-form, .op-notice { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.op-plan-actions, .op-later-form { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .op-plan-actions { margin-inline-start: auto; }
 .op-plan-actions:empty { min-block-size: var(--input-height); }
 @container (max-width: 600px) {
   .op-table-footer { display: grid; justify-content: stretch; }
   .op-plan-actions { margin-inline-start: 0; }
 }
-.op-plan-actions button, .op-notice button { white-space: nowrap; }
-.op-notice { padding: 12px 16px; }
-.op-notice > span, .op-later-form input { flex: 1; min-width: 0; }
+.op-plan-actions button { white-space: nowrap; }
+.op-later-form input { flex: 1; min-width: 0; }
 .op-records .op-form { border: 1px solid var(--op-border); border-radius: 8px; padding: 12px; }
 /* Obsidian's status bar floats over the bottom-right of a desktop pane. Keep the editor footer in reach. */
 .op-view:has(.op-empty-history .op-record-form) { scroll-padding-block-end: 36px; }

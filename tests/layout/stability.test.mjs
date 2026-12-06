@@ -983,7 +983,7 @@ test("Today's summary follows the running focus, saved records and editable esti
 
   state.records = state.records.filter(record => record.planDay === prior)
   await page.evaluate(measure, state)
-  assert.match(await page.$eval('.op-notice', el => el.innerText), /Yesterday · Plan progress 2h 8m \/ 2h/)
+  assert.ok(await page.$('.op-page > .op-timeline:last-child'), 'today ends at the timeline even when yesterday has focus records')
   state.focusHoursChanges = []
   // A week with focus later in the day has a valid zero average at this earlier clock time.
   await tick('09:00')
