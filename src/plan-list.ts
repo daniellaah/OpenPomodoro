@@ -80,6 +80,34 @@ export function bindSessionTask(selected: Map<string, TaskAssignment>, task: Tas
   selected.set(task.id, task)
 }
 
+/** Add missing bindings to the day in record order, keeping checked children at the end. */
+export function syncRecordTasks(children: PlanTask[], selected: TaskAssignment[]) {
+  const additions: PlanTask[] = []
+  const bindings = new Map<string, TaskAssignment>()
+  for (const binding of selected) {
+    let child = children.find(task => task.id === binding.id)
+    if (!child && binding.path && (binding.standalone ||
+      !selected.some(other => other !== binding && !other.standalone && other.path === binding.path))) {
+      const matches = children.filter(task => task.path === binding.path)
+      if (matches.length > 1 && binding.standalone) {
+        // A file-only selection cannot identify which of several planned tasks owns that path.
+        bindSessionTask(bindings, binding)
+        continue
+      }
+      if (matches.length === 1) child = matches[0]
+    }
+    if (!child) {
+      child = { id: binding.id, title: binding.title, path: binding.path ?? null, done: false }
+      additions.push(child)
+    }
+    bindSessionTask(bindings, { ...taskSnapshot(child), ...(binding.comment !== undefined && { comment: binding.comment }) })
+  }
+  return {
+    bindings: [...bindings.values()],
+    children: additions.length ? groupRows([...children, ...additions], task => task.done) : children,
+  }
+}
+
 export function withTasks<T extends { children?: PlanTask[] }>(row: T, children: PlanTask[]): T {
   return { ...row, children }
 }

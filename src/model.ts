@@ -1,7 +1,7 @@
 /** The planner's rules, with no Obsidian in them: what a day is, what a timer means at a moment, and every change
  *  a user can make. `reduce` answers with the next state or throws the sentence the user is shown. */
 
-import { groupRows, markPlanTask, restoreRow, bindSessionTask, taskSnapshot, taskForPath, type PlanTask, type TaskAssignment } from './plan-list.ts'
+import { groupRows, markPlanTask, restoreRow, bindSessionTask, syncRecordTasks, taskSnapshot, taskForPath, type PlanTask, type TaskAssignment } from './plan-list.ts'
 import { isGapLabel, MAX_GAP_LABELS } from './activity-types.ts'
 
 export const MINUTE = 60_000
@@ -1158,10 +1158,13 @@ export function focusRecordDay(state: Plan, start: number, known?: TimeRecord): 
 function sessionTasks(selected: TaskAssignment[], children: PlanTask[], previous: TaskAssignment[]) {
   const saved = new Map<string, TaskAssignment>()
   for (const input of selected) {
+    const prior = previous.find(task => task.id === input.id && (!input.standalone || task.path === input.path))
     const child = children.find(task => task.id === input.id)
-    const prior = previous.find(task => task.id === input.id)
     let task = child ? taskSnapshot(child) : prior
-    if (!task && input.standalone && input.path) task = taskForPath(input.path, children, [...previous, ...saved.values()])
+    // A standalone file can outlive a rename that leaves its old file-derived ID in use.
+    if (input.standalone && input.path && task?.path !== input.path) {
+      task = taskForPath(input.path, children, [...previous.filter(item => item !== prior), ...saved.values()])
+    }
     if (!task) throw new Error('Choose a task from the plan for this date.')
     const comment = input.comment ?? prior?.comment
     if (comment && comment !== prior?.comment && comment.length > NOTES_LIMIT) throw new Error('Keep the notes under ' + NOTES_LIMIT + ' characters.')
@@ -1208,6 +1211,27 @@ function recordInput(state: Plan, id: string, value: RecordInput, now: number, g
   return { note, ...(focus && (!oldFocus || value.tasks || prior?.tasks) ? { tasks } : {}), ...(activityName ? { activityName } : {}), ...(links?.length ? { links } : {}), ...(folder !== undefined ? { folder } : {}), ...(focus && comment !== undefined ? { comment } : {}),
     ...(additionalTypes ? { additionalTypes } : {}),
     kind: value.kind, type: focus ? focusType : value.kind === 'break' ? null : value.type, title, taskId, start, end }
+}
+
+function saveTimelineRecord(state: Plan, record: TimeRecord & { planDay: string }, today: string, previous?: TimeRecord): Plan {
+  const day = record.planDay
+  let { days, tasks } = state
+  if (record.kind === 'focus') {
+    const rows = storedPlanOn(state, day)
+    const module = planModuleForFocus(rows, record)
+    if (module && record.tasks?.length) {
+      const synced = syncRecordTasks(module.children ?? [], record.tasks)
+      record = { ...record, tasks: synced.bindings }
+      if (synced.children !== module.children) {
+        const updated = { ...module, children: synced.children }
+        days = { ...days, [day]: rows.map(row => row.id === module.id ? updated : row) }
+        if (day === today) tasks = tasks.map(row => row.id === module.id ? updated : row)
+      }
+    }
+    if (!previous && !days[day]) days = { ...days, [day]: dailyPlan(state, day) }
+  }
+  const records = previous ? state.records.map(row => row === previous ? record : row) : [...state.records, record]
+  return { ...state, days, tasks, records }
 }
 
 function beginBreak(state: Plan, id: string, minutes: number, now: number): Plan {
@@ -1469,8 +1493,7 @@ function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-modul
       const input = recordInput(state, action.id, record, now, action.gap)
       const day = action.type === 'label-gap' ? action.gap.day : recordDay(state, input)
       requireOpenDay(state, day, now)
-      return { ...state, days: input.kind === 'focus' && !state.days[day] ? { ...state.days, [day]: dailyPlan(state, day) } : state.days,
-        records: [...state.records, { ...input, planDay: day, id: action.id, planned: null }] }
+      return saveTimelineRecord(state, { ...input, planDay: day, id: action.id, planned: null }, today)
     }
     case 'edit-record': {
       const known = state.records.find(record => record.id === action.id)
@@ -1488,7 +1511,7 @@ function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-modul
       if (!input.links) delete next.links
       if (!input.additionalTypes) delete next.additionalTypes
       if (next.kind !== 'focus') { delete next.folder; delete next.comment; delete next.additionalTasks }
-      return { ...state, records: state.records.map(record => record === known ? next : record) }
+      return saveTimelineRecord(state, next, today, known)
     }
     case 'delete-record': {
       const record = state.records.find(r => r.id === action.id)
