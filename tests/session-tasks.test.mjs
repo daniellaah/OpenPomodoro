@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { emptyPlan, MINUTE, readPlan, reduce } from '../src/model.ts'
+import { emptyPlan, MINUTE, planBasis, readPlan, reduce } from '../src/model.ts'
 import { taskForPath } from '../src/plan-list.ts'
 import { repairFocusTasks } from '../scripts/repair-focus-tasks.mjs'
 
@@ -31,7 +31,8 @@ test('starting with a plan ID and the same file produces one binding through set
     record: { ...record, tasks: [other, assignment, assignment] } }, end)
   const loaded = readPlan(JSON.parse(JSON.stringify(edited)))
   const saved = loaded.records[0]
-  const newChild = { id: other.id, title: other.title, path: namesake }
+  const newChild = { id: saved.tasks[0].id, title: other.title, path: namesake }
+  assert.notEqual(newChild.id, other.id)
   assert.deepEqual(saved.tasks, [newChild, assignment])
   assert.deepEqual(loaded.days[day][0].children, [planned, { ...newChild, done: false }])
   assert.deepEqual(loaded.tasks, loaded.days[day])
@@ -47,12 +48,12 @@ test('editing an existing focus syncs every binding only to its own dated module
   plan.days[day][0].children = [completed]
   const text = { id: 'draft', title: 'Write a draft' }
   const file = { ...taskForPath(namesake, [], []), comment: 'Worked on this' }
-  const savedFile = { id: file.id, title: file.title, path: file.path }
   const old = { id: 'round', planDay: day, kind: 'focus', type: 'pomodoro', title: 'Coding', folder: 'Coding', taskId: 'm',
     planned: 25, start: now, end: now + 25 * MINUTE, tasks: [file, { ...taskForPath(path, [], []), comment: 'Reviewed' }, text] }
   plan.records = [old]
   const save = state => reduce(state, { type: 'edit-record', id: old.id, record: state.records[0] }, now + 24 * 60 * MINUTE)
   const next = save(plan)
+  const savedFile = { id: next.records[0].tasks[0].id, title: file.title, path: file.path }
   assert.deepEqual(next.days[day][0].children, [{ ...savedFile, done: false }, { ...text, path: null, done: false }, completed])
   assert.deepEqual(next.records[0].tasks, [{ ...savedFile, comment: file.comment }, { id: planned.id, title: planned.title, path, comment: 'Reviewed' }, text])
   assert.deepEqual(save(next), next)
@@ -75,6 +76,37 @@ test('adding a focus to an inherited plan keeps renamed files distinct from new 
   assert.notEqual(assigned.id, renamed.id)
   assert.deepEqual(next.days[day][0].children, [{ ...assigned, done: false }, renamed])
   assert.deepEqual(next.defaults[day][0].children, [renamed])
+})
+
+test('restoring a removed plan task keeps it distinct from its completed sibling sharing a folder', () => {
+  const plan = fixture()
+  const folder = 'Coding/Practice'
+  const finished = { id: 'one', title: 'Chapter 1', path: folder, done: true, completedAt: now }
+  plan.days[day][0].children = [finished]
+  const second = { id: 'two', title: 'Chapter 2', path: folder }
+  const record = { id: 'round', kind: 'focus', type: null, planDay: day, title: 'Coding', folder: 'Coding', taskId: 'm',
+    planned: 25, start: now - 25 * MINUTE, end: now, tasks: [{ ...second, comment: 'Second draft' }] }
+  plan.records = [record]
+  const next = reduce(plan, { type: 'edit-record', id: record.id, record }, now)
+  assert.deepEqual(next.days[day][0].children, [{ ...second, done: false }, finished])
+  assert.deepEqual(next.records[0].tasks, record.tasks)
+})
+
+test('a new file at a reused path cannot take over a removed plan task in an earlier record', () => {
+  let state = fixture()
+  state.days[day][0].children = []
+  const add = (id, start) => reduce(state, { type: 'add-record', id, record: {
+    kind: 'focus', type: null, taskId: 'm', title: '', start, end: start + MINUTE, tasks: [taskForPath(path, [], [])],
+  } }, now)
+  state = add('first', now - 2 * MINUTE)
+  state = reduce(state, { type: 'rename-note', from: path, to: namesake }, now)
+  state = reduce(state, { type: 'save-plan', day, basis: planBasis(state, day), rows: [{ ...state.days[day][0], children: [] }] }, now)
+  state = add('second', now - MINUTE)
+  const [first, second] = state.records
+  assert.notEqual(first.tasks[0].id, second.tasks[0].id)
+  state = reduce(state, { type: 'edit-record', id: first.id, record: first }, now)
+  assert.deepEqual(state.records[0].tasks, first.tasks)
+  assert.deepEqual(state.days[day][0].children.map(child => child.path), [path, namesake])
 })
 
 test('offline repair keeps a vault root session without a task and preserves its session note', () => {

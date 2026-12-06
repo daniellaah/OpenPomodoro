@@ -86,18 +86,19 @@ export function syncRecordTasks(children: PlanTask[], selected: TaskAssignment[]
   const bindings = new Map<string, TaskAssignment>()
   for (const binding of selected) {
     let child = children.find(task => task.id === binding.id)
-    if (!child && binding.path && (binding.standalone ||
-      !selected.some(other => other !== binding && !other.standalone && other.path === binding.path))) {
+    if (!child && binding.standalone && binding.path) {
       const matches = children.filter(task => task.path === binding.path)
-      if (matches.length > 1 && binding.standalone) {
+      if (matches.length > 1) {
         // A file-only selection cannot identify which of several planned tasks owns that path.
         bindSessionTask(bindings, binding)
         continue
       }
-      if (matches.length === 1) child = matches[0]
+      child = matches[0]
     }
     if (!child) {
-      child = { id: binding.id, title: binding.title, path: binding.path ?? null, done: false }
+      // A standalone ID is local to its record and its path can be reused after a rename.
+      const id = binding.standalone ? crypto.randomUUID() : binding.id
+      child = { id, title: binding.title, path: binding.path ?? null, done: false }
       additions.push(child)
     }
     bindSessionTask(bindings, { ...taskSnapshot(child), ...(binding.comment !== undefined && { comment: binding.comment }) })
