@@ -21,6 +21,7 @@ export const NOTES_LIMIT = 500
 export const LATER_TEXT_LIMIT = 300
 
 export type Settings = {
+  autoBreakShortGaps?: boolean
   gapLabelDefaults?: string[]
   moduleFolders: string[]
   /** Minutes the dial offers first. */
@@ -93,6 +94,8 @@ export function recordLinkedItems(record: Pick<TimeRecord, 'note' | 'additionalT
 
 /** A completed interval. Timer and imported endpoints can include milliseconds. */
 export type TimeRecord = {
+  /** An inferred break can be undone until someone edits it. */
+  autoGapBreak?: true
   /** Tasks worked on in this focus. A file binding and its plan checkbox share a single entry. */
   tasks?: TaskAssignment[]
   /** Persisted owner. Legacy imports acquire it when loaded. */
@@ -559,6 +562,7 @@ export function readSettings(value: unknown): Settings {
   }
   const dayStartHour = whole('dayStartHour', 0, 12)
   return {
+    ...(saved.autoBreakShortGaps === true ? { autoBreakShortGaps: true } : {}),
     ...(Array.isArray(saved.gapLabelDefaults) ? {
       gapLabelDefaults: [...new Set(saved.gapLabelDefaults.filter(isGapLabel))],
     } : {}),
@@ -999,6 +1003,25 @@ export function breakAfter(state: Plan, end: number): number {
 
 // --- Changes --------------------------------------------------------------------------------------------------------
 
+/** Inspect raw boundaries only when a timer commits its focus record. History reads and edits never infer breaks. */
+function breakBeforeFocus(state: Plan, focus: TimeRecord): TimeRecord | undefined {
+  if (!state.settings.autoBreakShortGaps || focus.kind !== 'focus') return
+  const earliest = focus.start - 15 * MINUTE
+  let gapStart = -Infinity
+  let followsFocus = false
+  for (const record of state.records) {
+    if (record.start >= focus.start || record.end <= earliest || record.end < gapStart || !isTimelineRecord(record)) continue
+    if (record.end >= focus.start) return
+    const sameDayFocus = record.kind === 'focus' && recordDay(state, record) === focus.planDay
+    // Imported records can end together. Every record at the nearest boundary must qualify.
+    followsFocus = record.end === gapStart ? followsFocus && sameDayFocus : sameDayFocus
+    gapStart = record.end
+  }
+  if (!followsFocus) return
+  return { id: crypto.randomUUID(), kind: 'break', autoGapBreak: true, planDay: focus.planDay,
+    start: gapStart, end: focus.start, title: '', type: null, planned: null, taskId: null }
+}
+
 /** Use elapsed time before rounding or projecting the record onto the timeline. */
 function settle(state: Plan, timer: Timer, end: number): Plan {
   const start = timer.startedAt
@@ -1012,7 +1035,11 @@ function settle(state: Plan, timer: Timer, end: number): Plan {
     ...(timer.kind === 'focus' && end < deadline(timer) && end - timer.startedAt < EARLY_FINISH_MS ? { partial: true as const } : {}),
     taskId: timer.kind === 'focus' ? timer.taskId : null, start, end, planned: timer.planned,
   }
-  return orderChangedDay(state, { ...state, timer: null, records: [...state.records, record] }, record.planDay!)
+  const gapBreak = breakBeforeFocus(state, record)
+  const records = [...state.records]
+  if (gapBreak) records.push(gapBreak)
+  records.push(record)
+  return orderChangedDay(state, { ...state, timer: null, records }, record.planDay!)
 }
 
 /** Where an open break stands as ended when nobody ended it. */
@@ -1508,6 +1535,7 @@ function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-modul
       const planDay = input.kind === 'focus' ? focusRecordDay(state, input.start, known) : move ? recordDay(state, input) : owner
       requireOpenDay(state, planDay, now)
       const next = { ...known, ...input, planDay }
+      delete next.autoGapBreak
       if (!input.tasks) delete next.tasks
       if (!input.activityName) delete next.activityName
       if (!input.links) delete next.links

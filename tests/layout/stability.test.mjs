@@ -3327,10 +3327,10 @@ test('settings search opens localized controls and the legacy settings tab saves
       .map(group => [group.heading, group.items.map(item => item.name)])))
     if (lang === 'en') {
       assert.deepEqual(groups.Day, ['Daily focus hours', 'Time zone'])
-      assert.deepEqual(groups.Timeline, ['Long Other time threshold', 'Default gap labels', '1 · Wash up', '2 · Meal', '3 · Commute'])
+      assert.deepEqual(groups.Timeline, ['Long Other time threshold', 'Automatically record short breaks', 'Default gap labels', '1 · Wash up', '2 · Meal', '3 · Commute'])
     } else {
       assert.deepEqual(groups['计划日'], ['每日专注时段', '时区'])
-      assert.deepEqual(groups['时间线'], ['其他时间高亮阈值', '默认空档标签', '1 · 洗漱', '2 · 吃饭', '3 · 通勤'])
+      assert.deepEqual(groups['时间线'], ['其他时间高亮阈值', '自动记录短休息', '默认空档标签', '1 · 洗漱', '2 · 吃饭', '3 · 通勤'])
     }
     const names = await settings.$$eval('.op-settings .setting-item-name', rows => rows.map(row => row.textContent))
     assert.ok(!names.includes(lang === 'en' ? 'Daily focus goal' : '每日专注目标'))
@@ -4220,6 +4220,50 @@ test('a seven-minute gap between focus sessions can be logged as a break and und
   await page.evaluate(loadQuickLabelFixture, changed)
   assert.equal(await page.$(undo), null)
   assert.equal((await read()).records.at(-1).title, 'Edited on another device')
+})
+
+test('opting in records a short gap when the focus finishes and its Undo survives reopening the planner', async t => {
+  const desktop = await openTestVault(t)
+  let page = desktop.page
+  await openPlanner(page, desktop.vault, 'zh', now)
+  const state = fixture('focus')
+  const start = state.timer.startedAt
+  const previous = { ...state.records[0], start: start - 32 * MINUTE, end: start - 7 * MINUTE }
+  const older = { ...previous, id: 'older', start: previous.start - 32 * MINUTE, end: previous.start - 7 * MINUTE }
+  state.records = [older, previous]
+  await page.evaluate(measure, state)
+  await page.evaluate(() => app.plugins.plugins['open-pomodoro'].openModuleSettings())
+  const settings = await moduleSettingsWindow(page)
+  const toggle = settings.locator(() => [...document.querySelectorAll('.op-settings .setting-item')]
+    .find(row => row.querySelector('.setting-item-name')?.textContent === '自动记录短休息')?.querySelector('.checkbox-container'))
+  assert.equal(await toggle.map(el => el.classList.contains('is-enabled')).wait(), false)
+  await toggle.click()
+  await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.settings.autoBreakShortGaps)
+  if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
+    const row = await settings.evaluateHandle(() => [...document.querySelectorAll('.op-settings .setting-item')]
+      .find(el => el.querySelector('.setting-item-name')?.textContent === '自动记录短休息'))
+    await row.asElement().screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'auto-gap-break-setting.png') })
+  }
+  await page.evaluate(() => app.setting.close())
+  assert.deepEqual((await quickLabelTimeline(page).read()).records.map(r => r.id), ['older', previous.id])
+  await page.click('.op-now-actions .op-solid')
+  const selector = '[data-op-focus^="undo-break-"]'
+  await page.waitForSelector(selector)
+  await page.evaluate(async () => {
+    const plugin = app.plugins.plugins['open-pomodoro']
+    await plugin.run({ type: 'end-break', id: plugin.store.state.timer.id })
+  })
+  const before = await quickLabelTimeline(page).read()
+  const rest = before.records.find(r => r.autoGapBreak)
+  assert.deepEqual([rest.kind, rest.start, rest.end], ['break', previous.end, start])
+  page = await desktop.restart()
+  await openPlanner(page, desktop.vault, 'zh', now)
+  await page.click(selector)
+  await page.waitForSelector('[data-op-focus="log-break-' + previous.end + '"]')
+  const after = await quickLabelTimeline(page).read()
+  assert.deepEqual(after.records, before.records.filter(r => r.id !== rest.id))
+  assert.equal(after.settings.autoBreakShortGaps, true)
+  assert.equal(await page.$(selector), null)
 })
 
 test('the Break shortcut shares the activity button style before and after expanding the gap', async t => {

@@ -111,6 +111,13 @@ export class SettingsTab extends PluginSettingTab {
           setting.addDropdown(dropdown => dropdown.addOptions(numbered(LONG_OTHER_MINUTES, 'm'))
             .setValue(String(this.plugin.longOtherMinutes)).onChange(value => this.plugin.setLongOtherMinutes(Number(value))))
         }),
+        row(t('Automatically record short breaks', '自动记录短休息'),
+          t('When a focus timer is saved, record an empty gap of less than 15 minutes after the previous focus as a break. You can undo it in the timeline.',
+            '专注计时保存后，若与上次专注之间有不足 15 分钟的未记录空档，将其记为休息。可在时间线撤销。'), setting => {
+            setting.addToggle(toggle => toggle.setValue(!!this.plugin.store!.state.settings.autoBreakShortGaps).onChange(async value => {
+              if (!await this.set({ autoBreakShortGaps: value })) toggle.setValue(!!this.plugin.store!.state.settings.autoBreakShortGaps)
+            }))
+          }),
         ...gapLabelRows,
       ]),
       group(t('Notifications', '通知'), [

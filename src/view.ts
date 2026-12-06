@@ -1692,7 +1692,7 @@ export class PlannerView extends ItemView implements HoverParent {
       && source.end - source.start >= this.plugin.longOtherMinutes * MINUTE
     const subjectTitle = row.createDiv({ cls: 'op-record-title' })
     this.recordSubject(subjectTitle, state, source)
-    const receipt = this.undoGapBreak
+    const receipt = source.kind === 'break' && source.autoGapBreak === true ? source : this.undoGapBreak
     if (!locked && receipt?.id === source.id && JSON.stringify(receipt) === JSON.stringify(source)) {
       const key = gapKey(day, source)
       subjectTitle.dataset.curveLabel = subjectTitle.textContent ?? ''

@@ -15,6 +15,58 @@ const plan = () => {
 const focus = (state: Plan, id = 'timer') =>
   reduce(state, { type: 'start-focus', id, minutes: 25, taskId: 'A' }, now)
 
+test('only saving a new focus infers an opted-in gap break from exact timer boundaries', () => {
+  const finish = { type: 'stop-focus', id: 'timer', breakId: 'rest' } as const
+  const end = now + 25 * MINUTE
+  for (const gap of [0, 1, 7 * MINUTE, 15 * MINUTE - 1, 15 * MINUTE, 16 * MINUTE]) {
+    const base = plan()
+    const prior = { id: 'prior', planDay: day, kind: 'focus' as const, folder: null, note: null, taskId: null, type: null, title: '',
+      start: now - gap - 25 * MINUTE, end: now - gap, planned: 25 }
+    base.records.push(prior)
+    assert.equal(reduce(focus(base), finish, end).records.length, 2)
+    const enabled = reduce(base, { type: 'settings', value: { autoBreakShortGaps: true } }, now)
+    const running = focus(readPlan(enabled))
+    assert.deepEqual(running.records, [prior])
+    assert.deepEqual(reduce(running, { type: 'discard-focus', id: 'timer' }, now + MINUTE).records, [prior])
+    const saved = reduce(running, finish, end)
+    const eligible = gap > 0 && gap < 15 * MINUTE
+    assert.equal(saved.records.length, eligible ? 3 : 2)
+    assert.equal(saved.records.at(-1)?.id, 'timer')
+    assert.equal(saved.turn?.elapsed, 25 * MINUTE)
+    if (!eligible) continue
+    const rest = saved.records[1]
+    assert.deepEqual([rest.autoGapBreak, rest.kind, rest.start, rest.end, rest.planDay], [true, 'break', prior.end, now, day])
+    assert.deepEqual(totals(recordsOn(saved, day)), { focus: 50 * MINUTE, pomodoros: 2, rest: gap, other: 0 })
+    const undone = reduce(readPlan(saved), { type: 'delete-record', id: rest.id, expected: rest }, end)
+    assert.deepEqual(reduce(undone, finish, end).records, [prior, saved.records.at(-1)])
+    assert.deepEqual(advance(readPlan(undone), end).records, undone.records)
+  }
+})
+
+test('gap breaks respect recorded activities, overlapping imports and the owning plan day', () => {
+  const base = plan()
+  base.settings.autoBreakShortGaps = true
+  const prior = { id: 'prior', kind: 'focus' as const, planDay: day, taskId: null, type: null, title: '',
+    start: now - 32 * MINUTE, end: now - 7 * MINUTE, planned: 25 }
+  const meal = { ...prior, id: 'meal', kind: 'other' as const, type: 'meal', planned: null }
+  for (const records of [
+    [{ ...prior, planDay: '2026-11-01' }],
+    [meal, prior], [prior, meal],
+    [{ ...meal, start: now - 4 * MINUTE, end: now - 2 * MINUTE }, prior],
+    [prior, { ...meal, start: now - 2 * MINUTE, end: now + MINUTE }],
+    [prior, { ...meal, kind: 'break' as const, start: prior.end, end: now - MINUTE }],
+  ]) {
+    const running = focus({ ...base, records })
+    assert.deepEqual(reduce(running, { type: 'stop-focus', id: 'timer', breakId: 'rest' }, now + 25 * MINUTE)
+      .records.slice(0, -1), records)
+  }
+  const saved = reduce(focus({ ...base, records: [prior] }), { type: 'start-break', id: 'rest' }, now + 25 * MINUTE)
+  const inferred = saved.records[1]
+  const edited = reduce(saved, { type: 'edit-record', id: inferred.id, expected: inferred,
+    record: { ...inferred, kind: 'other', type: 'meal' } }, now + 25 * MINUTE)
+  assert.equal(readPlan(edited).records[1].autoGapBreak, undefined)
+})
+
 test('a timer spends its original turn when the holder is back at the front before settlement', () => {
   for (const change of ['reorder', 'remove', 'target']) {
     let state = focus(plan())
