@@ -448,8 +448,10 @@ test('choose a finished module from the timer for one extra Pomodoro', async t =
   await menu(page, 'now-choose', 'Follow plan order')
   assert.equal(await heading(page), project.id)
   await menu(page, 'now-choose', coding.id)
-  if (process.env.OPENPOMODORO_MODULE_SCREENSHOT)
+  if (process.env.OPENPOMODORO_MODULE_SCREENSHOT) {
+    await page.click('.op-now .op-phase')
     await (await page.$('.op-columns')).screenshot({ path: process.env.OPENPOMODORO_MODULE_SCREENSHOT })
+  }
   assert.equal((await start(page)).taskId, coding.id)
   assert.equal(await page.$(key('now-choose')), null)
   await record(page)
