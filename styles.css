@@ -801,21 +801,14 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-gap-description, .op-gap-actions, .op-gap-labels {
   display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
 }
-.op-gap-heading { grid-area: title; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
-.op-view .op-record-gap button.op-gap-break {
-  display: inline-flex; align-items: center; gap: 4px; height: auto; padding: 2px 6px;
-}
-.op-gap-break > span { display: inline-flex; }
-.op-gap-break svg { width: 14px; height: 14px; }
-.op-gap-actions { min-width: 0; gap: 4px 6px; }
-.op-gap-labels { padding-inline-start: 8px; border-inline-start: 1px solid var(--op-border); }
-.op-view .op-record-gap :is(.op-gap-status, .op-gap-actions :where(button)) {
+.op-gap-actions { min-width: 0; }
+.op-view .op-record-gap :is(.op-gap-status, .op-gap-break, .op-gap-actions :where(button)) {
   display: inline-flex; align-items: center; gap: 4px; min-height: 26px; height: auto;
   padding: 2px 6px; border: 0; background: transparent; box-shadow: none; color: var(--op-ink);
   font-size: inherit; white-space: nowrap;
 }
-.op-gap-actions button > span { display: inline-flex; }
-.op-gap-actions svg { width: 14px; height: 14px; }
+:is(.op-gap-break, .op-gap-actions button) > span { display: inline-flex; }
+:is(.op-gap-break, .op-gap-actions) svg { width: 14px; height: 14px; }
 .op-view .op-record-gap .op-gap-status { padding-inline: 0; color: var(--op-muted); }
 .op-view .op-gap-actions button[aria-pressed="true"] { background: var(--op-record-tint); color: var(--op-record-ink); }
 .op-view .op-record-gap .op-gap-save {
@@ -823,7 +816,7 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
   border-radius: 0; color: var(--op-record-ink); font-weight: 600;
 }
 .op-view .op-record-gap .op-gap-save:disabled { opacity: .45; cursor: default; }
-.op-view .op-record-gap :is(.op-gap-status, .op-gap-actions :where(button)):hover:not(:disabled) { background: var(--background-modifier-hover); }
+.op-view .op-record-gap :is(.op-gap-status, .op-gap-break, .op-gap-actions :where(button)):hover:not(:disabled) { background: var(--background-modifier-hover); }
 .op-record-gap:has(.op-gap-actions) { background: color-mix(in srgb, var(--op-record-color) 6%, var(--op-surface)); }
 .op-gap-row-actions { display: flex; align-items: center; gap: 3px; }
 .op-gap-row-actions button:disabled { opacity: .35; }
@@ -936,7 +929,6 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
   .op-record-gap:has(.op-gap-actions) { grid-template-areas: "icon title action" "meta meta action" "labels labels labels"; }
   .op-gap-status { grid-area: title; justify-self: start; }
   .op-gap-actions { grid-area: labels; }
-  .op-gap-labels { padding-inline-start: 0; border: 0; }
   .op-record > button, .op-gap-row-actions { grid-area: action; }
   .op-record .op-record-meta { grid-area: meta; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
   .op-timeline,.op-later { padding: 12px; }

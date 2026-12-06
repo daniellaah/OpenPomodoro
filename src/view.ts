@@ -1810,24 +1810,21 @@ export class PlannerView extends ItemView implements HoverParent {
       restoreFocus('undo-break-' + id, 'record-' + id)
     })
     const timer = state.timer
+    const actionPanel = draft ? description.createDiv({ cls: 'op-gap-actions' }) : undefined
     const nextKind = next?.kind ?? (timer && timer.startedAt === gap.end && timerDay(state, timer) === day ? timer.kind : undefined)
     if (previous?.kind === 'focus' && nextKind === 'focus' && gap.end - gap.start <= MAX_RECORD_MS) {
-      const heading = description.createSpan({ cls: 'op-gap-heading' })
-      heading.append(draft ? toggle : title)
-      const label = t('Log as break', '记为休息')
-      const button = textButton(heading, label, () => fill(button), 'op-gap-break')
+      const button = textButton(actionPanel ?? description, CATEGORIES.break.name, () => fill(button), 'op-gap-break')
       button.dataset.opFocus = 'log-break-' + gap.start
-      button.setAttribute('aria-label', label + ' · ' + range)
+      button.setAttribute('aria-label', t('Log as break', '记为休息') + ' · ' + range)
       button.disabled = this.editor?.key === 'gap-' + gap.start
       const icon = button.createSpan({ attr: { 'aria-hidden': 'true' } })
       drawIcon(icon, ...CATEGORIES.break.icons)
       button.prepend(icon)
     }
-    if (!draft) {
+    if (!draft || !actionPanel) {
       if (this.pendingGapWrites.has(key)) row.querySelectorAll('button').forEach(control => { control.disabled = true })
       return row
     }
-    const actionPanel = description.createDiv({ cls: 'op-gap-actions' })
     const choices = actionPanel.createDiv({ cls: 'op-gap-labels', attr: { role: 'group', 'aria-label': t('Activities', '活动') + ' · ' + range } })
     draft.types = draft.types.filter(type => labels.includes(type))
     for (const label of labels) {
@@ -1851,6 +1848,9 @@ export class PlannerView extends ItemView implements HoverParent {
       button.setAttribute('aria-label', t('Label ' + range + ' as ' + name, '将 ' + range + ' 标为' + name))
     }
     const custom = textButton(actionPanel, t('Other…', '其他…'), () => this.addRecord({ ...gap, kind: 'other' }))
+    const moreIcon = custom.createSpan({ attr: { 'aria-hidden': 'true' } })
+    drawIcon(moreIcon, 'ellipsis', 'more-horizontal')
+    custom.prepend(moreIcon)
     custom.dataset.opFocus = 'gap-' + gap.start
     custom.dataset.opStart = String(gap.start)
     custom.setAttribute('aria-expanded', String(this.editor?.key === 'gap-' + gap.start))

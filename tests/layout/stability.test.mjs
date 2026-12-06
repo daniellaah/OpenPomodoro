@@ -4187,7 +4187,7 @@ test('a seven-minute gap between focus sessions can be logged as a break and und
   const start = before.records[0].end, end = before.records[1].start
   const shortcut = '[data-op-focus="log-break-' + start + '"]'
   const undo = '[data-op-focus^="undo-break-"]'
-  assert.equal(await page.$eval(shortcut, el => el.textContent), '记为休息')
+  assert.equal(await page.$eval(shortcut, el => el.textContent), '休息')
   if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
     await (await page.$('.op-records')).screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'log-gap-as-break.png') })
   }
@@ -4220,6 +4220,37 @@ test('a seven-minute gap between focus sessions can be logged as a break and und
   await page.evaluate(loadQuickLabelFixture, changed)
   assert.equal(await page.$(undo), null)
   assert.equal((await read()).records.at(-1).title, 'Edited on another device')
+})
+
+test('the Break shortcut shares the activity button style before and after expanding the gap', async t => {
+  const { page, vault } = await openTestVault(t)
+  await openPlanner(page, vault, 'zh', now)
+  const state = quickLabelFixture(day, '11:32:14', '11:39:14')
+  state.records[0].kind = 'focus'
+  state.settings.gapLabelDefaults = ['wash-up', 'meal', 'commute', 'poop']
+  await page.evaluate(loadQuickLabelFixture, state)
+  const start = state.records[0].end
+  const shortcut = '[data-op-focus="log-break-' + start + '"]'
+  const appearance = el => {
+    const style = getComputedStyle(el)
+    return [style.borderTopWidth, style.backgroundColor, style.boxShadow, style.height, style.fontSize,
+      style.fontWeight, style.paddingInline, style.gap, getComputedStyle(el.querySelector('svg')).width]
+  }
+  const collapsed = await page.$eval(shortcut, appearance)
+  assert.deepEqual(collapsed.slice(0, 3), ['0px', 'rgba(0, 0, 0, 0)', 'none'])
+  await openGapActions(page, start)
+  await page.mouse.move(0, 0)
+  assert.deepEqual(await page.$eval(shortcut, appearance), collapsed)
+  assert.deepEqual(await page.$eval('.op-gap-labels button', appearance), collapsed)
+  if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
+    await (await page.$('.op-records')).screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'gap-shortcuts-expanded.png') })
+  }
+  await page.click('[data-op-focus="label-meal-' + start + '"]')
+  await page.focus(shortcut)
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('[data-op-focus^="undo-break-"]')
+  const { records } = await quickLabelTimeline(page).read()
+  assert.deepEqual(records.map(record => record.kind), ['focus', 'focus', 'break'])
 })
 
 test('configured gap labels take precedence over recorded activity, save once through the timeline, and reject a stale row', async t => {
