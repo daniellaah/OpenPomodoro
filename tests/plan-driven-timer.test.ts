@@ -110,6 +110,28 @@ test('editing and deleting a timed record preserve the time its turn already cou
   assert.equal(deleted.turn?.elapsed, 25 * MINUTE)
 })
 
+test('one extra round can use a finished module while preserving the automatic turn', () => {
+  let state = save(plan(), [row('A'), { ...row('B'), estimate: 180, children: [{ ...task, done: true }] }])
+  state = reduce(state, { type: 'add-record', id: 'prior', record: { kind: 'focus', type: null, taskId: 'B',
+    title: 'B', start: now - 200 * MINUTE, end: now } }, now)
+  state = reduce(focus(state), { type: 'stop-focus', id: 'timer', breakId: 'rest' }, now + 25 * MINUTE)
+  const turn = state.turn
+  const manual = { type: 'start-focus' as const, manualDay: day, id: 'extra', taskId: 'B', minutes: 25 }
+  for (const taskId of ['B', 'missing']) {
+    assert.throws(() => reduce(state, { ...manual, taskId }, now + 30 * MINUTE, row => row.id !== 'B'), /plan for this date/)
+  }
+  assert.throws(() => reduce(state, { ...manual, manualDay: '2026-11-01' }, now + 30 * MINUTE), /plan for this date/)
+  const zero = save(state, [row('A'), { ...row('B'), estimate: 0 }], now + 30 * MINUTE)
+  assert.throws(() => reduce(zero, manual, now + 30 * MINUTE), /plan for this date/)
+  state = reduce(state, manual, now + 30 * MINUTE)
+  assert.ok(state.timer?.kind === 'focus' && state.timer.taskId === 'B')
+  assert.deepEqual(state.turn, turn)
+  state = reduce(readPlan(state), { type: 'stop-focus', id: 'extra', breakId: 'rest-again' }, now + 55 * MINUTE)
+  assert.equal(state.records.at(-1)?.taskId, 'B')
+  assert.deepEqual(state.turn, turn)
+  assert.equal(suggestedModule(state, day)?.id, 'A')
+})
+
 test('only the runnable head starts and task attribution is separate from completion', () => {
   const a = { ...row('A'), children: [task, { ...task, id: 'another' }, { ...task, id: 'before', done: true }] }
   let state = save(plan(), [a, row('B')])
