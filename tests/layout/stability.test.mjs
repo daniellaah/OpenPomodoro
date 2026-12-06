@@ -3638,6 +3638,18 @@ test('Edit record Now keeps exact instants, pending edits and existing validatio
     el.dispatchEvent(new Event('input', { bubbles: true }))
   }, value)
 
+  function assertSavedEnd(before, saved, endTime) {
+    const [record] = before.records
+    const [file, text] = record.tasks
+    const children = saved.days[record.planDay].find(row => row.id === record.taskId).children
+    const plannedFile = children.find(task => task.path === file.path)
+    assert.ok(plannedFile)
+    assert.notEqual(plannedFile.id, file.id)
+    const binding = { id: plannedFile.id, title: file.title, path: file.path }
+    assert.deepEqual(children, [{ ...binding, done: false }, { id: text.id, title: text.title, path: null, done: false }])
+    assert.deepEqual(saved.records, [{ ...record, end: endTime, tasks: [binding, text] }])
+  }
+
   for (const seconds of [true, false]) {
     state.records = [{ ...original,
       start: Date.parse('2026-01-02T06:40:00Z') + (seconds ? 15_000 : 0),
@@ -3670,7 +3682,7 @@ test('Edit record Now keeps exact instants, pending edits and existing validatio
     await save()
     await page.waitForSelector(form, { hidden: true })
     const saved = await snapshot()
-    assert.deepEqual(saved.records, [{ ...before.records[0], end: clock }], 'all non-time fields and stored start are preserved')
+    assertSavedEnd(before, saved, clock)
     assert.equal(saved.version, before.version)
     await openPlanner(page, vault, 'en', clock)
     assert.deepEqual((await snapshot()).records, saved.records, 'saved history reopens without a migration')
@@ -3699,7 +3711,7 @@ test('Edit record Now keeps exact instants, pending edits and existing validatio
   await page.click(nowButton)
   await save()
   await page.waitForSelector(form, { hidden: true })
-  assert.deepEqual((await snapshot()).records, [{ ...beforeMidnight.records[0], end: midnight }])
+  assertSavedEnd(beforeMidnight, await snapshot(), midnight)
 
   for (const invalid of [state.records[0].start, state.records[0].start - MINUTE]) {
     await setClock(midnight)
