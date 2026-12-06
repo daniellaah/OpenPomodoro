@@ -239,7 +239,8 @@ export class PlannerView extends ItemView implements HoverParent {
   private pendingLater = new Map<string, LaterReceipt | null>()
   private deferredFocus?: { target: HTMLElement | SVGElement; selection: Kept['selection']; cancel: () => void }
   private expandedGap?: { key: string; types: string[] }
-  private readonly pendingGapLabels = new Set<string>()
+  private undoGapBreak?: TimeRecord
+  private readonly pendingGapFills = new Set<string>()
   private editor?: { day: string; key: string; start: number; element: HTMLElement; close: () => void; dirty: () => boolean; refreshLabels: () => void }
   private expandedRecords = new Set<string>()
   private chartRange: 'recorded' | 'full' = 'recorded'
@@ -510,6 +511,7 @@ export class PlannerView extends ItemView implements HoverParent {
     if (!day || !this.day) this.historyDetail = undefined
     this.addingHistoryModule = false
     this.expandedRecords.clear()
+    this.undoGapBreak = undefined
     this.expandedGap = undefined
     this.editor = undefined
     this.day = day
@@ -1690,6 +1692,17 @@ export class PlannerView extends ItemView implements HoverParent {
       && source.end - source.start >= this.plugin.longOtherMinutes * MINUTE
     const subjectTitle = row.createDiv({ cls: 'op-record-title' })
     this.recordSubject(subjectTitle, state, source)
+    if (!locked && this.undoGapBreak === source) {
+      subjectTitle.dataset.curveLabel = subjectTitle.textContent ?? ''
+      const undo = textButton(subjectTitle, t('Undo', '撤销'), () => this.runControlAction(undo, async restoreFocus => {
+        if (await this.plugin.act({ type: 'delete-record', id: source.id, expected: source })) {
+          restoreFocus('log-break-' + source.start, 'timeline-gap-' + source.start)
+        }
+      }))
+      undo.dataset.opFocus = 'undo-break-' + source.id
+      undo.setAttribute('aria-label', t('Undo break', '撤销休息记录') + ' · ' + range.textContent)
+      undo.disabled = this.editor?.key === source.id
+    }
     if (longOther) {
       // A long non-focus block is flagged by a red outlined alert circle between its time range and its duration, nothing else.
       const why = past ? t('Long activity', '较长活动') : t('Long block', '长空档')
@@ -1760,8 +1773,47 @@ export class PlannerView extends ItemView implements HoverParent {
     toggle.dataset.opFocus = labels.length ? trigger : 'gap-' + gap.start
     toggle.dataset.opStart = String(gap.start)
     toggle.setAttribute('aria-expanded', String(labels.length ? !!draft : this.editor?.key === 'gap-' + gap.start))
+    const fill = (button: HTMLButtonElement, activities?: string[]) => this.runControlAction(button, async restoreFocus => {
+      if (this.pendingGapFills.has(key)) return
+      this.pendingGapFills.add(key)
+      row.querySelectorAll('button').forEach(control => { control.disabled = true })
+      const id = crypto.randomUUID()
+      const selected = { day, start: gap.start, end: gap.end }
+      let saved = false
+      try {
+        saved = await this.plugin.act(activities
+          ? { type: 'label-gap', id, labels: activities, gap: selected }
+          : { type: 'add-record', id, gap: selected, record: {
+              kind: 'break', type: null, title: '', taskId: null, start: gap.start, end: gap.end,
+            } })
+        if (!saved) return
+        if (this.editor?.day === day && this.editor.key === 'gap-' + gap.start) this.editor = undefined
+        if (!activities) {
+          this.undoGapBreak = this.plugin.store?.state.records.find(record => record.id === id)
+          this.render()
+        }
+        restoreFocus('undo-break-' + id, 'record-' + id)
+      } finally {
+        this.pendingGapFills.delete(key)
+        if (!saved) this.render()
+      }
+    })
+    const timer = state.timer
+    const nextKind = next?.kind ?? (timer && timer.startedAt === gap.end && timerDay(state, timer) === day ? timer.kind : undefined)
+    if (previous?.kind === 'focus' && nextKind === 'focus' && gap.end - gap.start <= MAX_RECORD_MS) {
+      const heading = description.createSpan({ cls: 'op-gap-heading' })
+      heading.append(draft ? toggle : title)
+      const label = t('Log as break', '记为休息')
+      const button = textButton(heading, label, () => fill(button), 'op-gap-break')
+      button.dataset.opFocus = 'log-break-' + gap.start
+      button.setAttribute('aria-label', label + ' · ' + range)
+      button.disabled = this.editor?.key === 'gap-' + gap.start
+      const icon = button.createSpan({ attr: { 'aria-hidden': 'true' } })
+      drawIcon(icon, ...CATEGORIES.break.icons)
+      button.prepend(icon)
+    }
     if (!draft) {
-      if (this.pendingGapLabels.has(key)) row.querySelectorAll('button').forEach(control => { control.disabled = true })
+      if (this.pendingGapFills.has(key)) row.querySelectorAll('button').forEach(control => { control.disabled = true })
       return row
     }
     const actionPanel = description.createDiv({ cls: 'op-gap-actions' })
@@ -1791,23 +1843,9 @@ export class PlannerView extends ItemView implements HoverParent {
     custom.dataset.opFocus = 'gap-' + gap.start
     custom.dataset.opStart = String(gap.start)
     custom.setAttribute('aria-expanded', String(this.editor?.key === 'gap-' + gap.start))
-    const save = textButton(actionPanel, t('Save', '保存'), () => this.runControlAction(save, async restoreFocus => {
-      if (!draft.types.length || this.pendingGapLabels.has(key)) return
-      this.pendingGapLabels.add(key)
-      row.querySelectorAll('button').forEach(control => { control.disabled = true })
-      const id = crypto.randomUUID()
-      let saved = false
-      try {
-        saved = await this.plugin.act({ type: 'label-gap', id, labels: [...draft.types], gap: { day, ...gap } })
-        if (saved) {
-          if (this.editor?.day === day && this.editor.key === 'gap-' + gap.start) this.editor = undefined
-          restoreFocus('record-' + id)
-        }
-      } finally {
-        this.pendingGapLabels.delete(key)
-        if (!saved) this.render()
-      }
-    }), 'op-gap-save')
+    const save = textButton(actionPanel, t('Save', '保存'), () => {
+      if (draft.types.length) fill(save, [...draft.types])
+    }, 'op-gap-save')
     drawIcon(save.createSpan({ attr: { 'aria-hidden': 'true' } }), 'corner-down-left')
     save.dataset.opFocus = 'apply-labels-' + gap.start
     save.setAttribute('aria-keyshortcuts', 'Enter')
@@ -1827,7 +1865,7 @@ export class PlannerView extends ItemView implements HoverParent {
       event.stopPropagation()
       toggle.click()
     }
-    if (this.pendingGapLabels.has(key)) row.querySelectorAll('button').forEach(control => { control.disabled = true })
+    if (this.pendingGapFills.has(key)) row.querySelectorAll('button').forEach(control => { control.disabled = true })
     return row
   }
 }

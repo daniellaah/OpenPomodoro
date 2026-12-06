@@ -75,7 +75,9 @@ test('Today shows quiet gaps and a live focus row without writing the vault', as
     ['09:25–10:00', 'Unrecorded', '35m', 'Fill gap · 09:25–10:00'], ['10:40–13:00', 'Unrecorded', '2h 20m', 'Fill gap · 10:40–13:00'],
     ['13:25–13:40', 'Unrecorded', '15m', 'Fill gap · 13:25–13:40'],
   ])
-  assert.equal(await page.$$eval('.op-record-gap button', buttons => buttons.length), 9)
+  assert.equal(await page.$$eval('.op-gap-row-actions button', buttons => buttons.length), 9)
+  assert.deepEqual(await page.$$eval('.op-gap-break', buttons => buttons.map(button => button.dataset.opFocus)),
+    ['log-break-' + at('09:25'), 'log-break-' + at('13:25')])
   for (const theme of ['light', 'dark']) {
     await page.evaluate(theme => {
       document.body.classList.remove('theme-light', 'theme-dark')

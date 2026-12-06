@@ -801,6 +801,12 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-gap-description, .op-gap-actions, .op-gap-labels {
   display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
 }
+.op-gap-heading { grid-area: title; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
+.op-view .op-record-gap button.op-gap-break {
+  display: inline-flex; align-items: center; gap: 4px; height: auto; padding: 2px 6px;
+}
+.op-gap-break > span { display: inline-flex; }
+.op-gap-break svg { width: 14px; height: 14px; }
 .op-gap-actions { min-width: 0; gap: 4px 6px; }
 .op-gap-labels { padding-inline-start: 8px; border-inline-start: 1px solid var(--op-border); }
 .op-view .op-record-gap :is(.op-gap-status, .op-gap-actions :where(button)) {
