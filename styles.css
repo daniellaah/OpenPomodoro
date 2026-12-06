@@ -231,7 +231,6 @@
   max-width: 100%;
   height: auto;
   padding: 2px 4px;
-  border: 0;
   box-shadow: none;
   background: transparent;
   color: inherit;
@@ -1302,6 +1301,7 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
   --op-btn-bg: transparent;
   --op-btn-line: transparent;
 }
+.op-view button.op-choose-module { border: 0; }
 .op-view button.clickable-icon { width: 30px; height: 30px; padding: 4px; }
 .op-view button.op-add-record {
   --op-btn-bg: transparent;

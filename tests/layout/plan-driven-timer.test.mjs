@@ -439,6 +439,7 @@ test('choose a finished module from the timer for one extra Pomodoro', async t =
   await page.setViewport({ width: 1400, height: 950 })
   await manual(page, 'coding-so-far', 'Coding', 200)
   assert.equal(await heading(page), project.id)
+  assert.equal(await page.$eval(key('now-choose'), button => getComputedStyle(button).borderWidth), '0px')
   await menu(page, 'now-choose', coding.id)
   assert.equal(await heading(page), coding.id)
   assert.equal(await page.$eval('.op-task-current', el => el.parentElement.dataset.sortId), coding.id)
