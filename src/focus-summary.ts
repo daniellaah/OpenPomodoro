@@ -143,6 +143,14 @@ function focusAverageMarker(actualLine: HTMLElement) {
   }
 }
 
+function timeLeftText(left: number) {
+  if (!left) return t('Time target met', '时长已达标')
+  const minutes = Math.ceil(left / MINUTE)
+  const hours = Math.floor(minutes / 60), rest = minutes % 60
+  const duration = [hours && hours + ' 小时', rest && rest + ' 分钟'].filter(Boolean).join(' ')
+  return t(minutesText(minutes * MINUTE) + ' left', '还差 ' + duration)
+}
+
 /** Today's headline compares live focus with the plan and the same-time weekly average. */
 export function renderTodaySummary(page: HTMLElement, state: Plan, day: string, rows: Task[], goal: number, week: WeekAverage) {
   const panel = page.createEl('section', { cls: 'op-panel op-today-summary', attr: { 'aria-label': t('Daily totals', '当日汇总') } })
@@ -160,8 +168,7 @@ export function renderTodaySummary(page: HTMLElement, state: Plan, day: string, 
     if (remaining) {
       const left = remainingAt(stamp)
       const credited = goal - left
-      const duration = minutesText(Math.ceil(left / MINUTE) * MINUTE)
-      remaining.setText(left ? t(duration + ' left', '还差 ' + duration) : t('Time target met', '时长已达标'))
+      remaining.setText(timeLeftText(left))
       renderMinutes(total, Math.floor(credited / MINUTE))
       setProgress(credited)
     }

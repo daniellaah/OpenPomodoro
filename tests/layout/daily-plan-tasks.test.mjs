@@ -530,7 +530,7 @@ test('extra minutes stay in actual focus when two modules still have time remain
   await budget(page, '8h 30m', '7h 14m')
   assert.equal(await page.$eval('.op-actual-total', el => el.textContent), '8h4m')
   assert.equal(await page.$eval('.op-goal-ring', el => el.textContent), '85%')
-  assert.equal(await page.$eval('.op-plan-remaining-time', el => el.textContent), '还差 1h 16m')
+  assert.equal(await page.$eval('.op-plan-remaining-time', el => el.textContent), '还差 1 小时 16 分钟')
   assert.deepEqual(await page.$$eval('.op-plan-delta', els => els.map(el => el.textContent)),
     ['还差 46 分钟', '还差 30 分钟', '超出 47 分钟', '超出 2 分钟'])
   if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
