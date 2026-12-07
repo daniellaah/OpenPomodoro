@@ -562,11 +562,21 @@ export class PlannerView extends ItemView implements HoverParent {
     else this.laterEditor = undefined
     if (day === today) {
       const best = weekAverage(state, day)
-      const planned = planDuration(this.plugin.configuredPlan(state, day))
-      const updateFocus = renderTodaySummary(page, state, day, planned, now)
+      const rows = this.plugin.configuredPlan(state, day)
+      const planned = planDuration(rows)
+      const updateFocus = renderTodaySummary(page, state, day, rows, planned, best)
       const columns = page.createDiv({ cls: 'op-columns' })
       this.renderTasks(columns, state, day, today, now)
-      this.updateSummary = updateFocus
+      let lastUpdate: number
+      this.updateSummary = stamp => {
+        // An active session may reach its target between wall-clock minute boundaries.
+        const tick = state.timer?.kind === 'focus' ? Math.floor(stamp / 1000) : floorMinute(stamp)
+        if (tick === lastUpdate) return
+        lastUpdate = tick
+        updateFocus(stamp)
+        this.planList.updateRunning?.(stamp)
+      }
+      this.updateSummary(now)
       this.renderNow(columns, state, now, today)
       this.renderTimeline(page, state, day, today, now, planned, best)
     } else this.renderHistory(page, state, day, today, now)

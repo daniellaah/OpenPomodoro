@@ -350,11 +350,12 @@ for (const scenario of ['planned break', 'full overtime', 'discard', 'edit then 
       await run(page, { type: 'discard-focus', id })
     } else {
       await time('10:32')
-      await expect(floor ? '2h 2m' : '32m')
+      await expect(floor ? '1h 40m' : '32m')
+      if (floor) assert.equal(await page.$eval('.op-actual-total', el => el.textContent), '2h2m')
       await run(page, full ? { type: 'add-overtime', id, breakId: 'break' } : { type: 'start-break', focusId: id, id: 'break' })
     }
     // Recording only the planned 25 minutes leaves the overtime out of today's focus.
-    const check = () => expect(floor ? '1h 55m' : discard ? '0m' : full ? '32m' : '25m', edited ? '3h' : headBudget)
+    const check = () => expect(floor ? '1h 40m' : discard ? '0m' : full ? '32m' : '25m', edited ? '3h' : headBudget)
     await check()
     await openPlanner(page, vault, 'en', onAcceptanceDay(discard ? '10:10' : '10:32'))
     await check()
@@ -505,11 +506,42 @@ test('running focus and elapsed time belong to the module before attribution', a
     app.plugins.plugins['open-pomodoro'].tick()
   })
   assert.equal(await page.$eval('.op-running-marker', el => el.textContent), '15m')
+  assert.equal(await page.$eval('.op-plan-spent-number', el => el.textContent), '15')
+  assert.equal(await page.$eval('.op-plan-delta', el => el.textContent), '45m left')
   await page.locator('.op-now-actions button:first-child').click()
   await page.waitForSelector('.op-round-tasks')
   const [record] = (await read(page)).records
   assert.deepEqual([record.taskId, record.tasks ?? [], record.end - record.start], ['Writing', [], 15 * MINUTE])
   assert.equal(await page.$eval('.op-round-tasks input', el => el.value), title)
+})
+
+test('extra minutes stay in actual focus when two modules still have time remaining', async t => {
+  const modules = [module('Reading', 120), module('Writing', 180), module('Research', 120), module('Coding', 90)]
+  const folders = modules.map(row => row.folder)
+  let start = now - 9 * 60 * MINUTE
+  const records = [74, 150, 167.5, 92.5].map((minutes, i) => {
+    const end = start + minutes * MINUTE
+    const entry = { ...record('round-' + i, modules[i], minutes), start, end }
+    start = end
+    return entry
+  })
+  const { page, vault } = await fixture(t, modules, records, folders)
+  await openPlanner(page, vault, 'zh', now)
+  await budget(page, '8h 30m', '7h 14m')
+  assert.equal(await page.$eval('.op-actual-total', el => el.textContent), '8h4m')
+  assert.equal(await page.$eval('.op-goal-ring', el => el.textContent), '85%')
+  assert.equal(await page.$eval('.op-plan-remaining-time', el => el.textContent), '还差 1h 16m')
+  assert.deepEqual(await page.$$eval('.op-plan-delta', els => els.map(el => el.textContent)),
+    ['还差 46 分钟', '还差 30 分钟', '超出 47 分钟', '超出 2 分钟'])
+  if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
+    await page.setViewport({ width: 1240, height: 1000 })
+    const clip = await page.evaluate(() => {
+      const top = document.querySelector('.op-today-summary').getBoundingClientRect()
+      const bottom = document.querySelector('.op-tasks').getBoundingClientRect().bottom
+      return { x: top.x, y: top.y, width: top.width, height: bottom - top.y }
+    })
+    await page.screenshot({ clip, path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'capped-plan-progress.png') })
+  }
 })
 
 test('plan rows use regular text and align minute slashes across mixed digit counts', async t => {
@@ -583,7 +615,7 @@ test('fresh plan handles first/last targets, automatic and manual completion, an
   const { page } = await fixture(t, [module('Research',30),module('Email',15)])
   const reply = await addChild(page, 'Email', 'Reply to review comments', 'other')
   assert.equal((await rows(page))[1].estimate, 15)
-  assert.deepEqual(await page.$$eval('.op-plan-module[data-sort-id="Email"] .op-plan-amount', els => els.map(el => el.textContent)), ['0 / 15m'])
+  assert.deepEqual(await page.$$eval('.op-plan-module[data-sort-id="Email"] .op-plan-amount', els => els.map(el => el.textContent)), ['0 / 15m15m left'])
   await click(page, 'done-' + reply)
   assert.ok(await page.$(key('grip-Email')))
   assert.equal(await page.$(key('done-' + reply)), null)
@@ -1091,28 +1123,28 @@ test('today starts from defaults, updates its budget live, and moves Later by dr
   await log('sources-1', research, sources, 'Sources', '09:00', '09:25')
   await log('sources-2', research, sources, 'Sources', '09:25', '09:50')
   await log('reading', reading, null, '', '10:00', '10:15')
-  await budget(page, '2h 55m', '1h 15m')
+  await budget(page, '2h 55m', '50m')
   await click(page, 'now-main')
   await page.waitForSelector('.op-running-record')
   await clockTime(page, '10:25')
-  await budget(page, '2h 55m', '1h 25m')
+  await budget(page, '2h 55m', '1h')
   // Under 15 minutes the record button waits; Discard gives the focus up after confirming.
   await page.locator('.op-now-actions .op-now-discard').click()
   await page.locator('.op-form .mod-warning').click()
-  await budget(page, '2h 55m', '1h 15m')
+  await budget(page, '2h 55m', '50m')
   assert.equal((await read(page)).records.length, 7)
   await clockTime(page, '21:30')
-  await budget(page, '2h 55m', '1h 15m')
+  await budget(page, '2h 55m', '50m')
   if (process.env.OPENPOMODORO_BUDGET_SCREENSHOT) await (await page.$('.op-today-summary')).screenshot({ path: process.env.OPENPOMODORO_BUDGET_SCREENSHOT })
   await click(page, 'done-' + figures)
-  await budget(page, '2h 55m', '1h 15m')
+  await budget(page, '2h 55m', '50m')
   await expand(page, 'Email')
   await click(page, 'done-' + email)
-  await budget(page, '2h 55m', '1h 15m')
+  await budget(page, '2h 55m', '50m')
   await clockTime(page, '21:31')
-  await budget(page, '2h 55m', '1h 15m')
+  await budget(page, '2h 55m', '50m')
   await run(page, { type: 'set-focus-hours', day, hours: null })
-  await budget(page, '2h 55m', '1h 15m')
+  await budget(page, '2h 55m', '50m')
   await run(page, { type: 'set-focus-hours', day, hours })
   const before = await read(page)
   await page.setViewport({ width: 1280, height: 1400 })
@@ -1149,7 +1181,7 @@ test('today starts from defaults, updates its budget live, and moves Later by dr
     assert.deepEqual((await read(page)).later, [printer])
   }
   await clockTime(page, '22:00')
-  await budget(page, '2h 55m', '1h 15m')
+  await budget(page, '2h 55m', '50m')
   await checkPrior(page, seed)
 })
 

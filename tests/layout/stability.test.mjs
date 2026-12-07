@@ -485,7 +485,7 @@ function timelineSnapshot() {
   const chart = document.querySelector('.op-focus-curve')
   return {
     records: state.records,
-    focus: document.querySelector('.op-summary-total').textContent,
+    focus: (document.querySelector('.op-actual-total') ?? document.querySelector('.op-summary-total')).textContent,
     ranges: [...document.querySelectorAll('.op-record')].map(row => ({
       time: row.querySelector('.op-record-time').textContent,
       kind: row.dataset.kind ?? 'gap',
@@ -538,7 +538,7 @@ for (const language of ['en', 'zh']) {
     const zh = language === 'zh'
     assert.equal(baseline.focus, '1h')
     assert.deepEqual(baseline.ranges.map(row => row.time), ['Previous day 23:00–06:30', '06:30–08:00', '08:00–08:25', '08:25–09:00', '09:00–09:35'].map(time => zh ? time.replace('Previous day', '前一日') : time))
-    // The summary card leads with today's focus; the timeline heading carries no stats disclosure or alignment switch.
+    // The summary card leads with today's plan progress; the timeline heading carries no stats disclosure or alignment switch.
     const summary = await page.evaluate(() => ({
       eyebrow: document.querySelector('.op-summary-eyebrow').textContent,
       focusSize: parseFloat(getComputedStyle(document.querySelector('.op-summary-total')).fontSize),
@@ -546,7 +546,7 @@ for (const language of ['en', 'zh']) {
       removed: ['.op-timeline-disclosure', '.op-timeline-details', '.op-alignment', '.op-legend'].filter(selector => document.querySelector(selector)),
     }))
     assert.deepEqual(summary.removed, [])
-    assert.equal(summary.eyebrow, zh ? '今日专注' : 'Focus today')
+    assert.equal(summary.eyebrow, zh ? '今日计划进度' : 'Today’s plan progress')
     assert.ok(summary.focusSize > summary.labelSize)
     const sleep = '.op-record[data-activity="sleep"] .op-record-time'
     assert.match(await page.$eval(sleep, el => el.textContent), /23:00–06:30/)
@@ -677,18 +677,12 @@ test('Timeline shows whole-minute progress and historical goals without writing 
   assert.equal(await modified(), before)
 
   await page.evaluate(measure, state)
-  // measure creates the module folders, so the three 60-minute modules now make up today's plan, already met.
-  assert.deepEqual(await values(), ['4h50m', '/ 3h', 1, '截至 20:10，今天多 4h 14m'])
-  assert.equal(await page.$eval('.op-goal-ring', ring => ring.textContent), '100%')
-  assert.equal(await page.$eval('.op-goal-progress', bar => bar.getAttribute('aria-valuenow')), '180')
-  await page.waitForFunction(() => document.querySelector('.op-goal-average img')?.naturalWidth > 0)
-  assert.ok(await page.$eval('.op-goal-average', marker => {
-    const track = marker.parentElement.getBoundingClientRect()
-    const icon = marker.getBoundingClientRect()
-    // 250 minutes of yesterday's session by 20:10, averaged over seven days, on a 180-minute plan.
-    const reference = track.left + track.width * (250 / 7 / 180)
-    return icon.width > 0 && Math.abs(icon.left + icon.width / 2 - reference) < 1
-  }))
+  // The newly visible modules have targets, but the unassigned session credits none of them.
+  assert.deepEqual(await values(), ['0m', '/ 3h', 1, '截至 20:10，今天多 4h 14m'])
+  assert.equal(await page.$eval('.op-actual-total', el => el.textContent), '4h50m')
+  assert.equal(await page.$eval('.op-goal-ring', ring => ring.textContent), '0%')
+  assert.equal(await page.$eval('.op-goal-progress', bar => bar.getAttribute('aria-valuenow')), '0')
+  assert.ok(await page.$('.op-actual-focus .op-goal-average svg'))
   assert.equal(await page.$eval('.op-goal-fill', el => getComputedStyle(el).background),
     await page.$eval('.op-module-line .op-target-track > span', el => getComputedStyle(el).background))
   assert.equal(await page.$eval('.op-goal-label', el => el.textContent), '目标 3h')
@@ -846,32 +840,36 @@ test("Today's summary follows the running focus, saved records and editable esti
   const click = key => page.locator('[data-op-focus="' + key + '"]').click()
   // The summary: focus so far, the planned total, one tomato per Pomodoro and the 7-day pace.
   const snapshot = () => page.$eval('.op-today-summary', panel => ({
-    values: [panel.querySelector('.op-summary-total').textContent, panel.querySelector('.op-summary-goal')?.textContent ?? null,
+    values: [panel.querySelector('.op-actual-total').textContent, panel.querySelector('.op-summary-goal').textContent,
       panel.querySelectorAll('.op-summary-tomatoes .op-tomato').length,
       panel.querySelector('.op-average-tip > span')?.textContent ?? null],
-    bar: panel.querySelector('.op-goal-fill') ? parseFloat(panel.querySelector('.op-goal-fill').style.width) / 100 : null,
-    ring: panel.querySelector('.op-goal-ring')?.textContent,
-    hasFooter: !!panel.querySelector('.op-summary-detail, .op-remaining, .op-remaining-dot'),
+    credited: panel.querySelector('.op-summary-total').textContent,
+    left: panel.querySelector('.op-plan-remaining-time').textContent,
+    bar: parseFloat(panel.querySelector('.op-goal-fill').style.width),
+    ring: panel.querySelector('.op-goal-ring').textContent,
   }))
-  // The bar fills against the planned total (two 60-minute modules); the 7-day average comes from yesterday alone.
-  const check = async (values, focus) => assert.deepEqual(await snapshot(), {
-    values, bar: Math.round(focus / 120 * 1e6) / 1e6, ring: Math.round(focus / 120 * 100) + '%', hasFooter: false,
-  })
+  const check = async (values, minutes) => {
+    const credited = minutes >= 60 ? '1h' + (minutes % 60) + 'm' : minutes + 'm'
+    const view = await snapshot()
+    assert.ok(Math.abs(view.bar - minutes / 120 * 100) < 0.001)
+    assert.deepEqual(view, { values, credited, left: (120 - minutes) + 'm left', bar: view.bar,
+      ring: Math.round(minutes / 120 * 100) + '%' })
+  }
   const baseline = ['1h20m', '/ 2h', 4, 'By 16:20 · 1h 10m ahead']
-  await check(baseline, 80)
+  await check(baseline, 77)
   assert.ok(await page.$('.op-toolbar + .op-today-summary + .op-columns'))
   assert.equal(await page.$('.op-timeline .op-today-summary, .op-tasks :is(.op-plan-total, .op-plan-budget, .op-plan-remaining, .op-plan-warning)'), null)
   const rows = await page.$$eval('.op-module-line', rows => rows.map(row => [
     row.querySelector('.op-task-title').innerText, row.querySelector('.op-plan-amount').textContent.trim(),
     row.querySelector('.op-target-track > span').style.width,
   ]))
-  assert.deepEqual(rows.sort(), [['Reading', '17 / 60m', '28.3333%'], ['Writing', '63 / 60m', '100%']])
+  assert.deepEqual(rows.sort(), [['Reading', '17 / 60m43m left', '28.3333%'], ['Writing', '63 / 60m3m over', '100%']])
   const summaryFill = await page.$eval('.op-goal-fill', el => getComputedStyle(el).background)
   const moduleFills = await page.$$eval('.op-module-line .op-target-track > span', els => els.map(el => getComputedStyle(el).background))
   assert.deepEqual(moduleFills, [summaryFill, summaryFill])
   // The marker reveals both values on hover or keyboard focus.
   const named = await page.$eval('.op-summary-total', total => document.getElementById(total.getAttribute('aria-labelledby'))?.textContent)
-  assert.equal(named, 'Focus today')
+  assert.equal(named, 'Today’s plan progress')
   const marker = '.op-goal-average', tip = '.op-average-tip'
   assert.equal(await page.$eval(tip, el => el.checkVisibility({ visibilityProperty: true })), false)
   await page.hover(marker)
@@ -914,7 +912,7 @@ test("Today's summary follows the running focus, saved records and editable esti
       return {
         sizes: ['.op-goal-ring text', '.op-goal-percent-sign', '.op-summary-total', '.op-summary-goal'].map(fontSize),
         aligned: ring.right < title.left && Math.abs(ring.width - ring.height) < 1 &&
-          Math.abs(ring.top - title.top) <= 1 && Math.abs(ring.bottom - track.bottom) <= 1,
+          Math.abs(ring.top - title.top) <= 1 && track.top >= title.bottom && track.bottom <= panel.querySelector('.op-actual-focus').getBoundingClientRect().top,
         width: viewport.width, visible: box.top >= viewport.top && box.bottom <= viewport.bottom,
         fullSizeUnits: [...panel.querySelectorAll('.op-summary-figure small')].every(unit =>
           getComputedStyle(unit).fontSize === getComputedStyle(unit.parentElement).fontSize),
@@ -945,7 +943,7 @@ test("Today's summary follows the running focus, saved records and editable esti
   await page.locator('[data-op-focus="minutes-Reading"]').fill('90')
   await page.keyboard.press('Escape')
   assert.equal(await page.$eval('[data-op-focus="minutes-Reading"]', input => input.value), '60')
-  await check(baseline, 80)
+  await check(baseline, 77)
   await click('plan-edit')
   await page.waitForSelector('[data-op-focus="minutes-Reading"]', { hidden: true })
   await click('previous-day')
@@ -961,25 +959,25 @@ test("Today's summary follows the running focus, saved records and editable esti
     await click('now-main')
     await page.waitForSelector('.op-now[data-face="focus"]')
     await tick('16:30')
-    await check(['1h30m', '/ 2h', 4, 'By 16:30 · 1h 20m ahead'], 90)
+    await check(['1h30m', '/ 2h', 4, 'By 16:30 · 1h 20m ahead'], 87)
   }
   await start()
   await click('now-other')
   await page.locator('.modal .mod-warning').click()
   await page.waitForSelector('.op-now[data-face="ready"]')
-  await check([...baseline.slice(0, -1), 'By 16:30 · 1h 10m ahead'], 80)
+  await check([...baseline.slice(0, -1), 'By 16:30 · 1h 10m ahead'], 77)
   await tick('16:20')
   await start()
   await tick('16:45')
-  await check(['1h45m', '/ 2h', 4, 'By 16:45 · 1h 35m ahead'], 105)
+  await check(['1h45m', '/ 2h', 4, 'By 16:45 · 1h 35m ahead'], 102)
   await click('now-main')
   await page.waitForSelector('.op-now[data-face="break"]')
-  await check(['1h45m', '/ 2h', 5, 'By 16:45 · 1h 35m ahead'], 105)
+  await check(['1h45m', '/ 2h', 5, 'By 16:45 · 1h 35m ahead'], 102)
   await tick('16:47')
-  await check(['1h45m', '/ 2h', 5, 'By 16:47 · 1h 35m ahead'], 105)
+  await check(['1h45m', '/ 2h', 5, 'By 16:47 · 1h 35m ahead'], 102)
   await tick('22:31')
   await page.waitForSelector('.op-now[data-face="closed"]')
-  await check(['1h45m', '/ 2h', 5, 'By 22:31 · 1h 26m ahead'], 105)
+  await check(['1h45m', '/ 2h', 5, 'By 22:31 · 1h 26m ahead'], 102)
 
   state.records = state.records.filter(record => record.planDay === prior)
   await page.evaluate(measure, state)
@@ -997,9 +995,9 @@ test("Today's summary follows the running focus, saved records and editable esti
   await page.evaluate(measure, state)
   // With no reference, the plan remains and the marker stays hidden.
   assert.equal(await page.$(marker), null)
-  assert.deepEqual(await snapshot(), { values: ['0m', '/ 2h', 0, null], bar: 0, ring: '0%', hasFooter: false })
+  assert.deepEqual(await snapshot(), { values: ['0m', '/ 2h', 0, null], bar: 0, ring: '0%', credited: '0m', left: '2h left' })
 
-  // A crowded tomato row must not push the track below the ring.
+  // A crowded tomato row stays within the narrow summary.
   state.days[today] = state.tasks.map(task => ({ ...task, estimate: 240 }))
   state.records = Array.from({ length: 8 }, (_, hour) => record(today, String(hour).padStart(2, '0') + ':00', 'Writing', 25))
   await page.evaluate(measure, state)
