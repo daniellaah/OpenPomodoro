@@ -144,6 +144,35 @@ const saveRecord = async page => {
   await recordFormClosed(page)
 }
 
+test('reuse a historical Other from the module picker with a fresh budget and checklist', async t => {
+  const previous = { ...module('Email', 60, [child('Old task', true)]), day: earlier, title: 'Writing' }
+  const { page, vault } = await fixture(t, [previous], [], ['Writing'], Date.parse(earlier + 'T12:00Z'))
+  await openPlanner(page, vault, 'en', now)
+  await click(page, 'plan-add')
+  const choice = '.op-plan-picker .suggestion-item[title="Writing"]'
+  await page.waitForSelector(choice, { visible: true })
+  assert.deepEqual(await page.$$eval(choice, els => els.map(el => el.textContent)), ['WritingHistory', 'Writing'])
+  if (process.env.OPENPOMODORO_EVIDENCE_DIR) await (await page.$('.op-plan-picker .prompt')).screenshot({
+    path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'reuse-other-module.png'),
+  })
+  await page.type('.op-plan-picker .prompt-input', 'Writ')
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('.op-module-budget input[type=number]', { visible: true })
+  assert.equal(await page.$('.op-module-budget input[type=text]'), null)
+  await page.locator('.op-module-budget input[type=number]').fill('35')
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('.op-plan-picker', { hidden: true })
+  await settled(page)
+  const [added] = await rows(page)
+  assert.notEqual(added.id, previous.id)
+  assert.deepEqual([added.title, added.folder, added.estimate, added.children ?? [], added.completedAt],
+    ['Writing', null, 35, [], null])
+  assert.deepEqual((await read(page)).days[earlier], [previous])
+  await click(page, 'plan-add')
+  await page.waitForSelector(choice, { visible: true })
+  assert.deepEqual(await page.$$eval(choice, els => els.map(el => el.textContent)), ['Writing'])
+})
+
 test('folder batches keep selection order across searches, commit once, and leave the module budget intact', async t => {
   const { page } = await fixture(t, [], [], ['Coding', 'Project-Deep-Dive'])
   const coding = await addModule(page, 'Coding', 250)

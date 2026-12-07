@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { dailyPlan, dayDeadline, defaultPlanOn, focusOpensAt, focusWindowLeft, plannedTime, MINUTE, moduleDone, moduleStats, planBasis, readPlan, recordsOn, reduce, planProgress, totals,
+import { dailyPlan, dayDeadline, defaultPlanOn, focusOpensAt, focusWindowLeft, plannedTime, MINUTE, moduleDone, moduleStats, planBasis, readPlan, recentOtherModuleNames, recordsOn, reduce, planProgress, totals, TITLE_LIMIT,
   type Plan, type Task, type TimeRecord } from '../src/model.ts'
 import { groupRows, markPlanTask, moveRow, restoreRow, withTasks } from '../src/plan-list.ts'
 
@@ -11,6 +11,17 @@ const fixture = () => JSON.parse(readFileSync(new URL('./fixtures/daily-plan-v8.
 const save = (state: Plan, rows: Task[], asDefault = false) =>
   reduce(state, { type: 'save-plan', day, basis: planBasis(state, day), rows, asDefault }, now)
 const child = (id: string, done = false, estimate = 25) => ({ id, title: id, path: null, estimate, done })
+
+test('Other suggestions use earlier saved names, newest spelling first, excluding the effective plan', () => {
+  const state = readPlan(fixture())
+  const other = (title: string, note: string | null = null) => ({ ...state.days[earlier][0], folder: null, title, note })
+  state.days[earlier].push(other(' writing '), other(''), other('x'.repeat(TITLE_LIMIT + 1)), other('', 'Notes/Legacy.md'))
+  state.days['2026-12-01'] = [other('Writing'), other(' Calls ')]
+  state.days['2026-12-03'] = [other('Future')]
+  // Email is already in the inherited default. The Writing folder can coexist with a named Other.
+  delete state.days[day]
+  assert.deepEqual(recentOtherModuleNames(state, day), ['Writing', 'Calls', 'Legacy'])
+})
 
 test('v8 fixture preserves both timelines across upgrade and two reloads, without inferring task assignments from reference files', () => {
   const legacy = fixture()

@@ -1580,6 +1580,24 @@ export function dailyPlan(state: Plan, day: string): Task[] {
   return storedPlanOn(state, day).filter(row => row.folder !== null || specificTask(row).trim())
 }
 
+/** Names from earlier saved plans, newest day first. A folder with the same name is a separate module. */
+export function recentOtherModuleNames(state: Plan, day: string): string[] {
+  const seen = new Set(dailyPlan(state, day).filter(row => row.folder === null)
+    .map(row => specificTask(row).trim().toLowerCase()))
+  const names: string[] = []
+  for (const date of Object.keys(state.days).filter(date => date < day).sort().reverse()) {
+    for (const row of state.days[date]) {
+      if (row.folder !== null) continue
+      const name = specificTask(row).trim()
+      const key = name.toLowerCase()
+      if (!name || name.length > TITLE_LIMIT || seen.has(key)) continue
+      seen.add(key)
+      names.push(name)
+    }
+  }
+  return names
+}
+
 export function planBasis(state: Plan, day: string) {
   return JSON.stringify([day, dailyPlan(state, day), defaultPlanOn(state, day)])
 }
