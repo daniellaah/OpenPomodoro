@@ -35,11 +35,11 @@ test('only saving a new focus infers an opted-in gap break from exact timer boun
     assert.equal(saved.turn?.elapsed, 25 * MINUTE)
     if (!eligible) continue
     const rest = saved.records[1]
-    assert.deepEqual([rest.autoGapBreak, rest.kind, rest.start, rest.end, rest.planDay], [true, 'break', prior.end, now, day])
+    assert.deepEqual([rest.kind, rest.start, rest.end, rest.planDay], ['break', prior.end, now, day])
     assert.deepEqual(totals(recordsOn(saved, day)), { focus: 50 * MINUTE, pomodoros: 2, rest: gap, other: 0 })
-    const undone = reduce(readPlan(saved), { type: 'delete-record', id: rest.id, expected: rest }, end)
-    assert.deepEqual(reduce(undone, finish, end).records, [prior, saved.records.at(-1)])
-    assert.deepEqual(advance(readPlan(undone), end).records, undone.records)
+    const deleted = reduce(readPlan(saved), { type: 'delete-record', id: rest.id, expected: rest }, end)
+    assert.deepEqual(reduce(deleted, finish, end).records, [prior, saved.records.at(-1)])
+    assert.deepEqual(advance(readPlan(deleted), end).records, deleted.records)
   }
 })
 
@@ -61,9 +61,12 @@ test('gap breaks respect recorded activities, overlapping imports and the owning
       .records.slice(0, -1), records)
   }
   const saved = reduce(focus({ ...base, records: [prior] }), { type: 'start-break', id: 'rest' }, now + 25 * MINUTE)
-  const inferred = saved.records[1]
-  const edited = reduce(saved, { type: 'edit-record', id: inferred.id, expected: inferred,
+  // Older vaults may have stored this marker on an inferred break.
+  const legacy = readPlan({ ...saved, records: saved.records.map((r, i) => i === 1 ? { ...r, autoGapBreak: true } : r) })
+  const inferred = legacy.records[1]
+  const edited = reduce(legacy, { type: 'edit-record', id: inferred.id, expected: inferred,
     record: { ...inferred, kind: 'other', type: 'meal' } }, now + 25 * MINUTE)
+  assert.equal(readPlan(edited).records[1].type, 'meal')
   assert.equal(readPlan(edited).records[1].autoGapBreak, undefined)
 })
 
