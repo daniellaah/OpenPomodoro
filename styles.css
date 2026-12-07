@@ -1605,10 +1605,15 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-tomato-row.op-summary-tomatoes { gap: 3px; margin-inline-start: 6px; }
 .op-tomato-row.op-summary-tomatoes .op-tomato { width: 28px; height: 28px; }
 
-/* Keep a long row of tomatoes accessible without moving the goal track below the ring. */
+/* Keep actual focus and its Pomodoros together below plan progress. */
 .op-goal-content .op-summary-hero { width: 100%; }
-.op-goal-content .op-summary-figure { flex-wrap: nowrap; min-height: 37px; }
+.op-goal-content .op-summary-figure { flex-wrap: wrap; min-height: 37px; }
 .op-goal-content :is(.op-summary-total, .op-summary-goal) { flex: none; font-size: 23px; font-weight: 650; }
+.op-goal-content .op-summary-goal { color: var(--op-muted); font-weight: 500; }
+.op-plan-remaining-time { color: var(--op-coral-ink); font-size: var(--font-ui-small); font-weight: 600; }
+.op-actual-focus { position: relative; display: flex; align-items: center; gap: 4px; margin-top: 6px; min-height: 24px; white-space: nowrap; color: var(--op-muted); font-size: 12px; }
+.op-actual-total { font-variant-numeric: tabular-nums; }
+.op-actual-focus .op-summary-tomatoes .op-tomato { width: 18px; height: 18px; }
 .op-goal-content .op-duration-part small { font-weight: inherit; }
 .op-goal-content .op-summary-tomatoes {
   min-width: 0;
@@ -1629,6 +1634,7 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
   row-gap: 2px;
 }
 .op-plan-amount .op-target-track { width: var(--op-plan-track-width, 120px); }
+.op-plan-delta { grid-column: 1 / -1; justify-self: end; color: var(--op-muted); font-size: 11px; }
 .op-plan-amount .op-plan-over { grid-column: 1 / -1; justify-self: end; font-size: var(--font-ui-smaller); }
 .op-plan-target-number { display: inline-block; min-width: var(--op-plan-target-width); text-align: end; }
 
@@ -1774,20 +1780,19 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-summary-meta strong { color: var(--op-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
 .op-summary-meta strong .op-duration-part small { font-size: 11px; font-weight: 500; }
 
-/* The interactive marker is a sibling of the progressbar so it remains accessible. */
+/* Anchor the actual-focus comparison to the summary’s trailing edge. */
 .op-goal-track { position: relative; margin-top: 14px; }
-.op-average-marker { position: absolute; inset: 0; pointer-events: none; }
+.op-average-marker { margin-inline-start: auto; }
 .op-view button.op-goal-average {
-  position: absolute; left: var(--op-average-position); top: 50%; transform: translate(-50%, -50%);
-  width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: transparent;
+  width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: transparent;
   box-shadow: none; cursor: help; pointer-events: auto;
 }
-.op-goal-average img { display: block; width: 26px; height: 26px; }
+.op-goal-average svg { width: 16px; height: 16px; }
 .op-goal-average:focus-visible { outline: 2px solid var(--op-accent); }
 .op-average-tip {
   --op-tip-width: min(100%, 17em);
   position: absolute; z-index: 2; bottom: calc(50% + 16px);
-  left: clamp(0px, calc(var(--op-average-position) - var(--op-tip-width) / 2), calc(100% - var(--op-tip-width)));
+  inset-inline-end: 0; white-space: normal;
   box-sizing: border-box; width: var(--op-tip-width); padding: 6px 10px; border-radius: 7px;
   background: var(--color-base-100); color: var(--color-base-00);
   font-size: 12px; line-height: 1.45; text-align: center; visibility: hidden;
@@ -1976,8 +1981,8 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
 @container op-planner (max-width: 440px) {
   .op-today-summary:has(> .op-goal-ring) { padding-inline: 12px; column-gap: 6px; }
   .op-goal-ring { width: 94px; height: 94px; }
-  .op-goal-content .op-summary-figure { flex-wrap: wrap; column-gap: 5px; }
-  .op-goal-content .op-summary-tomatoes { flex-basis: 100%; margin-inline-start: 0; }
+  .op-goal-content .op-summary-figure { column-gap: 5px; }
+  .op-plan-remaining-time { flex-basis: 100%; }
   .op-goal-content .op-goal-track { margin-top: 8px; }
 }
 

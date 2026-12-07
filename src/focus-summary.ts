@@ -1,12 +1,11 @@
 import { setIcon } from 'obsidian'
-import { weekAverage } from './day-shape.ts'
+import type { WeekAverage } from './day-shape.ts'
 import { t } from './locale.ts'
 import {
-  floorMinute, shiftDay, MINUTE,
-  recordsOn, timerDay, totals, wallClock, type Plan, type Totals,
+  moduleStats, plannedTime, shiftDay, MINUTE,
+  recordsOn, timerDay, totals, wallClock, type Plan, type Task, type Totals,
 } from './model.ts'
 import { renderMinutes } from './timeline-duration.ts'
-import tomatoArtwork from './tomato.svg'
 import { tomatoRow } from './tomato-count.ts'
 import { intervalText, minutesText } from './ui.ts'
 
@@ -47,7 +46,7 @@ function focusHeadline(panel: HTMLElement, label: string, goal: number, pomodoro
     target.appendText('/ ')
     renderMinutes(target.createSpan(), Math.round(goal / MINUTE))
   }
-  if (pomodoros) tomatoRow(figure, pomodoros).addClass('op-summary-tomatoes')
+  const remaining = updateRing ? figure.createSpan({ cls: 'op-plan-remaining-time' }) : undefined
 
   let track: HTMLElement | undefined, bar: HTMLElement | undefined, fill: HTMLElement | undefined
   if (goal) {
@@ -58,6 +57,11 @@ function focusHeadline(panel: HTMLElement, label: string, goal: number, pomodoro
     } })
     fill = bar.createDiv({ cls: 'op-goal-fill' })
   }
+  const actualLine = updateRing ? content.createDiv({ cls: 'op-actual-focus' }) : undefined
+  if (actualLine) actualLine.appendText(t('Actual focus ', '实际专注 '))
+  const actualTotal = actualLine?.createSpan({ cls: 'op-actual-total' })
+  if (pomodoros) tomatoRow(actualLine ?? figure, pomodoros).addClass('op-summary-tomatoes')
+
   function setProgress(focus: number) {
     if (!bar || !fill) return
     const percent = Math.min(focus / goal, 1) * 100
@@ -65,7 +69,7 @@ function focusHeadline(panel: HTMLElement, label: string, goal: number, pomodoro
     if (updateRing) bar.setAttr('aria-valuetext', updateRing(percent))
     bar.setAttr('aria-valuenow', Math.floor(Math.min(focus, goal) / MINUTE))
   }
-  return { total, track, setProgress }
+  return { total, remaining, actualLine, actualTotal, setProgress }
 }
 
 // Compare the two focus durations at whole-minute precision.
@@ -107,11 +111,12 @@ export function registerAverageTooltipDismissal(root: HTMLElement) {
   return () => { unwatch(); listeners.abort() }
 }
 
-/** An icon-only reference on the plan track. Its tooltip shares the track's positioning context. */
-function focusAverageMarker(track: HTMLElement, goal: number) {
-  const group = track.createSpan({ cls: 'op-average-marker' })
+/** The weekly comparison uses actual focus, including overtime and unplanned work. */
+function focusAverageMarker(actualLine: HTMLElement) {
+  const group = actualLine.createSpan({ cls: 'op-average-marker' })
   const marker = group.createEl('button', { cls: 'op-goal-average', attr: { type: 'button', 'data-op-focus': 'average-marker' } })
-  marker.createEl('img', { attr: { src: tomatoArtwork, alt: t('7-day average at this time', '近 7 天同刻均值') } })
+  marker.setAttr('aria-label', t('7-day average at this time', '近 7 天同刻均值'))
+  setIcon(marker, 'chart-no-axes-column')
   const tip = group.createSpan({ cls: 'op-average-tip', attr: { role: 'tooltip', id: 'op-average-' + crypto.randomUUID() } })
   marker.setAttr('aria-describedby', tip.id)
   const average = tip.createEl('strong')
@@ -128,7 +133,6 @@ function focusAverageMarker(track: HTMLElement, goal: number) {
   })
   marker.addEventListener('blur', () => group.removeClass('op-tip-pinned'))
   return (weekNow: number, focus: number, clock: string) => {
-    group.style.setProperty('--op-average-position', Math.min(weekNow / goal, 1) * 100 + '%')
     average.setText(t('7-day average', '近 7 天同刻均值') + ' · ' + minutesText(weekNow))
     const diff = focus - weekNow
     const amount = minutesText(Math.abs(diff))
@@ -139,31 +143,37 @@ function focusAverageMarker(track: HTMLElement, goal: number) {
   }
 }
 
+function timeLeftText(left: number) {
+  if (!left) return t('Time target met', '时长已达标')
+  const minutes = Math.ceil(left / MINUTE)
+  const hours = Math.floor(minutes / 60), rest = minutes % 60
+  const duration = [hours && hours + ' 小时', rest && rest + ' 分钟'].filter(Boolean).join(' ')
+  return t(minutesText(minutes * MINUTE) + ' left', '还差 ' + duration)
+}
+
 /** Today's headline compares live focus with the plan and the same-time weekly average. */
-export function renderTodaySummary(page: HTMLElement, state: Plan, day: string, planned: number, now: number) {
+export function renderTodaySummary(page: HTMLElement, state: Plan, day: string, rows: Task[], goal: number, week: WeekAverage) {
   const panel = page.createEl('section', { cls: 'op-panel op-today-summary', attr: { 'aria-label': t('Daily totals', '当日汇总') } })
   const records = recordsOn(state, day)
   const recorded = totals(records)
   const timer = state.timer?.kind === 'focus' && timerDay(state, state.timer) === day ? state.timer : null
-  const goal = planned
-  const week = weekAverage(state, day)
+  const remainingAt = plannedTime(rows, moduleStats(records), timer)
+  const label = goal ? t('Today’s plan progress', '今日计划进度') : t('Focus today', '今日专注')
+  const { total, remaining, actualLine, actualTotal, setProgress } = focusHeadline(panel, label, goal, recorded.pomodoros, true)
+  const updateMarker = actualLine && week.total > 0 ? focusAverageMarker(actualLine) : undefined
 
-  const { total, track, setProgress } = focusHeadline(panel, t('Focus today', '今日专注'), goal, recorded.pomodoros, true)
-  const updateMarker = track && week.total > 0 ? focusAverageMarker(track, goal) : undefined
-
-  let lastMinute: number
-  const update = (stamp: number) => {
-    const minute = floorMinute(stamp)
-    if (minute === lastMinute) return
-    lastMinute = minute
+  return (stamp: number) => {
     const focus = recorded.focus + (timer ? Math.max(0, stamp - timer.startedAt) : 0)
-    const minutes = Math.floor(focus / MINUTE)
-    renderMinutes(total, minutes)
-    setProgress(focus)
+    renderMinutes(actualTotal ?? total, Math.floor(focus / MINUTE))
+    if (remaining) {
+      const left = remainingAt(stamp)
+      const credited = goal - left
+      remaining.setText(timeLeftText(left))
+      renderMinutes(total, Math.floor(credited / MINUTE))
+      setProgress(credited)
+    }
     updateMarker?.(week.through(stamp), focus, wallClock(stamp, state.settings))
   }
-  update(now)
-  return update
 }
 
 /** A historical budget belongs to the stored day. Its comparison uses two completed days. */

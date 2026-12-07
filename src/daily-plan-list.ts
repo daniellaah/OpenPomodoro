@@ -9,8 +9,8 @@ import { bindRowSort } from './row-sort.ts'
 import { closeMotion, isClosing, openMotion, turnChevron } from './motion.ts'
 import { t } from './locale.ts'
 import {
-  activePlanDay, dailyPlan, dayDeadline, dayLocked, MINUTE, moduleDone,
-  moduleStats, planBasis, planModuleKey, planProgress, plannedTime, recordsOn, runningModuleId, timerDay, TITLE_LIMIT,
+  activePlanDay, dailyPlan, dayDeadline, dayLocked, focusModuleKey, MINUTE, moduleDone,
+  moduleStats, planBasis, planModuleKey, planProgress, recordsOn, runningModuleId, timerDay, TITLE_LIMIT,
   type Action, type DailyRecord, type LaterNote, type LaterTransfer, type Plan, type Task,
 } from './model.ts'
 import { groupRows, markPlanTask, moveRow, restoreRow, withTasks, type PlanTask } from './plan-list.ts'
@@ -63,6 +63,27 @@ function menuAt(button: HTMLElement, fill: (menu: Menu) => void) {
   menu.showAtPosition({ x: left, y: bottom }, button.ownerDocument)
 }
 
+function moduleTimeDisplay(amount: HTMLElement, row: Task, today: boolean) {
+  const spent = amount.createSpan({ cls: 'op-plan-spent' })
+  const number = spent.createSpan({ cls: 'op-plan-spent-number' })
+  spent.createSpan({ cls: 'op-plan-slash', text: ' / ' })
+  spent.createSpan({ cls: 'op-plan-target-number', text: String(row.estimate ?? 0) })
+  spent.appendText('m')
+  const target = row.estimate ?? 0
+  const fill = target ? amount.createDiv({ cls: 'op-target-track' }).createSpan() : undefined
+  const delta = target && today ? amount.createSpan({ cls: 'op-plan-delta' }) : undefined
+  return (ms: number) => {
+    const minutes = Math.floor(ms / MINUTE)
+    number.setText(String(minutes))
+    if (fill) fill.style.width = Math.min(100, ms / (target * MINUTE) * 100) + '%'
+    if (delta) {
+      const diff = minutes - target
+      delta.setText(diff < 0 ? t(-diff + 'm left', '还差 ' + -diff + ' 分钟')
+        : diff > 0 ? t(diff + 'm over', '超出 ' + diff + ' 分钟') : t('Target met', '时长已达标'))
+    }
+  }
+}
+
 export class DailyPlanList {
   private expanded = new Set<string>()
   private completedOpen = new Set<string>()
@@ -82,7 +103,10 @@ export class DailyPlanList {
   constructor(private plugin: OpenPomodoro, private root: HTMLElement, private redraw: () => void, private movedLater: () => void,
     private openNote: (path: string, event: MouseEvent) => void) {}
 
+  updateRunning?: (stamp: number) => void
+
   reset() {
+    this.updateRunning = undefined
     for (const cancel of this.cancelSort) cancel()
     this.cancelSort = []
     this.moves.clear()
@@ -372,6 +396,7 @@ export class DailyPlanList {
     const saved = day === today ? this.plugin.configuredPlan(state, day) : dailyPlan(state, day)
     const records = recordsOn(state, day)
     const stats = moduleStats(records)
+    const timer = day === today && state.timer?.kind === 'focus' && timerDay(state, state.timer) === day ? state.timer : null
     const running = runningModuleId(state, day)
     const done = (row: Task) => moduleDone(row, stats, running)
     const rows = groupRows(saved, done)
@@ -516,18 +541,12 @@ export class DailyPlanList {
         }
       }
       if (!editing) {
-        const spent = amount.createSpan({ cls: 'op-plan-spent' })
-        spent.createSpan({ cls: 'op-plan-spent-number', text: String(Math.floor(time / MINUTE)) })
-        spent.createSpan({ cls: 'op-plan-slash', text: ' / ' })
-        spent.createSpan({ cls: 'op-plan-target-number', text: String(row.estimate ?? 0) })
-        spent.appendText('m')
-      }
-      if (!editing && row.estimate) {
-        const target = row.estimate * MINUTE
-        const track = amount.createDiv({ cls: 'op-target-track' })
-        track.createSpan().style.width = Math.min(100, time / target * 100) + '%'
-      } else if (!editing && editable) {
-        amount.createSpan({ cls: 'op-plan-over', text: t('No target', '未设时长') })
+        const showTime = moduleTimeDisplay(amount, row, day === today)
+        showTime(time)
+        if (timer && focusModuleKey(timer) === planModuleKey(row)) {
+          this.updateRunning = stamp => showTime(time + Math.max(0, stamp - timer.startedAt))
+        }
+        if (!row.estimate && editable) amount.createSpan({ cls: 'op-plan-over', text: t('No target', '未设时长') })
       }
       const update = (items: PlanTask[]) => updateRow(withTasks(row, items))
       const childDone = (child: PlanTask) => child.done

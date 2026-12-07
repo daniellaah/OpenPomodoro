@@ -1630,12 +1630,13 @@ export function moduleStats(records: DailyRecord[]) {
 
 /** Dated record totals stay fixed until the next save. Only the running module changes on a tick. */
 export function plannedTime(rows: Task[], stats: ReturnType<typeof moduleStats>, timer: FocusTimer | null) {
+  const runningKey = timer && focusModuleKey(timer)
   let remaining = 0, runningRemaining = 0
   for (const row of rows) {
     if (!row.estimate) continue
     const left = Math.max(0, row.estimate * MINUTE - (stats.get(planModuleKey(row))?.time ?? 0))
     remaining += left
-    if (timer && (timer.folder ? timer.folder === row.folder : timer.taskId === row.id && !timer.activityName)) runningRemaining = left
+    if (runningKey === planModuleKey(row)) runningRemaining = left
   }
   return (now: number) => remaining - Math.min(runningRemaining, Math.max(0, now - (timer?.startedAt ?? now)))
 }
