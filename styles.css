@@ -854,6 +854,7 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 }
 .op-plan-picker .prompt-input { font-size: 14px; }
 .op-plan-picker .suggestion-item { font-size: 13px; white-space: normal; overflow-wrap: anywhere; }
+.op-module-history-label { margin-inline-start: 0.75em; color: var(--text-muted); font-size: var(--font-ui-smaller); }
 .op-plan-picker .prompt-results { min-height: 0; overflow-y: auto; }
 
 .op-path-nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--background-modifier-border); }

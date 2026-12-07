@@ -3,21 +3,30 @@ import { t } from './locale.ts'
 import { TITLE_LIMIT } from './model.ts'
 import { displayCategory, textButton } from './ui.ts'
 
-type ModuleChoice = { folder: string | null }
+type ModuleChoice = { folder: string | null; name?: string }
 
 export class CategoryPicker extends FuzzySuggestModal<ModuleChoice> {
-  constructor(app: App, private paths: () => string[], private minutes: number,
+  constructor(app: App, private paths: () => string[], private history: string[], private minutes: number,
     private choose: (folder: string | null, title: string, minutes: number) => void, private dismissed: () => void) {
     super(app)
     this.setPlaceholder(t('Add a planned module', '添加计划模块'))
-    this.emptyStateText = t('No matching folders.', '没有匹配的目录。')
+    this.emptyStateText = t('No matching modules.', '没有匹配的模块。')
   }
 
-  getItems(): ModuleChoice[] { return [...this.paths().map(folder => ({ folder })), { folder: null }] }
-  getItemText({ folder: path }: ModuleChoice) { return path === null ? t('Other', '其他') : path === '/' ? t('Vault root (/)', '仓库根目录（/）') : path }
+  getItems(): ModuleChoice[] {
+    const history = this.history.map(name => ({ folder: null, name }))
+    // Keep the usual folder and free-text choices within reach even after years of planning.
+    return [...history.slice(0, 3), ...this.paths().map(folder => ({ folder })), { folder: null }, ...history.slice(3)]
+  }
+  getItemText({ folder, name }: ModuleChoice) {
+    if (folder === null) return name ?? t('Other', '其他')
+    return folder === '/' ? t('Vault root (/)', '仓库根目录（/）') : folder
+  }
   renderSuggestion(match: FuzzyMatch<ModuleChoice>, el: HTMLElement) {
-    el.setText(displayCategory(match.item))
-    el.title = match.item.folder ?? t('Other', '其他')
+    const { name, folder } = match.item
+    el.setText(name ?? displayCategory(match.item))
+    if (name) el.createSpan({ cls: 'op-module-history-label', text: t('History', '历史') })
+    el.title = name ?? folder ?? t('Other', '其他')
   }
 
   // Keep the chooser open while the user sets the selected module's budget.
@@ -30,11 +39,11 @@ export class CategoryPicker extends FuzzySuggestModal<ModuleChoice> {
       else form.requestSubmit()
     }
   }
-  onChooseItem({ folder }: ModuleChoice) {
+  onChooseItem({ folder, name: previousName }: ModuleChoice) {
     const form = this.modalEl.createEl('form', { cls: 'op-module-budget' })
     this.modalEl.addClass('op-module-chosen')
-    form.createEl('strong', { text: displayCategory({ folder }) })
-    const name = folder === null ? form.createEl('label', { text: t('Other module name', '其他模块名称') })
+    form.createEl('strong', { text: previousName ?? displayCategory({ folder }) })
+    const name = folder === null && !previousName ? form.createEl('label', { text: t('Other module name', '其他模块名称') })
       .createEl('input', { type: 'text', attr: { required: '', maxlength: TITLE_LIMIT, 'aria-label': t('Other module name', '其他模块名称') } }) : undefined
     const label = t('Budget (m)', '预算（m）')
     const budget = form.createEl('label', { text: label }).createEl('input', {
@@ -50,7 +59,7 @@ export class CategoryPicker extends FuzzySuggestModal<ModuleChoice> {
     buttons.createEl('button', { cls: 'mod-cta', text: t('Add module', '添加模块'), attr: { type: 'submit' } })
     form.onsubmit = e => {
       e.preventDefault()
-      const title = name?.value.trim() ?? ''
+      const title = name?.value.trim() ?? previousName ?? ''
       if (name && !title) { name.focus(); return }
       this.close()
       this.choose(folder, title, budget.valueAsNumber)

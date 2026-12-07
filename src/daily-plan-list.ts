@@ -10,7 +10,7 @@ import { closeMotion, isClosing, openMotion, turnChevron } from './motion.ts'
 import { t } from './locale.ts'
 import {
   activePlanDay, dailyPlan, dayDeadline, dayLocked, focusModuleKey, MINUTE, moduleDone,
-  moduleStats, planBasis, planModuleKey, planProgress, recordsOn, runningModuleId, timerDay, TITLE_LIMIT,
+  moduleStats, planBasis, planModuleKey, planProgress, recentOtherModuleNames, recordsOn, runningModuleId, timerDay, TITLE_LIMIT,
   type Action, type DailyRecord, type LaterNote, type LaterTransfer, type Plan, type Task,
 } from './model.ts'
 import { groupRows, markPlanTask, moveRow, restoreRow, withTasks, type PlanTask } from './plan-list.ts'
@@ -314,7 +314,8 @@ export class DailyPlanList {
     const pick = (all: boolean) => {
       const paths = all ? () => this.plugin.app.vault.getAllFolders(true).map(folder => folder.path)
         .filter(path => !rows.some(row => row.folder === path)) : options
-      const picker = new CategoryPicker(this.plugin.app, paths, state.settings.focusMinutes, (folder, title, estimate) => {
+      const history = all ? [] : recentOtherModuleNames(state, day)
+      const picker = new CategoryPicker(this.plugin.app, paths, history, state.settings.focusMinutes, (folder, title, estimate) => {
         if (folder !== null && !paths().includes(folder)) return
         const row = { id: crypto.randomUUID(), folder, title, day, note: null, estimate, completedAt: null }
         this.expandOnly(day, row.id)
