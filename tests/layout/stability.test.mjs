@@ -4175,7 +4175,7 @@ function quickLabelTimeline(page) {
   return { read, labels, click }
 }
 
-test('a seven-minute gap between focus sessions can be logged as a break and undone in place', async t => {
+test('a seven-minute gap between focus sessions becomes an editable break without an inline Undo', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'zh', now)
   const state = quickLabelFixture(day, '11:32:14', '11:39:14')
@@ -4186,43 +4186,26 @@ test('a seven-minute gap between focus sessions can be logged as a break and und
   const before = await read()
   const start = before.records[0].end, end = before.records[1].start
   const shortcut = '[data-op-focus="log-break-' + start + '"]'
-  const undo = '[data-op-focus^="undo-break-"]'
   assert.equal(await page.$eval(shortcut, el => el.textContent), '休息')
-  if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
-    await (await page.$('.op-records')).screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'log-gap-as-break.png') })
-  }
   await page.$eval(shortcut, el => { el.click(); el.click() })
-  await page.waitForSelector(undo)
+  const breakRow = '.op-record[data-kind="break"]'
+  await page.waitForSelector(breakRow)
   const after = await read()
   assert.deepEqual(after.records.slice(0, -1), before.records)
   const record = after.records.at(-1)
   assert.deepEqual([record.kind, record.start, record.end, record.planDay], ['break', start, end, day])
   assert.deepEqual(totals(after.records), { ...totals(before.records), rest: 7 * MINUTE })
   assert.equal(await page.$('.op-record-gap, .op-record-form'), null)
-  assert.equal(await page.$eval(undo, el => el.disabled), false)
-  await page.focus(undo)
-  await page.keyboard.press('Enter')
-  await page.waitForSelector(shortcut)
-  assert.deepEqual((await read()).records, before.records)
-
-  await page.click(shortcut)
-  await page.waitForSelector(undo)
-  // Sync replaces record objects even when the break is unchanged.
-  await page.evaluate(loadQuickLabelFixture, await read())
-  assert.equal(await page.$eval(undo, el => el.disabled), false)
-  await page.$eval(undo, el => { el.click(); el.click() })
-  await page.waitForSelector(shortcut)
-  assert.equal(await page.$('.notice'), null)
-  await page.click(shortcut)
-  await page.waitForSelector(undo)
-  const changed = await read()
-  changed.records.at(-1).title = 'Edited on another device'
-  await page.evaluate(loadQuickLabelFixture, changed)
-  assert.equal(await page.$(undo), null)
-  assert.equal((await read()).records.at(-1).title, 'Edited on another device')
+  const pencil = '[data-op-focus="record-' + record.id + '"]'
+  assert.deepEqual(await page.$$eval(breakRow + ' button', buttons => buttons.map(b => b.dataset.opFocus)), ['record-' + record.id])
+  if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
+    await (await page.$('.op-records')).screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'filled-gap-break.png') })
+  }
+  await page.click(pencil)
+  await waitForEditor(page)
 })
 
-test('opting in records a short gap when the focus finishes and its Undo survives reopening the planner', async t => {
+test('opting in records a short gap when the focus finishes and the break stays editable after reopening the planner', async t => {
   const desktop = await openTestVault(t)
   let page = desktop.page
   await openPlanner(page, desktop.vault, 'zh', now)
@@ -4247,23 +4230,25 @@ test('opting in records a short gap when the focus finishes and its Undo survive
   await page.evaluate(() => app.setting.close())
   assert.deepEqual((await quickLabelTimeline(page).read()).records.map(r => r.id), ['older', previous.id])
   await page.click('.op-now-actions .op-solid')
-  const selector = '[data-op-focus^="undo-break-"]'
-  await page.waitForSelector(selector)
+  await page.waitForFunction(start => app.plugins.plugins['open-pomodoro'].store.state.records
+    .some(r => r.kind === 'break' && r.start === start), {}, previous.end)
   await page.evaluate(async () => {
     const plugin = app.plugins.plugins['open-pomodoro']
     await plugin.run({ type: 'end-break', id: plugin.store.state.timer.id })
   })
   const before = await quickLabelTimeline(page).read()
-  const rest = before.records.find(r => r.autoGapBreak)
+  const rest = before.records.find(r => r.kind === 'break' && r.start === previous.end)
   assert.deepEqual([rest.kind, rest.start, rest.end], ['break', previous.end, start])
   page = await desktop.restart()
   await openPlanner(page, desktop.vault, 'zh', now)
-  await page.click(selector)
-  await page.waitForSelector('[data-op-focus="log-break-' + previous.end + '"]')
+  const row = '[data-op-focus="timeline-record-' + rest.id + '"]'
+  await page.waitForSelector(row)
+  assert.deepEqual(await page.$$eval(row + ' button', buttons => buttons.map(b => b.dataset.opFocus)), ['record-' + rest.id])
   const after = await quickLabelTimeline(page).read()
-  assert.deepEqual(after.records, before.records.filter(r => r.id !== rest.id))
+  assert.deepEqual(after.records, before.records)
   assert.equal(after.settings.autoBreakShortGaps, true)
-  assert.equal(await page.$(selector), null)
+  await page.click(row + ' button')
+  await waitForEditor(page)
 })
 
 test('the Break shortcut shares the activity button style before and after expanding the gap', async t => {
@@ -4292,7 +4277,7 @@ test('the Break shortcut shares the activity button style before and after expan
   await page.click('[data-op-focus="label-meal-' + start + '"]')
   await page.focus(shortcut)
   await page.keyboard.press('Enter')
-  await page.waitForSelector('[data-op-focus^="undo-break-"]')
+  await page.waitForSelector('.op-record[data-kind="break"] [data-op-focus^="record-"]:focus')
   const { records } = await quickLabelTimeline(page).read()
   assert.deepEqual(records.map(record => record.kind), ['focus', 'focus', 'break'])
 })

@@ -94,7 +94,7 @@ export function recordLinkedItems(record: Pick<TimeRecord, 'note' | 'additionalT
 
 /** A completed interval. Timer and imported endpoints can include milliseconds. */
 export type TimeRecord = {
-  /** An inferred break can be undone until someone edits it. */
+  /** Legacy marker on automatically recorded breaks. Cleared when editing an older record. */
   autoGapBreak?: true
   /** Tasks worked on in this focus. A file binding and its plan checkbox share a single entry. */
   tasks?: TaskAssignment[]
@@ -1018,7 +1018,7 @@ function breakBeforeFocus(state: Plan, focus: TimeRecord): TimeRecord | undefine
     gapStart = record.end
   }
   if (!followsFocus) return
-  return { id: crypto.randomUUID(), kind: 'break', autoGapBreak: true, planDay: focus.planDay,
+  return { id: crypto.randomUUID(), kind: 'break', planDay: focus.planDay,
     start: gapStart, end: focus.start, title: '', type: null, planned: null, taskId: null }
 }
 
