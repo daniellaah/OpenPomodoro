@@ -257,8 +257,6 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
     } else {
       for (let tick = begin + step; tick < end; tick += step) addTick(tick)
     }
-    if (goal) plot.createSvg('line', { cls: 'op-curve-goal', attr: { x1: left, x2: right, y1: y(goal), y2: y(goal) } })
-
     const path = (spans: TimeRecord[], offset: number) => {
       let sum = 0
       const points: string[] = []
@@ -273,10 +271,6 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
       }
       return points
     }
-    if (average) {
-      const points = [begin, ...average.edges.filter(edge => edge > begin && edge < end), end].map(stamp => x(stamp) + ',' + y(averageAt(stamp)))
-      plot.createSvg('path', { cls: 'op-curve-best', attr: { d: 'M' + points.join(' L') } })
-    }
     if (focus.length) {
       const points = path(focus, 0)
       const last = Math.max(focus[focus.length - 1].end, now ?? 0)
@@ -289,6 +283,12 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
     if (!focus.length && now !== null) {
       plot.createSvg('line', { cls: 'op-curve-line', attr: { x1: left, x2: x(now), y1: bottom, y2: bottom } })
       plot.createSvg('circle', { attr: { cx: x(now), cy: bottom, r: 4 } })
+    }
+    // Keep the dashed references visible inside the filled area and where the curves coincide.
+    if (goal) plot.createSvg('line', { cls: 'op-curve-goal', attr: { x1: left, x2: right, y1: y(goal), y2: y(goal) } })
+    if (average) {
+      const points = [begin, ...average.edges.filter(edge => edge > begin && edge < end), end].map(stamp => x(stamp) + ',' + y(averageAt(stamp)))
+      plot.createSvg('path', { cls: 'op-curve-best', attr: { d: 'M' + points.join(' L') } })
     }
     drawAnnotations(plot, shape, labels.gap, now, value => dayClock(value, day, settings), x, width, bottom, period, top)
     paintSpans()
