@@ -692,12 +692,32 @@ test('Timeline shows whole-minute progress and historical goals without writing 
   await show(null)
   // A 43-minute plan ends beside the 7-day average of 300 / 7 minutes.
   state.days[day] = [{ ...state.tasks[0], estimate: 43 }]
+  await page.setViewport({ width: 1024, height: 900 })
   await page.evaluate(measure, state)
   assert.ok(await page.$eval('.op-goal-label', goal => {
     const best = document.querySelector('.op-best-label').getBoundingClientRect()
     const box = goal.getBoundingClientRect()
     return box.bottom <= best.top || best.bottom <= box.top
   }), 'labels stay separate when the plan is close to the average total')
+  await page.$eval('.op-focus-curve', chart => chart.scrollIntoView({ block: 'center', behavior: 'instant' }))
+  for (const selector of ['.op-curve-best', '.op-curve-goal']) {
+    const visibleInFill = await page.$eval(selector, line => {
+      const fill = line.ownerSVGElement.querySelector('.op-curve-fill')
+      const matrix = line.getScreenCTM()
+      const length = line.getTotalLength()
+      for (let offset = 0; offset < length; offset++) {
+        const point = line.getPointAtLength(offset)
+        if (!fill.isPointInFill(point)) continue
+        const screen = point.matrixTransform(matrix)
+        if (document.elementFromPoint(screen.x, screen.y) === line) return true
+      }
+      return false
+    })
+    assert.ok(visibleInFill, selector + ' must be visible within the focus fill')
+  }
+  if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
+    await (await page.$('.op-focus-curve')).screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'timeline-dashed-lines.png') })
+  }
   await page.evaluate(measure, JSON.parse(bytes))
   await page.evaluate(() => app.plugins.plugins['open-pomodoro'].act({ type: 'set-best-alignment', value: 'wake' }))
   await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.settings.bestAlignment === 'wake')
