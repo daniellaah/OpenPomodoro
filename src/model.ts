@@ -23,6 +23,7 @@ export const LATER_TEXT_LIMIT = 300
 export type Settings = {
   autoBreakShortGaps?: boolean
   gapLabelDefaults?: string[]
+  hiddenModuleNames?: string[]
   moduleFolders: string[]
   /** Minutes the dial offers first. */
   focusMinutes: number
@@ -162,6 +163,7 @@ export type RecordInput = Pick<TimeRecord, 'tasks' | 'kind' | 'type' | 'addition
 type SelectedGap = { day: string; start: number; end: number }
 
 export type Action =
+  | { type: 'remove-module-suggestion'; name: string }
   | { type: 'set-focus-hours'; day: string; hours: FocusHours | null }
   | { type: 'save-plan'; day: string; basis: string; rows: Task[]; asDefault?: boolean; historical?: boolean; addFolder?: string; addedTaskModule?: string; restoredModule?: Task; restoreModulePosition?: { id: string; indexInGroup: number }; laterTransfer?: LaterTransfer }
   | { type: 'save-default-plan'; day: string; basis: string; rows: Task[]; fromPlan?: string }
@@ -565,6 +567,9 @@ export function readSettings(value: unknown): Settings {
     ...(saved.autoBreakShortGaps === true ? { autoBreakShortGaps: true } : {}),
     ...(Array.isArray(saved.gapLabelDefaults) ? {
       gapLabelDefaults: [...new Set(saved.gapLabelDefaults.filter(isGapLabel))],
+    } : {}),
+    ...(Array.isArray(saved.hiddenModuleNames) ? {
+      hiddenModuleNames: [...new Set(saved.hiddenModuleNames.filter(isText).map(moduleNameKey))],
     } : {}),
     moduleFolders: Array.isArray(saved.moduleFolders) ? [...new Set(saved.moduleFolders.filter(isText))] : [],
     focusMinutes: FOCUS_OPTIONS.includes(saved.focusMinutes as number) ? saved.focusMinutes as number : DEFAULT_SETTINGS.focusMinutes,
@@ -1314,6 +1319,12 @@ function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-modul
       }
       return next
     }
+    case 'remove-module-suggestion': {
+      const key = moduleNameKey(action.name)
+      const hidden = settings.hiddenModuleNames ?? []
+      if (!key || hidden.includes(key)) return state
+      return { ...state, settings: { ...settings, hiddenModuleNames: [...hidden, key] } }
+    }
     case 'save-default-plan':
     case 'save-plan': {
       const templateOnly = action.type === 'save-default-plan'
@@ -1372,8 +1383,15 @@ function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-modul
       if (!templateOnly) days = { ...days, [day]: rows }
       else if (!days[today] && (action.fromPlan !== undefined || dayLocked(state, today, now))) days = { ...days, [today]: dailyPlan(state, today) }
       const folder = !templateOnly && action.addFolder
-      const settings = folder && rows.some(row => row.folder === folder) && !state.settings.moduleFolders.includes(folder)
+      let settings = folder && rows.some(row => row.folder === folder) && !state.settings.moduleFolders.includes(folder)
         ? { ...state.settings, moduleFolders: [...state.settings.moduleFolders, folder] } : state.settings
+      if (!templateOnly && settings.hiddenModuleNames?.length) {
+        // Only adding or renaming an Other module brings its suggestion back.
+        const added = otherModuleKeys(rows)
+        for (const key of otherModuleKeys(previousRows)) added.delete(key)
+        const hidden = settings.hiddenModuleNames.filter(key => !added.has(key))
+        if (hidden.length !== settings.hiddenModuleNames.length) settings = { ...settings, hiddenModuleNames: hidden }
+      }
       const next = { ...state, settings, later, tasks: [...catalog.values()], days,
         defaults: templateOnly || action.asDefault ? { ...state.defaults, [today]: defaultRows(rows) } : state.defaults }
       return templateOnly ? next : syncPlanTitles(next)
@@ -1580,16 +1598,21 @@ export function dailyPlan(state: Plan, day: string): Task[] {
   return storedPlanOn(state, day).filter(row => row.folder !== null || specificTask(row).trim())
 }
 
+const moduleNameKey = (name: string) => name.trim().toLowerCase()
+function otherModuleKeys(rows: Task[]) {
+  return new Set(rows.filter(row => row.folder === null).map(row => moduleNameKey(specificTask(row))))
+}
+
 /** Names from earlier saved plans, newest day first. A folder with the same name is a separate module. */
 export function recentOtherModuleNames(state: Plan, day: string): string[] {
-  const seen = new Set(dailyPlan(state, day).filter(row => row.folder === null)
-    .map(row => specificTask(row).trim().toLowerCase()))
+  const seen = otherModuleKeys(dailyPlan(state, day))
+  for (const key of state.settings.hiddenModuleNames ?? []) seen.add(key)
   const names: string[] = []
   for (const date of Object.keys(state.days).filter(date => date < day).sort().reverse()) {
     for (const row of state.days[date]) {
       if (row.folder !== null) continue
       const name = specificTask(row).trim()
-      const key = name.toLowerCase()
+      const key = moduleNameKey(name)
       if (!name || name.length > TITLE_LIMIT || seen.has(key)) continue
       seen.add(key)
       names.push(name)
