@@ -1,7 +1,7 @@
 import { dayClock, intervalRange, minutesText } from './ui.ts'
 import { t } from './locale.ts'
 import { focusHourTicks, recordedTicks, type ChartRange } from './chart-range.ts'
-import { focusThrough as at, type DayShape, type WeekAverage } from './day-shape.ts'
+import { focusThrough as at, type DayShape, type FocusAverages } from './day-shape.ts'
 import { dayLocked } from './model.ts'
 import { wakeLabels } from './wake-labels.ts'
 import { drawAnnotations } from './curve-annotations.ts'
@@ -10,23 +10,25 @@ import { HOUR, MINUTE, floorMinute, wallClock, type Plan, type TimeRecord } from
 type Interval = { start: number; end: number }
 type LinkedRow = Interval & { row: HTMLElement; label: string }
 
-/** Cumulative focus over the day: this day as a filled line, the 7-day average dashed, the goal dotted.
+/** Cumulative focus over the day: this day as a filled line, the best seven days' average dashed, the goal dotted.
  *  An open interval ends at the live cursor. All positions use the selected planner day's bounds. */
 export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, shape: DayShape, past: boolean, period: ChartRange | null,
-  goal: number, comparison: WeekAverage | null, initialStamp: number) {
+  goal: number, averages: FocusAverages | null, initialStamp: number) {
   const { settings } = state
   const { focus } = shape
   const { begin } = period ?? shape
   let renderedAt = initialStamp
   let end = period?.end ?? shape.end
   const initialTime = shape.today ? initialStamp : null
-  // The dashed comparison line is the past 7 days' average cumulative focus at each moment.
-  const average = comparison && comparison.total > 0 ? comparison : null
-  const best = !!average
-  const averageAt = (stamp: number) => average ? average.through(stamp) : 0
-  const total = at(focus, Infinity), bestTotal = average?.total ?? 0
+  const comparison = averages?.best.total ? averages : null
+  const total = at(focus, Infinity), bestTotal = comparison?.best.total ?? 0
+  const bestLabel = t('Best 7 of 30 avg', '近 30 天最佳 7 日均值')
+  const recentLabel = t('7-day average', '近 7 天均值')
   const compared = (diff: number) => {
-    return Math.abs(diff) < MINUTE ? t('Level with the 7-day average', '与近 7 天均值持平') : minutesText(Math.abs(diff)) + (diff > 0 ? t(' ahead of the 7-day average', ' 领先近 7 天均值') : t(' behind the 7-day average', ' 落后近 7 天均值'))
+    if (Math.abs(diff) < MINUTE) return t('Level with the best 7-day average', '与最佳 7 日均值持平')
+    const amount = minutesText(Math.abs(diff))
+    return diff > 0 ? t(amount + ' ahead of the best 7-day average', '领先最佳 7 日均值 ' + amount)
+      : t(amount + ' behind the best 7-day average', '落后最佳 7 日均值 ' + amount)
   }
   let now = initialTime
   const frame = parent.createDiv({ cls: 'op-curve-frame' })
@@ -60,8 +62,9 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
     return { row, value: row.createEl('strong') }
   }
   const currentMetric = metric(initialTime === null ? t('Focus', '专注') : t('Today', '今天'), 'op-tip-focus')
-  const bestMetric = metric(t('7-day average', '近 7 天均值'), 'op-tip-best')
-  bestMetric.row.hidden = !best
+  const bestMetric = metric(bestLabel, 'op-tip-best')
+  const recentMetric = metric(recentLabel, 'op-tip-recent')
+  bestMetric.row.hidden = recentMetric.row.hidden = !comparison
   const tipDelta = tipStats.createDiv({ cls: 'op-tip-delta' })
   const rowStatus = parent.createDiv({ cls: 'op-sr-only', attr: { role: 'status' } })
   svg.setAttribute('aria-keyshortcuts', 'ArrowLeft ArrowRight ArrowUp ArrowDown Home End Enter')
@@ -118,14 +121,16 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
     if (rowStatus.textContent) rowStatus.empty()
     currentMetric.value.setText(elapsed ? minutesText(current) : '—')
     if (elapsed) values.push(t('Cumulative focus ', '累计专注 ') + minutesText(current))
-    tipDelta.hidden = !best || !elapsed
-    if (best) {
-      const previous = averageAt(stamp)
+    tipDelta.hidden = !comparison || !elapsed
+    if (comparison) {
+      const previous = comparison.best.through(stamp)
+      const recent = minutesText(comparison.recent.through(stamp))
       bestMarker.setAttribute('visibility', 'visible')
       bestMarker.setAttribute('cx', String(px))
       bestMarker.setAttribute('cy', String(y(previous)))
       bestMetric.value.setText(minutesText(previous))
-      values.push(t('7-day average ', '近 7 天均值 ') + minutesText(previous))
+      recentMetric.value.setText(recent)
+      values.push(bestLabel + ' ' + minutesText(previous), recentLabel + ' ' + recent)
       if (elapsed) {
         const delta = compared(current - previous)
         tipDelta.setText(delta)
@@ -286,19 +291,18 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
     }
     // Keep the dashed references visible inside the filled area and where the curves coincide.
     if (goal) plot.createSvg('line', { cls: 'op-curve-goal', attr: { x1: left, x2: right, y1: y(goal), y2: y(goal) } })
-    if (average) {
-      const points = [begin, ...average.edges.filter(edge => edge > begin && edge < end), end].map(stamp => x(stamp) + ',' + y(averageAt(stamp)))
+    if (comparison) {
+      const { best } = comparison
+      const points = [begin, ...best.edges.filter(edge => edge > begin && edge < end), end].map(stamp => x(stamp) + ',' + y(best.through(stamp)))
       plot.createSvg('path', { cls: 'op-curve-best', attr: { d: 'M' + points.join(' L') } })
     }
     drawAnnotations(plot, shape, labels.gap, now, value => dayClock(value, day, settings), x, width, bottom, period, top)
     paintSpans()
-    // Label the endpoints inside the plot. Keep a separate row for the date and
-    // move the blocks apart when the goal and the best curve end at similar heights.
+    // Separate the labels when the goal and the best curve end at similar heights.
     const endpoints = []
-    // Same duration wording as the record rows ("8h 2m"); the best day's date shares its line.
     if (goal) endpoints.push({ y: y(goal), lines: [t('Goal ', '目标 ') + minutesText(goal)], cls: 'op-goal-label' })
-    if (average) endpoints.push({ y: y(averageAt(end)),
-      lines: [t('7-day avg ', '近 7 天平均 ') + minutesText(bestTotal)], cls: 'op-best-label' })
+    if (comparison) endpoints.push({ y: y(comparison.best.through(end)),
+      lines: [bestLabel + ' ' + minutesText(bestTotal)], cls: 'op-best-label' })
     let firstBaseline = top + 11
     let spaceNeeded = endpoints.reduce((sum, label) => sum + label.lines.length * 14 + 3, 0)
     for (const label of endpoints.sort((a, b) => a.y - b.y)) {

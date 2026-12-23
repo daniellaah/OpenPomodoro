@@ -41,7 +41,7 @@ Requires **Obsidian Desktop 1.9.10 or later**.
 | --- | --- |
 | Plan | Set a focus target for each folder or standalone task. |
 | Timer | Choose a 25–60 minute session and optionally link a file or subfolder to it. |
-| Timeline | Review focus and breaks, fill gaps, and compare focus time with the day’s plan and the past 7 days. |
+| Timeline | Review focus and breaks, fill gaps, and compare today with your plan and your best 7 days in the past 30. |
 | Later | Capture thoughts while focusing. Move a note into today’s plan, mark it done, or remove it. |
 
 <details>
@@ -83,6 +83,10 @@ Set **Daily focus hours** under **Settings → OpenPomodoro → Day**. Choose a 
 <details>
 <summary><strong>Editing the timeline and reading daily totals</strong></summary>
 
+The dashed line on today's chart shows the average cumulative focus of your best 7 days in the previous 30 plan days. OpenPomodoro ranks days by total focus, favoring more recent days in a tie. It uses those same 7 days at every clock time. If fewer than 7 days have focus, the remaining days count as zero. With no focus in the previous 30 days, the line stays hidden.
+
+Hover over the chart or use the arrow keys to compare today with both averages at the selected time. The lead or deficit is relative to the best 7 days. The tooltip also shows the average for the most recent 7 days, including days without focus.
+
 To log an activity that just ended, open **Add record** at the bottom of the timeline and select **NOW** beside the end time. The duration updates immediately. Select **Save** to add the record.
 
 Use the date control to browse earlier days. Choose the edit button on a record to change its time fields. For **Focus**, choose a module and select the tasks you worked on that day. Saving the record adds any missing bound tasks to that day's planned module as unchecked tasks. Existing tasks keep their completion status. The module receives the full session time once. The number beside a focus heading counts its tasks. Selecting a planned file from the file picker binds the same task as its checkbox. Reference links and URLs stay in the details. Expand the record to see its tasks in plan order, followed by any removed tasks under their saved titles. Links and remarks also appear in the expanded record. **Break** accepts a remark. **Other** covers activities such as sleep and wash-up.
@@ -116,7 +120,7 @@ Back up `plugins/open-pomodoro/data.json` inside your vault's configuration dire
 - **Version 10 focus history.** Finish running timers before switching devices to the new plugin. Close the vault and back up its plugin data. Run `node scripts/repair-focus-tasks.mjs /path/to/data.json` to preview the conversion. Supply a new output path as the second argument to produce version 11 data. Install the updated plugin on devices sharing the vault before replacing the original with the converted file. The converter preserves session times, plans, comments and references. It matches task files by full vault path within the recorded module and day.
 - **Earlier upgrades.** Plan folders populate the module list. Dated tasks stay with their day. Unscheduled open tasks and additional open tasks in the same dated module move to Later. Older records use saved deadlines to determine their plan day. Existing dated deadlines keep their original cutoff, including overnight deadlines. A new focus window starts empty. If the active plan has a saved deadline, the first window you set applies from the next planner day.
 - **Module budgets.** Existing module targets become the starting budgets for dated and default plans, including targets above 1,440 minutes. Tasks retain their identity, order, status, links and saved completion times. Existing single-task records keep their assignment, including a focus already running on upgrade. Older records with only a module keep that attribution. History shows **time unavailable** for checked tasks without a saved completion mark.
-- **Chart comparison.** The summary and chart compare today with the 7-day average at the same clock time. A saved wake-alignment preference stays in `data.json` but no longer shifts the comparison.
+- **Chart comparison.** The chart calculates the best 7 of the past 30 days from existing records. The summary and chart tooltips retain the recent 7-day average. Both comparisons use local clock time. A saved wake-alignment preference stays in `data.json` but no longer shifts the comparison.
 - **Renames and removals.** Renaming a planned task updates its focus records and running timer for that day. Removing it preserves the last title, recorded time, and linked file. Renaming a vault file updates linked paths. Deleting the file keeps the recorded title visible.
 
 ## Install a development build
