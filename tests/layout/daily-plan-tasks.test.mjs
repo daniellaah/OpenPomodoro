@@ -624,6 +624,24 @@ test('plan rows keep long names and progress aligned as the card narrows', async
   assert.deepEqual(focused, { name, visible: true })
 })
 
+test('a very narrow plan keeps the custom module name and edit controls usable', async t => {
+  const { page } = await fixture(t, [module('Email', 30)])
+  await editMode(page, true)
+  await page.$eval('.op-tasks', card => { card.style.width = '236px' })
+  const layout = await page.$eval('.op-module-line', row => {
+    const name = row.querySelector('.op-task-title')
+    const rename = row.querySelector('.op-plan-rename').getBoundingClientRect()
+    const count = row.querySelector('.op-plan-poms').getBoundingClientRect()
+    const minutes = row.querySelector('.op-plan-minutes').getBoundingClientRect()
+    return {
+      readable: name.clientWidth > 0 && name.scrollWidth <= name.clientWidth,
+      fits: row.scrollWidth <= row.clientWidth,
+      separate: rename.bottom <= count.top && count.right <= minutes.left,
+    }
+  })
+  assert.deepEqual(layout, { readable: true, fits: true, separate: true })
+})
+
 test('plan rows use regular text and align minute slashes across mixed digit counts', async t => {
   const writing = module('Writing', 60)
   const { page } = await fixture(t, [writing, module('Reading', 120), module('Research', 10080)],
