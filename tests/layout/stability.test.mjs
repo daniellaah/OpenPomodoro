@@ -90,13 +90,21 @@ async function measure(state) {
   }
 }
 
-async function focusWindow(target) {
-  await target.bringToFront()
-  await target.evaluate(() => {
+async function focusWindow(target, other) {
+  // When Obsidian runs in the background, native window activation can leave
+  // both documents focused. Transfer focus between the two test web views too.
+  const setFocus = focused => {
     const remote = require('electron').remote ?? require('@electron/remote')
-    remote.getCurrentWindow().focus()
-  })
+    const win = remote.getCurrentWindow()
+    if (!focused) return win.blurWebView()
+    win.focus()
+    win.focusOnWebView()
+  }
+  if (other) await other.evaluate(setFocus, false)
+  await target.bringToFront()
+  await target.evaluate(setFocus, true)
   await target.waitForFunction(() => document.hasFocus())
+  if (other) await other.waitForFunction(() => !document.hasFocus())
 }
 
 // A gap's "log time" control: "Other…" in the unfolded labels, or the + button itself when there are no labels.
@@ -1793,7 +1801,7 @@ test('delayed Later writes preserve the selected text and window, or hand off ke
     [page, popout, 'later-undo', 'open'],
     [popout, page, 'later-done-B', 'done'],
   ]) {
-    await focusWindow(source)
+    await focusWindow(source, destination)
     await startWrite(source, action)
     await source.click(input)
     await source.keyboard.press('End')
@@ -1802,7 +1810,7 @@ test('delayed Later writes preserve the selected text and window, or hand off ke
       el.setSelectionRange(el.value.length - 4, el.value.length, 'backward')
       return el.value
     })
-    await focusWindow(destination)
+    await focusWindow(destination, source)
     await destination.click(input)
     await destination.keyboard.type('12')
     await destination.keyboard.press('ArrowLeft')
@@ -1810,6 +1818,7 @@ test('delayed Later writes preserve the selected text and window, or hand off ke
     assert.equal(await source.evaluate(() => document.hasFocus()), false)
     assert.equal(await active(source), 'later-add')
     await finishWrite('B', expected)
+    assert.equal(await source.evaluate(() => document.hasFocus()), false)
     assert.equal(await destination.evaluate(() => document.hasFocus()), true)
     assert.equal(await active(destination), 'later-add')
     await destination.keyboard.type('x')
@@ -1817,7 +1826,7 @@ test('delayed Later writes preserve the selected text and window, or hand off ke
 
     // Another redraw can occur while the old input is already gone. Return without clicking it.
     await page.evaluate(() => app.workspace.getLeavesOfType('open-pomodoro-plan').forEach(leaf => leaf.view.render()))
-    await focusWindow(source)
+    await focusWindow(source, destination)
     await source.keyboard.type('back')
     assert.equal(await source.$eval(input, el => el.value), draft.slice(0, -4) + 'back')
   }
