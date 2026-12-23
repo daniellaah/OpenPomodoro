@@ -1425,7 +1425,6 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-plan-module { border-block-start: 1px solid var(--op-border); background: var(--op-surface); }
 .op-module-line, .op-child-line { min-height: 42px; padding: 4px 10px; }
 .op-plan-label { min-width: 0; flex: 1; overflow-wrap: anywhere; }
-.op-plan-label .op-task-title { max-width: 100%; height: auto; white-space: normal; text-align: start; overflow-wrap: anywhere; }
 .op-plan-amount { flex: 0 0 auto; font-variant-numeric: tabular-nums; font-size: var(--font-ui-small); }
 .op-child-list { margin-inline-start: 16px; }
 .op-child-line { background: var(--op-surface); }
@@ -1444,13 +1443,8 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 }
 
 .op-plan-header { min-height: 50px; }
-/* Reserve room for the completion reason and Pomodoro count when a module finishes. */
 .op-module-line { min-height: 54px; }
-@container op-planner (max-width: 440px) {
-  .op-module-line { min-height: 68px; }
-}
 .op-view .op-plan-label button.op-task-title { height: auto; padding: 0; line-height: 1.4; }
-.op-plan-over { color: var(--op-muted); font-size: var(--font-ui-smaller); }
 .op-plan-locked { display: flex; align-items: center; min-height: var(--input-height); color: var(--op-muted); }
 
 .op-module-chosen > :not(.op-module-budget) { display: none; }
@@ -1490,13 +1484,16 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-module-line:hover .op-task-title { color: var(--op-accent); }
 .op-module-line.op-task-current { background: var(--op-selection); }
 .op-plan-label { display: flex; flex-direction: column; justify-content: center; gap: 2px; }
-.op-plan-title-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
-.op-plan-label .op-task-title { font-size: var(--font-ui-medium); line-height: 1.35; }
-.op-plan-amount { display: grid; justify-items: end; gap: 6px; min-width: 200px; color: var(--op-muted); }
+.op-plan-title-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.op-plan-title-line .op-task-title {
+  min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-size: var(--font-ui-medium); line-height: 1.35;
+}
+.op-module-line:has(:focus-visible) .op-task-title, .op-module-line.op-expanded .op-task-title {
+  white-space: normal; overflow-wrap: anywhere;
+}
 .op-plan-spent { white-space: nowrap; justify-self: end; }
 .op-plan-spent-number { color: var(--op-ink); font-size: var(--font-ui-medium); }
-.op-plan-amount .op-target-track { width: 200px; height: 6px; margin: 0; border-radius: 999px; }
-.op-plan-amount .op-plan-over { white-space: nowrap; }
 .op-view .op-tasks button.op-plan-expand { color: var(--op-muted); }
 @media (hover: hover) {
   .op-module-line:not(:hover, :focus-within) .op-grip,
@@ -1525,8 +1522,6 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 @container op-planner (max-width: 540px) {
   .op-plan-add .op-add-label { display: none; }
   .op-view .op-tasks button.op-plan-add { padding: 0 8px; }
-  .op-plan-amount { min-width: 104px; }
-  .op-plan-amount .op-target-track { width: 104px; }
   .op-child-list { padding-inline-start: 24px; }
 }
 
@@ -1535,12 +1530,8 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-tomato-count .op-tomato { flex: none; width: 20px; height: 20px; object-fit: contain; }
 .op-tomato-none .op-tomato { filter: grayscale(1); opacity: .35; }
 .op-tomato-none .op-tomato-times { color: var(--text-faint); }
-.op-tomato-count.op-plan-poms { font-size: var(--font-ui-small); }
-/* The same size as the tomatoes beside today's total. */
-.op-tomato-count.op-plan-poms .op-tomato { width: 28px; height: 28px; margin-block: -4px; }
-@container op-planner (max-width: 540px) {
-  .op-tomato-count.op-plan-poms .op-tomato { width: 24px; height: 24px; }
-}
+.op-tomato-count.op-plan-poms { flex: none; min-width: 60px; font-size: var(--font-ui-small); }
+.op-tomato-count.op-plan-poms .op-tomato { width: 22px; height: 22px; }
 
 /* Task rows and the add-task row share one grid: grip slot, checkbox or plus, then the label. */
 .op-child-line { gap: 6px; }
@@ -1570,7 +1561,7 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-view .op-tasks .op-task-done button.op-plan-task-link { color: var(--op-muted); }
 
 /* The last module keeps its divider; the -1px lets it share the footer's line when the list reaches the footer. */
-.op-plan-modules { margin-block-end: -1px; }
+.op-plan-modules { container: op-modules / inline-size; margin-block-end: -1px; }
 .op-plan-modules > .op-plan-module:last-child { border-block-end: 1px solid var(--op-border); }
 
 /* Summary: one tomato per Pomodoro from the left, and the detail line holds only what remains of the plan. */
@@ -1626,18 +1617,20 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 
 /* Plan footer: what still fits before the cutoff, and when the plan would be done. */
 
-/* Plan rows, layout A: minutes and bar on one line beside the title; tasks hang from the chevron on a tree line. */
+/* Plan rows and the tree line below each chevron. */
 .op-tasks { --op-tree-x: 53px; --op-tree-indent: 72px; --op-tree-line: color-mix(in srgb, var(--op-muted) 40%, transparent); }
 .op-view .op-tasks .op-module-line :is(button.op-grip, button.op-plan-expand) { flex: none; width: 26px; min-width: 26px; padding: 0; justify-content: center; }
-.op-plan-amount { display: flex; flex-wrap: nowrap; align-items: center; justify-items: initial; gap: 10px; min-width: 0; }
-.op-plan-amount:has(.op-plan-spent) {
-  display: grid;
-  grid-template-columns: max-content var(--op-plan-track-width, 120px);
-  row-gap: 2px;
+/* Keep the count in place when the minutes editor replaces the progress columns. */
+.op-plan-amount {
+  --op-plan-track-width: clamp(80px, 13cqi, 96px);
+  display: flex; align-items: center; justify-content: end; gap: 2px 10px;
+  min-width: calc(14em + var(--op-plan-track-width) + 20px); color: var(--op-muted);
 }
-.op-plan-amount .op-target-track { width: var(--op-plan-track-width, 120px); }
-.op-plan-delta { grid-column: 1 / -1; justify-self: end; color: var(--op-muted); font-size: 11px; }
-.op-plan-amount .op-plan-over { grid-column: 1 / -1; justify-self: end; font-size: var(--font-ui-smaller); }
+.op-plan-amount:has(.op-plan-spent) {
+  display: grid; grid-template-columns: max-content var(--op-plan-track-width) 6em;
+}
+.op-plan-amount .op-target-track { height: 5px; margin: 0; border-radius: 999px; }
+.op-plan-delta, .op-plan-over { grid-column: -2; justify-self: end; white-space: nowrap; font-size: var(--font-ui-smaller); }
 .op-plan-target-number { display: inline-block; min-width: var(--op-plan-target-width); text-align: end; }
 
 .op-child-list { position: relative; margin: 0; padding: 0 12px 8px calc(var(--op-tree-indent) - 6px); background: transparent; }
@@ -1679,12 +1672,24 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-child-add:hover { background: transparent; }
 .op-plan-no-tasks { padding: 6px 0; }
 
-@container op-planner (max-width: 540px) {
-  .op-plan-amount { --op-plan-track-width: 72px; }
+/* Earlier days have no remaining-time column. */
+@container op-modules (width >= 600px) {
+  .op-plan-modules:not(:has(.op-plan-delta, .op-plan-over)) .op-plan-amount:has(.op-plan-spent) {
+    grid-template-columns: max-content var(--op-plan-track-width);
+    min-width: calc(8em + var(--op-plan-track-width) + 10px);
+  }
 }
-@container op-planner (max-width: 440px) {
+/* Use the list width so the layout also works beside the timer. */
+@container op-modules (width < 600px) {
+  .op-plan-amount { --op-plan-track-width: 64px; min-width: calc(8em + var(--op-plan-track-width) + 10px); }
+  .op-plan-amount:has(.op-plan-spent) { grid-template-columns: max-content var(--op-plan-track-width); }
+  .op-plan-delta, .op-plan-over { grid-column: 1 / -1; grid-row: 2; }
+}
+@container op-modules (width < 440px) {
+  .op-plan-amount { min-width: 7em; }
   .op-plan-amount:has(.op-plan-spent) { grid-template-columns: max-content; }
   .op-plan-amount .op-target-track { display: none; }
+  .op-tomato-count.op-plan-poms { min-width: 48px; }
 }
 
 /* Daily plan, edit mode: the header toggles it; rows then show grips, a minutes field and a remove button,
@@ -1726,23 +1731,10 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-view .op-tasks button.op-plan-rename:hover { color: var(--op-accent); }
 .op-plan-rename svg { width: 13px; height: 13px; }
 
-@container op-planner (max-width: 540px) {
+@container op-modules (max-width: 540px) {
   .op-view .op-tasks .op-plan-minutes input[type="number"] { width: 60px; }
 }
 
-/* Module rows: title, then a Pomodoro column starting midway through the free space, then minutes at a fixed width. */
-.op-module-line > .op-plan-label { flex: 1 1 0; }
-.op-module-line > .op-tomato-count.op-plan-poms { flex: 1 1 0; min-width: 52px; justify-content: flex-start; }
-@container op-planner (width > 700px) {
-  .op-module-line > .op-plan-amount { flex: none; min-width: 236px; justify-content: flex-end; }
-}
-@container op-planner (max-width: 440px) {
-  .op-module-line > .op-tomato-count.op-plan-poms { flex: none; min-width: 0; }
-}
-/* Same minutes-block width in and out of edit mode, so the Pomodoro column stays put. */
-@container op-planner (440px < width <= 700px) {
-  .op-module-line > .op-plan-amount { flex: none; min-width: 190px; justify-content: flex-end; }
-}
 /* The edit toggle sits at the footer's right end, the footer pinned to the panel's bottom. */
 .op-tasks > .op-plan-footer { margin-block-start: auto; padding: 10px 14px 10px 18px; }
 .op-plan-footer > .op-plan-edit { margin-inline-start: auto; }
@@ -1990,12 +1982,18 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
 
 /* Narrow panes: slimmer row furniture leaves the module name room for a line, and the minutes block keeps one width in
    every state, so finishing a module does not reflow its name. */
-@container op-planner (max-width: 440px) {
+@container op-modules (width < 440px) {
   .op-module-line { gap: 4px; padding-inline: 4px 8px; }
   .op-view .op-tasks .op-module-line :is(button.op-grip, button.op-plan-expand),
   .op-module-line .op-plan-lead { width: 20px; min-width: 20px; }
   .op-tomato-count.op-plan-poms .op-tomato { width: 20px; height: 20px; margin-block: 0; }
-  .op-module-line > .op-plan-amount { flex: none; min-width: 80px; justify-content: flex-end; }
+}
+
+/* Give the name and rename button a full line before the controls can crowd them out. */
+@container op-modules (width < 300px) {
+  .op-module-line { display: grid; grid-template-columns: 20px 20px minmax(0, 1fr) auto; }
+  .op-module-line > .op-plan-label { grid-column: 3 / -1; }
+  .op-module-line > .op-plan-poms { grid-column: 1 / 4; justify-self: end; }
 }
 
 /* Undo prompt for a removal from the plan: bottom centre of the planner pane, over its scrolling content.

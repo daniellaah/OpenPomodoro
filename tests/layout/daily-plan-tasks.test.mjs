@@ -561,7 +561,7 @@ test('extra minutes stay in actual focus when two modules still have time remain
   assert.equal(await page.$eval('.op-goal-ring', el => el.textContent), '85%')
   assert.equal(await page.$eval('.op-plan-remaining-time', el => el.textContent), '还差 1 小时 16 分钟')
   assert.deepEqual(await page.$$eval('.op-plan-delta', els => els.map(el => el.textContent)),
-    ['还差 46 分钟', '还差 30 分钟', '超出 47 分钟', '超出 2 分钟'])
+    ['还差 46m', '还差 30m', '超出 47m', '超出 2m'])
   if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
     await page.setViewport({ width: 1240, height: 1000 })
     const clip = await page.evaluate(() => {
@@ -571,6 +571,75 @@ test('extra minutes stay in actual focus when two modules still have time remain
     })
     await page.screenshot({ clip, path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'capped-plan-progress.png') })
   }
+})
+
+test('plan rows keep long names and progress aligned as the card narrows', async t => {
+  const name = 'Machine-Learning-System-Design'
+  const modules = [module('Coding', 180), module(name, 120)]
+  const focus = record('coding', modules[0], 158)
+  const { page, vault } = await fixture(t, modules, [focus,
+    { ...record('design', modules[1], 27), start: focus.end, end: focus.end + 27 * MINUTE },
+  ], modules.map(row => row.folder))
+  await openPlanner(page, vault, 'zh', now)
+  await page.setViewport({ width: 1440, height: 960 })
+  await settled(page)
+  const measure = async width => {
+    await page.$eval('.op-tasks', (card, width) => { card.style.width = width + 'px' }, width)
+    if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
+      const list = await page.$('.op-plan-modules')
+      await list.screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'plan-rows-' + width + '.png') })
+    }
+    return page.$$eval('.op-module-line', rows => rows.map(row => {
+      const rect = selector => row.querySelector(selector).getBoundingClientRect()
+      const title = row.querySelector('.op-task-title')
+      const track = rect('.op-target-track')
+      const parts = ['.op-task-title', '.op-plan-poms', '.op-plan-spent', '.op-target-track', '.op-plan-delta'].map(rect)
+      return {
+        height: row.offsetHeight, overflow: row.scrollWidth > row.clientWidth,
+        clipped: title.scrollWidth > title.clientWidth, tooltip: title.title,
+        columns: [rect('.op-plan-poms').left, rect('.op-plan-slash').left, track.left, rect('.op-plan-delta').right],
+        centers: parts.map(r => r.top + r.height / 2 - row.getBoundingClientRect().top),
+        track: track.width, deltaBelow: rect('.op-plan-delta').top >= rect('.op-plan-spent').bottom,
+      }
+    }))
+  }
+  const desktop = await measure(738)
+  assert.equal(desktop.length, 2)
+  assert.deepEqual(desktop[0].columns, desktop[1].columns)
+  for (const row of desktop) {
+    assert.ok(!row.clipped && !row.overflow && row.height >= 52 && row.height <= 56, JSON.stringify(row))
+    assert.ok(row.centers.every(y => Math.abs(y - row.height / 2) < 1), JSON.stringify(row))
+  }
+  const medium = await measure(500)
+  assert.ok(medium[1].track > 0 && medium[1].track < desktop[1].track)
+  assert.ok(medium[1].deltaBelow && !medium[1].overflow)
+  const narrow = await measure(320)
+  assert.ok(narrow[1].clipped && !narrow[1].overflow && narrow[1].deltaBelow)
+  assert.equal(narrow[1].tooltip, name)
+  await page.focus(key('grip-' + name))
+  await page.keyboard.press('Tab')
+  const focused = await page.$eval('.op-module-line:focus-within .op-task-title', el => ({
+    name: el.textContent, visible: el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight,
+  }))
+  assert.deepEqual(focused, { name, visible: true })
+})
+
+test('a very narrow plan keeps the custom module name and edit controls usable', async t => {
+  const { page } = await fixture(t, [module('Email', 30)])
+  await editMode(page, true)
+  await page.$eval('.op-tasks', card => { card.style.width = '236px' })
+  const layout = await page.$eval('.op-module-line', row => {
+    const name = row.querySelector('.op-task-title')
+    const rename = row.querySelector('.op-plan-rename').getBoundingClientRect()
+    const count = row.querySelector('.op-plan-poms').getBoundingClientRect()
+    const minutes = row.querySelector('.op-plan-minutes').getBoundingClientRect()
+    return {
+      readable: name.clientWidth > 0 && name.scrollWidth <= name.clientWidth,
+      fits: row.scrollWidth <= row.clientWidth,
+      separate: rename.bottom <= count.top && count.right <= minutes.left,
+    }
+  })
+  assert.deepEqual(layout, { readable: true, fits: true, separate: true })
 })
 
 test('plan rows use regular text and align minute slashes across mixed digit counts', async t => {

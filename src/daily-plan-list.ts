@@ -78,8 +78,8 @@ function moduleTimeDisplay(amount: HTMLElement, row: Task, today: boolean) {
     if (fill) fill.style.width = Math.min(100, ms / (target * MINUTE) * 100) + '%'
     if (delta) {
       const diff = minutes - target
-      delta.setText(diff < 0 ? t(-diff + 'm left', '还差 ' + -diff + ' 分钟')
-        : diff > 0 ? t(diff + 'm over', '超出 ' + diff + ' 分钟') : t('Target met', '时长已达标'))
+      delta.setText(diff < 0 ? t(-diff + 'm left', '还差 ' + -diff + 'm')
+        : diff > 0 ? t(diff + 'm over', '超出 ' + diff + 'm') : t('Target met', '时长已达标'))
     }
   }
 }
@@ -499,7 +499,7 @@ export class DailyPlanList {
       // Title, task tally and status share one line, so rows keep one height with or without tasks.
       const label = line.createDiv({ cls: 'op-plan-label' })
       const titleLine = label.createDiv({ cls: 'op-plan-title-line' })
-      titleLine.createSpan({ cls: 'op-task-title', text: name })
+      titleLine.createSpan({ cls: 'op-task-title', text: name, attr: { title: name } })
       const updateRow = (next: Task) => this.save(state, day, rows.map(item => item.id === row.id ? next : item))
       if (editing && !row.folder) {
         // A module typed by name (no folder) can be renamed while editing.
