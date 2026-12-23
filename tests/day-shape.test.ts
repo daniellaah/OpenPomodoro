@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { dayShape, wakeGap, weekAverage } from '../src/day-shape.ts'
+import { dayShape, wakeGap, focusAverages } from '../src/day-shape.ts'
 import { emptyPlan, MINUTE, readSettings, type TimeRecord } from '../src/model.ts'
 
 const day = '2026-12-01'
@@ -80,14 +80,43 @@ test('starting a focus timer fixes the interval immediately, including at wake t
   }
 })
 
+test('the best seven use full-day focus in the previous 30 plan days, even after ten days off', () => {
+  const session = (date: string, from: string, to: string) => record('focus', at(from, date), at(to, date))
+  const state = plan(
+    ...[10, 11, 12, 13, 14, 15].map(d => session('2026-11-' + d, '14:00', '16:00')),
+    session('2026-11-01', '09:00', '09:30'), session('2026-11-01', '17:00', '18:00'),
+    session('2026-11-20', '08:00', '09:00'), // More focus at noon, less across the day.
+    session('2026-10-31', '08:00', '20:00'), session(day, '08:00', '20:00'),
+  )
+  const { best, recent } = focusAverages(state, day)
+  assert.equal(recent.total, 0)
+  assert.equal(best.through(at('12:00')), 30 * MINUTE / 7)
+  assert.equal(best.through(at('15:00')), (30 + 6 * 60) * MINUTE / 7)
+  assert.equal(best.total, (90 + 6 * 120) * MINUTE / 7)
+})
+
+test('the best seven favor recent ties and rank only accounted focus', () => {
+  const days = Array.from({ length: 7 }, (_, i) => '2026-11-' + (24 + i))
+  const state = plan(
+    ...days.map(date => record('focus', at('14:00', date), at('15:00', date))),
+    record('focus', at('09:00', '2026-11-23'), at('10:00', '2026-11-23')),
+    record('nap', at('07:00', '2026-11-22'), at('09:30', '2026-11-22')),
+    record('focus', at('08:00', '2026-11-22'), at('10:00', '2026-11-22')),
+  )
+  const { best, recent } = focusAverages(state, day)
+  assert.equal(best.total, 60 * MINUTE)
+  assert.equal(best.through(at('12:00')), 0)
+  assert.equal(recent.total, best.total)
+})
+
 test('the 7-day comparison lines up wall-clock time even when an older vault chose wake alignment', () => {
   const previous = '2026-11-30'
   const a = record('sleep', at('00:00'), at('07:00'))
   const b = record('sleep', at('00:00', previous), at('06:00', previous))
   const state = plan(a, b, record('focus', at('09:00', previous), at('09:30', previous)))
-  assert.deepEqual(weekAverage(state, day).edges, [at('09:00'), at('09:30')])
+  assert.deepEqual(focusAverages(state, day).recent.edges, [at('09:00'), at('09:30')])
   state.settings.bestAlignment = 'wake'
-  assert.deepEqual(weekAverage(state, day).edges, [at('09:00'), at('09:30')])
+  assert.deepEqual(focusAverages(state, day).recent.edges, [at('09:00'), at('09:30')])
   // The stored preference itself is still read and written unchanged.
   assert.equal(readSettings({}).bestAlignment, 'clock')
   assert.equal(readSettings({ bestAlignment: 'x' }).bestAlignment, 'clock')
@@ -103,10 +132,11 @@ for (const [day, previous, sourceOffset, targetOffset] of [
     const target = Date.parse(day + 'T09:00:12.345' + targetOffset)
     const state = plan(record('focus', start, start + 30 * MINUTE))
     state.settings.timeZone = 'America/Los_Angeles'
-    const average = weekAverage(state, day)
-    assert.deepEqual(average.edges, [target, target + 30 * MINUTE])
-    assert.equal(average.through(target + 15 * MINUTE), 15 * MINUTE / 7)
-    assert.equal(average.through(target + 30 * MINUTE), 30 * MINUTE / 7)
+    for (const average of Object.values(focusAverages(state, day))) {
+      assert.deepEqual(average.edges, [target, target + 30 * MINUTE])
+      assert.equal(average.through(target + 15 * MINUTE), 15 * MINUTE / 7)
+      assert.equal(average.through(target + 30 * MINUTE), 30 * MINUTE / 7)
+    }
   })
 }
 
@@ -114,7 +144,7 @@ test('focus in a skipped target hour is credited at the clock jump', () => {
   const start = Date.parse('2026-03-07T01:30:00-08:00')
   const state = plan({ ...record('focus', start, start + 120 * MINUTE), planDay: '2026-03-07' })
   state.settings.timeZone = 'America/Los_Angeles'
-  const average = weekAverage(state, '2026-03-08')
+  const average = focusAverages(state, '2026-03-08').recent
   const jump = Date.parse('2026-03-08T03:00:00-07:00')
   assert.equal(average.through(jump - 1), (30 * MINUTE - 1) / 7)
   assert.equal(average.through(jump), 90 * MINUTE / 7)
@@ -125,7 +155,7 @@ test('both occurrences of a repeated historical hour contribute their elapsed fo
   const start = Date.parse('2026-11-01T01:00:00-07:00')
   const state = plan({ ...record('focus', start, start + 120 * MINUTE), planDay: '2026-11-01' })
   state.settings.timeZone = 'America/Los_Angeles'
-  const average = weekAverage(state, '2026-11-02')
+  const average = focusAverages(state, '2026-11-02').recent
   assert.equal(average.through(Date.parse('2026-11-02T01:30:00-08:00')), 60 * MINUTE / 7)
   assert.equal(average.total, 120 * MINUTE / 7)
 })

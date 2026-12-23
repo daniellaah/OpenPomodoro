@@ -625,8 +625,8 @@ test('Timeline shows whole-minute progress and historical goals without writing 
   assert.equal(await page.$('.op-today-summary :is(.op-pace-week, .op-goal-ring)'), null)
   // Today carries no cutoff chip; only a locked past day says when it ended.
   assert.equal(await page.$('.op-cutoff'), null)
-  // The dashed line is the 7-day average: one 5-hour day in the last week averages 42 minutes.
-  assert.deepEqual(await page.$$eval('.op-end-label', els => els.map(el => el.textContent)), ['近 7 天平均 42m'])
+  // Only one of the best seven days has focus. The other six count as zero.
+  assert.deepEqual(await page.$$eval('.op-end-label', els => els.map(el => el.textContent)), ['近 30 天最佳 7 日均值 42m'])
   assert.ok(await page.$('.op-arrow-focus'))
   assert.ok((await page.$$eval('.op-duration-label', els => els.map(el => el.textContent))).includes('45m'))
 
@@ -1250,7 +1250,7 @@ test('a saved wake alignment no longer moves the average curve, cursor or pace',
   // By clock, yesterday's 14:00–15:00 hour is all done by 15:00: 60 minutes over 7 days is 8 minutes.
   const clock = await sample()
   assert.equal(clock.best, '8m')
-  assert.equal(clock.delta, '8m behind the 7-day average')
+  assert.equal(clock.delta, '8m behind the best 7-day average')
   assert.equal(clock.pace, 'By 15:00 · 8m behind')
   // A saved wake alignment from an older version is kept but no longer shifts the average, even after a restart.
   await align('wake')
@@ -2716,7 +2716,9 @@ test('curve tooltip compares the selected minute and stays inside a narrow chart
   await openPlanner(page, vault, 'zh', stamp)
   const state = fixture('ready')
   const start = Date.parse('2026-11-27T12:56:00Z')
-  state.records = [{ ...state.records[0], start, end: start + 360 * MINUTE }]
+  const earlier = Date.parse('2026-11-10T09:00:00Z')
+  state.records = [{ ...state.records[0], start, end: start + 360 * MINUTE },
+    { ...state.records[0], id: 'earlier', start: earlier, end: earlier + 280 * MINUTE }]
   await page.evaluate(measure, state)
   const curve = '.op-focus-curve'
   const tip = '.op-curve-tooltip'
@@ -2726,10 +2728,13 @@ test('curve tooltip compares the selected minute and stays inside a narrow chart
   await page.keyboard.press('ArrowRight')
   assert.equal(await value('.op-tip-time'), '15:37')
   assert.equal(await value('.op-tip-focus strong'), '0m')
-  // The comparison line is the 7-day average: yesterday's 2h 41m by 15:37, over seven days.
-  assert.ok((await page.$eval(tip + ' .op-tip-best', el => el.textContent)).startsWith('近 7 天均值'))
-  assert.equal(await value('.op-tip-best strong'), '23m')
-  assert.equal(await value('.op-tip-delta'), '23m 落后近 7 天均值')
+  // By 15:37 the best seven include 280 older minutes as well as yesterday's 161 minutes.
+  assert.equal(await value('.op-tip-best span'), '近 30 天最佳 7 日均值')
+  assert.equal(await value('.op-tip-best strong'), '1h 3m')
+  assert.equal(await value('.op-tip-recent span'), '近 7 天均值')
+  assert.equal(await value('.op-tip-recent strong'), '23m')
+  assert.equal(await value('.op-tip-delta'), '落后最佳 7 日均值 1h 3m')
+  assert.match(await page.$eval(curve, el => el.getAttribute('aria-valuetext')), /近 30 天最佳 7 日均值 1h 3m · 近 7 天均值 23m/)
   const marks = await page.$$eval('.op-curve-guide, .op-curve-best-point, .op-curve-cursor', els =>
     els.filter(el => el.getAttribute('visibility') === 'visible').map(el => el.getAttribute('cx') ?? el.getAttribute('x1')))
   assert.equal(marks.length, 3)
@@ -2752,6 +2757,7 @@ test('curve tooltip compares the selected minute and stays inside a narrow chart
   await page.$eval(curve, svg => svg.focus({ preventScroll: true }))
   await page.keyboard.press('ArrowLeft')
   assert.equal(await page.$eval('.op-tip-best', el => el.hidden), true)
+  assert.equal(await page.$eval('.op-tip-recent', el => el.hidden), true)
   assert.equal(await value('.op-tip-focus strong'), '0m')
 })
 

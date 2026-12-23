@@ -638,6 +638,7 @@
 .op-tip-metric > span { color: var(--op-muted); }
 .op-tip-focus::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--op-red); }
 .op-tip-best::before { content: ''; width: 12px; border-top: 2px dashed var(--op-muted); }
+.op-tip-recent > span { grid-column: 2; }
 .op-tip-delta { border-top: 1px solid var(--op-border); margin-top: 5px; padding-top: 5px; font-weight: 600; }
 .op-focus-curve.op-curve-locatable { cursor: pointer; }
 .op-curve-interval { fill: color-mix(in srgb, var(--op-accent) 9%, transparent); stroke: var(--op-accent); stroke-opacity: .5; pointer-events: none; }

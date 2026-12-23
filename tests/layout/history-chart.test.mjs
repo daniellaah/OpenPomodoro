@@ -154,11 +154,11 @@ async function checksums(vault) {
   return hashes
 }
 
-test('Today fits a seven-day average above the goal on a whole-hour grid', async t => {
-  const previousWeek = Array.from({ length: 7 }, (_, i) => record('focus-' + i, 'focus', 18 + i, '08:00', '17:12'))
-  const { page } = await openFixture(t, [...previousWeek, record('today', 'focus', 25, '09:00', '10:00')], { [date(25)]: 480 })
+test('Today fits the best seven days above the goal after a ten-day gap', async t => {
+  const bestDays = Array.from({ length: 7 }, (_, i) => record('focus-' + i, 'focus', String(8 + i).padStart(2, '0'), '08:00', '17:12'))
+  const { page } = await openFixture(t, [...bestDays, record('today', 'focus', 25, '09:00', '10:00')], { [date(25)]: 480 })
   assert.deepEqual(await ticks(page), ['0h', '2h', '4h', '6h', '8h', '10h'])
-  assert.equal(await page.$eval('.op-best-label', el => el.textContent), '7-day avg 9h 12m')
+  assert.equal(await page.$eval('.op-best-label', el => el.textContent), 'Best 7 of 30 avg 9h 12m')
   assert.equal(await page.$eval('.op-goal-label', el => el.textContent), 'Goal 8h')
   const goalY = await page.$eval('.op-curve-goal', line => line.y1.baseVal.value)
   const gridY = await page.$$eval('.op-curve-grid', lines => lines.map(line => line.y1.baseVal.value))
@@ -166,6 +166,13 @@ test('Today fits a seven-day average above the goal on a whole-hour grid', async
   if (process.env.OPENPOMODORO_HOUR_GRID_SCREENSHOT) {
     await (await page.$('.op-curve-frame')).screenshot({ path: process.env.OPENPOMODORO_HOUR_GRID_SCREENSHOT })
   }
+  await page.$eval(chart, svg => svg.focus())
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('ArrowRight')
+  assert.equal(await page.$eval('.op-tip-time', el => el.textContent), '12:00')
+  assert.equal(await page.$eval('.op-tip-best strong', el => el.textContent), '4h')
+  assert.equal(await page.$eval('.op-tip-recent strong', el => el.textContent), '0m')
+  assert.equal(await page.$$eval('.op-curve-best', lines => lines.length), 1)
 })
 
 test('past chart ranges preserve legacy days, cumulative values, navigation and vault files', async t => {

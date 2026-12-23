@@ -1,4 +1,4 @@
-import { accountedSpans, activePlanDay, dayDeadline, floorMinute, HOUR, midnight, MINUTE, resolveWallMinute, recordsOn, shiftDay, sleepOn, timerDay, wallStamp, type Plan, type TimeRecord } from './model.ts'
+import { accountedSpans, activePlanDay, dayDeadline, floorMinute, HOUR, midnight, MINUTE, resolveWallMinute, recordDay, recordsOn, shiftDay, sleepOn, timerDay, wallStamp, type Plan, type TimeRecord } from './model.ts'
 
 export function dayShape(state: Plan, day: string, now: number, records = recordsOn(state, day)) {
   const sleep = sleepOn(state, day)
@@ -65,23 +65,47 @@ function alignFocus(start: number, end: number, dateShift: number, zone: string,
   for (let from = start; from < end; from += 12 * HOUR) project(from, Math.min(end, from + 12 * HOUR))
 }
 
-export function weekAverage(state: Plan, day: string, days = 7) {
+type FocusDay = { date: string; focus: TimeRecord[]; total: number }
+
+function averageCurve(days: FocusDay[], day: string, zone: string) {
   const spans: ComparisonSpan[] = []
-  for (let i = 1; i <= days; i++) {
-    const other = shiftDay(day, -i)
-    const dateShift = Date.parse(day) - Date.parse(other)
-    for (const record of accountedSpans(recordsOn(state, other))) {
-      if (record.kind === 'focus') alignFocus(record.start, record.end, dateShift, state.settings.timeZone, spans)
-    }
+  for (const { date, focus } of days) {
+    const dateShift = Date.parse(day) - Date.parse(date)
+    for (const record of focus) alignFocus(record.start, record.end, dateShift, zone, spans)
   }
   const through = (stamp: number) => spans.reduce((sum, span) => {
     if (stamp >= span.end) return sum + span.duration
     return sum + Math.max(0, stamp - span.start)
-  }, 0) / days
+  }, 0) / days.length
   // Include both sides of a skipped hour's jump when drawing the cumulative line.
   const edges = [...new Set(spans.flatMap(s => s.start === s.end ? [s.start - 1, s.end] : [s.start, s.end]))]
     .sort((a, b) => a - b)
   return { through, edges, total: through(Infinity) }
 }
 
-export type WeekAverage = ReturnType<typeof weekAverage>
+/** Rank whole plan days once so the same seven days contribute at every clock time. */
+export function focusAverages(state: Plan, day: string) {
+  const days: FocusDay[] = Array.from({ length: 30 }, (_, i) => ({
+    date: shiftDay(day, -i - 1), focus: [], total: 0,
+  }))
+  const byDate = new Map(days.map(entry => [entry.date, entry]))
+  // Resolve legacy ownership before clipping overlaps, which can move a start across midnight.
+  const records = state.records.map(r => r.planDay || r.kind !== 'focus' ? r : { ...r, planDay: recordDay(state, r) })
+  for (const record of accountedSpans(records)) {
+    if (record.kind !== 'focus' || record.end <= record.start) continue
+    const entry = byDate.get(record.planDay!)
+    if (!entry) continue
+    entry.focus.push(record)
+    entry.total += record.end - record.start
+  }
+  const recent = days.slice(0, 7)
+  // Stable sort favors more recent days on ties. Empty days count as zero in both averages.
+  const best = days.sort((a, b) => b.total - a.total).slice(0, 7)
+  return {
+    recent: averageCurve(recent, day, state.settings.timeZone),
+    best: averageCurve(best, day, state.settings.timeZone),
+  }
+}
+
+export type WeekAverage = ReturnType<typeof averageCurve>
+export type FocusAverages = ReturnType<typeof focusAverages>

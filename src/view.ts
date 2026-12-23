@@ -9,7 +9,7 @@ import type OpenPomodoro from './main.ts'
 import { timerFace, drawTimerFace } from './timer-face.ts'
 import tomatoArtwork from './tomato.svg'
 import { recordedPeriod } from './chart-range.ts'
-import { weekAverage, type WeekAverage, dayShape } from './day-shape.ts'
+import { focusAverages, type FocusAverages, dayShape } from './day-shape.ts'
 import { registerAverageTooltipDismissal, renderHistoryHeadline, renderTodaySummary } from './focus-summary.ts'
 import { renderFocusCurve } from './focus-curve.ts'
 import { addSleep, confirm, renderRecordForm } from './modals.ts'
@@ -561,10 +561,10 @@ export class PlannerView extends ItemView implements HoverParent {
     if (this.later) this.renderLater(page, state)
     else this.laterEditor = undefined
     if (day === today) {
-      const best = weekAverage(state, day)
+      const averages = focusAverages(state, day)
       const rows = this.plugin.configuredPlan(state, day)
       const planned = planDuration(rows)
-      const updateFocus = renderTodaySummary(page, state, day, rows, planned, best)
+      const updateFocus = renderTodaySummary(page, state, day, rows, planned, averages.recent)
       const columns = page.createDiv({ cls: 'op-columns' })
       this.renderTasks(columns, state, day, today, now)
       let lastUpdate: number
@@ -578,7 +578,7 @@ export class PlannerView extends ItemView implements HoverParent {
       }
       this.updateSummary(now)
       this.renderNow(columns, state, now, today)
-      this.renderTimeline(page, state, day, today, now, planned, best)
+      this.renderTimeline(page, state, day, today, now, planned, averages)
     } else this.renderHistory(page, state, day, today, now)
     root.tabIndex = -1
     root.onkeydown = event => {
@@ -1407,7 +1407,7 @@ export class PlannerView extends ItemView implements HoverParent {
       this.plugin.run({ type: 'add-sleep', id: crypto.randomUUID(), day, start, end }))
   }
 
-  private renderTimeline(page: HTMLElement, state: Plan, day: string, today: string, now: number, planned: number, best: WeekAverage | null = null, allGaps = dayGaps(state, day)) {
+  private renderTimeline(page: HTMLElement, state: Plan, day: string, today: string, now: number, planned: number, averages: FocusAverages | null = null, allGaps = dayGaps(state, day)) {
     const { settings } = state
     const records = recordsOn(state, day)
     const panel = page.createEl('section', { cls: 'op-panel op-timeline', attr: { 'aria-label': t('Timeline', '时间线') } })
@@ -1435,7 +1435,7 @@ export class PlannerView extends ItemView implements HoverParent {
     }
     // The heading carries only the title (and the range switch on past days): no cutoff chip, alignment or stats strip.
     const curve = day <= today || records.length || shape.timer
-      ? renderFocusCurve(panel.createDiv(), state, day, shape, day < today, this.chartRange === 'recorded' ? period : null, planned, best, now)
+      ? renderFocusCurve(panel.createDiv(), state, day, shape, day < today, this.chartRange === 'recorded' ? period : null, planned, averages, now)
       : undefined
     if (curve) this.resizeCurve = () => curve.refresh(Date.now())
     if (!records.length && !sleep && day <= today && !shape.timer) panel.createDiv({ cls: 'op-hint', text: t('No records for this day.', '当天无记录。') })
