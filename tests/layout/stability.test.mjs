@@ -3400,7 +3400,7 @@ test('settings search opens localized controls and the legacy settings tab saves
   }
 })
 
-test('module settings control plan choices and survive reload, rename and removal', async t => {
+test('module settings survive browsing all vault folders, reload, rename and removal', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'en', now)
   await page.evaluate(async () => {
@@ -3449,8 +3449,9 @@ test('module settings control plan choices and survive reload, rename and remova
   await addModule.evaluate(button => button.scrollIntoView({ block: 'center', behavior: 'instant' }))
   await addModule.click()
   await page.waitForSelector('.suggestion-item')
-  assert.deepEqual(await page.$$eval('.suggestion-item', els => els.map(el => el.textContent)), ['System Design', 'Other'])
+  assert.deepEqual(await page.$$eval('.suggestion-item', els => els.map(el => el.textContent)), ['System Design', 'System Design Archive', 'Other'])
   await choose('System Design')
+  await page.locator('.op-path-use').click()
   await page.focus('.op-module-budget input[type=number]')
   await page.keyboard.press('Enter')
   assert.equal(await page.$('.op-tasks .op-task-detail'), null)

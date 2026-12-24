@@ -28,8 +28,8 @@ Requires **Obsidian Desktop 1.9.10 or later**.
 
 ## Start your first Pomodoro
 
-1. **Pick a folder.** In **Settings → OpenPomodoro → Task modules**, select a vault folder such as **Writing**. For a standalone task, skip ahead and use **Other** in the plan.
-2. **Set a target.** Open **Daily Plan** from the timer ribbon icon or run **OpenPomodoro: Open daily plan** from the command palette. Click **+** in the plan header, select your folder or name an **Other** module, then enter the planned minutes.
+1. **Open Daily Plan.** Click the timer ribbon icon or run **OpenPomodoro: Open daily plan** from the command palette. Click **+** in the plan header.
+2. **Set a target.** Open a folder such as **Writing** and choose **Use this folder as module**, or choose **Other** to enter a name. Enter the planned minutes and click **Add module**.
 3. **Start focusing.** Choose **Start 25 min** to focus on the first unfinished item in your plan. The status bar shows the countdown while you work in other notes. When the timer rings, choose **Record & rest**. Your plan updates and the session appears on the timeline.
 
 > [!NOTE]
@@ -47,9 +47,9 @@ Requires **Obsidian Desktop 1.9.10 or later**.
 <details>
 <summary><strong>Tasks, targets, and default plans</strong></summary>
 
-Add module folders under **Settings → OpenPomodoro → Task modules**. In Daily Plan, click **+** in the plan header, select a folder or name an **Other** module, and enter a budget from 0 to 1,440 whole minutes.
+Click **+** in Daily Plan to browse from the vault root. Each level shows only its immediate subfolders. Open a folder to go deeper or click an earlier folder in the path to go back. Choose **Use this folder as module** at the top, then set a budget from 0 to 1,440 whole minutes. Saving also adds the folder to **Settings → OpenPomodoro → Task modules**. You can still browse inside a folder that's already in the plan.
 
-The picker groups **History** suggestions, folders and **Other** separately. Select a suggestion to reuse a name with a fresh budget and an empty checklist. To remove a suggestion, hover over its row and click **×** on the right. Past plans and focus records stay intact. Adding the name again through **Other** makes it available for future plans.
+At the vault root, the picker also offers **History** suggestions and **Other**. Select a suggestion to reuse a name with a fresh budget and an empty checklist. To remove a suggestion, hover over its row and click **×** on the right. Past plans and focus records stay intact. Adding the name again through **Other** makes it available for future plans.
 
 To change the minutes later, choose **Edit plan** at the bottom of the plan, type the new minutes and choose **Done**. In edit mode, the trash button at the end of a module removes it from the day. After you remove a module or task, a prompt at the bottom of the pane offers **Undo** for six seconds, or press Cmd+Z on macOS or Ctrl+Z on Windows and Linux. It pauses while the pointer is over it, and puts the row back where it was. A zero-minute module stays in the plan and becomes eligible for focus when it has time budgeted and work left.
 
@@ -125,7 +125,7 @@ Back up `plugins/open-pomodoro/data.json` inside your vault's configuration dire
 - **Earlier upgrades.** Plan folders populate the module list. Dated tasks stay with their day. Unscheduled open tasks and additional open tasks in the same dated module move to Later. Older records use saved deadlines to determine their plan day. Existing dated deadlines keep their original cutoff, including overnight deadlines. A new focus window starts empty. If the active plan has a saved deadline, the first window you set applies from the next planner day.
 - **Module budgets.** Existing module targets become the starting budgets for dated and default plans, including targets above 1,440 minutes. Tasks retain their identity, order, status, links and saved completion times. Existing single-task records keep their assignment, including a focus already running on upgrade. Older records with only a module keep that attribution. History shows **time unavailable** for checked tasks without a saved completion mark.
 - **Chart comparison.** The chart calculates the best 7 of the past 30 days from existing records. The summary and chart tooltips retain the recent 7-day average. Both comparisons use local clock time. A saved wake-alignment preference stays in `data.json` but no longer shifts the comparison.
-- **Renames and removals.** Renaming a planned task updates its focus records and running timer for that day. Removing it preserves the last title, recorded time, and linked file. Renaming a vault file updates linked paths. Deleting the file keeps the recorded title visible.
+- **Renames and removals.** Renaming a planned task updates its focus records and running timer for that day. Removing it preserves the last title, recorded time, and linked file. When Obsidian reports a file or folder rename to OpenPomodoro, the plugin updates linked paths in saved plans and focus records, including paths inside a renamed parent folder. Changes made while the plugin is disabled can leave old paths in place. Deleting a file keeps the recorded title visible.
 
 ## Install a development build
 

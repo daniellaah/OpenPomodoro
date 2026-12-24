@@ -87,6 +87,7 @@ async function addModule(page, name, minutes = 25) {
   await click(page, 'plan-add')
   await page.waitForSelector('.prompt-input', {visible:true}); await page.type('.prompt-input', name)
   await page.keyboard.press('Enter')
+  if (name !== 'Other') await page.locator('.op-path-use').click()
   await page.waitForSelector('.op-module-budget', { visible: true })
   if (name === 'Other') await page.type('input[aria-label="Other module name"]', 'Email')
   await page.locator('.op-module-budget input[type=number]').fill(String(minutes))
@@ -144,6 +145,71 @@ const saveRecord = async page => {
   await recordFormClosed(page)
 }
 
+test('browse one folder level at a time and keep past focus linked when its parent is renamed', async t => {
+  const { page, vault } = await fixture(t, [], [], [])
+  const parent = 'interview-preparation', path = parent + '/coding'
+  await page.evaluate(async (parent, path) => {
+    await app.vault.createFolder(parent)
+    await app.vault.createFolder(path)
+    await app.vault.create(path + '/Problems.md', '')
+  }, parent, path)
+  const folders = () => page.$$eval('.op-module-folder', els => els.map(el => el.title))
+  const enter = path => page.locator('.op-module-folder[title="' + path + '"]').click()
+  const current = () => page.$eval('.op-path-trail [aria-current]', el => el.title)
+  const use = '.op-path-use'
+  await click(page, 'plan-add')
+  assert.equal(await current(), '/')
+  assert.deepEqual(await folders(), [parent, 'Reading', 'Research', 'Writing'])
+  await page.locator(use).click()
+  assert.equal(await page.$eval('.op-module-budget strong', el => el.textContent), 'Vault root')
+  await page.locator('.op-module-budget button[type=button]').click()
+  await enter(parent)
+  assert.deepEqual(await folders(), [path])
+  assert.equal(await current(), parent)
+  await page.locator('.op-path-trail button[title="/"]').click()
+  await enter(parent)
+  await enter(path)
+  assert.deepEqual(await folders(), [])
+  assert.equal(await current(), path)
+  assert.equal(await page.$('.op-module-budget'), null)
+  if (process.env.OPENPOMODORO_EVIDENCE_DIR) await (await page.$('.op-plan-picker .prompt')).screenshot({
+    path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'module-folder.png'),
+  })
+  await page.focus(use)
+  await page.keyboard.press('Enter')
+  await page.focus('.op-module-budget input[type=number]')
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('.op-plan-picker', { hidden: true })
+  await settled(page)
+  const [added] = await rows(page)
+  assert.equal(added.folder, path)
+  assert.deepEqual((await read(page)).settings.moduleFolders, [path])
+  await page.evaluate(async path => { await app.vault.createFolder(path + '/Practice') }, path)
+  await click(page, 'plan-add')
+  await enter(parent)
+  await enter(path)
+  assert.equal(await page.$eval(use, el => el.disabled), true)
+  await enter(path + '/Practice')
+  assert.equal(await page.$eval(use, el => el.disabled), false)
+  await page.keyboard.press('Escape')
+  await page.evaluate(async id => {
+    const plugin = app.plugins.plugins['open-pomodoro']
+    await plugin.run({ type: 'start-focus', id: 'session', taskId: id, minutes: 25 })
+    window.plannerTestTime += 25 * 60000
+    await plugin.run({ type: 'stop-focus', id: 'session', breakId: 'rest' })
+  }, added.id)
+  const tomorrow = now + 24 * 60 * MINUTE
+  await openPlanner(page, vault, 'en', tomorrow)
+  await page.evaluate(async parent => app.fileManager.renameFile(app.vault.getFolderByPath(parent), 'interview-prep'), parent)
+  await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.records[0]?.folder === 'interview-prep/coding')
+  await openPlanner(page, vault, 'en', tomorrow)
+  const saved = await read(page)
+  assert.deepEqual(saved.settings.moduleFolders, ['interview-prep/coding'])
+  assert.equal(saved.days[day][0].folder, 'interview-prep/coding')
+  const focus = saved.records.find(record => record.id === 'session')
+  assert.deepEqual([focus.folder, focus.taskId, focus.end - focus.start], ['interview-prep/coding', added.id, 25 * MINUTE])
+})
+
 test('reuse a historical Other from the module picker with a fresh budget and checklist', async t => {
   const previous = { ...module('Email', 60, [child('Old task', true)]), day: earlier, title: 'Writing' }
   const { page, vault } = await fixture(t, [previous], [], ['Writing'], Date.parse(earlier + 'T12:00Z'))
@@ -151,7 +217,7 @@ test('reuse a historical Other from the module picker with a fresh budget and ch
   await click(page, 'plan-add')
   const choice = '.op-plan-picker .suggestion-item[title="Writing"]'
   await page.waitForSelector(choice, { visible: true })
-  assert.deepEqual(await page.$$eval(choice, els => els.map(el => el.textContent)), ['WritingHistory', 'Writing'])
+  assert.deepEqual(await page.$$eval(choice, els => els.map(el => el.textContent)), ['Writing', 'WritingHistory'])
   if (process.env.OPENPOMODORO_EVIDENCE_DIR) await (await page.$('.op-plan-picker .prompt')).screenshot({
     path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'reuse-other-module.png'),
   })
@@ -187,8 +253,9 @@ test('group module suggestions and reveal removal only on hovered or focused His
   const visibleButtons = () => page.$$eval(remove, els => els.filter(el => getComputedStyle(el).opacity === '1').map(el => el.ariaLabel))
   await page.waitForSelector(remove, { visible: true })
   assert.deepEqual(await suggestions(), [
-    ['WritingHistory', '0px'], ['CallsHistory', '0px'], ['Exam reviewHistory', '0px'], ['Weekly planningHistory', '0px'],
-    ['Writing', '1px'], ['Research', '0px'], ['Other', '1px'],
+    ['Reading', '0px'], ['Research', '0px'], ['Writing', '0px'],
+    ['WritingHistory', '1px'], ['CallsHistory', '0px'], ['Exam reviewHistory', '0px'], ['Weekly planningHistory', '0px'],
+    ['Other', '1px'],
   ])
   assert.deepEqual(await visibleButtons(), [])
   await page.hover('.op-module-history[title="Calls"]')
