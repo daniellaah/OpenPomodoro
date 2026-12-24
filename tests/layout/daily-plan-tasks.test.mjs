@@ -278,7 +278,7 @@ test('a restore opened yesterday cannot reconfigure a folder today', async t => 
   await page.locator('.op-module-folder[title="Research"]').click()
   await page.evaluate(() => { window.plannerTestTime += 24 * 60 * 60000 })
   await page.locator('.op-path-use').click()
-  await settled(page)
+  await page.waitForFunction(() => [...document.querySelectorAll('.notice')].some(el => el.innerText.includes('The plan changed')))
   assert.deepEqual((await read(page)).settings.moduleFolders, [])
 })
 
