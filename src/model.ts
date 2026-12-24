@@ -179,6 +179,7 @@ export type Action =
   | { type: 'plan-task'; id: string; day: string | null }
   | { type: 'move-task'; id: string; target: string; after: boolean }
   | { type: 'refresh-module-availability' }
+  | { type: 'restore-module-folder'; day: string; id: string; folder: string }
   | { type: 'rename-note'; from: string; to: string }
   | { type: 'start-focus'; manualDay?: string; tasks?: TaskAssignment[]; links?: RecordLink[]; id: string; taskId: string | null; activityName?: string; title?: string; note?: string | null; minutes: number }
   | { type: 'stop-focus' | 'add-overtime'; id: string; breakId: string }
@@ -1283,7 +1284,8 @@ export function reduce(state: Plan, action: Action, now: number, available = all
   if (action.type === 'refresh-module-availability') return restoreAvailableModules(state, activePlanDay(state, now), available)
   if (action.type === 'start-focus') state = restoreAvailableModules(state, activePlanDay(state, now), available)
   let next = applyAction(state, action, now, available)
-  if (action.type === 'settings') next = restoreAvailableModules(next, activePlanDay(next, now), available)
+  if (action.type === 'settings' || action.type === 'restore-module-folder')
+    next = restoreAvailableModules(next, activePlanDay(next, now), available)
   // Undoing a Later move supplies the original module order, including its place among completed modules.
   if (action.type === 'save-plan' && action.laterTransfer?.restoreAt === undefined)
     next = orderChangedDay(state, next, action.day, action.restoreModulePosition)
@@ -1318,6 +1320,14 @@ function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-modul
         return settle(next, timer, timer.kind === 'focus' ? Math.min(now, deadline(timer)) : now)
       }
       return next
+    }
+    case 'restore-module-folder': {
+      // Re-enable the saved row without rewriting the plan or validating unrelated legacy budgets.
+      if (action.day !== today || !dailyPlan(state, today).some(row => row.id === action.id && row.folder === action.folder))
+        throw new Error('The plan changed. Reload the draft.')
+      requireOpenDay(state, today, now)
+      if (settings.moduleFolders.includes(action.folder)) return state
+      return { ...state, settings: { ...settings, moduleFolders: [...settings.moduleFolders, action.folder] } }
     }
     case 'remove-module-suggestion': {
       const key = moduleNameKey(action.name)

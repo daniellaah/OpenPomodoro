@@ -1,6 +1,6 @@
 import { Menu, Modal } from 'obsidian'
 import type OpenPomodoro from './main.ts'
-import { CategoryPicker } from './module-picker.ts'
+import { CategoryPicker, type PlannedFolder } from './module-picker.ts'
 import { openPlanPicker } from './modals.ts'
 import { TaskPathPicker } from './task-path-picker.ts'
 import { renderMinutes } from './timeline-duration.ts'
@@ -172,7 +172,7 @@ export class DailyPlanList {
   }
 
   private async save(state: Plan, day: string, rows: Task[], options: Pick<Extract<Action, { type: 'save-plan' }>,
-    'addFolder' | 'addedTaskModule' | 'restoredModule' | 'laterTransfer'> = {}) {
+    'addFolder' | 'addedTaskModule' | 'restoredModule' | 'laterTransfer' | 'historical'> = {}) {
     if (this.pending) return false
     this.pending = true
     const panel = this.root.querySelector<HTMLElement>('.op-tasks')
@@ -310,12 +310,25 @@ export class DailyPlanList {
   addModule(state: Plan, day: string, anchor?: HTMLElement) {
     if (this.picker || dayLocked(state, day, Date.now())) return
     const rows = dailyPlan(state, day)
-    const planned = new Set(rows.map(row => row.folder))
+    // A picker opened today must not silently become a history edit at midnight.
+    const today = day === activePlanDay(state, Date.now())
+    const planned = new Map<string, PlannedFolder>()
+    for (const row of rows) {
+      const { id, folder } = row
+      if (!folder) continue
+      // Only today's list filters out unconfigured folders. Re-enable the original row in place.
+      if (!today || this.plugin.moduleAvailable(row, state)) planned.set(folder, 'visible')
+      else planned.set(folder, { restore: () => {
+        this.expandOnly(day, id)
+        void this.plugin.act({ type: 'restore-module-folder', day, id, folder })
+          .then(ok => { if (ok) this.focus('expand-' + id) })
+      } })
+    }
     const picker = new CategoryPicker(this.plugin.app, planned, recentOtherModuleNames(state, day), state.settings.focusMinutes,
       (folder, title, estimate) => {
         const row = { id: crypto.randomUUID(), folder, title, day, note: null, estimate, completedAt: null }
         this.expandOnly(day, row.id)
-        void this.save(state, day, [...rows, row], { addFolder: folder ?? undefined })
+        void this.save(state, day, [...rows, row], { addFolder: folder ?? undefined, historical: !today })
           .then(ok => { if (ok) this.focus('expand-' + row.id) })
       }, name => this.plugin.act({ type: 'remove-module-suggestion', name }), () => {
         if (this.picker === picker) this.picker = undefined

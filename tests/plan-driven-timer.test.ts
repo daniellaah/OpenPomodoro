@@ -510,6 +510,37 @@ for (const ends of ['during the break', 'on timer save']) {
   })
 }
 
+test('restoring a planned folder clears only its own absence during a running turn', () => {
+  const initial = emptyPlan()
+  initial.settings.timeZone = 'UTC'
+  initial.settings.moduleFolders = ['A']
+  const available = (row: Task, state: Plan) => !!row.folder && state.settings.moduleFolders.includes(row.folder)
+  const rows = ['B', 'C', 'A'].map(id => ({ ...row(id), folder: id, title: '' }))
+  const running = reduce(save(initial, rows), { type: 'start-focus', id: 'first', taskId: 'A', minutes: 25 }, now, available)
+  const restored = reduce(running, { type: 'restore-module-folder', day, id: 'B', folder: 'B' }, now, available)
+  assert.deepEqual(restored.unavailableModules, { day, ids: ['C'] })
+  assert.deepEqual(restored.days[day].map(row => row.id), ['A', 'C', 'B'])
+  assert.deepEqual(restored.timer, running.timer)
+  assert.deepEqual(restored.turn, running.turn)
+})
+
+test('restoring requires a matching open module and historical additions leave a locked queue alone', () => {
+  const [b, a] = ['B', 'A'].map(folder => ({ ...row(folder.toLowerCase()), folder, title: '' }))
+  const initial = emptyPlan()
+  initial.settings.timeZone = 'UTC'
+  const state = save(initial, [b, a])
+  state.settings.moduleFolders = ['A']
+  state.unavailableModules = { day, ids: ['b'] }
+  const restore = { type: 'restore-module-folder' as const, day, id: 'b', folder: 'B' }
+  assert.throws(() => reduce(state, { ...restore, id: 'a' }, now), /plan changed/)
+  state.stops[day] = now
+  assert.throws(() => reduce(state, restore, now), /locked/)
+  const yesterday = '2026-11-01'
+  const saved = reduce(state, { type: 'save-plan', day: yesterday, historical: true, addFolder: 'B',
+    basis: planBasis(state, yesterday), rows: [{ ...b, id: 'prior' }] }, now)
+  assert.deepEqual(saved.days[day], state.days[day])
+})
+
 test('a saved v10 turn restores missing folders behind its holder on the original day', () => {
   const [b, a] = ['B', 'A'].map(id => ({ ...row(id), folder: id, title: '' }))
   const initial = emptyPlan()

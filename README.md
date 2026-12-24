@@ -49,6 +49,8 @@ Requires **Obsidian Desktop 1.9.10 or later**.
 
 Click **+** in Daily Plan to browse from the vault root. Each level shows only its immediate subfolders. Open a folder to go deeper or click an earlier folder in the path to go back. Choose **Use this folder as module** at the top, then set a budget from 0 to 1,440 whole minutes. Saving also adds the folder to **Settings → OpenPomodoro → Task modules**. You can still browse inside a folder that's already in the plan.
 
+Removing a folder from **Task modules** hides it from today’s plan. To bring it back, open **+**, browse to the folder and choose **Restore to today’s plan**. This adds the folder back to **Task modules** and keeps its budget, checklist and recorded focus.
+
 At the vault root, the picker also offers **History** suggestions and **Other**. Select a suggestion to reuse a name with a fresh budget and an empty checklist. To remove a suggestion, hover over its row and click **×** on the right. Past plans and focus records stay intact. Adding the name again through **Other** makes it available for future plans.
 
 To change the minutes later, choose **Edit plan** at the bottom of the plan, type the new minutes and choose **Done**. In edit mode, the trash button at the end of a module removes it from the day. After you remove a module or task, a prompt at the bottom of the pane offers **Undo** for six seconds, or press Cmd+Z on macOS or Ctrl+Z on Windows and Linux. It pauses while the pointer is over it, and puts the row back where it was. A zero-minute module stays in the plan and becomes eligible for focus when it has time budgeted and work left.

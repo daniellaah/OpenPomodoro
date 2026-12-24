@@ -266,6 +266,8 @@ export default class OpenPomodoro extends Plugin {
       if (note && (note === folder || (folder !== '/' && !note.startsWith(folder + '/')) || !this.app.vault.getAbstractFileByPath(note)))
         throw new Error(t('Choose an existing file or subfolder inside the module.', '请重新选择模块内存在的文件或子目录。'))
     }
+    if (action.type === 'restore-module-folder' && !this.app.vault.getFolderByPath(action.folder))
+      throw new Error(t('Choose an existing folder.', '请选择存在的目录。'))
     if (action.type === 'save-default-plan') {
       for (const row of action.rows) if (row.folder) verify(row.folder, null)
     } else if (action.type === 'save-plan') {

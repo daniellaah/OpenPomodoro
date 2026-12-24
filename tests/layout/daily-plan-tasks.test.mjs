@@ -210,6 +210,78 @@ test('browse one folder level at a time and keep past focus linked when its pare
   assert.deepEqual([focus.folder, focus.taskId, focus.end - focus.start], ['interview-prep/coding', added.id, 25 * MINUTE])
 })
 
+test('restore a hidden folder from the module picker without duplicating its plan or losing focus', async t => {
+  const folder = 'Writing/Sources'
+  const task = child('Review', true)
+  const hidden = module(folder, 45, [task])
+  // A saved legacy row with no target can be displayed but cannot be resubmitted as a new plan.
+  const { page, vault } = await fixture(t, [module('Reading', null), hidden, module('Research', 20)],
+    [record('session', hidden, 15, task)], ['Reading'])
+  const before = await read(page)
+  assert.deepEqual(await order(page), ['Reading'])
+  const browse = async () => {
+    await click(page, 'plan-add')
+    await page.locator('.op-module-folder[title="Writing"]').click()
+    await page.locator('.op-module-folder[title="Writing/Sources"]').click()
+  }
+  await browse()
+  assert.equal(await page.$eval('.op-path-use', el => el.textContent), 'Restore to today’s plan')
+  if (process.env.OPENPOMODORO_EVIDENCE_DIR) await (await page.$('.op-plan-picker .prompt')).screenshot({
+    path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'restore-module.png'),
+  })
+  await page.locator('.op-path-use').click()
+  await page.waitForSelector(key('expand-' + folder) + '[aria-expanded=true]')
+  await settled(page)
+  assert.deepEqual(await order(page), ['Reading', folder])
+  await openPlanner(page, vault, 'en', now)
+  const saved = await read(page)
+  assert.deepEqual(saved.settings.moduleFolders, ['Reading', folder])
+  assert.deepEqual(saved.days, before.days)
+  assert.deepEqual(saved.records, before.records)
+  await browse()
+  assert.equal(await page.$eval('.op-path-use', el => el.disabled), true)
+  await page.keyboard.press('Escape')
+
+  // History shows even unconfigured folders, so there is nothing to restore there.
+  await openPlanner(page, vault, 'en', now + 24 * 60 * MINUTE)
+  await page.evaluate(day => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(day), day)
+  await page.waitForSelector(key('expand-Research'))
+  await click(page, 'plan-add')
+  await page.locator('.op-module-folder[title="Research"]').click()
+  assert.equal(await page.$eval('.op-path-use', el => el.disabled), true)
+})
+
+test('a restored folder follows manual queue order after another module had a turn', async t => {
+  const { page } = await fixture(t, [module('Research', 60), module('Reading', 60)], [], ['Reading'])
+  await run(page, { type: 'start-focus', id: 'reading', taskId: 'Reading', minutes: 25 })
+  await page.evaluate(() => { window.plannerTestTime += 25 * 60000 })
+  await run(page, { type: 'stop-focus', id: 'reading', breakId: 'rest' })
+  await run(page, { type: 'end-break', id: 'rest' })
+  await click(page, 'plan-add')
+  await page.locator('.op-module-folder[title="Research"]').click()
+  await page.locator('.op-path-use').click()
+  await page.waitForSelector(key('expand-Research'))
+  await settled(page)
+  assert.deepEqual(await order(page), ['Reading', 'Research'])
+  await page.focus(key('grip-Research'))
+  await page.keyboard.press('ArrowUp')
+  await settled(page)
+  assert.deepEqual(await order(page), ['Research', 'Reading'])
+  assert.equal(await page.$eval('.op-now-title', el => el.textContent), 'Research')
+  await run(page, { type: 'refresh-module-availability' })
+  assert.deepEqual(await order(page), ['Research', 'Reading'])
+})
+
+test('a restore opened yesterday cannot reconfigure a folder today', async t => {
+  const { page } = await fixture(t, [module('Research', 60)], [], [])
+  await click(page, 'plan-add')
+  await page.locator('.op-module-folder[title="Research"]').click()
+  await page.evaluate(() => { window.plannerTestTime += 24 * 60 * 60000 })
+  await page.locator('.op-path-use').click()
+  await page.waitForFunction(() => [...document.querySelectorAll('.notice')].some(el => el.innerText.includes('The plan changed')))
+  assert.deepEqual((await read(page)).settings.moduleFolders, [])
+})
+
 test('Enter after the budget field loses focus submits once without choosing a hidden module', async t => {
   const { page } = await fixture(t, [])
   await click(page, 'plan-add')

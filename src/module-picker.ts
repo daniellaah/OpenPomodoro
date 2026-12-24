@@ -5,6 +5,7 @@ import { TITLE_LIMIT } from './model.ts'
 import { allowPickerControls, displayCategory, drawIcon, iconButton, inFlight, renderFolderTrail, textButton } from './ui.ts'
 
 type ModuleChoice = { folder: string | null; name?: string }
+export type PlannedFolder = 'visible' | { restore: () => void }
 const group = ({ name, folder }: ModuleChoice) => name ? 'history' : folder === null ? 'other' : 'folder'
 
 export class CategoryPicker extends FuzzySuggestModal<ModuleChoice> {
@@ -13,7 +14,7 @@ export class CategoryPicker extends FuzzySuggestModal<ModuleChoice> {
   private readonly navigation: HTMLElement
   private readonly collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
-  constructor(app: App, private planned: ReadonlySet<string | null>, private history: string[], private minutes: number,
+  constructor(app: App, private planned: ReadonlyMap<string, PlannedFolder>, private history: string[], private minutes: number,
     private choose: (folder: string | null, title: string, minutes: number) => void,
     private removeHistory: (name: string) => Promise<boolean>, private dismissed: () => void) {
     super(app)
@@ -28,9 +29,15 @@ export class CategoryPicker extends FuzzySuggestModal<ModuleChoice> {
   private renderNavigation() {
     this.navigation.empty()
     const trail = renderFolderTrail(this.navigation, '/', this.current, path => this.navigate(path))
-    const planned = this.planned.has(this.current)
-    const label = planned ? t('Already in plan', '已在计划中') : t('Use this folder as module', '以当前目录为模块')
-    textButton(this.navigation, label, () => this.onChooseItem({ folder: this.current }), 'op-path-use').disabled = planned
+    const planned = this.planned.get(this.current)
+    const label = planned === 'visible' ? t('Already in plan', '已在计划中')
+      : planned ? t('Restore to today’s plan', '恢复到今日计划') : t('Use this folder as module', '以当前目录为模块')
+    textButton(this.navigation, label, () => {
+      if (!planned) return this.onChooseItem({ folder: this.current })
+      if (planned === 'visible') return
+      this.close()
+      planned.restore()
+    }, 'op-path-use').disabled = planned === 'visible'
     trail.scrollLeft = trail.scrollWidth
   }
 
