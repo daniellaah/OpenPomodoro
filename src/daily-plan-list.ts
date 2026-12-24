@@ -1,6 +1,6 @@
 import { Menu, Modal } from 'obsidian'
 import type OpenPomodoro from './main.ts'
-import { CategoryPicker } from './module-picker.ts'
+import { CategoryPicker, type PlannedFolder } from './module-picker.ts'
 import { openPlanPicker } from './modals.ts'
 import { TaskPathPicker } from './task-path-picker.ts'
 import { renderMinutes } from './timeline-duration.ts'
@@ -310,13 +310,23 @@ export class DailyPlanList {
   addModule(state: Plan, day: string, anchor?: HTMLElement) {
     if (this.picker || dayLocked(state, day, Date.now())) return
     const rows = dailyPlan(state, day)
-    const planned = new Set(rows.map(row => row.folder))
+    const saveModule = (row: Task, next: Task[]) => {
+      this.expandOnly(day, row.id)
+      void this.save(state, day, next, { addFolder: row.folder ?? undefined })
+        .then(ok => { if (ok) this.focus('expand-' + row.id) })
+    }
+    const today = day === activePlanDay(state, Date.now())
+    const planned = new Map<string, PlannedFolder>()
+    for (const row of rows) {
+      if (!row.folder) continue
+      // Only today's list filters out unconfigured folders. Re-enable the original row in place.
+      const hidden = today && !this.plugin.moduleAvailable(row, state)
+      planned.set(row.folder, hidden ? { restore: () => saveModule(row, rows) } : 'visible')
+    }
     const picker = new CategoryPicker(this.plugin.app, planned, recentOtherModuleNames(state, day), state.settings.focusMinutes,
       (folder, title, estimate) => {
         const row = { id: crypto.randomUUID(), folder, title, day, note: null, estimate, completedAt: null }
-        this.expandOnly(day, row.id)
-        void this.save(state, day, [...rows, row], { addFolder: folder ?? undefined })
-          .then(ok => { if (ok) this.focus('expand-' + row.id) })
+        saveModule(row, [...rows, row])
       }, name => this.plugin.act({ type: 'remove-module-suggestion', name }), () => {
         if (this.picker === picker) this.picker = undefined
       })

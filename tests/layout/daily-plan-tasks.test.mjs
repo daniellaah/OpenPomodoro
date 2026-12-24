@@ -210,6 +210,46 @@ test('browse one folder level at a time and keep past focus linked when its pare
   assert.deepEqual([focus.folder, focus.taskId, focus.end - focus.start], ['interview-prep/coding', added.id, 25 * MINUTE])
 })
 
+test('restore a hidden folder from the module picker without duplicating its plan or losing focus', async t => {
+  const folder = 'Writing/Sources'
+  const task = child('Review', true)
+  const hidden = module(folder, 45, [task])
+  const { page, vault } = await fixture(t, [module('Reading', 30), hidden, module('Research', 20)],
+    [record('session', hidden, 15, task)], ['Reading'])
+  const before = await read(page)
+  assert.deepEqual(await order(page), ['Reading'])
+  const browse = async () => {
+    await click(page, 'plan-add')
+    await page.locator('.op-module-folder[title="Writing"]').click()
+    await page.locator('.op-module-folder[title="Writing/Sources"]').click()
+  }
+  await browse()
+  assert.equal(await page.$eval('.op-path-use', el => el.textContent), 'Restore to today’s plan')
+  if (process.env.OPENPOMODORO_EVIDENCE_DIR) await (await page.$('.op-plan-picker .prompt')).screenshot({
+    path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'restore-module.png'),
+  })
+  await page.locator('.op-path-use').click()
+  await page.waitForSelector(key('expand-' + folder) + '[aria-expanded=true]')
+  await settled(page)
+  assert.deepEqual(await order(page), ['Reading', folder])
+  await openPlanner(page, vault, 'en', now)
+  const saved = await read(page)
+  assert.deepEqual(saved.settings.moduleFolders, ['Reading', folder])
+  assert.deepEqual(saved.days, before.days)
+  assert.deepEqual(saved.records, before.records)
+  await browse()
+  assert.equal(await page.$eval('.op-path-use', el => el.disabled), true)
+  await page.keyboard.press('Escape')
+
+  // History shows even unconfigured folders, so there is nothing to restore there.
+  await openPlanner(page, vault, 'en', now + 24 * 60 * MINUTE)
+  await page.evaluate(day => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(day), day)
+  await page.waitForSelector(key('expand-Research'))
+  await click(page, 'plan-add')
+  await page.locator('.op-module-folder[title="Research"]').click()
+  assert.equal(await page.$eval('.op-path-use', el => el.disabled), true)
+})
+
 test('Enter after the budget field loses focus submits once without choosing a hidden module', async t => {
   const { page } = await fixture(t, [])
   await click(page, 'plan-add')
