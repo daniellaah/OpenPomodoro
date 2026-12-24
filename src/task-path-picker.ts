@@ -1,8 +1,8 @@
-import { type App, prepareFuzzySearch, Scope, SuggestModal, TFolder, type TAbstractFile, Vault } from 'obsidian'
+import { type App, prepareFuzzySearch, SuggestModal, TFolder, type TAbstractFile, Vault } from 'obsidian'
 import { UI_ICONS } from './catalog.ts'
 import { RECENT_DAYS } from './recent-links.ts'
 import { t } from './locale.ts'
-import { displayCategory, displayFileTitle, drawIcon, iconButton, textButton } from './ui.ts'
+import { allowPickerControls, displayFileTitle, drawIcon, iconButton, renderFolderTrail, textButton } from './ui.ts'
 
 function taskParentPath(root: string | null, path: string | null) {
   if (!root || !path || (root !== '/' && !path.startsWith(root + '/'))) return ''
@@ -53,7 +53,7 @@ export class TaskPathPicker extends SuggestModal<Entry> {
   private plannedRows?: readonly { path: string | null }[]
   private readonly plannedFiles = new Set<TAbstractFile>()
   private refreshBatch?: () => void
-  private controlScope?: Scope
+  private releaseControls?: () => void
   private readonly groupId = 'op-path-group-' + ++pickers
 
   constructor(app: App, private root: string, private choose: (path: string) => void, private options: Options = {}) {
@@ -88,13 +88,7 @@ export class TaskPathPicker extends SuggestModal<Entry> {
 
   private prepareBatch(batch: NonNullable<Options['batch']>) {
     this.containerEl.addClass('op-batch-picker')
-    // SuggestModal consumes Enter at the window before a focused button or summary receives it.
-    const controls = this.controlScope = new Scope(this.scope)
-    controls.register([], 'Enter', () => true)
-    this.modalEl.addEventListener('focusin', event => {
-      if ((event.target as HTMLElement).matches('button, summary')) this.app.keymap.pushScope(controls)
-    })
-    this.modalEl.addEventListener('focusout', () => this.app.keymap.popScope(controls))
+    this.releaseControls = allowPickerControls(this, 'button, summary')
     const footer = this.modalEl.createDiv({ cls: 'op-batch-footer' })
     const details = footer.createEl('details')
     const summary = details.createEl('summary')
@@ -196,19 +190,7 @@ export class TaskPathPicker extends SuggestModal<Entry> {
 
   private renderNavigation() {
     this.navigation.empty()
-    const trail = this.navigation.createDiv({ cls: 'op-path-trail', attr: { role: 'navigation', 'aria-label': t('Folder path', '目录路径') } })
-    const crumb = (path: string, name: string) => {
-      if (trail.childElementCount) drawIcon(trail.createSpan({ attr: { 'aria-hidden': 'true' } }), UI_ICONS.next)
-      const el = path === this.current ? trail.createSpan({ text: name, attr: { 'aria-current': 'location' } })
-        : textButton(trail, name, () => this.navigate(path))
-      el.title = path
-    }
-    crumb(this.root, displayCategory({ folder: this.root }))
-    let path = this.root === '/' ? '' : this.root
-    for (const part of this.current.slice(path.length).split('/').filter(Boolean)) {
-      path = path ? path + '/' + part : part
-      crumb(path, part)
-    }
+    renderFolderTrail(this.navigation, this.root, this.current, path => this.navigate(path))
     if (this.current === this.root || this.excluded.has(this.current)) return
     const label = this.options.folderAction ?? t('Use this folder as task', '选此目录为任务')
     if (this.options.batch) {
@@ -330,7 +312,7 @@ export class TaskPathPicker extends SuggestModal<Entry> {
   onChooseSuggestion({ file }: Entry) { this.choose(file.path) }
 
   onClose() {
-    if (this.controlScope) this.app.keymap.popScope(this.controlScope)
+    this.releaseControls?.()
     super.onClose()
   }
 }

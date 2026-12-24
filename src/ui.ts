@@ -1,10 +1,40 @@
+import { UI_ICONS } from './catalog.ts'
 import { errorText, t } from './locale.ts'
-import { getIcon, Notice, setTooltip } from 'obsidian'
+import { getIcon, type Modal, Notice, Scope, setTooltip } from 'obsidian'
 import { MINUTE, localDateTime, shiftDay, wallClock, type Settings, floorMinute, categoryName, specificTask, type Task } from './model.ts'
 
 export function displayCategory(task: Pick<Task, 'folder'>) {
   if (!task.folder) return t('Other', '其他')
   return task.folder === '/' ? t('Vault root', '仓库根目录') : categoryName(task)
+}
+
+// SuggestModal intercepts Enter even with no results. Let focused buttons and form fields handle it natively.
+export function allowPickerControls(modal: Modal, selector: string) {
+  const controls = new Scope(modal.scope)
+  controls.register([], 'Enter', () => true)
+  modal.modalEl.addEventListener('focusin', event => {
+    if ((event.target as HTMLElement).matches(selector)) modal.app.keymap.pushScope(controls)
+  })
+  const release = () => modal.app.keymap.popScope(controls)
+  modal.modalEl.addEventListener('focusout', release)
+  return release
+}
+
+export function renderFolderTrail(navigation: HTMLElement, root: string, current: string, navigate: (path: string) => void) {
+  const trail = navigation.createDiv({ cls: 'op-path-trail', attr: { role: 'navigation', 'aria-label': t('Folder path', '目录路径') } })
+  const crumb = (path: string, name: string) => {
+    if (trail.childElementCount) drawIcon(trail.createSpan({ attr: { 'aria-hidden': 'true' } }), UI_ICONS.next)
+    const el = path === current ? trail.createSpan({ text: name, attr: { 'aria-current': 'location' } })
+      : textButton(trail, name, () => navigate(path))
+    el.title = path
+  }
+  crumb(root, displayCategory({ folder: root }))
+  let path = root === '/' ? '' : root
+  for (const part of current.slice(path.length).split('/').filter(Boolean)) {
+    path = path ? path + '/' + part : part
+    crumb(path, part)
+  }
+  return trail
 }
 
 export function displayFileTitle(name: string) {

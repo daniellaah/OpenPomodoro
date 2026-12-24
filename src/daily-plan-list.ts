@@ -310,25 +310,18 @@ export class DailyPlanList {
   addModule(state: Plan, day: string, anchor?: HTMLElement) {
     if (this.picker || dayLocked(state, day, Date.now())) return
     const rows = dailyPlan(state, day)
-    const options = () => this.plugin.moduleFolders().filter(path => !rows.some(row => row.folder === path))
-    const pick = (all: boolean) => {
-      const paths = all ? () => this.plugin.app.vault.getAllFolders(true).map(folder => folder.path)
-        .filter(path => !rows.some(row => row.folder === path)) : options
-      const history = all ? [] : recentOtherModuleNames(state, day)
-      const picker = new CategoryPicker(this.plugin.app, paths, history, state.settings.focusMinutes, (folder, title, estimate) => {
-        if (folder !== null && !paths().includes(folder)) return
+    const planned = new Set(rows.map(row => row.folder))
+    const picker = new CategoryPicker(this.plugin.app, planned, recentOtherModuleNames(state, day), state.settings.focusMinutes,
+      (folder, title, estimate) => {
         const row = { id: crypto.randomUUID(), folder, title, day, note: null, estimate, completedAt: null }
         this.expandOnly(day, row.id)
-        void this.save(state, day, [...rows, row], { addFolder: folder && all ? folder : undefined })
+        void this.save(state, day, [...rows, row], { addFolder: folder ?? undefined })
           .then(ok => { if (ok) this.focus('expand-' + row.id) })
       }, name => this.plugin.act({ type: 'remove-module-suggestion', name }), () => {
         if (this.picker === picker) this.picker = undefined
       })
-      this.picker = picker
-      if (!all) textButton(picker.modalEl, t('Browse all vault folders', '浏览仓库中的所有目录'), () => { picker.close(); pick(true) }, 'op-picker-browse')
-      openPlanPicker(picker, anchor)
-    }
-    pick(false)
+    this.picker = picker
+    openPlanPicker(picker, anchor)
   }
 
   private addChildren(row: Task, day: string) {

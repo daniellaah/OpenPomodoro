@@ -1,29 +1,63 @@
-import { type App, FuzzySuggestModal, type FuzzyMatch } from 'obsidian'
+import { type App, FuzzySuggestModal, type FuzzyMatch, TFolder } from 'obsidian'
+import { UI_ICONS } from './catalog.ts'
 import { t } from './locale.ts'
 import { TITLE_LIMIT } from './model.ts'
-import { displayCategory, iconButton, inFlight, textButton } from './ui.ts'
+import { allowPickerControls, displayCategory, drawIcon, iconButton, inFlight, renderFolderTrail, textButton } from './ui.ts'
 
 type ModuleChoice = { folder: string | null; name?: string }
 const group = ({ name, folder }: ModuleChoice) => name ? 'history' : folder === null ? 'other' : 'folder'
 
 export class CategoryPicker extends FuzzySuggestModal<ModuleChoice> {
-  constructor(app: App, private paths: () => string[], private history: string[], private minutes: number,
+  private readonly releaseControls = allowPickerControls(this, 'button, .op-module-budget input')
+  private current = '/'
+  private readonly navigation: HTMLElement
+  private readonly collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
+
+  constructor(app: App, private planned: ReadonlySet<string | null>, private history: string[], private minutes: number,
     private choose: (folder: string | null, title: string, minutes: number) => void,
     private removeHistory: (name: string) => Promise<boolean>, private dismissed: () => void) {
     super(app)
+    // Every direct child must be reachable, even when the level exceeds the host's default limit.
+    this.limit = Infinity
     this.setPlaceholder(t('Add a planned module', '添加计划模块'))
-    this.emptyStateText = t('No matching modules.', '没有匹配的模块。')
+    this.navigation = this.modalEl.createDiv({ cls: 'op-path-nav' })
+    this.resultContainerEl.before(this.navigation)
+    this.renderNavigation()
+  }
+
+  private renderNavigation() {
+    this.navigation.empty()
+    const trail = renderFolderTrail(this.navigation, '/', this.current, path => this.navigate(path))
+    const planned = this.planned.has(this.current)
+    const label = planned ? t('Already in plan', '已在计划中') : t('Use this folder as module', '以当前目录为模块')
+    textButton(this.navigation, label, () => this.onChooseItem({ folder: this.current }), 'op-path-use').disabled = planned
+    trail.scrollLeft = trail.scrollWidth
+  }
+
+  private navigate(path: string) {
+    this.current = path
+    this.renderNavigation()
+    this.inputEl.value = ''
+    this.inputEl.dispatchEvent(new Event('input', { bubbles: true }))
+    this.inputEl.focus()
+    this.resultContainerEl.scrollTop = 0
   }
 
   getItems(): ModuleChoice[] {
+    const parent = this.app.vault.getFolderByPath(this.current)
+    const folders = (parent?.children ?? []).filter(file => file instanceof TFolder)
+      .sort((a, b) => this.collator.compare(a.name, b.name))
+      .map(file => ({ folder: file.path }))
+    if (this.current !== '/') return folders
     const history = this.history.map(name => ({ folder: null, name }))
-    // Reserve room for folders and Other before applying the host's result limit.
-    return [...history.slice(0, 3), ...this.paths().map(folder => ({ folder })), { folder: null }, ...history.slice(3)]
+    // Show folders first when browsing, but keep history ahead of same-name search matches.
+    return this.inputEl.value ? [...history, ...folders, { folder: null }] : [...folders, ...history, { folder: null }]
   }
   getSuggestions(query: string) {
+    this.emptyStateText = query ? t('No matching modules.', '没有匹配的模块。') : t('No subfolders.', '没有子目录。')
     // Keep the best fuzzy match first and preserve the ranking within each group.
     const groups = new Map<string, FuzzyMatch<ModuleChoice>[]>()
-    for (const match of super.getSuggestions(query).slice(0, this.limit)) {
+    for (const match of super.getSuggestions(query)) {
       const key = group(match.item)
       if (!groups.has(key)) groups.set(key, [])
       groups.get(key)!.push(match)
@@ -31,13 +65,19 @@ export class CategoryPicker extends FuzzySuggestModal<ModuleChoice> {
     return [...groups.values()].flat()
   }
   getItemText({ folder, name }: ModuleChoice) {
-    if (folder === null) return name ?? t('Other', '其他')
-    return folder === '/' ? t('Vault root (/)', '仓库根目录（/）') : folder
+    return name ?? displayCategory({ folder })
   }
   renderSuggestion(match: FuzzyMatch<ModuleChoice>, el: HTMLElement) {
     const { name, folder } = match.item
     el.title = name ?? folder ?? t('Other', '其他')
     el.addClass('op-module-' + group(match.item))
+    if (folder) {
+      el.addClass('op-path-result')
+      drawIcon(el.createSpan({ attr: { 'aria-hidden': 'true' } }), UI_ICONS.folder)
+      el.createSpan({ text: displayCategory(match.item) })
+      drawIcon(el.createSpan({ attr: { 'aria-hidden': 'true' } }), UI_ICONS.next)
+      return
+    }
     if (!name) return el.setText(displayCategory(match.item))
     const caption = el.createSpan({ text: name })
     caption.createSpan({ cls: 'op-module-history-label', text: t('History', '历史') })
@@ -54,13 +94,15 @@ export class CategoryPicker extends FuzzySuggestModal<ModuleChoice> {
   }
 
   // Keep the chooser open while the user sets the selected module's budget.
-  selectSuggestion(match: FuzzyMatch<ModuleChoice>, event: MouseEvent | KeyboardEvent) {
-    // Obsidian routes Enter here even when a button inside the picker has focus.
-    const button = this.modalEl.querySelector<HTMLButtonElement>('button:focus')
+  selectSuggestion({ item }: FuzzyMatch<ModuleChoice>, event: MouseEvent | KeyboardEvent) {
+    // Clicking the budget heading can return Enter to the hidden suggestion list.
     const form = this.modalEl.querySelector<HTMLFormElement>('.op-module-budget')
-    if (event.type === 'keydown' && button) button.click()
-    else if (!form) this.onChooseItem(match.item)
-    else if (event.type === 'keydown') form.requestSubmit()
+    if (form) {
+      if (event.type === 'keydown') form.requestSubmit()
+      return
+    }
+    if (item.folder) this.navigate(item.folder)
+    else this.onChooseItem(item)
   }
   onChooseItem({ folder, name: previousName }: ModuleChoice) {
     const form = this.modalEl.createEl('form', { cls: 'op-module-budget' })
@@ -91,5 +133,9 @@ export class CategoryPicker extends FuzzySuggestModal<ModuleChoice> {
     first.focus()
     if (!name) budget.select()
   }
-  onClose() { super.onClose(); this.dismissed() }
+  onClose() {
+    this.releaseControls()
+    super.onClose()
+    this.dismissed()
+  }
 }

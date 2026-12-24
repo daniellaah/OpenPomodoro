@@ -879,7 +879,7 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-path-trail [aria-current] { color: var(--text-normal); font-weight: 600; }
 .op-path-nav svg, .op-path-result svg { width: 15px; height: 15px; color: var(--text-muted); vertical-align: middle; }
 .op-path-nav .op-path-use { font-size: var(--font-ui-small); height: auto; padding: 3px 8px; }
-.op-path-picker .op-path-result { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+:is(.op-path-picker, .op-plan-picker) .op-path-result { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 8px; overflow-wrap: anywhere; }
 .op-path-limit:not(:empty) { padding: 6px 12px; color: var(--text-muted); font-size: var(--font-ui-small); }
 .op-path-actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 12px; border-top: 1px solid var(--background-modifier-border); }
 .op-path-actions:empty { display: none; }
@@ -1760,15 +1760,11 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-plan-header .op-plan-add .op-add-label { display: none; }
 .op-view .op-tasks .op-plan-header button.op-plan-add { width: 30px; min-width: 30px; padding: 0; justify-content: center; }
 
-/* Module picker: the list scrolls and "Browse all vault folders" stays inside the popup as its footer row. */
 .op-plan-picker .prompt { display: flex; flex-direction: column; overflow: hidden; }
 .op-plan-picker .prompt-results { flex: 1 1 auto; }
-.op-plan-picker .prompt > button.op-picker-browse {
-  flex: none; width: 100%; height: 40px; margin: 0; padding: 0 16px; justify-content: flex-start;
-  border: 0; border-top: 1px solid var(--background-modifier-border); border-radius: 0;
-  background: transparent; box-shadow: none; color: var(--text-muted); font-size: 13px; cursor: pointer;
-}
-.op-plan-picker .prompt > button.op-picker-browse:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
+.op-plan-picker .op-path-nav { flex: none; }
+.op-plan-picker .op-path-trail { flex: 1 1 auto; flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; }
+.op-plan-picker .op-path-trail > * { flex: none; }
 
 /* The two faces that used to stand still: a worried shiver when less than one Pomodoro is left, slow breathing before focus opens. */
 @media (prefers-reduced-motion: no-preference) {
