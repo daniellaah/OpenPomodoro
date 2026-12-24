@@ -1,13 +1,15 @@
 import { type App, FuzzySuggestModal, type FuzzyMatch } from 'obsidian'
 import { t } from './locale.ts'
 import { TITLE_LIMIT } from './model.ts'
-import { displayCategory, textButton } from './ui.ts'
+import { displayCategory, iconButton, inFlight, textButton } from './ui.ts'
 
 type ModuleChoice = { folder: string | null; name?: string }
+const group = ({ name, folder }: ModuleChoice) => name ? 'history' : folder === null ? 'other' : 'folder'
 
 export class CategoryPicker extends FuzzySuggestModal<ModuleChoice> {
   constructor(app: App, private paths: () => string[], private history: string[], private minutes: number,
-    private choose: (folder: string | null, title: string, minutes: number) => void, private dismissed: () => void) {
+    private choose: (folder: string | null, title: string, minutes: number) => void,
+    private removeHistory: (name: string) => Promise<boolean>, private dismissed: () => void) {
     super(app)
     this.setPlaceholder(t('Add a planned module', '添加计划模块'))
     this.emptyStateText = t('No matching modules.', '没有匹配的模块。')
@@ -15,8 +17,18 @@ export class CategoryPicker extends FuzzySuggestModal<ModuleChoice> {
 
   getItems(): ModuleChoice[] {
     const history = this.history.map(name => ({ folder: null, name }))
-    // Keep the usual folder and free-text choices within reach even after years of planning.
+    // Reserve room for folders and Other before applying the host's result limit.
     return [...history.slice(0, 3), ...this.paths().map(folder => ({ folder })), { folder: null }, ...history.slice(3)]
+  }
+  getSuggestions(query: string) {
+    // Keep the best fuzzy match first and preserve the ranking within each group.
+    const groups = new Map<string, FuzzyMatch<ModuleChoice>[]>()
+    for (const match of super.getSuggestions(query).slice(0, this.limit)) {
+      const key = group(match.item)
+      if (!groups.has(key)) groups.set(key, [])
+      groups.get(key)!.push(match)
+    }
+    return [...groups.values()].flat()
   }
   getItemText({ folder, name }: ModuleChoice) {
     if (folder === null) return name ?? t('Other', '其他')
@@ -24,20 +36,31 @@ export class CategoryPicker extends FuzzySuggestModal<ModuleChoice> {
   }
   renderSuggestion(match: FuzzyMatch<ModuleChoice>, el: HTMLElement) {
     const { name, folder } = match.item
-    el.setText(name ?? displayCategory(match.item))
-    if (name) el.createSpan({ cls: 'op-module-history-label', text: t('History', '历史') })
     el.title = name ?? folder ?? t('Other', '其他')
+    el.addClass('op-module-' + group(match.item))
+    if (!name) return el.setText(displayCategory(match.item))
+    const caption = el.createSpan({ text: name })
+    caption.createSpan({ cls: 'op-module-history-label', text: t('History', '历史') })
+    const remove = iconButton(el, 'x', t('Remove from history · ', '从历史中移除 · ') + name, event => {
+      event.stopPropagation()
+      inFlight(remove, async () => {
+        if (!await this.removeHistory(name)) return
+        this.history = this.history.filter(item => item !== name)
+        if (!this.modalEl.isConnected) return
+        this.inputEl.dispatchEvent(new Event('input', { bubbles: true }))
+        if (!this.modalEl.hasClass('op-module-chosen')) this.inputEl.focus()
+      })
+    }, 'op-module-history-remove')
   }
 
   // Keep the chooser open while the user sets the selected module's budget.
   selectSuggestion(match: FuzzyMatch<ModuleChoice>, event: MouseEvent | KeyboardEvent) {
+    // Obsidian routes Enter here even when a button inside the picker has focus.
+    const button = this.modalEl.querySelector<HTMLButtonElement>('button:focus')
     const form = this.modalEl.querySelector<HTMLFormElement>('.op-module-budget')
-    if (!form) this.onChooseItem(match.item)
-    else if (event.type === 'keydown') {
-      const active = form.ownerDocument.activeElement
-      if (active?.tagName === 'BUTTON') (active as HTMLButtonElement).click()
-      else form.requestSubmit()
-    }
+    if (event.type === 'keydown' && button) button.click()
+    else if (!form) this.onChooseItem(match.item)
+    else if (event.type === 'keydown') form.requestSubmit()
   }
   onChooseItem({ folder, name: previousName }: ModuleChoice) {
     const form = this.modalEl.createEl('form', { cls: 'op-module-budget' })

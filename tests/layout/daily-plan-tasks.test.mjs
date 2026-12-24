@@ -173,6 +173,53 @@ test('reuse a historical Other from the module picker with a fresh budget and ch
   assert.deepEqual(await page.$$eval(choice, els => els.map(el => el.textContent)), ['Writing'])
 })
 
+test('group module suggestions and reveal removal only on hovered or focused History rows', async t => {
+  const previous = ['Writing', 'Calls', 'Exam review', 'Weekly planning'].map(title =>
+    ({ ...module('Email', 30), id: 'old-' + title, title, day: earlier }))
+  const { page, vault } = await fixture(t, previous, [], ['Writing', 'Research'], Date.parse(earlier + 'T12:00Z'))
+  await openPlanner(page, vault, 'en', now)
+  await page.mouse.move(0, 0)
+  await click(page, 'plan-add')
+  const input = '.op-plan-picker .prompt-input'
+  const remove = '.op-module-history-remove'
+  const suggestions = () => page.$$eval('.op-plan-picker .suggestion-item', els =>
+    els.map(el => [el.textContent, getComputedStyle(el).borderTopWidth]))
+  const visibleButtons = () => page.$$eval(remove, els => els.filter(el => getComputedStyle(el).opacity === '1').map(el => el.ariaLabel))
+  await page.waitForSelector(remove, { visible: true })
+  assert.deepEqual(await suggestions(), [
+    ['WritingHistory', '0px'], ['CallsHistory', '0px'], ['Exam reviewHistory', '0px'], ['Weekly planningHistory', '0px'],
+    ['Writing', '1px'], ['Research', '0px'], ['Other', '1px'],
+  ])
+  assert.deepEqual(await visibleButtons(), [])
+  await page.hover('.op-module-history[title="Calls"]')
+  assert.deepEqual(await visibleButtons(), ['Remove from history · Calls'])
+  if (process.env.OPENPOMODORO_EVIDENCE_DIR) await (await page.$('.op-plan-picker .prompt')).screenshot({
+    path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'module-suggestions.png'),
+  })
+  await page.type(input, 'Writ')
+  await page.waitForSelector('.op-module-history[title="Calls"]', { hidden: true })
+  assert.deepEqual(await suggestions(), [['WritingHistory', '0px'], ['Writing', '1px']])
+  await page.hover('.op-module-history')
+  await page.locator(remove + '[aria-label="Remove from history · Writing"]').click()
+  await page.waitForSelector(remove, { hidden: true })
+  assert.equal(await page.$('.op-module-budget'), null)
+  assert.equal(await page.$eval(input, el => el.value), 'Writ')
+  assert.deepEqual(await suggestions(), [['Writing', '0px']])
+  await page.keyboard.press('Escape')
+  await openPlanner(page, vault, 'en', now)
+  assert.deepEqual((await read(page)).days[earlier], previous)
+  await page.mouse.move(0, 0)
+  await click(page, 'plan-add')
+  await page.waitForSelector(remove, { visible: true })
+  assert.deepEqual(await page.$$eval('.op-module-history', els => els.map(el => el.title)), ['Calls', 'Exam review', 'Weekly planning'])
+  await page.focus(remove)
+  assert.deepEqual(await visibleButtons(), ['Remove from history · Calls'])
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('.op-module-history[title="Calls"]', { hidden: true })
+  assert.equal(await page.$('.op-module-budget'), null)
+  assert.deepEqual((await read(page)).days[earlier], previous)
+})
+
 test('folder batches keep selection order across searches, commit once, and leave the module budget intact', async t => {
   const { page } = await fixture(t, [], [], ['Coding', 'Project-Deep-Dive'])
   const coding = await addModule(page, 'Coding', 250)

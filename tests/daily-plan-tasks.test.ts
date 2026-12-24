@@ -23,6 +23,22 @@ test('Other suggestions use earlier saved names, newest spelling first, excludin
   assert.deepEqual(recentOtherModuleNames(state, day), ['Writing', 'Calls', 'Legacy'])
 })
 
+test('removing an Other suggestion survives reloads and preserves history until the name is used again', () => {
+  const state = readPlan(fixture())
+  const other = { ...state.days[earlier].find(row => !row.folder)!, id: 'old', title: ' calls ' }
+  state.days[earlier].push(other)
+  state.days['2026-12-01'] = [{ ...other, day: '2026-12-01', id: 'recent', title: 'Calls' }]
+  assert.deepEqual(recentOtherModuleNames(state, day), ['Calls'])
+  const hidden = reduce(state, { type: 'remove-module-suggestion', name: 'Calls' }, now)
+  assert.deepEqual({ ...hidden, settings: state.settings }, state)
+  const restored = readPlan(JSON.parse(JSON.stringify(hidden)))
+  assert.deepEqual(recentOtherModuleNames(restored, day), [])
+  assert.deepEqual(restored.days, state.days)
+  assert.deepEqual(restored.records, state.records)
+  const reused = save(restored, [...dailyPlan(restored, day), { ...other, day, id: 'new', title: 'CALLS' }])
+  assert.deepEqual(recentOtherModuleNames(reused, '2026-12-03'), ['CALLS'])
+})
+
 test('v8 fixture preserves both timelines across upgrade and two reloads, without inferring task assignments from reference files', () => {
   const legacy = fixture()
   let state = readPlan(legacy)

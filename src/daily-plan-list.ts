@@ -321,7 +321,9 @@ export class DailyPlanList {
         this.expandOnly(day, row.id)
         void this.save(state, day, [...rows, row], { addFolder: folder && all ? folder : undefined })
           .then(ok => { if (ok) this.focus('expand-' + row.id) })
-      }, () => { if (this.picker === picker) this.picker = undefined })
+      }, name => this.plugin.act({ type: 'remove-module-suggestion', name }), () => {
+        if (this.picker === picker) this.picker = undefined
+      })
       this.picker = picker
       if (!all) textButton(picker.modalEl, t('Browse all vault folders', '浏览仓库中的所有目录'), () => { picker.close(); pick(true) }, 'op-picker-browse')
       openPlanPicker(picker, anchor)
