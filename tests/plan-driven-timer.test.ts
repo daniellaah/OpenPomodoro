@@ -510,6 +510,20 @@ for (const ends of ['during the break', 'on timer save']) {
   })
 }
 
+test('restoring a planned folder clears only its own absence during a running turn', () => {
+  const initial = emptyPlan()
+  initial.settings.timeZone = 'UTC'
+  initial.settings.moduleFolders = ['A']
+  const available = (row: Task, state: Plan) => !!row.folder && state.settings.moduleFolders.includes(row.folder)
+  const rows = ['B', 'C', 'A'].map(id => ({ ...row(id), folder: id, title: '' }))
+  const running = reduce(save(initial, rows), { type: 'start-focus', id: 'first', taskId: 'A', minutes: 25 }, now, available)
+  const restored = reduce(running, { type: 'save-plan', day, rows, basis: planBasis(running, day), addFolder: 'B' }, now, available)
+  assert.deepEqual(restored.unavailableModules, { day, ids: ['C'] })
+  assert.deepEqual(restored.days[day].map(row => row.id), ['A', 'C', 'B'])
+  assert.deepEqual(restored.timer, running.timer)
+  assert.deepEqual(restored.turn, running.turn)
+})
+
 test('a saved v10 turn restores missing folders behind its holder on the original day', () => {
   const [b, a] = ['B', 'A'].map(id => ({ ...row(id), folder: id, title: '' }))
   const initial = emptyPlan()

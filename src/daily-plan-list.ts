@@ -172,7 +172,7 @@ export class DailyPlanList {
   }
 
   private async save(state: Plan, day: string, rows: Task[], options: Pick<Extract<Action, { type: 'save-plan' }>,
-    'addFolder' | 'addedTaskModule' | 'restoredModule' | 'laterTransfer'> = {}) {
+    'addFolder' | 'addedTaskModule' | 'restoredModule' | 'laterTransfer' | 'historical'> = {}) {
     if (this.pending) return false
     this.pending = true
     const panel = this.root.querySelector<HTMLElement>('.op-tasks')
@@ -310,12 +310,13 @@ export class DailyPlanList {
   addModule(state: Plan, day: string, anchor?: HTMLElement) {
     if (this.picker || dayLocked(state, day, Date.now())) return
     const rows = dailyPlan(state, day)
+    // A picker opened today must not silently become a history edit at midnight.
+    const today = day === activePlanDay(state, Date.now())
     const saveModule = (row: Task, next: Task[]) => {
       this.expandOnly(day, row.id)
-      void this.save(state, day, next, { addFolder: row.folder ?? undefined })
+      void this.save(state, day, next, { addFolder: row.folder ?? undefined, historical: !today })
         .then(ok => { if (ok) this.focus('expand-' + row.id) })
     }
-    const today = day === activePlanDay(state, Date.now())
     const planned = new Map<string, PlannedFolder>()
     for (const row of rows) {
       if (!row.folder) continue

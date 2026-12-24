@@ -1283,7 +1283,9 @@ export function reduce(state: Plan, action: Action, now: number, available = all
   if (action.type === 'refresh-module-availability') return restoreAvailableModules(state, activePlanDay(state, now), available)
   if (action.type === 'start-focus') state = restoreAvailableModules(state, activePlanDay(state, now), available)
   let next = applyAction(state, action, now, available)
-  if (action.type === 'settings') next = restoreAvailableModules(next, activePlanDay(next, now), available)
+  // Restoring a hidden folder from the picker reconfigures it just like adding it in Settings.
+  if (action.type === 'settings' || (action.type === 'save-plan' && next.settings.moduleFolders !== state.settings.moduleFolders))
+    next = restoreAvailableModules(next, activePlanDay(next, now), available)
   // Undoing a Later move supplies the original module order, including its place among completed modules.
   if (action.type === 'save-plan' && action.laterTransfer?.restoreAt === undefined)
     next = orderChangedDay(state, next, action.day, action.restoreModulePosition)

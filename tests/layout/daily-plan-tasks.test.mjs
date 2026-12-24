@@ -250,6 +250,37 @@ test('restore a hidden folder from the module picker without duplicating its pla
   assert.equal(await page.$eval('.op-path-use', el => el.disabled), true)
 })
 
+test('a restored folder follows manual queue order after another module had a turn', async t => {
+  const { page } = await fixture(t, [module('Research', 60), module('Reading', 60)], [], ['Reading'])
+  await run(page, { type: 'start-focus', id: 'reading', taskId: 'Reading', minutes: 25 })
+  await page.evaluate(() => { window.plannerTestTime += 25 * 60000 })
+  await run(page, { type: 'stop-focus', id: 'reading', breakId: 'rest' })
+  await run(page, { type: 'end-break', id: 'rest' })
+  await click(page, 'plan-add')
+  await page.locator('.op-module-folder[title="Research"]').click()
+  await page.locator('.op-path-use').click()
+  await page.waitForSelector(key('expand-Research'))
+  await settled(page)
+  assert.deepEqual(await order(page), ['Reading', 'Research'])
+  await page.focus(key('grip-Research'))
+  await page.keyboard.press('ArrowUp')
+  await settled(page)
+  assert.deepEqual(await order(page), ['Research', 'Reading'])
+  assert.equal(await page.$eval('.op-now-title', el => el.textContent), 'Research')
+  await run(page, { type: 'refresh-module-availability' })
+  assert.deepEqual(await order(page), ['Research', 'Reading'])
+})
+
+test('a restore opened yesterday cannot reconfigure a folder today', async t => {
+  const { page } = await fixture(t, [module('Research', 60)], [], [])
+  await click(page, 'plan-add')
+  await page.locator('.op-module-folder[title="Research"]').click()
+  await page.evaluate(() => { window.plannerTestTime += 24 * 60 * 60000 })
+  await page.locator('.op-path-use').click()
+  await settled(page)
+  assert.deepEqual((await read(page)).settings.moduleFolders, [])
+})
+
 test('Enter after the budget field loses focus submits once without choosing a hidden module', async t => {
   const { page } = await fixture(t, [])
   await click(page, 'plan-add')
