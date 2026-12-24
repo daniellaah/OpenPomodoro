@@ -94,7 +94,13 @@ export class CategoryPicker extends FuzzySuggestModal<ModuleChoice> {
   }
 
   // Keep the chooser open while the user sets the selected module's budget.
-  selectSuggestion({ item }: FuzzyMatch<ModuleChoice>) {
+  selectSuggestion({ item }: FuzzyMatch<ModuleChoice>, event: MouseEvent | KeyboardEvent) {
+    // Clicking the budget heading can return Enter to the hidden suggestion list.
+    const form = this.modalEl.querySelector<HTMLFormElement>('.op-module-budget')
+    if (form) {
+      if (event.type === 'keydown') form.requestSubmit()
+      return
+    }
     if (item.folder) this.navigate(item.folder)
     else this.onChooseItem(item)
   }

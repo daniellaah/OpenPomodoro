@@ -210,6 +210,19 @@ test('browse one folder level at a time and keep past focus linked when its pare
   assert.deepEqual([focus.folder, focus.taskId, focus.end - focus.start], ['interview-prep/coding', added.id, 25 * MINUTE])
 })
 
+test('Enter after the budget field loses focus submits once without choosing a hidden module', async t => {
+  const { page } = await fixture(t, [])
+  await click(page, 'plan-add')
+  await page.locator('.op-module-other').click()
+  await page.type('.op-module-budget input[type=text]', 'Email')
+  await page.locator('.op-module-budget input[type=number]').fill('40')
+  await page.click('.op-module-budget strong')
+  await page.keyboard.press('Enter')
+  assert.equal(await page.$('.op-module-budget'), null)
+  await settled(page)
+  assert.deepEqual((await rows(page)).map(row => [row.folder, row.title, row.estimate]), [[null, 'Email', 40]])
+})
+
 test('reuse a historical Other from the module picker with a fresh budget and checklist', async t => {
   const previous = { ...module('Email', 60, [child('Old task', true)]), day: earlier, title: 'Writing' }
   const { page, vault } = await fixture(t, [previous], [], ['Writing'], Date.parse(earlier + 'T12:00Z'))
