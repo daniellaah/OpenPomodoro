@@ -214,7 +214,8 @@ test('restore a hidden folder from the module picker without duplicating its pla
   const folder = 'Writing/Sources'
   const task = child('Review', true)
   const hidden = module(folder, 45, [task])
-  const { page, vault } = await fixture(t, [module('Reading', 30), hidden, module('Research', 20)],
+  // A saved legacy row with no target can be displayed but cannot be resubmitted as a new plan.
+  const { page, vault } = await fixture(t, [module('Reading', null), hidden, module('Research', 20)],
     [record('session', hidden, 15, task)], ['Reading'])
   const before = await read(page)
   assert.deepEqual(await order(page), ['Reading'])

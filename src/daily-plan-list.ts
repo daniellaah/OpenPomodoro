@@ -312,22 +312,24 @@ export class DailyPlanList {
     const rows = dailyPlan(state, day)
     // A picker opened today must not silently become a history edit at midnight.
     const today = day === activePlanDay(state, Date.now())
-    const saveModule = (row: Task, next: Task[]) => {
-      this.expandOnly(day, row.id)
-      void this.save(state, day, next, { addFolder: row.folder ?? undefined, historical: !today })
-        .then(ok => { if (ok) this.focus('expand-' + row.id) })
-    }
     const planned = new Map<string, PlannedFolder>()
     for (const row of rows) {
-      if (!row.folder) continue
+      const { id, folder } = row
+      if (!folder) continue
       // Only today's list filters out unconfigured folders. Re-enable the original row in place.
-      const hidden = today && !this.plugin.moduleAvailable(row, state)
-      planned.set(row.folder, hidden ? { restore: () => saveModule(row, rows) } : 'visible')
+      if (!today || this.plugin.moduleAvailable(row, state)) planned.set(folder, 'visible')
+      else planned.set(folder, { restore: () => {
+        this.expandOnly(day, id)
+        void this.plugin.act({ type: 'restore-module-folder', day, id, folder })
+          .then(ok => { if (ok) this.focus('expand-' + id) })
+      } })
     }
     const picker = new CategoryPicker(this.plugin.app, planned, recentOtherModuleNames(state, day), state.settings.focusMinutes,
       (folder, title, estimate) => {
         const row = { id: crypto.randomUUID(), folder, title, day, note: null, estimate, completedAt: null }
-        saveModule(row, [...rows, row])
+        this.expandOnly(day, row.id)
+        void this.save(state, day, [...rows, row], { addFolder: folder ?? undefined, historical: !today })
+          .then(ok => { if (ok) this.focus('expand-' + row.id) })
       }, name => this.plugin.act({ type: 'remove-module-suggestion', name }), () => {
         if (this.picker === picker) this.picker = undefined
       })
