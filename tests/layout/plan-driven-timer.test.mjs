@@ -432,6 +432,37 @@ test('before opening previews the queue head, and no session fits near cutoff', 
   assert.equal(await page.$('.op-start-label'), null)
 })
 
+for (const width of [1400, 360]) test('long module titles stay on one line through focus and overtime at ' + width, async t => {
+  const name = 'distributed-systems-design-review'
+  const modules = [row(name, 120)]
+  if (width === 1400) modules.push(email()) // Exercise both the chooser and the plain ready heading.
+  const { page } = await fixture(t, modules)
+  await page.setViewport({ width, height: 900 })
+  const measureTitle = async () => {
+    await painted(page)
+    return page.$eval('.op-now-header', header => {
+      const label = header.querySelector('.op-now-title span')
+      const style = getComputedStyle(label)
+      return {
+        fullName: label.closest('[title]')?.title,
+        singleLine: label.clientHeight <= parseFloat(style.lineHeight) + 1,
+        truncated: label.scrollWidth > label.clientWidth && style.overflowX === 'hidden' && style.textOverflow === 'ellipsis',
+        clearOfBadge: label.getBoundingClientRect().right <= header.querySelector('.op-phase').getBoundingClientRect().left,
+        headerHeight: header.clientHeight,
+      }
+    })
+  }
+  assert.equal(!!await page.$(key('now-choose')), modules.length > 1)
+  const ready = await measureTitle()
+  assert.ok(ready.singleLine && ready.truncated && ready.clearOfBadge)
+  assert.equal(ready.fullName, name)
+  await start(page)
+  assert.deepEqual(await measureTitle(), ready)
+  await tick(page, 26)
+  await page.waitForSelector('.op-now[data-face="overtime"]')
+  assert.deepEqual(await measureTitle(), ready)
+})
+
 test('choose a finished module from the timer for one extra Pomodoro', async t => {
   const coding = row('Coding', 180, [task('Practice', 25, null, true)])
   const project = row('Project-Deep-Dive', 180)

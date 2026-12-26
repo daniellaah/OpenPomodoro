@@ -835,7 +835,7 @@ export class PlannerView extends ItemView implements HoverParent {
         'aria-label': t('Choose module for next focus', '选择下一轮专注模块') + ' · ' + titleText } })
       choose.title = titleText
       choose.dataset.opFocus = 'now-choose'
-      choose.createSpan({ text: titleText })
+      choose.createSpan({ cls: 'op-now-label', text: titleText })
       drawIcon(choose.createSpan({ attr: { 'aria-hidden': 'true' } }), 'chevron-down')
       choose.onclick = () => {
         const menu = new Menu().setUseNativeMenu(false)
@@ -851,6 +851,8 @@ export class PlannerView extends ItemView implements HoverParent {
         const { left, bottom } = choose.getBoundingClientRect()
         menu.showAtPosition({ x: left, y: bottom }, choose.ownerDocument)
       }
+    } else if (running || (phaseName === 'ready' && nextLabel)) {
+      title.createSpan({ cls: 'op-now-label', text: titleText, attr: { title: titleText } })
     } else title.createSpan({ text: titleText })
     // The card carries no detail lines: the title, the pill, the dial and the buttons say everything.
 

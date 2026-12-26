@@ -223,7 +223,9 @@
   font-weight: 600;
   letter-spacing: -.3px;
 }
-.op-now-title > span:last-child { overflow-wrap: anywhere; }
+.op-now-title > span { overflow-wrap: anywhere; }
+.op-now-title > .op-now-label { padding-inline: 4px; }
+.op-now-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .op-view button.op-choose-module {
   display: inline-flex;
   align-items: center;
@@ -238,7 +240,6 @@
   letter-spacing: inherit;
   text-align: start;
 }
-.op-choose-module > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .op-choose-module svg { display: block; width: 16px; height: 16px; color: var(--op-muted); }
 .op-view button.op-choose-module:hover { background: var(--background-modifier-hover); }
 .op-view button.op-choose-module:focus-visible { outline: 2px solid var(--op-accent); }
