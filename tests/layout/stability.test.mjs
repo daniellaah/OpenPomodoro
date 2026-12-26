@@ -4025,35 +4025,52 @@ test('focus file details retain remarks and missing paths in a narrow pane', asy
 })
 
 test('file notes follow their filenames in the timeline and editor, wrapping in narrow panes', async t => {
+  const titles = ['LeetCode_0005_Longest_Palindromic_Substring.md',
+    'LeetCode_0019_Remove_Nth_Node_From_End_of_List.md', 'LeetCode_0198_House_Robber.md']
+  const tasks = titles.map(title => ({ id: title, title, path: 'Coding/' + title }))
+  tasks[0].comment = '中心扩展法'
+  tasks[2].comment = 'Dynamic programming'
+  await checkAssignmentNotes(t, tasks, 'file', async tasks => {
+    for (const task of tasks) await app.vault.create(task.path, '')
+  })
+})
+
+test('task notes follow folders, plain tasks and missing files in the timeline and editor', async t => {
+  const folder = 'chapter-04-evaluation-and-model-comparison'
+  await checkAssignmentNotes(t, [
+    { id: 'chapter', title: folder, path: 'Coding/' + folder, comment: 'Review' },
+    { id: 'plain', title: 'Compare the baseline with the new model results', comment: '复查指标' },
+    { id: 'missing', title: 'Previous experiment results', path: 'Coding/Old.md', comment: 'Archived' },
+  ], 'task', async tasks => {
+    await app.vault.createFolder(tasks[0].path)
+  })
+})
+
+async function checkAssignmentNotes(t, tasks, kind, createItems) {
   const { page, vault } = await openTestVault(t)
   await page.setViewport({ width: 1200, height: 900 })
   await openPlanner(page, vault, 'zh', now)
   const state = fixture('ready')
-  const titles = ['LeetCode_0005_Longest_Palindromic_Substring.md',
-    'LeetCode_0019_Remove_Nth_Node_From_End_of_List.md', 'LeetCode_0198_House_Robber.md']
-  state.records[0].tasks = titles.map(title => ({ id: title, title, path: 'Coding/' + title }))
-  state.records[0].tasks[0].comment = '中心扩展法'
-  state.records[0].tasks[2].comment = 'Dynamic programming'
-  await page.evaluate(async tasks => {
-    await app.vault.createFolder('Coding')
-    for (const task of tasks) await app.vault.create(task.path, '')
-  }, state.records[0].tasks)
+  const titles = tasks.map(task => task.title)
+  state.records[0].tasks = tasks
+  await page.evaluate(async () => { await app.vault.createFolder('Coding') })
+  await page.evaluate(createItems, tasks)
   await page.evaluate(measure, state)
   await page.locator('[data-op-focus="record-summary-record-0"]').click()
   await motionSettled(page)
   const expanded = '.op-record-disclosure[open] .op-record-expanded'
   const comments = await page.$$eval(expanded + ' .op-record-plan-task .op-record-comment', notes => notes.map(note => {
-    const file = note.previousElementSibling.getBoundingClientRect()
+    const title = note.previousElementSibling?.getBoundingClientRect()
     const box = note.getBoundingClientRect()
-    return { title: note.previousElementSibling.textContent, inline: file.right < box.left && Math.abs(file.top - box.top) < 4 }
+    return { title: note.previousElementSibling?.textContent, inline: !!title && title.right < box.left && Math.abs(title.top - box.top) < 4 }
   }))
-  assert.deepEqual(comments, [titles[0], titles[2]].map(title => ({ title, inline: true })))
+  assert.deepEqual(comments, tasks.filter(task => task.comment).map(task => ({ title: task.title, inline: true })))
   if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
-    await (await page.$(expanded)).screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'timeline-file-notes.png') })
+    await (await page.$(expanded)).screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'timeline-' + kind + '-notes.png') })
   }
   await page.locator('[data-op-focus="record-record-0"]').click()
   await waitForEditor(page)
-  assert.equal(await page.$eval('.op-record-task-list .op-line-label', el => el.textContent), '文件备注')
+  assert.equal(await page.$eval('.op-record-task-list .op-line-label', el => el.textContent), kind === 'file' ? '文件备注' : '任务备注')
   for (const width of [1200, 360]) {
     await page.setViewport({ width, height: 900 })
     await motionSettled(page)
@@ -4082,10 +4099,10 @@ test('file notes follow their filenames in the timeline and editor, wrapping in 
     if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
       const field = await page.$('.op-record-task-field')
       await field.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
-      await field.screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'file-notes-' + width + '.png') })
+      await field.screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, kind + '-notes-' + width + '.png') })
     }
   }
-})
+}
 
 test('one focus task list retains files, folders, remarks and plan IDs through edits and a desktop restart', async t => {
   const desktop = await openTestVault(t)

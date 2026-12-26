@@ -188,12 +188,10 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
       value: sessionComment ?? '', attr: { maxlength: NOTES_LIMIT, 'aria-label': t('Session note', '本轮备注') } })
     comment.oninput = () => { sessionComment = comment.value }
     if (!assignments.size) return
-    const entries = [...assignments.values()].map(item => ({ item, file: item.path && app.vault.getFileByPath(item.path) }))
-    const onlyFiles = entries.every(entry => entry.file)
+    const onlyFiles = [...assignments.values()].every(item => item.path && app.vault.getFileByPath(item.path))
     task.controlEl.createDiv({ cls: 'op-line-label', text: onlyFiles ? t('File notes', '文件备注') : t('Task notes', '任务备注') })
-    for (const { item, file } of entries) {
+    for (const item of assignments.values()) {
       const label = task.controlEl.createEl('label', { cls: 'op-task-entry' })
-      if (file) label.addClass('op-file-entry')
       label.createSpan({ text: item.title })
       const input = label.createEl('input', { cls: 'op-assignment-comment', type: 'text', value: item.comment ?? '',
         attr: { maxlength: NOTES_LIMIT, 'aria-label': t('Task note', '任务备注') + ' · ' + item.title } })

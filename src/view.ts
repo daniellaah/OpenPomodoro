@@ -1573,7 +1573,7 @@ export class PlannerView extends ItemView implements HoverParent {
         const row = list.createEl('li', { cls: 'op-record-plan-task' })
         if (task.path && this.app.vault.getAbstractFileByPath(task.path)) {
           this.noteLink(row, task.path, 'task-' + record.id + '-' + task.id, false, task.title)
-        } else row.setText(task.title)
+        } else row.createSpan({ text: task.title })
         if (task.comment) row.createDiv({ cls: 'op-record-comment', text: task.comment })
         labels.push(task.title)
       }

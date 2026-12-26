@@ -755,8 +755,12 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-record-expanded ul { margin: 0; padding: 0; list-style: none; }
 .op-record-expanded li { padding-block: 2px; }
 .op-record-comment { margin-block: 2px 4px; color: var(--op-muted); font-size: var(--font-ui-small); white-space: pre-wrap; overflow-wrap: anywhere; }
-.op-record-plan-task:has(> .op-file-link) { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; }
-.op-record-plan-task > .op-file-link + .op-record-comment { flex: 1 1 12em; margin: 0; }
+.op-record-plan-task {
+  display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px;
+  color: var(--op-muted); font-size: var(--font-ui-small); overflow-wrap: anywhere;
+}
+.op-record-plan-task > button.op-note-link { white-space: normal; }
+.op-record-plan-task > .op-record-comment { flex: 1 1 12em; margin: 0; }
 .op-record-caption { min-width: 0; }
 .op-time-kind {
   display: inline-block;
@@ -1149,12 +1153,10 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-record-form textarea.op-form-wide { min-height: 64px; resize: vertical; padding: 8px 10px; }
 .op-record-form .op-record-task-list { display: grid; grid-template-columns: minmax(0, 1fr); }
 .op-record-task-field > :is(.setting-item-info, .setting-item-control) { grid-column: -2 / -1; text-align: start; }
-.op-task-entry { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; text-align: start; }
+.op-task-entry { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; text-align: start; }
 .op-task-entry > span { white-space: normal; overflow-wrap: anywhere; }
 .op-task-entry + .op-task-entry { margin-top: 6px; }
-.op-task-entry input { width: 100%; }
-.op-task-entry.op-file-entry { display: flex; flex-wrap: wrap; align-items: center; column-gap: 10px; }
-.op-file-entry input { flex: 1 1 16em; }
+.op-task-entry input { flex: 1 1 16em; width: 100%; }
 .op-task-body > input[type="text"] { width: 100%; min-width: 0; }
 .op-record-activities, .op-record-links { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .op-record-link-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding-inline-start: 7px; background: var(--background-secondary); border-radius: 5px; }
@@ -1450,7 +1452,6 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-task-done .op-plan-label { color: var(--op-muted); }
 .op-plan-add-task { margin: 4px 12px 8px 30px; }
 .op-plan-module.op-lifted, .op-child-line.op-lifted { position: relative; z-index: 1; box-shadow: var(--op-lip); }
-.op-record-plan-task { color: var(--op-muted); font-size: var(--font-ui-small); overflow-wrap: anywhere; }
 .op-record-plan-choice { display: grid; gap: 4px; max-width: 100%; min-width: 0; }
 .op-record-plan-choice label { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; cursor: pointer; }
 .op-record-plan-choice input[type="checkbox"] { flex: none; }
