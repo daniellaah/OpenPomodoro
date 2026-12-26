@@ -85,7 +85,7 @@ export class SettingsTab extends PluginSettingTab {
         row(t('Module folders', '模块目录'), settings.moduleFolders.length ? folderHint : t('No modules configured yet. ', '尚未配置任务模块。') + folderHint,
           setting => this.addFolderSearch(setting)),
         ...settings.moduleFolders.map(path => row(t('Module folder · ', '模块目录 · ') + path, undefined, setting => {
-          setting.setName(displayCategory({ folder: path }))
+          setting.setName(displayCategory(this.app, { folder: path }))
           setting.nameEl.title = path
           setting.settingEl.addClass('op-module-entry')
           if (!this.app.vault.getFolderByPath(path)) setting.setDesc(t('Folder missing from this vault', '仓库中找不到此目录'))
@@ -156,7 +156,7 @@ export class SettingsTab extends PluginSettingTab {
       if (await this.set({ moduleFolders: [...current, path] })) {
         this.containerEl.querySelector<HTMLInputElement>('.op-folder-search input')?.focus({ preventScroll: true })
       }
-    })
+    }, path => path === '/' ? this.app.vault.getName() : path)
   }
 
   private addTimeZoneSetting(zoneSetting: Setting) {

@@ -1,5 +1,5 @@
 import { type App, Modal } from 'obsidian'
-import { typeName } from './catalog.ts'
+import { sessionTitle, typeName } from './catalog.ts'
 import { t } from './locale.ts'
 import {
   accountedSpans, dailyPlan, focusModuleKey, focusTypePrefix, MINUTE, moduleStats, namedFocusLabel,
@@ -45,13 +45,13 @@ export function renderHistoryTasks(parent: HTMLElement, state: Plan, day: string
   }
 }
 
-function moduleLabel(key: string | null, task: Task | undefined, records: DailyRecord[]) {
+function moduleLabel(app: App, key: string | null, task: Task | undefined, records: DailyRecord[]) {
   if (key?.startsWith(focusTypePrefix)) return typeName(key.slice(focusTypePrefix.length))
   if (key?.startsWith(otherTaskPrefix)) {
     const detail = task ? specificTask(task) : records.find(r => r.kind === 'focus' && focusModuleKey(r.source) === key)?.title
     return [t('Other', '其他'), detail].filter(Boolean).join(' · ')
   }
-  return namedFocusLabel(key) ?? displayCategory({ folder: key })
+  return namedFocusLabel(key) ?? displayCategory(app, { folder: key })
 }
 
 function openRecords(app: App, label: string, records: DailyRecord[], day: string, state: Plan, onClose: () => void) {
@@ -64,7 +64,7 @@ function openRecords(app: App, label: string, records: DailyRecord[], day: strin
     const clock = (stamp: number) => dayClock(stamp, day, state.settings, precise)
     item.createSpan({ text: clock(source.start) + '–' + clock(source.end) })
     item.createEl('strong', { text: focusTime(end - start) })
-    const title = source.tasks?.map(task => task.title).join(' · ') || source.title || source.note
+    const title = source.tasks?.map(task => task.title).join(' · ') || sessionTitle(app, source) || source.note
     if (title) item.createDiv({ text: title })
     if (start !== source.start) item.createDiv({ text: t('Overlapping time excluded', '已扣除重叠用时') })
   }
@@ -105,7 +105,7 @@ export function renderHistoryModules(app: App, page: HTMLElement, state: Plan, d
   }
   for (const key of keys) {
     const task = planned.get(key)
-    const label = moduleLabel(key, task, records)
+    const label = moduleLabel(app, key, task, records)
     const row = body.createEl('tr')
     const name = row.createEl('th', { attr: { scope: 'row' } })
     const stat = stats.get(key)

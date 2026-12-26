@@ -1,4 +1,4 @@
-import { CATEGORIES } from './catalog.ts'
+import { CATEGORIES, sessionTitle } from './catalog.ts'
 import { errorText, t } from './locale.ts'
 import { addIcon, debounce, type Modal, Notice, Plugin, type TAbstractFile, TFolder } from 'obsidian'
 import { TOMATO_ICON, TOMATO_ICON_SVG } from './tomato-icon.ts'
@@ -357,7 +357,7 @@ export default class OpenPomodoro extends Plugin {
     if (day !== this.shownDay || key !== this.shownPhase) {
       // Announce a deadline only when it was seen to pass, not one found already over on opening the vault.
       if (timer && this.shownPhase === timer.kind + ':' + timer.id) {
-        if (current.name === 'overtime') this.notify(t('Time’s up', '专注时间到'), current.timer.activityName || current.timer.title)
+        if (current.name === 'overtime') this.notify(t('Time’s up', '专注时间到'), current.timer.activityName || sessionTitle(this.app, current.timer))
         if (current.name === 'break-overtime') this.notify(t('Break time’s up', '休息时间到'), t('Ready for the next pomodoro?', '可以开始下一个番茄了。'))
       }
       this.shownDay = day
@@ -389,7 +389,7 @@ export default class OpenPomodoro extends Plugin {
     if (current.name !== 'idle') {
       const over = current.name === 'overtime' || current.name === 'break-overtime'
       text = over ? overText(now - current.endsAt) : clockText(current.endsAt - now)
-      label = (current.timer.kind === 'focus' ? current.timer.activityName || current.timer.title : t('Break', '休息')) + (over ? t(' · overtime', ' · 超时') : '')
+      label = (current.timer.kind === 'focus' ? current.timer.activityName || sessionTitle(this.app, current.timer) : t('Break', '休息')) + (over ? t(' · overtime', ' · 超时') : '')
     }
     if (this.statusText.textContent !== text) this.statusText.setText(text)
     if (this.status.getAttribute('aria-label') !== label) this.status.setAttribute('aria-label', label)

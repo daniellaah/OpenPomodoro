@@ -47,7 +47,7 @@ Requires **Obsidian Desktop 1.9.10 or later**.
 <details>
 <summary><strong>Tasks, targets, and default plans</strong></summary>
 
-Click **+** in Daily Plan to browse from the vault root. Each level shows only its immediate subfolders. Open a folder to go deeper or click an earlier folder in the path to go back. Choose **Use this folder as module** at the top, then set a budget from 0 to 1,440 whole minutes. Saving also adds the folder to **Settings → OpenPomodoro → Task modules**. You can still browse inside a folder that's already in the plan.
+Click **+** in Daily Plan to browse from the vault root. The root shows the current vault name and keeps the path `/`, even if you rename the vault. Each level shows only its immediate subfolders. Open a folder to go deeper or click an earlier folder in the path to go back. Choose **Use this folder as module** at the top, then set a budget from 0 to 1,440 whole minutes. Saving also adds the folder to **Settings → OpenPomodoro → Task modules**. You can still browse inside a folder that's already in the plan.
 
 Removing a folder from **Task modules** hides it from today’s plan. To bring it back, open **+**, browse to the folder and choose **Restore to today’s plan**. This adds the folder back to **Task modules** and keeps its budget, checklist and recorded focus.
 

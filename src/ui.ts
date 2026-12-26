@@ -1,11 +1,11 @@
 import { UI_ICONS } from './catalog.ts'
 import { errorText, t } from './locale.ts'
-import { getIcon, type Modal, Notice, Scope, setTooltip } from 'obsidian'
+import { type App, getIcon, type Modal, Notice, Scope, setTooltip } from 'obsidian'
 import { MINUTE, localDateTime, shiftDay, wallClock, type Settings, floorMinute, categoryName, specificTask, type Task } from './model.ts'
 
-export function displayCategory(task: Pick<Task, 'folder'>) {
+export function displayCategory(app: App, task: Pick<Task, 'folder'>) {
   if (!task.folder) return t('Other', '其他')
-  return task.folder === '/' ? t('Vault root', '仓库根目录') : categoryName(task)
+  return task.folder === '/' ? app.vault.getName() : categoryName(task)
 }
 
 // SuggestModal intercepts Enter even with no results. Let focused buttons and form fields handle it natively.
@@ -20,7 +20,7 @@ export function allowPickerControls(modal: Modal, selector: string) {
   return release
 }
 
-export function renderFolderTrail(navigation: HTMLElement, root: string, current: string, navigate: (path: string) => void) {
+export function renderFolderTrail(app: App, navigation: HTMLElement, root: string, current: string, navigate: (path: string) => void) {
   const trail = navigation.createDiv({ cls: 'op-path-trail', attr: { role: 'navigation', 'aria-label': t('Folder path', '目录路径') } })
   const crumb = (path: string, name: string) => {
     if (trail.childElementCount) drawIcon(trail.createSpan({ attr: { 'aria-hidden': 'true' } }), UI_ICONS.next)
@@ -28,7 +28,7 @@ export function renderFolderTrail(navigation: HTMLElement, root: string, current
       : textButton(trail, name, () => navigate(path))
     el.title = path
   }
-  crumb(root, displayCategory({ folder: root }))
+  crumb(root, displayCategory(app, { folder: root }))
   let path = root === '/' ? '' : root
   for (const part of current.slice(path.length).split('/').filter(Boolean)) {
     path = path ? path + '/' + part : part
@@ -42,12 +42,8 @@ export function displayFileTitle(name: string) {
   return problem ? problem[1] + ' · ' + problem[2].replaceAll('_', ' ') : name
 }
 
-export function planTaskLabel(task: Task) {
-  return task.folder ? displayCategory(task) : displayTask(task)
-}
-
-export function displayTask(task: Task) {
-  return specificTask(task) || displayCategory(task)
+export function planTaskLabel(app: App, task: Task) {
+  return (!task.folder && specificTask(task)) || displayCategory(app, task)
 }
 
 /** `MM:SS`, rounded up so a countdown shows 25:00 at its start and 00:01 in its last second. */

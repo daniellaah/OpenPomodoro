@@ -28,7 +28,7 @@ export class CategoryPicker extends FuzzySuggestModal<ModuleChoice> {
 
   private renderNavigation() {
     this.navigation.empty()
-    const trail = renderFolderTrail(this.navigation, '/', this.current, path => this.navigate(path))
+    const trail = renderFolderTrail(this.app, this.navigation, '/', this.current, path => this.navigate(path))
     const planned = this.planned.get(this.current)
     const label = planned === 'visible' ? t('Already in plan', '已在计划中')
       : planned ? t('Restore to today’s plan', '恢复到今日计划') : t('Use this folder as module', '以当前目录为模块')
@@ -72,7 +72,7 @@ export class CategoryPicker extends FuzzySuggestModal<ModuleChoice> {
     return [...groups.values()].flat()
   }
   getItemText({ folder, name }: ModuleChoice) {
-    return name ?? displayCategory({ folder })
+    return name ?? displayCategory(this.app, { folder })
   }
   renderSuggestion(match: FuzzyMatch<ModuleChoice>, el: HTMLElement) {
     const { name, folder } = match.item
@@ -81,11 +81,11 @@ export class CategoryPicker extends FuzzySuggestModal<ModuleChoice> {
     if (folder) {
       el.addClass('op-path-result')
       drawIcon(el.createSpan({ attr: { 'aria-hidden': 'true' } }), UI_ICONS.folder)
-      el.createSpan({ text: displayCategory(match.item) })
+      el.createSpan({ text: displayCategory(this.app, match.item) })
       drawIcon(el.createSpan({ attr: { 'aria-hidden': 'true' } }), UI_ICONS.next)
       return
     }
-    if (!name) return el.setText(displayCategory(match.item))
+    if (!name) return el.setText(displayCategory(this.app, match.item))
     const caption = el.createSpan({ text: name })
     caption.createSpan({ cls: 'op-module-history-label', text: t('History', '历史') })
     const remove = iconButton(el, 'x', t('Remove from history · ', '从历史中移除 · ') + name, event => {
@@ -114,7 +114,7 @@ export class CategoryPicker extends FuzzySuggestModal<ModuleChoice> {
   onChooseItem({ folder, name: previousName }: ModuleChoice) {
     const form = this.modalEl.createEl('form', { cls: 'op-module-budget' })
     this.modalEl.addClass('op-module-chosen')
-    form.createEl('strong', { text: previousName ?? displayCategory({ folder }) })
+    form.createEl('strong', { text: previousName ?? displayCategory(this.app, { folder }) })
     const name = folder === null && !previousName ? form.createEl('label', { text: t('Other module name', '其他模块名称') })
       .createEl('input', { type: 'text', attr: { required: '', maxlength: TITLE_LIMIT, 'aria-label': t('Other module name', '其他模块名称') } }) : undefined
     const label = t('Budget (m)', '预算（m）')

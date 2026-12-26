@@ -69,13 +69,13 @@ export function folderSearch(keymap: Keymap, parent: HTMLElement, paths: () => s
     const query = normalize(input.value)
     const words = query.split(' ')
     const rank = (path: string) => {
-      const name = normalize(path.split('/').at(-1) || '/')
+      const name = normalize(path.split('/').at(-1) || label(path))
       if (name === query) return 0
       if (name.startsWith(query)) return 1
       return name.includes(query) ? 2 : 3
     }
     matches = paths().filter(path => {
-      const normalized = normalize(path)
+      const normalized = normalize(path === '/' ? path + ' ' + label(path) : path)
       return words.every(word => normalized.includes(word))
     }).sort((a, b) => rank(a) - rank(b) || byPath.compare(a, b))
     list.empty()

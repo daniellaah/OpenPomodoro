@@ -197,7 +197,7 @@ export class DailyPlanList {
     const menuButton = iconButton(element, 'ellipsis', t('Later note options', '稍后条目选项'), () => menuAt(menuButton, menu => {
       menu.addItem(item => item.setTitle(t('Move to module…', '移至模块…')).setDisabled(!editable() || !rows.length).onClick(() =>
         menuAt(menuButton, choices => {
-          for (const row of rows) choices.addItem(item => item.setTitle(planTaskLabel(row)).onClick(() =>
+          for (const row of rows) choices.addItem(item => item.setTitle(planTaskLabel(this.plugin.app, row)).onClick(() =>
             void this.moveLater(state, day, note, row)))
         })))
       noteActions(menu, menuButton)
@@ -363,7 +363,7 @@ export class DailyPlanList {
     const open = (single: boolean) => {
       const picker = new TaskPathPicker(this.plugin.app, folder, path => addPaths([path]), {
         plannedTasks: () => currentRow(dailyPlan(store.state, day))?.children,
-        batch: single ? undefined : { module: planTaskLabel(row), submit: addPaths },
+        batch: single ? undefined : { module: planTaskLabel(this.plugin.app, row), submit: addPaths },
         actions: query => single ? [{ label: query ? t('Use text · ', '使用文本 · ') + query : t('Type a task', '输入任务名称'),
           run: () => query && query.length <= TITLE_LIMIT ? add([task(query, null)]) : typed() }]
           : [{ label: t('Add one task…', '单项添加…'), run: () => open(true) }],
@@ -449,7 +449,7 @@ export class DailyPlanList {
       }
     }
     for (const row of rows) {
-      const name = planTaskLabel(row), expandedKey = day + '/' + row.id
+      const name = planTaskLabel(this.plugin.app, row), expandedKey = day + '/' + row.id
       const expanded = this.expanded.has(expandedKey)
       const block = list.createDiv({ cls: 'op-plan-module', attr: { role: 'listitem' } })
       block.dataset.sortId = row.id
