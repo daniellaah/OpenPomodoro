@@ -382,13 +382,6 @@ export class PlannerView extends ItemView implements HoverParent {
     if (panel) popMotion(panel, false, () => { if (!this.later) panel.remove() })
   }
 
-  private showMergeResult(control: HTMLElement) {
-    const row = control.closest('.op-record')
-    const title = row?.querySelector<HTMLElement>('.op-record-title')
-    title?.createSpan({ cls: 'op-gap-saved', attr: { role: 'status' }, text: t('Merged', '已并入') })
-    control.focus({ preventScroll: true })
-  }
-
   private openRecordEditor(state: Plan, draft: { start: number; end: number; kind: RecordKind }, key: string, record?: TimeRecord, addButton?: HTMLButtonElement) {
     if (this.editor?.key === key) { this.editor.close(); return }
     const isGap = key.startsWith('gap-')
@@ -1744,8 +1737,9 @@ export class PlannerView extends ItemView implements HoverParent {
       const icons = side === 'previous' ? ['arrow-up-to-line', 'arrow-up'] : ['arrow-down-to-line', 'arrow-down']
       const button = iconButton(actions, icons, mergeLabel(this.app, side, adjacent), () => inFlight(button, async () => {
         if (!adjacent || !await this.mergeGap(adjacent, side, gap, day)) return
-        const control = this.contentEl.querySelector<HTMLElement>('[data-op-focus="record-' + CSS.escape(adjacent.id) + '"]')
-        if (control) this.showMergeResult(control)
+        const control = this.focusControl('record-' + adjacent.id)
+        control?.closest<HTMLElement>('.op-record')?.createSpan({ cls: 'op-sr-only', attr: { role: 'status' }, text: t('Merged', '已并入') })
+        control?.focus({ preventScroll: true })
       }), 'op-row-action')
       button.dataset.opFocus = 'merge-' + side + '-' + gap.start
       button.disabled = !adjacent || this.editor?.key === 'gap-' + gap.start || this.editor?.key === adjacent.id

@@ -575,8 +575,17 @@ for (const language of ['en', 'zh']) {
       await page.evaluate(measure, state)
       await openGapActions(page, gapStart)
       await page.click(action(side))
-      await page.waitForFunction(({ id, boundary, expected }) => app.plugins.plugins['open-pomodoro'].store.state.records.find(record => record.id === id)[boundary] === expected, {}, { id, boundary, expected })
+      await page.waitForFunction(id => document.activeElement.dataset.opFocus === 'record-' + id, {}, id)
+      const row = await page.$('[data-op-focus="timeline-record-' + id + '"]')
+      assert.doesNotMatch(await row.$eval('.op-record-title', el => el.textContent), /Merged|已并入/)
+      assert.equal(await row.$eval('.op-sr-only[role="status"]', el => el.textContent), zh ? '已并入' : 'Merged')
       assert.equal(await page.evaluate(({ id, boundary }) => app.plugins.plugins['open-pomodoro'].store.state.records.find(record => record.id === id)[boundary], { id, boundary }), expected)
+      if (process.env.OPENPOMODORO_EVIDENCE_DIR && zh && side === 'previous') {
+        await mkdir(process.env.OPENPOMODORO_EVIDENCE_DIR, { recursive: true })
+        await row.$eval('summary', el => el.click())
+        await row.evaluate(el => Promise.allSettled(el.getAnimations({ subtree: true }).map(animation => animation.finished)))
+        await (await page.$('.op-records')).screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'timeline-after-merge.png') })
+      }
     }
     await page.evaluate(measure, state)
     await openGapActions(page, gapStart)
@@ -2303,7 +2312,7 @@ test('timeline durations stay on one line in the duration column and wash-up fil
       assert.equal(await page.$eval('.op-linked-items a[target="_blank"]', el => el.href), 'https://example.org/notes')
     }
     assert.equal(await page.evaluate(() => document.activeElement.dataset.opFocus), 'record-' + saved[0].id)
-    assert.equal(await page.$('.op-record .op-gap-saved'), null)
+    assert.equal(await page.$('.op-record [role="status"]'), null)
     const remaining = await page.$$eval('.op-record-gap .op-record-time', els => els.map(el => el.textContent))
     assert.ok(remaining.includes(language === 'zh' ? '09:15–11:20' : '08:55–11:20'))
     if (language === 'zh') assert.ok(remaining.includes('08:40–09:00'))
@@ -2570,10 +2579,10 @@ test('gap entries require saving, absorb eligible remainders and support adjacen
     assert.ok(buttons[0].x < buttons[1].x)
     await page.focus(selector)
     await page.keyboard.press('Enter')
-    await page.waitForSelector('.op-gap-saved')
+    const index = side === 'previous' ? 0 : 1
+    await page.waitForFunction(id => document.activeElement.dataset.opFocus === 'record-' + id, {}, before[index].id)
     const records = await read()
     assert.equal(records.length, 2)
-    const index = side === 'previous' ? 0 : 1
     assert.deepEqual(records[index], { ...before[index], note: null, ...(side === 'previous' ? { end: stamp('10:30') } : { start: stamp('09:45') }) })
     assert.deepEqual(records[1 - index], before[1 - index])
     assert.equal(await page.$('.op-record-form'), null)
