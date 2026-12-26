@@ -190,7 +190,7 @@ export class TaskPathPicker extends SuggestModal<Entry> {
 
   private renderNavigation() {
     this.navigation.empty()
-    renderFolderTrail(this.navigation, this.root, this.current, path => this.navigate(path))
+    renderFolderTrail(this.app, this.navigation, this.root, this.current, path => this.navigate(path))
     if (this.current === this.root || this.excluded.has(this.current)) return
     const label = this.options.folderAction ?? t('Use this folder as task', '选此目录为任务')
     if (this.options.batch) {

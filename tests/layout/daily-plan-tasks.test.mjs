@@ -161,7 +161,7 @@ test('browse one folder level at a time and keep past focus linked when its pare
   assert.equal(await current(), '/')
   assert.deepEqual(await folders(), [parent, 'Reading', 'Research', 'Writing'])
   await page.locator(use).click()
-  assert.equal(await page.$eval('.op-module-budget strong', el => el.textContent), 'Vault root')
+  assert.equal(await page.$eval('.op-module-budget strong', el => el.textContent), await page.evaluate(() => app.vault.getName()))
   await page.locator('.op-module-budget button[type=button]').click()
   await enter(parent)
   assert.deepEqual(await folders(), [path])
@@ -208,6 +208,43 @@ test('browse one folder level at a time and keep past focus linked when its pare
   assert.equal(saved.days[day][0].folder, 'interview-prep/coding')
   const focus = saved.records.find(record => record.id === 'session')
   assert.deepEqual([focus.folder, focus.taskId, focus.end - focus.start], ['interview-prep/coding', added.id, 25 * MINUTE])
+})
+
+test('the root module shows the vault name but keeps / through planning, focus and history', async t => {
+  const { page, vault } = await fixture(t, [], [], [])
+  const name = await page.evaluate(() => app.vault.getName())
+  const text = selector => page.$eval(selector, el => el.textContent)
+  await click(page, 'plan-add')
+  assert.equal(await text('.op-path-trail [title="/"]'), name)
+  if (process.env.OPENPOMODORO_EVIDENCE_DIR) await (await page.$('.op-plan-picker .prompt')).screenshot({
+    path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'vault-name.png'),
+  })
+  await page.locator('.op-path-use').click()
+  await page.locator('.op-module-budget button[type=submit]').click()
+  await page.waitForSelector('.op-module-line .op-task-title')
+  assert.equal(await text('.op-module-line .op-task-title'), name)
+  assert.deepEqual((await read(page)).settings.moduleFolders, ['/'])
+  assert.equal((await rows(page))[0].folder, '/')
+  await click(page, 'now-main')
+  await page.waitForSelector('.op-running-record')
+  assert.equal((await read(page)).timer.folder, '/')
+  assert.equal(await text('.op-now-title'), name)
+  assert.equal(await text('.op-running-record .op-record-title'), 'Focus · ' + name)
+  assert.equal(await page.$eval('.op-status', el => el.ariaLabel), name)
+  await page.evaluate(async () => {
+    const plugin = app.plugins.plugins['open-pomodoro']
+    window.plannerTestTime += 25 * 60000
+    await plugin.run({ type: 'stop-focus', id: plugin.store.state.timer.id, breakId: 'rest' })
+  })
+  const [saved] = (await read(page)).records
+  assert.equal(saved.folder, '/')
+  await openPlanner(page, vault, 'zh', now + 24 * 60 * MINUTE)
+  await page.evaluate(day => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(day), day)
+  await openHistoryTimeline(page)
+  assert.equal(await text('.op-module-link'), name)
+  await page.locator('.op-module-link').click()
+  assert.equal(await text('.op-module-records li div'), name)
+  assert.deepEqual((await read(page)).records.find(row => row.id === saved.id), saved)
 })
 
 test('restore a hidden folder from the module picker without duplicating its plan or losing focus', async t => {

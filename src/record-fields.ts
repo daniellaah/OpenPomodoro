@@ -53,9 +53,9 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   let selectionDay = planDay()
   const recordedDayChoice = previous && {
     id: previous.taskId, folder: previous.folder ?? null, note: null as string | null,
-    label: previous.folder ? displayCategory({ folder: previous.folder }) : previous.activityName || previous.title || displayCategory({ folder: null }),
+    label: previous.folder ? displayCategory(app, { folder: previous.folder }) : previous.activityName || previous.title || displayCategory(app, { folder: null }),
   }
-  const moduleChoice = (row: Task) => ({ id: row.id, folder: row.folder, label: planTaskLabel(row), note: row.note })
+  const moduleChoice = (row: Task) => ({ id: row.id, folder: row.folder, label: planTaskLabel(app, row), note: row.note })
   let selected = recordedDayChoice
   let assignments = new Map(previous?.tasks?.map(task => [task.id, task]))
   let recordedAssignments = new Map(assignments)

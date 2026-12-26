@@ -1,6 +1,7 @@
 import { ACTIVITY_TYPES } from './activity-types.ts'
 import { t } from './locale.ts'
-import type { RecordKind, TimeRecord } from './model.ts'
+import type { App } from 'obsidian'
+import { categoryName, type RecordKind, type TimeRecord } from './model.ts'
 
 // Obsidian supplies Lucide SVGs. Application code refers to actions or record semantics.
 export const UI_ICONS = {
@@ -33,9 +34,15 @@ export function activityNames(record: Pick<TimeRecord, 'type' | 'additionalTypes
   return [record.type, ...(record.additionalTypes ?? [])].map(typeName).join(t(', ', '、'))
 }
 
+/** A root session stores a stable module title. Resolve it only for display, keeping custom titles intact. */
+export function sessionTitle(app: App, session: Pick<TimeRecord, 'folder' | 'title'>) {
+  const { folder, title } = session
+  return folder === '/' && title === categoryName({ folder }) ? app.vault.getName() : title
+}
+
 /** What a record is called: its own words, else its type, else its kind. */
-export function recordTitle(record: Pick<TimeRecord, 'kind' | 'type' | 'additionalTypes' | 'title' | 'activityName'>): string {
+export function recordTitle(app: App, record: Pick<TimeRecord, 'folder' | 'kind' | 'type' | 'additionalTypes' | 'title' | 'activityName'>): string {
   if (record.activityName) return record.activityName
-  if (record.title) return record.title
+  if (record.title) return sessionTitle(app, record)
   return activityNames(record) || CATEGORIES[record.kind].name
 }

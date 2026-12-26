@@ -10,7 +10,7 @@ export function defaultPlanSetting(setting: Setting, plugin: OpenPomodoro) {
   const refresh = () => {
     const state = plugin.store!.state
     const rows = defaultPlanOn(state, activePlanDay(state, Date.now()))
-    const summary = rows.map(row => planTaskLabel(row) + ' · ' + (row.estimate ?? 0) + 'm').join('\n')
+    const summary = rows.map(row => planTaskLabel(plugin.app, row) + ' · ' + (row.estimate ?? 0) + 'm').join('\n')
       || t('No default modules yet.', '尚未设置默认模块。')
     if (setting.descEl.textContent !== summary) setting.setDesc(summary)
   }
@@ -37,7 +37,7 @@ function editDefaultPlan(plugin: OpenPomodoro) {
     search.value = ''
     render()
     focusRow(rows.length - 1)
-  }, folder => displayCategory({ folder }))
+  }, folder => displayCategory(plugin.app, { folder }))
   search.placeholder = t('Search configured modules', '搜索已配置的模块')
   search.setAttribute('aria-label', search.placeholder)
   const focusRow = (index: number) => (list.children[index]?.querySelector('input') ?? search).focus()
@@ -65,7 +65,7 @@ function editDefaultPlan(plugin: OpenPomodoro) {
     const configured = new Set(plugin.moduleFolders())
     const updateSave = () => { save.disabled = rows.some(row => row.estimate === null || (row.folder ? !configured.has(row.folder) : !specificTask(row).trim())) }
     rows.forEach((row, index) => {
-      const name = displayCategory(row)
+      const name = displayCategory(plugin.app, row)
       const setting = new Setting(list).setName(name)
       if (!row.folder) {
         const input = setting.controlEl.createEl('input', { type: 'text', placeholder: t('Specific task', '具体任务'),

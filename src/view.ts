@@ -4,7 +4,7 @@ import { dayText, longDay, locale, t } from './locale.ts'
 import { renderHistoryModules, renderHistoryTasks } from './history-modules.ts'
 import { renderHistoryWeek } from './history-week.ts'
 import { openHistoryCalendar } from './history-calendar.ts'
-import { type HoverParent, type HoverPopover, ItemView, Keymap, Menu, Notice, Scope, TFile, TFolder, type WorkspaceLeaf } from 'obsidian'
+import { type App, type HoverParent, type HoverPopover, ItemView, Keymap, Menu, Notice, Scope, TFile, TFolder, type WorkspaceLeaf } from 'obsidian'
 import type OpenPomodoro from './main.ts'
 import { timerFace, drawTimerFace } from './timer-face.ts'
 import tomatoArtwork from './tomato.svg'
@@ -15,10 +15,10 @@ import { renderFocusCurve } from './focus-curve.ts'
 import { addSleep, confirm, renderRecordForm } from './modals.ts'
 import {
   accountedSpans, availableFocusMinutes, BREAK_OPTIONS, EARLY_FINISH_MS, MAX_RECORD_MS, MINUTE, suggestRecordRange, dayLocked, floorMinute, dayDeadline, focusOpensAt, dayGaps, gapLabelDefaults, phase,
-  categoryName, LATER_TEXT_LIMIT, isManualRecord, recordsOn, shiftDay, sleepOn, dailyPlan, hasFocusBudget, suggestedModule, moduleCompletion, totals, wallClock, activePlanDay, nearestRecordedDay, timerDay,
+  LATER_TEXT_LIMIT, isManualRecord, recordsOn, shiftDay, sleepOn, dailyPlan, hasFocusBudget, suggestedModule, moduleCompletion, totals, wallClock, activePlanDay, nearestRecordedDay, timerDay,
   planModuleKey, planModuleForFocus, recordDay, recordLinkedItems, type LaterNote, type Timer, type TimeRecord, type DailyRecord, type Plan, type RecordKind, type RecordLink, type Task,
 } from './model.ts'
-import { activityNames, CATEGORIES, GAP_ICONS, UI_ICONS, recordIcons, recordTitle, typeName } from './catalog.ts'
+import { activityNames, CATEGORIES, GAP_ICONS, UI_ICONS, recordIcons, recordTitle, sessionTitle, typeName } from './catalog.ts'
 import { clockText, dayClock, intervalRange, displayCategory, planTaskLabel, displayFileTitle, drawIcon, iconButton, inFlight, intervalText, minutesText, overText, runUiAction, textButton } from './ui.ts'
 import { drawDialReading, type DialReading } from './dial-reading.ts'
 import { closeMotion, isClosing, motionAllowed, openMotion, popMotion } from './motion.ts'
@@ -46,8 +46,8 @@ function recordCaption(parent: HTMLElement, kind: RecordKind, activity = '', not
 
 function queueEnded() { return t('Queue finished', '今日队列已结束') }
 
-function focusCategory(folder?: string | null, activity?: string, legacyType = '') {
-  return folder ? displayCategory({ folder }) : activity || legacyType || CATEGORIES.other.name
+function focusCategory(app: App, folder?: string | null, activity?: string, legacyType = '') {
+  return folder ? displayCategory(app, { folder }) : activity || legacyType || CATEGORIES.other.name
 }
 
 /** The running row's duration chip shows the length like any other row ("20m"); the clock already says "–now". */
@@ -206,9 +206,9 @@ function gapKey(day: string, gap: GapRange) {
 type MergeSide = 'previous' | 'next'
 type LaterReceipt = { id: string; expected: LaterNote['state'] }
 
-function mergeLabel(side: MergeSide, record?: TimeRecord) {
+function mergeLabel(app: App, side: MergeSide, record?: TimeRecord) {
   const action = side === 'previous' ? t('Merge into previous', '并入上一段') : t('Merge into next', '并入下一段')
-  return record ? action + ' · ' + recordTitle(record) : action
+  return record ? action + ' · ' + recordTitle(app, record) : action
 }
 
 function mergedRange(record: TimeRecord, side: MergeSide, gap: GapRange) {
@@ -812,7 +812,7 @@ export class PlannerView extends ItemView implements HoverParent {
     const resting = current.name === 'break' || current.name === 'break-overtime'
     const task = current.name === 'focus' || current.name === 'overtime'
       ? state.tasks.find(item => item.id === current.timer.taskId) : !closed ? head : undefined
-    const nextLabel = task && planTaskLabel(task)
+    const nextLabel = task && planTaskLabel(this.app, task)
 
     const appearance = waiting ? 'waiting' : timerFace(current.name, closed, available.length, done, !!task)
     card.dataset.face = appearance
@@ -831,7 +831,7 @@ export class PlannerView extends ItemView implements HoverParent {
     pill.createSpan({ cls: 'op-phase-icon op-phase-dot', attr: { 'aria-hidden': 'true' } })
     pill.createSpan({ text: phaseLabels[phaseName] })
     const title = heading.createEl('h2', { cls: 'op-now-title' })
-    const titleText = running ? current.timer.activityName || (task ? planTaskLabel(task) : t('Other', '其他'))
+    const titleText = running ? current.timer.activityName || nextLabel || focusCategory(this.app, current.timer.folder)
       : resting ? t('Break', '休息')
       : closed ? t('Done for today', '今日已截止')
       : waiting ? t('Focus opens at ' + dayClock(opens, today, settings), dayClock(opens, today, settings) + ' 开始专注')
@@ -853,7 +853,7 @@ export class PlannerView extends ItemView implements HoverParent {
         }
         menu.addItem(item => item.setTitle(t('Follow plan order', '按计划顺序')).setChecked(!this.nextModule).onClick(() => select()))
         menu.addSeparator()
-        for (const row of modules) menu.addItem(item => item.setTitle(planTaskLabel(row))
+        for (const row of modules) menu.addItem(item => item.setTitle(planTaskLabel(this.app, row))
           .setChecked(row.id === this.nextModule?.id).onClick(() => select(row)))
         const { left, bottom } = choose.getBoundingClientRect()
         menu.showAtPosition({ x: left, y: bottom }, choose.ownerDocument)
@@ -1040,7 +1040,7 @@ export class PlannerView extends ItemView implements HoverParent {
     const rows = day === today ? this.plugin.configuredPlan(state, day) : dailyPlan(state, day)
     for (const task of rows) {
       const title = createFragment()
-      const label = planTaskLabel(task)
+      const label = planTaskLabel(this.app, task)
       title.createSpan({ cls: 'op-focus-menu-option', text: label, attr: { title: label } })
       menu.addItem(item => item.setSection('open-pomodoro-tasks').setTitle(title).setChecked(task.id === selected).onClick(() => choose(task)))
     }
@@ -1115,10 +1115,11 @@ export class PlannerView extends ItemView implements HoverParent {
       panel.createEl('p', { cls: 'op-hint', text: t('No records yet.', '尚无记录。') })
       const list = panel.createEl('ul')
       for (const task of saved) {
-        const item = list.createEl('li', { text: planTaskLabel(task) })
+        const label = planTaskLabel(this.app, task)
+        const item = list.createEl('li', { text: label })
         if (task.estimate !== null) item.createSpan({ text: t(' · Target ', ' · 目标 ') + minutesText(task.estimate * MINUTE) })
         if (moduleCompletion(task, new Map()) === 'tasks') item.createSpan({ cls: 'op-plan-reason', text: t('Tasks done', '任务全做完') })
-        renderHistoryTasks(item, state, day, task, planTaskLabel(task))
+        renderHistoryTasks(item, state, day, task, label)
       }
       if (planned) panel.createEl('p', { text: t('Plan total ', '计划总时长 ') + minutesText(planned) })
     }
@@ -1608,12 +1609,12 @@ export class PlannerView extends ItemView implements HoverParent {
     }
     const { folder } = record
     const legacyType = record.type && record.type !== 'pomodoro' ? typeName(record.type) : ''
-    const category = focusCategory(folder, record.activityName, legacyType)
+    const category = focusCategory(this.app, folder, record.activityName, legacyType)
     if (record.tasks) {
       this.renderSessionTasks(parent, state, record, !folder && record.taskId && record.title ? record.title : category)
       return
     }
-    const items = focusDetails(record, category)
+    const items = focusDetails({ ...record, title: sessionTitle(this.app, record) }, category)
     if (!items.length && !(folder && legacyType)) { recordCaption(parent, record.kind, category); return }
     const links = recordLinkedItems(record)
     const heading = focusHeading(record, category, links, path => !!this.app.vault.getFolderByPath(path))
@@ -1666,10 +1667,11 @@ export class PlannerView extends ItemView implements HoverParent {
     this.runningMarker = meta.createSpan({ cls: 'op-record-length op-running-marker', text: runningDuration(timer, now), attr: { title: t('Running', '进行中') } })
     drawIcon(row.createSpan({ cls: 'op-record-icon', attr: { 'aria-hidden': 'true' } }), ...CATEGORIES[timer.kind].icons)
     const title = row.createDiv({ cls: 'op-record-title' })
-    const category = timer.kind === 'focus' ? focusCategory(timer.folder, timer.activityName) : ''
+    const category = timer.kind === 'focus' ? focusCategory(this.app, timer.folder, timer.activityName) : ''
     recordCaption(title, timer.kind, category)
     if (timer.kind === 'focus') {
-      const task = timer.tasks?.map(task => task.title).join(' · ') || (timer.note || timer.title !== category ? timer.title : '')
+      const session = sessionTitle(this.app, timer)
+      const task = timer.tasks?.map(task => task.title).join(' · ') || (timer.note || session !== category ? session : '')
       if (task) title.createDiv({ cls: 'op-running-task', text: task })
     }
   }
@@ -1706,7 +1708,7 @@ export class PlannerView extends ItemView implements HoverParent {
       drawIcon(time.createSpan({ cls: 'op-long-mark', attr: { role: 'img', title: why, 'aria-label': why } }), 'circle-alert', 'alert-circle')
     }
     if (!locked) {
-      const button = iconButton(row, UI_ICONS.edit, t('Edit record · ', '编辑记录 · ') + wallClock(record.start, settings) + ' · ' + recordTitle(record), edit, 'op-row-action')
+      const button = iconButton(row, UI_ICONS.edit, t('Edit record · ', '编辑记录 · ') + wallClock(record.start, settings) + ' · ' + recordTitle(this.app, record), edit, 'op-row-action')
       button.dataset.opFocus = 'record-' + record.id
       button.dataset.opStart = String(record.start)
     }
@@ -1740,7 +1742,7 @@ export class PlannerView extends ItemView implements HoverParent {
     for (const side of ['previous', 'next'] as const) {
       const adjacent = side === 'previous' ? previous : next
       const icons = side === 'previous' ? ['arrow-up-to-line', 'arrow-up'] : ['arrow-down-to-line', 'arrow-down']
-      const button = iconButton(actions, icons, mergeLabel(side, adjacent), () => inFlight(button, async () => {
+      const button = iconButton(actions, icons, mergeLabel(this.app, side, adjacent), () => inFlight(button, async () => {
         if (!adjacent || !await this.mergeGap(adjacent, side, gap, day)) return
         const control = this.contentEl.querySelector<HTMLElement>('[data-op-focus="record-' + CSS.escape(adjacent.id) + '"]')
         if (control) this.showMergeResult(control)
