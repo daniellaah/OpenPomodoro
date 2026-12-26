@@ -1184,7 +1184,6 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
   .op-record-details .op-field-message { grid-column: 2; }
 }
 .op-record-disclosure, .op-history-summary details { scroll-margin-block: 12px; }
-.op-gap-saved { margin-inline-start: 8px; color: var(--op-muted); font-size: 12px; white-space: nowrap; }
 .op-add-record-slot { margin-top: 6px; }
 .op-dial-turn { stroke: transparent; stroke-width: 16; fill: none; pointer-events: stroke; cursor: grab; touch-action: none; }
 .op-view button.op-dial-press { position: absolute; inset: 14%; width: 72%; height: 72%; opacity: 0; border-radius: 50%; cursor: pointer; }
