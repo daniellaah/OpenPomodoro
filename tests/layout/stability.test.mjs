@@ -4015,25 +4015,44 @@ test('focus file details retain remarks and missing paths in a narrow pane', asy
   assert.ok(await page.$eval(list, el => el.scrollWidth <= el.clientWidth + 1))
 })
 
-test('file note labels wrap above full-width inputs in wide and narrow record editors', async t => {
+test('file notes follow their filenames in the timeline and editor, wrapping in narrow panes', async t => {
   const { page, vault } = await openTestVault(t)
+  await page.setViewport({ width: 1200, height: 900 })
   await openPlanner(page, vault, 'zh', now)
   const state = fixture('ready')
   const titles = ['LeetCode_0005_Longest_Palindromic_Substring.md',
     'LeetCode_0019_Remove_Nth_Node_From_End_of_List.md', 'LeetCode_0198_House_Robber.md']
   state.records[0].tasks = titles.map(title => ({ id: title, title, path: 'Coding/' + title }))
   state.records[0].tasks[0].comment = '中心扩展法'
+  state.records[0].tasks[2].comment = 'Dynamic programming'
   await page.evaluate(async tasks => {
     await app.vault.createFolder('Coding')
     for (const task of tasks) await app.vault.create(task.path, '')
   }, state.records[0].tasks)
   await page.evaluate(measure, state)
+  await page.locator('[data-op-focus="record-summary-record-0"]').click()
+  await motionSettled(page)
+  const expanded = '.op-record-disclosure[open] .op-record-expanded'
+  const comments = await page.$$eval(expanded + ' .op-record-plan-task .op-record-comment', notes => notes.map(note => {
+    const file = note.previousElementSibling.getBoundingClientRect()
+    const box = note.getBoundingClientRect()
+    return { title: note.previousElementSibling.textContent, inline: file.right < box.left && Math.abs(file.top - box.top) < 4 }
+  }))
+  assert.deepEqual(comments, [titles[0], titles[2]].map(title => ({ title, inline: true })))
+  if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
+    await (await page.$(expanded)).screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'timeline-file-notes.png') })
+  }
   await page.locator('[data-op-focus="record-record-0"]').click()
   await waitForEditor(page)
   assert.equal(await page.$eval('.op-record-task-list .op-line-label', el => el.textContent), '文件备注')
   for (const width of [1200, 360]) {
     await page.setViewport({ width, height: 900 })
     await motionSettled(page)
+    assert.ok(await page.$eval(expanded, el => el.scrollWidth <= el.clientWidth + 1))
+    if (width === 360) {
+      assert.ok(await page.$eval(expanded + ' .op-record-plan-task .op-record-comment', note =>
+        note.getBoundingClientRect().top >= note.previousElementSibling.getBoundingClientRect().bottom))
+    }
     const layout = await page.$eval('.op-record-task-list', list => {
       const session = list.querySelector('.op-task-comment-input').getBoundingClientRect()
       return [...list.querySelectorAll('.op-task-entry')].map(label => {
@@ -4043,15 +4062,18 @@ test('file note labels wrap above full-width inputs in wide and narrow record ed
         const lines = [...text.getClientRects()]
         const input = label.control.getBoundingClientRect()
         return { title: title.textContent, lines: lines.length,
-          aligned: Math.abs(input.left - session.left) <= 1 && Math.abs(input.right - session.right) <= 1
-            && lines.every(line => Math.abs(line.left - input.left) <= 1 && line.right <= input.right + 1 && line.bottom < input.top) }
+          aligned: Math.abs(input.right - session.right) <= 1 && lines.every(line => Math.abs(line.left - session.left) <= 1),
+          inline: lines.every(line => line.right < input.left && line.top >= input.top && line.bottom <= input.bottom),
+          stacked: Math.abs(input.left - session.left) <= 1 && lines.every(line => line.right <= input.right + 1 && line.bottom < input.top) }
       })
     })
     assert.deepEqual(layout.map(item => item.title), titles)
-    assert.ok(layout.every(item => item.aligned), JSON.stringify({ width, layout }))
+    assert.ok(layout.every(item => item.aligned && (width === 360 ? item.stacked : item.inline)), JSON.stringify({ width, layout }))
     if (width === 360) assert.ok(layout[1].lines > 1)
     if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
-      await (await page.$('.op-record-task-field')).screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'file-notes-' + width + '.png') })
+      const field = await page.$('.op-record-task-field')
+      await field.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
+      await field.screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'file-notes-' + width + '.png') })
     }
   }
 })
