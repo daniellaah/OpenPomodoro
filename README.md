@@ -55,7 +55,7 @@ At the vault root, the picker also offers **History** suggestions and **Other**.
 
 To change the minutes later, choose **Edit plan** at the bottom of the plan, type the new minutes and choose **Done**. In edit mode, the trash button at the end of a module removes it from the day. After you remove a module or task, a prompt at the bottom of the pane offers **Undo** for six seconds, or press Cmd+Z on macOS or Ctrl+Z on Windows and Linux. It pauses while the pointer is over it, and puts the row back where it was. A zero-minute module stays in the plan and becomes eligible for focus when it has time budgeted and work left.
 
-Click a module to show its tasks and choose **Add task** below the unfinished tasks, just above **Completed** in today’s plan. Type a task name and press Enter to save it and keep typing. Press Esc to discard the current draft and close the input. Text tasks do not create or link vault files.
+Click a module to show its tasks and choose **Add task** below the unfinished tasks, just above **Completed** in today’s plan. Type a task name and press Enter to save it and keep typing. Leaving the row or folding the module closes the input. Choose **Add task** again in the same view to resume an unfinished draft. Press Esc to discard it. Text tasks do not create or link vault files.
 
 In a folder module, choose **From folder** to browse instead. Press Enter on a note to select it. To add a folder as one task, open it and choose **Use this folder as task** beside its path. You can select the folder and individual notes together. Press Cmd+Enter on macOS or Ctrl+Enter on Windows and Linux to add the selection. Choose **Single selection** before selecting anything to add one file or folder immediately.
 

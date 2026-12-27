@@ -301,6 +301,7 @@ export class PlannerView extends ItemView implements HoverParent {
       // would otherwise move the pressed button away before the click arrives. A press inside the open form leaves
       // the rows around it alone.
       const doc = this.contentEl.doc
+      if (!this.contentEl.contains(target.closest('.op-child-add'))) this.planList.dismissTaskEntry?.(afterClick(doc))
       const inForm = !!target.closest('.op-record-form') || !!this.editor?.element.contains(target)
       const folding = inForm ? [] : Array.from(this.contentEl.querySelectorAll<HTMLDetailsElement>('.op-record-disclosure[open]:not(.op-disclosure-closing)'))
         .filter(details => !row || details.closest('.op-record') !== row)
