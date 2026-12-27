@@ -495,6 +495,9 @@ test('choose a finished module from the timer for one extra Pomodoro', async t =
   assert.equal((await start(page)).taskId, coding.id)
   assert.equal(await page.$(key('now-choose')), null)
   await record(page)
+  // The completed task is available to link. Dismiss the picker before using the timer behind it.
+  await page.waitForSelector(round + ' .op-plan-candidates[open] > .op-task-candidate .op-task-action[value="Practice"]', { visible: true })
+  await moduleOnly(page)
   await endBreak(page)
   assert.equal(await heading(page), project.id)
   const state = await read(page)
