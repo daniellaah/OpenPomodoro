@@ -86,7 +86,6 @@ function moduleTimeDisplay(amount: HTMLElement, row: Task, today: boolean) {
 
 export class DailyPlanList {
   private expanded = new Set<string>()
-  private completedOpen = new Set<string>()
   private undoMove?: UndoMove
   private undoRemoval?: UndoRemoval
   private toast?: UndoToast
@@ -171,8 +170,8 @@ export class DailyPlanList {
     this.expanded.add(day + '/' + id)
   }
 
-  private focus(key: string) {
-    this.root.querySelector<HTMLElement>('[data-op-focus="' + CSS.escape(key) + '"]')?.focus({ preventScroll: true })
+  private focus(key: string, preventScroll = true) {
+    this.root.querySelector<HTMLElement>('[data-op-focus="' + CSS.escape(key) + '"]')?.focus({ preventScroll })
   }
 
   private async save(state: Plan, day: string, rows: Task[], options: Pick<Extract<Action, { type: 'save-plan' }>,
@@ -676,12 +675,9 @@ export class DailyPlanList {
       details.setAttribute('aria-label', name + t(' tasks', '任务'))
       if (currentDay) details.dataset.taskViewport = expandedKey
       if (this.editingTask === expandedKey) this.renderTaskEntry(details, row, day, expandedKey)
-      const showDone = !currentDay || this.completedOpen.has(expandedKey)
-      const completedKey = 'completed-' + row.id
       const ordered = currentDay ? groupRows(children, childDone) : children
       const grip = editable && this.sortable(details, ordered, childDone, update, currentDay ? details : this.root)
       for (const child of ordered) {
-        if (child.done && !showDone) continue
         const line = details.createDiv({ cls: 'op-child-line', attr: { role: 'listitem' } })
         line.dataset.sortId = child.id
         line.dataset.done = String(child.done)
@@ -692,11 +688,12 @@ export class DailyPlanList {
         checkbox.dataset.opFocus = 'done-' + child.id
         checkbox.onchange = () => {
           const changed = children.map(item => item === child ? markPlanTask(item, checkbox.checked, Date.now()) : item)
-          const hidesFocused = !showDone && checkbox.checked && checkbox.matches(':focus')
-          const next = line.nextElementSibling?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.dataset.opFocus
+          // Follow keyboard focus to the moved task without scrolling away from a pointer click.
+          const focused = checkbox.matches(':focus')
+          const keyboard = checkbox.matches(':focus-visible')
           void update(groupRows(changed, childDone, item => item.id === child.id)).then(ok => {
-            if (ok && hidesFocused && this.root.ownerDocument.activeElement === this.root.ownerDocument.body)
-              this.focus(next ?? completedKey)
+            if (ok && focused && this.root.ownerDocument.activeElement === this.root.ownerDocument.body)
+              this.focus('done-' + child.id, !keyboard)
           })
         }
         if (child.path) {
@@ -726,21 +723,6 @@ export class DailyPlanList {
             })
           }, 'op-plan-remove')
           remove.dataset.opFocus = 'remove-' + child.id
-        }
-      }
-      const completedCount = currentDay ? children.filter(childDone).length : 0
-      if (completedCount) {
-        const entry = details.createDiv({ cls: 'op-completed-row', attr: { role: 'listitem' } })
-        details.insertBefore(entry, details.querySelector('[data-done="true"]'))
-        const toggle = entry.createEl('button', { cls: 'op-plan-completed', attr: { type: 'button', 'aria-expanded': String(showDone) } })
-        drawIcon(toggle.createSpan({ cls: 'op-button-icon' }), 'chevron-right')
-        toggle.createSpan({ text: t(`Completed (${completedCount})`, `已完成 ${completedCount} 项`) })
-        toggle.dataset.opFocus = completedKey
-        toggle.onclick = () => {
-          if (showDone) this.completedOpen.delete(expandedKey)
-          else this.completedOpen.add(expandedKey)
-          this.redraw()
-          this.focus(completedKey)
         }
       }
       if (!children.length) childList.createDiv({ cls: 'op-plan-no-tasks', text: t('No tasks', '没有任务') })
