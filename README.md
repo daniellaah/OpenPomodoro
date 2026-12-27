@@ -78,7 +78,7 @@ The timer shows the next module and session length. Tasks are linked when you re
 
 ![The timer offers a 25-minute focus for Writing, with 4 hours and 10 minutes left in its budget.](docs/images/plan-driven-timer.png)
 
-When you record a focus, the timer saves the interval to its module and starts the break. Choose **Link** beside the tasks you worked on. Tasks completed during the session appear first, followed by unfinished tasks. Expand **Other completed tasks** to include earlier work. Close the prompt to keep just the module. You can change the selection later on an editable record. Only the plan checklist changes completion status.
+When you record a focus, the timer saves the interval to its module and starts the break. Choose **+** beside the tasks you worked on. The picker shows all tasks in plan order, including completed tasks, in one list. Close the prompt to keep just the module. You can change the selection later on an editable record. Only the plan checklist changes completion status.
 
 Once you have focused for 15 minutes, you can finish early and keep the elapsed time. At the bell, you can record overtime or take a break. By default, three consecutive Pomodoros earn a 15-minute break. A rest shorter than 10 minutes keeps the long break due.
 
@@ -97,7 +97,11 @@ Hover over the chart or use the arrow keys to compare today with both averages a
 
 To log an activity that just ended, open **Add record** at the bottom of the timeline and select **NOW** beside the end time. The duration updates immediately. Select **Save** to add the record.
 
-Use the date control to browse earlier days. Choose the edit button on a record to change its time fields. For **Focus**, choose a module. Under **Session tasks**, expand **Link from daily plan** to find the same tasks offered when recording a timer, including completed tasks. Use **Remove** to unlink one task from this session. Select a task’s name to open its linked file or folder. Use **Add note** or **View note** for a remark about this task in this session. **Session note** applies to the whole interval.
+Use the date control to browse earlier days. Choose the edit button on a record to change its time fields. For **Focus**, choose a module. Under **Session tasks**, expand **Link from daily plan** to find the same tasks offered when recording a timer. Select a task’s name to open its linked file or folder.
+
+Use the **pencil** to write or view a task note. A dot marks a task with a note. Press Enter or Escape in the note field to collapse it and keep the draft. **Session note** applies to the whole interval. Choose **×** to unlink a task from this session. **Undo** restores the last removed task in its original position with its note.
+
+![Session tasks with a pencil and a remove button on each row. The first pencil has a dot indicating a note.](docs/images/session-tasks.png)
 
 Choose **From folder** (or **From vault** for a module without a folder) to link a task file. A unique matching task in this module is reused. A new file stays with this session unless you choose **Also add to** the dated plan and save. This adds an unchecked task to that day. You can also explicitly restore a removed task this way. Use **References** for supporting files, folders or URLs that should not count as tasks.
 

@@ -256,8 +256,10 @@ for (const width of [360, 1024]) test('record tasks once, edit after dismissal, 
     [[timer.id, 'Writing', 25 * MINUTE, []]])
   assert.equal(await page.$$eval(round + ' .op-task-entry .op-task-action', els => els.length), 0)
   assert.deepEqual(await page.$$eval(round + ' .op-plan-candidates[open] > .op-task-candidate .op-task-action', els => els.map(el => el.value)),
-    [outline, draft, 'duplicate-1', 'duplicate-2'])
-  assert.equal(await page.$eval(round + ' .op-previous-tasks:not([open]) .op-task-action', el => el.value), 'Old')
+    before.days[day][0].children.map(task => task.id))
+  assert.equal(await page.$(round + ' .op-session-status'), null)
+  assert.ok(await page.$eval(round + ' .op-task-candidate .op-task-action', button =>
+    !button.textContent && !!button.querySelector('svg')))
   await checkDuplicateLabels(page, round)
   await select(page, round, outline)
   await select(page, round, 'duplicate-2')
@@ -274,7 +276,7 @@ for (const width of [360, 1024]) test('record tasks once, edit after dismissal, 
   const second = await start(reopened)
   await record(reopened)
   await reopened.waitForSelector(round)
-  assert.ok(await reopened.$(round + ' .op-previous-tasks:not([open]) .op-task-action[value="' + outline + '"]'))
+  assert.ok(await reopened.$(round + ' .op-plan-candidates[open] > .op-task-candidate .op-task-action[value="' + outline + '"]'))
   await reopened.keyboard.press('Escape')
   await reopened.waitForSelector(round, { hidden: true })
   await press(reopened, 'record-' + second.id)

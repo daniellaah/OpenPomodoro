@@ -13,7 +13,7 @@ export type OpenModuleMenu = (anchor: HTMLElement, day: string, selected: string
 
 export function recordFields(app: App, parent: HTMLElement, initialKind: RecordKind, record: TimeRecord | undefined,
   openModuleMenu: OpenModuleMenu, planDay: () => string, currentState: () => Plan, isGap: boolean,
-  interval: () => { start: number; end: number }, openNote: (path: string, event: MouseEvent) => void) {
+  openNote: (path: string, event: MouseEvent) => void) {
   let kind = initialKind
   const previous = record?.kind === 'focus' ? record : undefined
   let selectionDay = planDay()
@@ -90,7 +90,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   renderTypes()
   types.onchange = () => { otherType = types.value; refresh() }
   const taskChoice = new Setting(parent).setClass('op-record-task-field')
-  const childSelect = taskChoice.controlEl.createDiv({ cls: 'op-record-plan-choice', attr: { role: 'group', 'aria-label': t('Session tasks', '本轮涉及的任务') } })
+  const childSelect = taskChoice.controlEl.createDiv({ cls: 'op-record-plan-choice', attr: { role: 'group', 'aria-label': t('Session tasks', '本轮任务') } })
   function selectedModule() {
     const rows = dailyPlan(currentState(), selectionDay)
     return previous && selected === recordedDayChoice ? planModuleForFocus(rows, previous) : rows.find(row => row.id === selected?.id)
@@ -153,9 +153,9 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
     const module = selectedModule()
     renderedModule = module
     const count = draft.selected.size
-    taskChoice.setName(t('Session tasks', '本轮涉及的任务') + (count ? ' · ' + count : ''))
+    taskChoice.setName(t('Session tasks', '本轮任务') + (count ? ' · ' + count : ''))
     renderSessionPicker(childSelect, draft, module?.children ?? [], {
-      ...interval(), editor: { app, openNote, planDay: module && selectionDay },
+      editor: { app, openNote, planDay: module && selectionDay },
       changed: () => { renderTasks(); renderLinks(); announce() },
     })
   }
@@ -271,7 +271,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
     },
     dateChanged() {
       const day = planDay()
-      if (selectionDay === day) { renderTasks(); return }
+      if (selectionDay === day) return
       const planned = dailyPlan(currentState(), day).find(row => row.id === selected?.id)
       const restore = previous && day === recordDay(currentState(), previous)
         && (planned ? planned.id === previous.taskId : !selected || selected.id === previous.taskId)

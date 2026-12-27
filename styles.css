@@ -1451,7 +1451,7 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
   display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px;
   width: 100%; min-width: 0; text-align: start; font-size: var(--font-ui-small);
 }
-.op-session-task-line { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.op-session-task-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .op-session-task-info { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .op-session-status { color: var(--text-muted); font-size: var(--font-ui-smaller); }
 .op-session-task-info .op-session-status:not([hidden]) { display: inline-block; margin-inline-start: 6px; }
@@ -1459,26 +1459,47 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-record-plan-choice .op-task-entry input { width: 100%; min-width: 0; margin-block: 4px; }
 .op-record-plan-choice summary { cursor: pointer; color: var(--text-muted); line-height: 32px; }
 .op-plan-candidates[open] { padding: 0 8px 6px; background: var(--background-secondary); border-radius: 6px; }
-.op-previous-tasks { padding-inline-start: 8px; }
-.op-record-plan-choice .op-session-task-line button,
+.op-record-plan-choice .op-unlink-notice {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  background: var(--background-secondary); border-radius: 6px; padding: 2px 8px; color: var(--text-muted);
+}
+.op-record-plan-choice .op-session-task-line button.op-session-title,
+.op-record-plan-choice .op-unlink-notice button,
 .op-record-plan-choice .op-task-entry .op-promote-task {
   width: auto; flex: none; height: auto; padding: 4px 6px; border: 0; background: transparent; box-shadow: none;
   color: var(--text-muted); font-size: var(--font-ui-smaller); cursor: pointer;
 }
-.op-record-plan-choice .op-task-candidate .op-task-action,
+.op-record-plan-choice .op-unlink-notice button.op-undo-unlink,
 .op-record-plan-choice .op-task-entry .op-promote-task[aria-pressed="true"] { color: var(--text-accent); }
 .op-record-plan-choice .op-task-entry button.op-session-title {
   display: inline; padding: 0; text-align: start; white-space: normal; overflow-wrap: anywhere;
   color: var(--text-accent); font: inherit; line-height: 1.45;
 }
 .op-record-plan-choice .op-task-entry button.op-promote-task { white-space: normal; text-align: start; }
-.op-record-plan-choice .op-session-task-line button:hover,
+.op-record-plan-choice .op-session-task-line button.op-session-title:hover,
 .op-record-plan-choice .op-task-entry .op-promote-task:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
 .op-record-plan-choice :is(summary, button):focus-visible { outline: 2px solid var(--interactive-accent); }
-@container (max-width: 440px) {
-  .op-task-entry .op-session-task-line { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 0; }
-  .op-task-entry .op-session-task-info { grid-column: 1 / -1; }
-  .op-record-plan-choice .op-session-task-line > button { white-space: normal; overflow-wrap: anywhere; }
+.op-record-plan-choice .op-session-task-line button.clickable-icon {
+  position: relative; display: inline-grid; place-items: center; flex: none; box-sizing: border-box;
+  width: 32px; height: 32px; padding: 0; border-radius: 7px; cursor: pointer;
+  border: 1px solid var(--background-modifier-border); background: var(--background-primary);
+  color: var(--text-muted); box-shadow: 0 1px 1px rgb(0 0 0 / .04);
+}
+.op-session-task-line button.clickable-icon svg { width: 17px; height: 17px; }
+.op-record-plan-choice .op-session-task-line button.op-edit-task-note.op-has-note { color: var(--text-accent); }
+.op-session-task-line .op-has-note::after {
+  content: ""; position: absolute; bottom: 4px; right: 4px;
+  width: 5px; height: 5px; border-radius: 50%; background: currentColor;
+}
+.op-record-plan-choice .op-session-task-line button.clickable-icon:is(:hover, :focus-visible, [aria-expanded="true"]) {
+  color: var(--text-accent); background: color-mix(in srgb, currentColor 10%, var(--background-primary));
+  border-color: currentColor;
+}
+.op-record-plan-choice .op-task-entry button.clickable-icon.op-task-action:is(:hover, :focus-visible) {
+  color: var(--text-error); border-color: color-mix(in srgb, currentColor 55%, var(--background-primary));
+}
+@media (pointer: coarse) {
+  .op-record-plan-choice .op-session-task-line button.clickable-icon { width: 44px; height: 44px; }
 }
 @container op-planner (max-width: 440px) {
   .op-module-line, .op-child-line { padding-inline: 4px; gap: 2px; }

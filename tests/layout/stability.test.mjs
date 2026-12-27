@@ -2408,7 +2408,7 @@ test('timeline selects real vault targets, saves remarks and renders historical 
   assert.deepEqual(await shownNotes(), ['第一稿'])
   await edit()
   await chooseKind('break')
-  assert.deepEqual(await page.$$eval(form + ' .setting-item[hidden] .setting-item-name', els => els.map(el => el.textContent)), ['本轮涉及的任务 · 1', '本轮备注'])
+  assert.deepEqual(await page.$$eval(form + ' .setting-item[hidden] .setting-item-name', els => els.map(el => el.textContent)), ['本轮任务 · 1', '本轮备注'])
   await page.$eval(save, button => button.click())
   await page.waitForFunction(() => !document.querySelector('.op-form'))
   assert.ok((await rowText()).includes('休息'))
@@ -4093,7 +4093,8 @@ async function checkAssignmentNotes(t, tasks, kind, createItems) {
       const input = row.querySelector('.op-assignment-comment').getBoundingClientRect()
       const action = row.querySelector('.op-task-action').getBoundingClientRect()
       const note = row.querySelector('.op-edit-task-note').getBoundingClientRect()
-      return { sameLine: Math.abs(action.top - note.top) <= 1, fits: row.scrollWidth <= row.clientWidth + 1 && action.right <= box.right + 1,
+      return { sameLine: Math.abs(action.top - note.top) <= 1 && title.right <= note.left && title.top < note.bottom,
+        fits: row.scrollWidth <= row.clientWidth + 1 && action.right <= box.right + 1,
         aligned: Math.abs(input.left - box.left) <= 1 && Math.abs(input.right - box.right) <= 1,
         below: input.top >= Math.max(title.bottom, action.bottom) - 1 }
     }))
@@ -4124,6 +4125,7 @@ test('session tasks keep separate identities, draft notes and references without
   state.settings.moduleFolders = [folder]
   state.days[day] = state.tasks = [{ ...state.tasks[0], folder, id: folder, children, title: '' }]
   const tasks = children.slice(0, 2).map(({ id, title, path }) => ({ id, title, path }))
+  tasks[0].comment = '补充延迟、吞吐量和可用性的例子。'
   state.records = [{ ...state.records[0], title: folder, folder, taskId: folder, tasks, planDay: day,
     start: now - 161 * MINUTE, end: now - 130 * MINUTE }]
   await page.evaluate(measure, state)
@@ -4139,13 +4141,31 @@ test('session tasks keep separate identities, draft notes and references without
   await open()
   const picker = '.op-record-form .op-record-plan-choice'
   const select = id => page.locator(picker + ' .op-task-action[value="' + id + '"]').click()
-  assert.deepEqual(await page.$$eval(picker + ' .op-task-entry .op-session-status', els => els.map(el => el.innerText)), ['已完成', '已完成'])
+  assert.equal(await page.$(picker + ' .op-session-status'), null)
+  const notes = picker + ' .op-edit-task-note'
+  const icons = await page.$$eval(picker + ' .op-task-entry .clickable-icon', buttons => buttons.map(button => ({
+    label: button.ariaLabel, text: button.textContent, svg: !!button.querySelector('svg'),
+    width: button.offsetWidth, height: button.offsetHeight,
+  })))
+  assert.deepEqual(icons.map(icon => icon.label.split(' · ')[0]), ['查看备注', '从本轮移除', '写备注', '从本轮移除'])
+  assert.ok(icons.every(icon => !icon.text && icon.svg && icon.width === icon.height && icon.width >= 32))
+  assert.deepEqual(await page.$$eval(notes, buttons => buttons.map(button => getComputedStyle(button, '::after').width)), ['5px', 'auto'])
   assert.equal(await page.$(picker + ' input[type=checkbox], .op-record-link-chip'), null)
   if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
     await (await page.$('.op-record-form')).screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'session-tasks.png') })
   }
-  await page.locator('.op-edit-task-note').click()
-  await page.locator('.op-assignment-comment:not([hidden])').fill('Draft note')
+  await page.focus(notes)
+  await page.keyboard.press('Enter')
+  await page.$eval('.op-assignment-comment:focus', input => input.select())
+  await page.keyboard.press('Backspace')
+  assert.equal(await page.$(notes + '.op-has-note'), null)
+  await page.keyboard.type('Draft note')
+  await page.keyboard.press('Escape')
+  assert.ok(await page.$(notes + '.op-has-note[aria-expanded=false]:focus'))
+  await select('0')
+  await page.locator('.op-undo-unlink').click()
+  assert.deepEqual(await page.$$eval(picker + ' .op-task-entry', rows => rows.map(row => row.dataset.taskId)), ['0', '1'])
+  assert.equal(await page.$eval('[data-task-id="0"] .op-assignment-comment', input => input.value), 'Draft note')
   await select('0')
   await page.locator('.op-plan-candidates > summary').click()
   await select('0')

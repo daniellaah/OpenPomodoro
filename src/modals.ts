@@ -94,7 +94,7 @@ export function promptRecordTasks(app: App, candidates: PlanTask[], record: Time
   const draft = new SessionTaskDraft(assigned, candidates)
   draft.expanded = true
   const choices = modal.contentEl.createDiv({ cls: 'op-record-plan-choice' })
-  const render = () => renderSessionPicker(choices, draft, candidates, { start: record.start, end: record.end, changed: render })
+  const render = () => renderSessionPicker(choices, draft, candidates, { changed: render })
   render()
   const refresh = (tasks: PlanTask[]) => {
     if (tasks.length === candidates.length && tasks.every((task, i) => task === candidates[i])) return
@@ -296,7 +296,7 @@ export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
   }
   const subjectParent = contentEl.createDiv({ cls: 'op-record-details' })
   const subject = recordFields(app, subjectParent, record?.kind ?? options.draft.kind, record, options.openModuleMenu,
-    () => focusRecordDay(options.currentState(), start, record), options.currentState, isGap, () => ({ start, end }), options.openNote)
+    () => focusRecordDay(options.currentState(), start, record), options.currentState, isGap, options.openNote)
 
   describeSettings(contentEl)
   for (const key of ['length', 'start', 'end'] as const) {
