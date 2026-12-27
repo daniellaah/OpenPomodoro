@@ -121,7 +121,7 @@ test('command settlement drops removed choices and a locked day rejects an open 
   await select(page, round, outline)
   // Another planner can remove a task while the first window has the prompt open.
   await page.$eval(key('remove-' + outline), button => button.click())
-  await page.waitForSelector(round + ' input[value="' + outline + '"]', { hidden: true })
+  await page.waitForSelector(round + ' .op-task-action[value="' + outline + '"]', { hidden: true })
   await page.click(round + ' .mod-cta')
   await page.waitForSelector(round, { hidden: true })
   const saved = (await read(page)).records.find(record => record.id === first.id)
@@ -197,14 +197,20 @@ for (const source of ['Settings', 'vault']) test('restoring a folder from ' + so
   assert.equal(await heading(reopened), 'Research')
 })
 
-const boxes = '.op-record-plan-choice input'
+const actions = '.op-record-plan-choice .op-task-action'
 async function moduleOnly(page) {
   await page.$eval(round + ' .modal-button-container button', el => el.click())
   await page.waitForSelector(round, { hidden: true })
 }
 async function select(page, parent, id) {
-  await page.focus(parent + ' ' + boxes + '[value="' + id + '"]')
+  if (await page.$(parent + ' .op-plan-candidates:not([open])')) {
+    await page.focus(parent + ' .op-plan-candidates > summary')
+    await page.keyboard.press('Enter')
+    await page.waitForSelector(parent + ' .op-plan-candidates[open]')
+  }
+  await page.focus(parent + ' ' + actions + '[value="' + id + '"]')
   await page.keyboard.press('Space')
+  await page.waitForSelector(parent + ' .op-task-entry .op-task-action[value="' + id + '"]')
 }
 const focusRecords = state => state.records.filter(record => record.kind === 'focus')
 
@@ -217,11 +223,11 @@ for (const width of [360, 1024]) test('record tasks once, edit after dismissal, 
   const { page } = desktop
   if (path) await page.evaluate(async path => { await app.vault.create(path, '') }, path)
   async function checkDuplicateLabels(page, parent) {
-    const labels = await page.$$eval(parent + ' input[value^="duplicate-"]', inputs =>
-      inputs.map(input => [input.labels[0].textContent, input.getAttribute('aria-label')]))
+    const labels = await page.$$eval(parent + ' .op-task-action[value^="duplicate-"]', buttons =>
+      buttons.map(button => [button.parentElement.querySelector('.op-session-title').textContent, button.getAttribute('aria-label')]))
     assert.equal(labels.length, 2)
     assert.notEqual(labels[0][0], labels[1][0])
-    for (const [visible, accessible] of labels) assert.equal(accessible, visible)
+    for (const [visible, accessible] of labels) assert.equal(accessible, 'Link to session · ' + visible)
   }
   await page.setViewport({ width: width + 100, height: 900 })
   await page.$eval('.op-view', (el, width) => { el.style.width = width + 'px' }, width)
@@ -248,9 +254,10 @@ for (const width of [360, 1024]) test('record tasks once, edit after dismissal, 
   assert.equal(before.timer.kind, 'break')
   assert.deepEqual(focusRecords(before).map(r => [r.id, r.taskId, r.end - r.start, r.tasks ?? []]),
     [[timer.id, 'Writing', 25 * MINUTE, []]])
-  assert.equal(await page.$$eval(round + ' input:checked', els => els.length), 0)
-  assert.deepEqual(await page.$$eval(round + ' input', els => els.map(el => el.value).sort()),
-    [outline, draft, 'duplicate-1', 'duplicate-2'].sort())
+  assert.equal(await page.$$eval(round + ' .op-task-entry .op-task-action', els => els.length), 0)
+  assert.deepEqual(await page.$$eval(round + ' .op-plan-candidates[open] > .op-task-candidate .op-task-action', els => els.map(el => el.value)),
+    [outline, draft, 'duplicate-1', 'duplicate-2'])
+  assert.equal(await page.$eval(round + ' .op-previous-tasks:not([open]) .op-task-action', el => el.value), 'Old')
   await checkDuplicateLabels(page, round)
   await select(page, round, outline)
   await select(page, round, 'duplicate-2')
@@ -267,14 +274,14 @@ for (const width of [360, 1024]) test('record tasks once, edit after dismissal, 
   const second = await start(reopened)
   await record(reopened)
   await reopened.waitForSelector(round)
-  assert.equal(await reopened.$(round + ' input[value="' + outline + '"]'), null)
+  assert.ok(await reopened.$(round + ' .op-previous-tasks:not([open]) .op-task-action[value="' + outline + '"]'))
   await reopened.keyboard.press('Escape')
   await reopened.waitForSelector(round, { hidden: true })
   await press(reopened, 'record-' + second.id)
   await reopened.waitForSelector('.op-record-form:not([inert])', { visible: true })
   await checkDuplicateLabels(reopened, '.op-record-form')
   await select(reopened, '.op-record-form', draft)
-  assert.equal(await reopened.$eval('.op-record-form input:checked', el => el.value), draft)
+  assert.equal(await reopened.$eval('.op-record-form .op-task-entry .op-task-action', el => el.value), draft)
   await reopened.focus('.op-record-form .mod-cta')
   await reopened.keyboard.press('Enter')
   await reopened.waitForFunction(() => !document.querySelector('.op-record-form'), { timeout: 4000 })
@@ -375,7 +382,7 @@ test('legacy removed, module-only and running links keep their IDs and metadata 
   await menu(page, 'now-options', 'Record only 25m & rest')
   await page.waitForSelector('[data-face="break"]')
   await page.waitForSelector(round)
-  assert.equal(await page.$eval(round + ' input:checked', input => input.value), outline)
+  assert.equal(await page.$eval(round + ' .op-task-entry .op-task-action', input => input.value), outline)
   await page.keyboard.press('Escape')
   await page.waitForSelector(round, { hidden: true })
   const records = focusRecords(await read(page))
@@ -399,8 +406,8 @@ test('legacy removed, module-only and running links keep their IDs and metadata 
   for (const [id, choose, excluded] of [['module-only', review.id, outline], ['previous', outline, review.id]]) {
     await page.$eval(key('record-' + id), button => button.click())
     await page.waitForSelector('.op-record-form:not([inert])', { visible: true })
-    assert.equal(await page.$('.op-record-form input[value="' + excluded + '"]'), null)
-    await page.$eval('.op-record-form input[value="' + choose + '"]', input => input.click())
+    assert.equal(await page.$('.op-record-form .op-task-action[value="' + excluded + '"]'), null)
+    await select(page, '.op-record-form', choose)
     await page.$eval('.op-record-form .mod-cta', button => button.click())
     await page.waitForFunction(() => !document.querySelector('.op-record-form'), { timeout: 4000 })
   }
@@ -566,7 +573,7 @@ test('a midnight settlement without a cutoff stays editable on the original plan
   await openHistoryTimeline(page)
   await page.$eval(key('record-' + saved.id), button => button.click())
   await page.waitForSelector('.op-record-form:not([inert])', { visible: true })
-  await page.$eval('.op-record-form input[value="' + draft + '"]', input => input.click())
+  await select(page, '.op-record-form', draft)
   await page.$eval('.op-record-form .mod-cta', button => button.click())
   await page.waitForFunction(() => !document.querySelector('.op-record-form'))
   const reopened = await restartAtCurrentTime(desktop)
@@ -596,7 +603,7 @@ test('early and overtime saves through the timer card both open a picker and pre
     const timer = await start(page)
     await record(page, length, action)
     await page.waitForSelector(round)
-    assert.equal(await page.$(round + ' input:checked'), null)
+    assert.equal(await page.$(round + ' .op-task-entry .op-task-action'), null)
     await moduleOnly(page)
     const saved = focusRecords(await read(page)).find(record => record.id === timer.id)
     assert.deepEqual([saved.end-saved.start, saved.tasks ?? []], [length*MINUTE, []])

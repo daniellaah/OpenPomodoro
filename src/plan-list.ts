@@ -49,13 +49,16 @@ export function taskSnapshot(task: PlanTask): TaskAssignment {
   return { id: task.id, title: task.title, ...(task.path && { path: task.path }) }
 }
 
-export function taskForPath(path: string, children: PlanTask[], selected: Iterable<TaskAssignment>): TaskAssignment {
+export function taskForPath(path: string, children: PlanTask[], selected: Iterable<TaskAssignment>, removed: TaskAssignment[] = []): TaskAssignment {
   const assigned = [...selected]
   const existing = assigned.find(task => task.path === path)
   if (existing) return existing
   const matches = children.filter(task => task.path === path)
   if (matches.length === 1) return taskSnapshot(matches[0])
-  const used = new Set([...children, ...assigned].map(task => task.id))
+  // A renamed file keeps its original ID. Reserve it even if the old path is reused.
+  const prior = removed.find(task => task.standalone && task.path === path)
+  if (prior) return prior
+  const used = new Set([...children, ...assigned, ...removed].map(task => task.id))
   const base = 'file:' + path
   let id = base
   for (let n = 2; used.has(id); n++) id = base + ':' + n
@@ -80,18 +83,21 @@ export function bindSessionTask(selected: Map<string, TaskAssignment>, task: Tas
   selected.set(task.id, task)
 }
 
-/** Add missing bindings to the day in record order, keeping checked children at the end. */
-export function syncRecordTasks(children: PlanTask[], selected: TaskAssignment[]) {
+/** Promote only explicitly requested bindings. All other snapshots belong to the record alone. */
+export function addRecordTasksToPlan(children: PlanTask[], selected: TaskAssignment[], requested: Set<string>) {
   const additions: PlanTask[] = []
   const bindings = new Map<string, TaskAssignment>()
   for (const binding of selected) {
+    if (!requested.has(binding.id)) {
+      bindSessionTask(bindings, binding)
+      continue
+    }
     let child = children.find(task => task.id === binding.id)
     if (!child && binding.standalone && binding.path) {
       const matches = children.filter(task => task.path === binding.path)
       if (matches.length > 1) {
         // A file-only selection cannot identify which of several planned tasks owns that path.
-        bindSessionTask(bindings, binding)
-        continue
+        throw new Error('Choose a task from the plan for this date.')
       }
       child = matches[0]
     }

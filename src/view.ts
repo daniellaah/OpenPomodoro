@@ -423,6 +423,7 @@ export class PlannerView extends ItemView implements HoverParent {
       currentState: () => this.plugin.store!.state,
       currentGap: () => dayGaps(this.plugin.store!.state, day).find(gap => gap.start === draft.start),
       openModuleMenu: this.moduleMenu,
+      openNote: (path, event) => this.openNote(path, event),
       save: async input => {
         const id = record?.id ?? crypto.randomUUID()
         await this.plugin.run(record ? { type: 'edit-record', id, expected: record, record: input } :

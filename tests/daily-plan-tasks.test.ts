@@ -206,13 +206,12 @@ test('editing and clearing a task keeps record links, module time and the last r
   const snapshot = { id: originalTask.id, title: originalTask.title }
   let record = edit(assigned, { tasks: [snapshot] })
   state = save(state, state.days[day].map(row => withTasks(row, [])))
-  record = edit(record, {})
+  record = edit(record, { comment: 'Only the session note changed' })
   assert.deepEqual(record.tasks, [{ ...snapshot, path: originalTask.path }])
   record = edit(record, { tasks: [] })
   assert.deepEqual(record.tasks, [])
-  const restored = dailyPlan(state, day).find(row => row.id === 'Writing')!.children!
-  assert.deepEqual(restored, [{ ...snapshot, path: originalTask.path, done: false }])
-  assert.deepEqual(edit(record, { tasks: [snapshot] }).tasks, [{ ...snapshot, path: originalTask.path }])
+  assert.deepEqual(dailyPlan(state, day).find(row => row.id === 'Writing')!.children, [])
+  assert.throws(() => edit(record, { tasks: [snapshot] }), /Choose a task/)
   assert.deepEqual(record.links, assigned.links)
   assert.equal(record.note, assigned.note)
   assert.equal(moduleStats(recordsOn(state, day)).get('Writing')?.time, 45 * MINUTE)

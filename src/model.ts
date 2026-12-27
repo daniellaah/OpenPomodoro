@@ -1,7 +1,7 @@
 /** The planner's rules, with no Obsidian in them: what a day is, what a timer means at a moment, and every change
  *  a user can make. `reduce` answers with the next state or throws the sentence the user is shown. */
 
-import { groupRows, markPlanTask, restoreRow, bindSessionTask, syncRecordTasks, taskSnapshot, taskForPath, type PlanTask, type TaskAssignment } from './plan-list.ts'
+import { groupRows, markPlanTask, restoreRow, bindSessionTask, addRecordTasksToPlan, taskSnapshot, taskForPath, type PlanTask, type TaskAssignment } from './plan-list.ts'
 import { isGapLabel } from './activity-types.ts'
 
 export const MINUTE = 60_000
@@ -97,7 +97,7 @@ export function recordLinkedItems(record: Pick<TimeRecord, 'note' | 'additionalT
 export type TimeRecord = {
   /** Legacy marker on automatically recorded breaks. Cleared when editing an older record. */
   autoGapBreak?: true
-  /** Tasks worked on in this focus. A file binding and its plan checkbox share a single entry. */
+  /** Tasks worked on in this focus. A unique matching file and plan task share a single entry. */
   tasks?: TaskAssignment[]
   /** Persisted owner. Legacy imports acquire it when loaded. */
   planDay?: string
@@ -116,7 +116,7 @@ export type TimeRecord = {
   note?: string | null
   /** Focus attribution at capture. Absent on older records, null means Other. */
   folder?: string | null
-  /** Remark for the first focus task. Older records also store their single remark here. */
+  /** Remark for the session. Per-task notes live on the individual assignments. */
   comment?: string
   /** Historical extra task rows. Current focus sessions write only tasks. */
   additionalTasks?: RecordTask[]
@@ -158,7 +158,10 @@ export type Plan = {
 type StoredPlan = Plan & { pendingTarget?: string; turn?: NonNullable<Plan['turn']> & { unavailable?: string[] } }
 
 export type TaskInput = Pick<Task, 'title' | 'note' | 'day' | 'estimate'>
-export type RecordInput = Pick<TimeRecord, 'tasks' | 'kind' | 'type' | 'additionalTypes' | 'activityName' | 'title' | 'taskId' | 'start' | 'end' | 'folder' | 'note' | 'comment' | 'links'>
+export type RecordInput = Pick<TimeRecord, 'tasks' | 'kind' | 'type' | 'additionalTypes' | 'activityName' | 'title' | 'taskId' | 'start' | 'end' | 'folder' | 'note' | 'comment' | 'links'> & {
+  /** One-save opt-in by assignment ID. Never persisted on TimeRecord. */
+  addToPlan?: string[]
+}
 
 type SelectedGap = { day: string; start: number; end: number }
 
@@ -1246,14 +1249,22 @@ function recordInput(state: Plan, id: string, value: RecordInput, now: number, g
     kind: value.kind, type: focus ? focusType : value.kind === 'break' ? null : value.type, title, taskId, start, end }
 }
 
-function saveTimelineRecord(state: Plan, record: TimeRecord & { planDay: string }, today: string, previous?: TimeRecord): Plan {
+function saveTimelineRecord(state: Plan, record: TimeRecord & { planDay: string }, today: string, input: RecordInput, previous?: TimeRecord): Plan {
   const day = record.planDay
   let { days, tasks } = state
   if (record.kind === 'focus') {
-    const rows = storedPlanOn(state, day)
-    const module = planModuleForFocus(rows, record)
-    if (module && record.tasks?.length) {
-      const synced = syncRecordTasks(module.children ?? [], record.tasks)
+    if (input.addToPlan?.length) {
+      const rows = storedPlanOn(state, day)
+      const module = planModuleForFocus(rows, record)
+      if (!module || !record.tasks?.length) throw new Error('The plan changed. Reload the draft.')
+      // Normalizing a standalone file can change its local ID if a renamed file still uses it.
+      const requested = new Set(input.addToPlan.map(id => {
+        const task = input.tasks?.find(item => item.id === id)
+        const binding = task?.standalone ? record.tasks?.find(item => item.path === task.path) : record.tasks?.find(item => item.id === id)
+        if (!task || !binding) throw new Error('The plan changed. Reload the draft.')
+        return binding.id
+      }))
+      const synced = addRecordTasksToPlan(module.children ?? [], record.tasks, requested)
       record = { ...record, tasks: synced.bindings }
       if (synced.children !== module.children) {
         const updated = { ...module, children: synced.children }
@@ -1550,7 +1561,7 @@ function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-modul
       const input = recordInput(state, action.id, record, now, action.gap)
       const day = action.gap && (action.type === 'label-gap' || input.kind === 'break') ? action.gap.day : recordDay(state, input)
       requireOpenDay(state, day, now)
-      return saveTimelineRecord(state, { ...input, planDay: day, id: action.id, planned: null }, today)
+      return saveTimelineRecord(state, { ...input, planDay: day, id: action.id, planned: null }, today, record)
     }
     case 'edit-record': {
       const known = state.records.find(record => record.id === action.id)
@@ -1569,7 +1580,7 @@ function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-modul
       if (!input.links) delete next.links
       if (!input.additionalTypes) delete next.additionalTypes
       if (next.kind !== 'focus') { delete next.folder; delete next.comment; delete next.additionalTasks }
-      return saveTimelineRecord(state, next, today, known)
+      return saveTimelineRecord(state, next, today, action.record, known)
     }
     case 'delete-record': {
       const record = state.records.find(r => r.id === action.id)
@@ -1836,9 +1847,8 @@ function updateTurn(previous: Plan, next: Plan, day: string, available: Availabl
   return { ...next, turn, days: following ? queueOrder(next, day, [...open.slice(1), holder]) : next.days }
 }
 
-/** Checked tasks belong in the picker only if their latest completion mark falls inside the saved focus. */
+/** All planned tasks remain available for attribution, including earlier completions. */
 export function roundTasks(state: Plan, record: TimeRecord): PlanTask[] {
   const module = planModuleForFocus(dailyPlan(state, recordDay(state, record)), record)
-  return module?.children?.filter(task => !task.done || (task.completedAt !== undefined
-    && task.completedAt >= record.start && task.completedAt <= record.end)) ?? []
+  return module?.children ?? []
 }
