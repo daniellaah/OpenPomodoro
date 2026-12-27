@@ -2,6 +2,7 @@
  *  a user can make. `reduce` answers with the next state or throws the sentence the user is shown. */
 
 import { groupRows, markPlanTask, restoreRow, bindSessionTask, addRecordTasksToPlan, taskSnapshot, taskForPath, type PlanTask, type TaskAssignment } from './plan-list.ts'
+import { mergeChecklists } from './task-history.ts'
 import { isGapLabel } from './activity-types.ts'
 
 export const MINUTE = 60_000
@@ -21,6 +22,8 @@ export const NOTES_LIMIT = 500
 export const LATER_TEXT_LIMIT = 300
 
 export type Settings = {
+  /** Last processed plan day. Absent when automatic carry is disabled. */
+  carryDay?: string
   autoBreakShortGaps?: boolean
   gapLabelDefaults?: string[]
   hiddenModuleNames?: string[]
@@ -144,6 +147,8 @@ export type Plan = {
   unavailableModules?: { day: string; ids: string[] }
   /** Most recent first. Each setting applies until the next change, including days the vault was closed. */
   focusHoursChanges: FocusHoursChange[]
+  /** Today's checklist came from rollover and still follows the default budget and order. */
+  automaticDay?: string
   days: DayPlans
   stops: Record<string, number>
   defaults: DayPlans
@@ -501,6 +506,8 @@ function isAssignment(value: unknown): value is TaskAssignment {
 function isPlanTask(value: unknown): value is PlanTask {
   return isObject(value) && isText(value.id) && isText(value.title) && (value.path === null || isText(value.path))
     && (value.estimate === undefined || isWhole(value.estimate, 0, 1440))
+    && (value.carry === undefined || (isObject(value.carry) && isText(value.carry.origin)
+      && isDay(value.carry.first) && isDay(value.carry.from)))
     && typeof value.done === 'boolean' && (value.completedAt === undefined || (value.done && isTime(value.completedAt)))
 }
 
@@ -568,6 +575,7 @@ export function readSettings(value: unknown): Settings {
   }
   const dayStartHour = whole('dayStartHour', 0, 12)
   return {
+    ...(isDay(saved.carryDay) ? { carryDay: saved.carryDay } : {}),
     ...(saved.autoBreakShortGaps === true ? { autoBreakShortGaps: true } : {}),
     ...(Array.isArray(saved.gapLabelDefaults) ? {
       gapLabelDefaults: [...new Set(saved.gapLabelDefaults.filter(isGapLabel))],
@@ -774,6 +782,7 @@ function readSnapshot(value: unknown): StoredPlan {
     }
     return state
   }
+  if (isDay(value.automaticDay)) state.automaticDay = value.automaticDay
   const plans = (obj: unknown): obj is DayPlans => isObject(obj) && Object.entries(obj).every(([day, rows]) =>
     isDay(day) && Array.isArray(rows) && rows.every(validRow) && uniquePlanRows(rows))
   // Versions 4–6 automatically copied ordinary saves into routines. Only an explicit save creates a default.
@@ -1065,7 +1074,20 @@ function breakLimit(timer: BreakTimer, state: Plan): number {
 export function advance(state: Plan, now: number, available = allModules): Plan {
   let next = advanceTimer(state, now)
   if (next !== state && state.timer?.kind === 'focus') next = updateTurn(state, next, timerDay(state, state.timer), available)
-  return next
+  const from = next.settings.carryDay
+  if (!from) return next
+  const day = activePlanDay(next, now)
+  // Read only the last processed snapshot, even if the vault skipped several
+  // dates. An empty or deleted list stops the chain permanently.
+  if (from >= day || dayLocked(next, day, now)) return next
+  const base = dailyPlan(next, day)
+  const rows = mergeChecklists(base, next.days[from] ?? [], day, from)
+  const result = { ...next, settings: { ...next.settings, carryDay: day } }
+  delete result.automaticDay
+  if (rows.every((row, i) => row === base[i])) return result
+  if (!next.days[day]) result.automaticDay = day
+  result.days = { ...next.days, [day]: rows }
+  return result
 }
 
 function advanceTimer(state: Plan, now: number): Plan {
@@ -1275,7 +1297,9 @@ function saveTimelineRecord(state: Plan, record: TimeRecord & { planDay: string 
     if (!previous && !days[day]) days = { ...days, [day]: dailyPlan(state, day) }
   }
   const records = previous ? state.records.map(row => row === previous ? record : row) : [...state.records, record]
-  return { ...state, days, tasks, records }
+  const next = { ...state, days, tasks, records }
+  if (record.kind === 'focus' && day === state.automaticDay) delete next.automaticDay
+  return next
 }
 
 function beginBreak(state: Plan, id: string, minutes: number, now: number): Plan {
@@ -1295,6 +1319,8 @@ export function reduce(state: Plan, action: Action, now: number, available = all
   if (action.type === 'refresh-module-availability') return restoreAvailableModules(state, activePlanDay(state, now), available)
   if (action.type === 'start-focus') state = restoreAvailableModules(state, activePlanDay(state, now), available)
   let next = applyAction(state, action, now, available)
+  if (next.automaticDay && (action.type === 'start-focus' || (action.type === 'save-plan' && action.day === next.automaticDay)))
+    delete next.automaticDay
   if (action.type === 'settings' || action.type === 'restore-module-folder')
     next = restoreAvailableModules(next, activePlanDay(next, now), available)
   // Undoing a Later move supplies the original module order, including its place among completed modules.
@@ -1402,6 +1428,8 @@ function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-modul
       }
       let days = state.days
       if (!templateOnly) days = { ...days, [day]: rows }
+      else if (state.automaticDay === today && days[today] && !dayLocked(state, today, now))
+        days = { ...days, [today]: mergeChecklists(defaultRows(rows), days[today], today, today) }
       else if (!days[today] && (action.fromPlan !== undefined || dayLocked(state, today, now))) days = { ...days, [today]: dailyPlan(state, today) }
       const folder = !templateOnly && action.addFolder
       let settings = folder && rows.some(row => row.folder === folder) && !state.settings.moduleFolders.includes(folder)

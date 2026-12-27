@@ -1,0 +1,129 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { advance, dailyPlan, defaultPlanOn, emptyPlan, planBasis, readPlan, reduce, type Plan, type Task } from '../src/model.ts'
+import { mergeChecklists, reuseTask, searchHistory, taskHistory } from '../src/task-history.ts'
+import { PlanStore } from '../src/store.ts'
+
+const from = '2026-12-26', day = '2026-12-27', later = '2026-12-30'
+const at = (date: string, clock = '12:00') => Date.parse(date + 'T' + clock + 'Z')
+const text = { id: 'a', title: 'Draft', path: null, done: false }
+const file = { id: 'b', title: 'Read', path: 'Books/Note.md', done: false }
+const done = { ...text, id: 'c', title: 'Practice', done: true, completedAt: at(from) }
+const books: Task = { id: 'books', title: '', folder: 'Books', note: null, estimate: 60, completedAt: null, day: from }
+const other: Task = { ...books, id: 'study', folder: null, title: 'Study' }
+function fixture() {
+  const state = emptyPlan()
+  Object.assign(state.settings, { timeZone: 'UTC', carryDay: from, moduleFolders: ['Books'] })
+  state.days[from] = [{ ...books, children: [text, done, file] }, { ...other, children: [{ ...text, id: 'x' }] }]
+  state.defaults[from] = [{ ...books, id: 'template', estimate: 90 }]
+  return state
+}
+const reload = (state: Plan) => readPlan(JSON.parse(JSON.stringify(state)))
+const save = (state: Plan, rows: Task[]) =>
+  reduce(state, { type: 'save-plan', day, basis: planBasis(state, day), rows }, at(day))
+
+test('carry only open tasks with new, stable daily IDs, default budgets and no changes to past plans', () => {
+  const state = fixture()
+  const next = advance(state, at(day))
+  const [main, extra] = next.days[day]
+  assert.equal(main.estimate, 90)
+  assert.equal(extra.estimate, 0)
+  assert.equal(extra.title, 'Study')
+  assert.deepEqual(main.children?.map(task => [task.title, task.path, task.done, task.completedAt]),
+    [['Draft', null, false, undefined], ['Read', file.path, false, undefined]])
+  assert.notEqual(main.children![0].id, text.id)
+  assert.deepEqual(next.days[day], advance(reload(state), at(day)).days[day])
+  assert.equal(next.days[from], state.days[from])
+  assert.equal(next.records, state.records)
+  assert.equal(next.defaults, state.defaults)
+  assert.deepEqual(reload(next), next)
+  assert.equal(advance(next, at(day)), next)
+  const after = advance(reload(next), at(later))
+  assert.deepEqual(Object.keys(after.days), [from, day, later])
+  assert.deepEqual(after.days[later][0].children![0].carry, { origin: text.id, first: from, from: day })
+  assert.notEqual(after.days[later][0].children![0].id, main.children![0].id)
+})
+
+test('deletions, completion, a disabled switch and skipped days cannot resurrect old tasks', () => {
+  const next = advance(fixture(), at(day))
+  const row = next.days[day][0]
+  const edited = save(next, [{ ...row, children: [{ ...row.children![0], done: true }] }])
+  assert.equal(advance(reload(edited), at(later)).days[later], undefined)
+  assert.equal(advance(save(next, []), at(later)).days[later], undefined)
+  const off = reduce(next, { type: 'settings', value: { carryDay: undefined } }, at(day))
+  assert.equal(advance(off, at(later)), off)
+  const on = reduce(off, { type: 'settings', value: { carryDay: later } }, at(later))
+  assert.equal(advance(on, at(later)), on)
+  assert.equal(advance(on, at('2027-01-01')).days['2027-01-01'], undefined)
+  assert.equal(on.days[day], next.days[day])
+})
+
+test('an untouched rollover follows changes to defaults until a user saves or starts focus', () => {
+  const next = advance(fixture(), at(day))
+  const change = (state: Plan) => reduce(state, { type: 'save-default-plan', day,
+    rows: [{ ...books, day, estimate: 120 }], basis: JSON.stringify(defaultPlanOn(state, day)) }, at(day))
+  const updated = change(reload(next))
+  assert.equal(updated.days[day][0].estimate, 120)
+  assert.deepEqual(updated.days[day][0].children, next.days[day][0].children)
+  const saved = save(next, next.days[day])
+  assert.equal(change(saved).days[day], saved.days[day])
+  const running = reduce(next, { type: 'start-focus', taskId: 'template', id: 'timer', minutes: 25 }, at(day))
+  assert.equal(change(running).days[day], running.days[day])
+})
+
+test('merge appends after existing open tasks, respects a checked path, and keeps independent namesakes', () => {
+  const state = fixture()
+  state.days[day] = [{ ...books, day, estimate: 30, children: [
+    { ...text, id: 'different' }, { ...file, id: 'prior', done: true },
+  ] }]
+  const { children, estimate } = advance(state, at(day)).days[day][0]
+  assert.equal(estimate, 30)
+  assert.deepEqual(children!.map(item => item.id), ['different', 'carry:' + day + ':a', 'prior'])
+  const named = { ...other, children: [text] }
+  assert.equal(mergeChecklists([], [named, { ...named, id: 'second' }], day, from).length, 2)
+})
+
+test('legacy overnight cutoff, locked dates and a running focus keep their own plan day', () => {
+  const state = fixture()
+  state.stops[from] = at(day, '02:00')
+  assert.equal(advance(state, at(day, '01:59')), state)
+  assert.ok(advance(state, at(day, '02:00')).days[day])
+  state.stops[day] = at(day, '10:00')
+  assert.equal(advance(state, at(day)), state)
+  assert.ok(advance(state, at(later)).days[later])
+  state.stops = {}
+  state.timer = { kind: 'focus', startedAt: at(from, '23:50'), taskId: books.id, title: 'Books', id: 'timer', planned: 25, planDay: from }
+  const active = advance(state, at(day, '00:01'))
+  assert.equal(active.timer, state.timer)
+  assert.ok(active.days[day])
+  const settled = advance(active, at(day, '00:16'))
+  assert.equal(settled.records[0].planDay, from)
+  assert.equal(settled.days[day], active.days[day])
+})
+
+test('a failed rollover retries the whole snapshot and concurrent requests save just once', async () => {
+  const state = fixture()
+  let attempts = 0
+  const store = new PlanStore(state, async () => { if (!attempts++) throw new Error('storage') }, () => {}, () => at(day))
+  await assert.rejects(store.dispatch(), /storage/)
+  assert.equal(store.state, state)
+  await Promise.all([store.dispatch(), store.dispatch()])
+  assert.equal(attempts, 2)
+  assert.equal(dailyPlan(store.state, day)[0].children?.length, 2)
+})
+
+test('history searches only older tasks in the same module and reuses a clean copy of the latest match', () => {
+  const { days } = fixture()
+  days['2026-12-01'] = [{ ...books, children: [{ ...text, title: ' Draft ' }, file, { ...file, path: 'Books/Gone' }] }]
+  days[later] = [{ ...books, children: [text] }]
+  const history = taskHistory(days, day, { ...books, id: 'again', children: [file] }, path => path === file.path)
+  assert.deepEqual(history.map(item => [item.day, item.uses, item.status]), [
+    [from, 2, undefined], [from, 1, undefined], [from, 2, 'planned'], ['2026-12-01', 1, 'missing'],
+  ])
+  assert.equal(searchHistory(history, 'NOTE.md')[0].task, file)
+  const task = reuseTask(searchHistory(history, '  pract ')[0])
+  assert.notEqual(task.id, done.id)
+  assert.deepEqual(task, { id: task.id, title: 'Practice', path: null, done: false })
+  assert.equal(taskHistory(days, day, { ...other, id: 'new' }, () => true).length, 1)
+  assert.equal(reuseTask(history[2]).path, file.path)
+})

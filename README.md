@@ -67,7 +67,15 @@ Today's plan progress counts focus up to each visible module’s target, includi
 
 **Start** uses the first runnable module by default. To choose a different module for one session, open the module menu in the timer heading. You can choose a module that has already met its budget and completed all its tasks. After the session, the timer follows the plan again. After at least 90 minutes of recorded timer focus on its turn, that module moves behind the other runnable modules. Three 25-minute sessions leave it first. The fourth moves it to the back. Breaks preserve the turn.
 
-To reuse module budgets and order on future days, edit **Default plan** in the OpenPomodoro settings. Today's plan no longer offers **Save as default plan**. Each new day starts with an empty checklist.
+To reuse module budgets and order on future days, edit **Default plan** in the OpenPomodoro settings. Today's plan no longer offers **Save as default plan**. Enable **Carry over unfinished tasks** under **Task modules** to bring open checklist items into the next plan day. This is on in new vaults and off when upgrading an existing vault. Enabling it starts with today's list. If you skip days, the next open plan gets the tasks once. A small arrow shows the source day and first planned date on hover. Checking or removing a task stops it from continuing. Earlier plans, focus time and session links stay on their original dates.
+
+Carried tasks use today's module budgets. A module outside the default plan returns with zero minutes. Give it a budget to make it runnable. Changes to the default plan still apply to an automatically populated day until you edit that plan or start or record a focus.
+
+To repeat a task you finished yesterday, click **+** on the module. If it has past tasks, choose **From history**. Select several tasks or a whole day's results and click **Add to today** (Cmd+Enter or Ctrl+Enter). The list shows the last seven days. Search all dates by title or path, or choose **Show older tasks**. Repeated titles and file paths appear once with their latest date. Today's tasks and unavailable paths are disabled. Each selection creates a fresh unchecked task and retains its file or folder link.
+
+![Two tasks selected in the Writing module's history](docs/images/task-history.png)
+
+For a single task, click a suggestion under the task field or use the arrow keys and Enter. Typing filters suggestions. Enter without a selection still adds your text. Escape dismisses suggestions first, then discards the draft.
 
 </details>
 

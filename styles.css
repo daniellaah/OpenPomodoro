@@ -2115,3 +2115,30 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
 @keyframes op-restored { 0%, 30% { background-color: color-mix(in srgb, var(--op-red) 16%, var(--op-surface)); } }
 @media (prefers-reduced-motion: reduce) { .op-view .op-restored { animation: none; } }
 .mod-reduce-motion .op-view .op-restored { animation: none; }
+
+/* A task can be reused from the same module without opening its file. */
+.op-task-carry, .op-history-task-title small, .op-history-choice small, .op-recent-tasks small { color: var(--text-muted); }
+.op-task-carry svg, .op-recent-tasks svg { display: block; width: 14px; height: 14px; }
+.op-child-add:has([data-op-focus^="history-"]) { grid-template-columns: minmax(0, 1fr) auto auto; }
+.op-recent-tasks {
+  grid-column: 1 / -1; min-width: 0; max-height: min(16vh, 8rem); overflow-y: auto;
+  margin-top: 3px; border: 1px solid var(--op-border); border-radius: 8px; background: var(--background-primary);
+}
+.op-recent-tasks [role="option"], .op-history-choice, .op-history-day {
+  display: flex; align-items: center; gap: 10px; padding: 6px 9px; border-radius: 6px;
+  font-size: var(--font-ui-small); cursor: pointer;
+}
+.op-recent-tasks [role="option"]:hover, .op-history-choice:hover { background: var(--background-modifier-hover); }
+.op-recent-tasks [aria-selected="true"] { background: var(--background-modifier-active-hover); }
+.op-history-task-title { flex: 1; min-width: 0; }
+.op-history-task-title, .op-history-task-title small { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.op-task-history input[type=search] { width: 100%; }
+.op-history-choices { max-height: 52vh; overflow-y: auto; margin-top: 8px; }
+.op-history-choice:has(input:disabled) { opacity: .65; cursor: default; }
+.op-history-day { justify-content: space-between; margin-top: 8px; cursor: default; }
+.op-history-day button { color: var(--text-accent); background: transparent; box-shadow: none; font-size: var(--font-ui-small); }
+@container op-modules (width < 570px) {
+  .op-child-add:has([data-op-focus^="history-"]) .op-task-browse span:last-child,
+  .op-child-add:has([data-op-focus^="history-"]) .op-task-browse::before { display: none; }
+  .op-view .op-tasks .op-child-add:has([data-op-focus^="history-"]) button.op-task-browse { margin-inline-start: 4px; }
+}

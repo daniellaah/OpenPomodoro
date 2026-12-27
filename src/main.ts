@@ -57,7 +57,9 @@ export default class OpenPomodoro extends Plugin {
         throw new Error('OpenPomodoro could not read data.json. Keep a copy before restoring it.')
       }
       this.loadError = ''
-      this.store = new PlanStore(await this.persistence.load(data, true), async (next, previous, action) => {
+      const initial = await this.persistence.load(data, true)
+      if (data == null) initial.settings.carryDay = activePlanDay(initial, Date.now())
+      this.store = new PlanStore(initial, async (next, previous, action) => {
         if (action?.type !== 'set-best-alignment') return this.persistence.save(next, previous)
         // Changing the chart alignment must preserve the vault's original record and settings format.
         await this.app.vault.adapter.process(path, text => {
@@ -364,12 +366,13 @@ export default class OpenPomodoro extends Plugin {
     this.paintStatus(now)
     for (const view of this.views()) view.paintTimer(now)
 
-    if (!timer || this.settling || advance(state, now, this.moduleAvailable) === state) return
+    const rollover = state.settings.carryDay && state.settings.carryDay < day && !dayLocked(state, day, now)
+    if (this.settling || (!rollover && (!timer || advance(state, now, this.moduleAvailable) === state))) return
     this.settling = true
     void this.store?.dispatch().then(() => {
       this.lastWriteError = ''
     }).catch(error => {
-      const message = error instanceof Error ? errorText(error.message) : 'Could not save the finished timer.'
+      const message = error instanceof Error ? errorText(error.message) : t('Could not save the daily plan.', '无法保存每日计划。')
       if (message !== this.lastWriteError) new Notice(message)
       this.lastWriteError = message
     }).finally(() => { this.settling = false })

@@ -28,6 +28,7 @@ export type PlanTask = {
   title: string
   path: string | null
   done: boolean
+  carry?: { origin: string; first: string; from: string }
   /** Older plans can have a checked task with no known completion time. */
   completedAt?: number
   /** Legacy child target, retained on upgrade. */

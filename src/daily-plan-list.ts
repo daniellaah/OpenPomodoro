@@ -2,6 +2,8 @@ import { Menu, Modal } from 'obsidian'
 import type OpenPomodoro from './main.ts'
 import { CategoryPicker, type PlannedFolder } from './module-picker.ts'
 import { openPlanPicker } from './modals.ts'
+import { historyPicker, suggestTasks } from './task-history-picker.ts'
+import { taskHistory, reuseTask, type HistoryItem } from './task-history.ts'
 import { TaskPathPicker } from './task-path-picker.ts'
 import { renderMinutes } from './timeline-duration.ts'
 import { tomatoCount } from './tomato-count.ts'
@@ -94,6 +96,7 @@ export class DailyPlanList {
   private editing = false
   private picker?: CategoryPicker
   private childPicker?: TaskPathPicker
+  private history?: Modal
   private taskDrafts = new Map<string, { text: string }>()
   private editingTask?: string
   dismissTaskEntry?: (after?: Promise<void>) => void
@@ -116,7 +119,7 @@ export class DailyPlanList {
     this.cancelLaterDrag?.()
   }
 
-  close() { this.reset(); this.picker?.close(); this.childPicker?.close(); this.forgetRemoval() }
+  close() { this.reset(); this.picker?.close(); this.childPicker?.close(); this.history?.close(); this.forgetRemoval() }
 
   /** Undo the latest removal while its prompt shows (Cmd/Ctrl+Z in the planner). */
   undoLatest() { return this.toast?.undo() ?? false }
@@ -340,11 +343,15 @@ export class DailyPlanList {
     openPlanPicker(picker, anchor)
   }
 
-  private async addChildren(row: Task, day: string, additions: PlanTask[]) {
+  private async addChildren(row: Task, day: string, additions: PlanTask[], reuse = false) {
     const state = this.plugin.store!.state
     const rows = dailyPlan(state, day)
     const current = rows.find(item => item.id === row.id && item.folder === row.folder)
-    if (!current) return false
+    if (!current || (reuse && (day !== activePlanDay(state, Date.now()) || !this.plugin.moduleAvailable(current, state)))) return false
+    if (reuse) {
+      const offered = this.pastTasks(current, day).filter(item => !item.status)
+      if (!additions.every(task => offered.some(({ task: past }) => past.path === task.path && past.title === task.title))) return false
+    }
     const children = current.children ?? []
     const paths = new Set(children.map(child => child.path))
     const fresh = additions.filter(child => !child.path?.toLowerCase().endsWith('.md') || this.plugin.app.vault.getFolderByPath(child.path) || !paths.has(child.path))
@@ -352,6 +359,7 @@ export class DailyPlanList {
     const next = withTasks(current, groupRows([...children, ...fresh], task => task.done))
     this.expandOnly(day, row.id)
     return this.save(state, day, rows.map(item => item === current ? next : item), {
+      historical: !reuse,
       addedTaskModule: fresh.some(child => child.path) ? current.id : undefined,
     })
   }
@@ -373,6 +381,10 @@ export class DailyPlanList {
     open(false)
   }
 
+  private pastTasks(row: Task, day: string) {
+    return taskHistory(this.plugin.store!.state.days, day, row, path => !!this.plugin.app.vault.getAbstractFileByPath(path))
+  }
+
   private renderTaskEntry(details: HTMLElement, row: Task, day: string, key: string) {
     const draft = this.taskDrafts.get(key)
     if (!draft) return
@@ -384,14 +396,15 @@ export class DailyPlanList {
     input.setAttribute('aria-keyshortcuts', 'Enter Escape')
     input.dataset.opFocus = inputKey
     input.value = draft.text
-    const submit = async () => {
-      const title = draft.text.trim()
+    const submit = async (suggestion?: HistoryItem) => {
+      const title = suggestion?.task.title ?? draft.text.trim()
       if (!title || this.pending) return
       // Saving redraws the panel. Clear this field for the next task, restoring its value if saving fails.
       const original = draft.text
       draft.text = ''
-      const id = crypto.randomUUID()
-      const ok = await this.addChildren(row, day, [{ id, title, path: null, done: false }])
+      const task = suggestion ? reuseTask(suggestion) : { id: crypto.randomUUID(), title, path: null, done: false }
+      const { id } = task
+      const ok = await this.addChildren(row, day, [task], !!suggestion)
       if (this.taskDrafts.get(key) !== draft) return
       if (!ok) { draft.text = original; this.redraw() }
       const doc = this.root.ownerDocument
@@ -433,6 +446,21 @@ export class DailyPlanList {
         this.focus('add-task-' + row.id)
       } else if (event.target === input && event.key === 'Enter') { event.preventDefault(); void submit() }
     }
+    const past = day === activePlanDay(this.plugin.store!.state, Date.now()) ? this.pastTasks(row, day) : []
+    if (past.length) {
+      const label = t('From history', '从历史选')
+      const browse = textButton(line, '', () => {
+        this.dismissTaskEntry?.()
+        this.focus('add-task-' + row.id)
+        this.history = historyPicker(this.plugin.app, planTaskLabel(this.plugin.app, row), day, past,
+          items => this.addChildren(row, day, items.map(reuseTask), true))
+      }, 'op-task-browse')
+      browse.dataset.opFocus = 'history-' + row.id
+      browse.setAttribute('aria-label', label)
+      browse.title = label
+      drawIcon(browse.createSpan({ attr: { 'aria-hidden': 'true' } }), 'history')
+      browse.createSpan({ text: label })
+    }
     if (row.folder) {
       const folder = textButton(line, '', () => {
         this.dismissTaskEntry?.()
@@ -447,6 +475,7 @@ export class DailyPlanList {
       drawIcon(folder.createSpan({ attr: { 'aria-hidden': 'true' } }), 'folder-open', 'folder')
       folder.createSpan({ text: label })
     }
+    if (past.length) suggestTasks(line, input, day, past, item => void submit(item))
   }
 
   private sortable<T extends { id: string }>(parent: HTMLElement, rows: T[], done: (row: T) => boolean,
@@ -703,6 +732,11 @@ export class DailyPlanList {
           link.addEventListener('auxclick', event => { if (event.button === 1) open(event) })
         } else {
           line.createSpan({ cls: 'op-plan-label', attr: { title: child.title } }).setText(child.title)
+        }
+        if (child.carry) {
+          const { first, from } = child.carry
+          const hint = t('Carried from ' + from + ' · Created ' + first, '继承自 ' + from + ' · 首次创建于 ' + first)
+          drawIcon(line.createSpan({ cls: 'op-task-carry', attr: { title: hint, 'aria-label': hint } }), 'corner-down-right')
         }
         if (child.done && child.completedAt !== undefined)
           line.createEl('time', { cls: 'op-plan-reason', text: dayClock(child.completedAt, day, state.settings),
