@@ -22,20 +22,26 @@ function availableId(id: string, taken: Set<string>) {
 }
 
 /** Merge into today's order and budgets. Reapplying defaults keeps the instances already created today. */
-export function mergeChecklists(state: Plan, base: Task[], source: Task[], day: string, from: string): Task[] {
+export function mergeChecklists(state: Plan, base: Task[], source: Task[], day: string, from: string, skip?: Set<string>): Task[] {
   const rows = base.slice()
   const catalog = new Map(state.tasks.map(row => [row.id, row.folder]))
   const blocked = new Set(rows.map(row => row.id))
   if (state.timer) blocked.add(state.timer.id)
   for (const record of state.records) blocked.add(record.id)
+  // A removed checklist entry can still own session notes under its ID.
+  const assigned = new Set<string>()
+  for (const record of state.records) {
+    if (record.planDay === day) for (const task of record.tasks ?? []) assigned.add(task.id)
+  }
+  if (state.timer?.kind === 'focus') for (const task of state.timer.tasks ?? []) assigned.add(task.id)
   const reserved = new Set([...blocked, ...catalog.keys(), ...source.map(row => row.id)])
   for (const module of source) {
-    const open = module.children?.filter(task => !task.done)
+    const open = module.children?.filter(task => !task.done && !skip?.has(JSON.stringify([module.id, task.id])))
     if (!open?.length) continue
     const target = matchingModule(rows, module, source)
     const existing = target?.children ?? []
     const additions: PlanTask[] = []
-    const ids = new Set(existing.map(task => task.id))
+    const ids = new Set([...assigned, ...existing.map(task => task.id)])
     // Migrated checklists may reuse the same child ID on different dates.
     const origins = new Set(existing.map(task => (task.carry?.first ?? day) + ':' + (task.carry?.origin ?? task.id)))
     for (const task of open) {
@@ -43,10 +49,10 @@ export function mergeChecklists(state: Plan, base: Task[], source: Task[], day: 
       const first = task.carry?.first ?? from
       if (origins.has(first + ':' + origin)) continue
       if (task.path && existing.filter(item => item.path === task.path).length === 1
-        && open.filter(item => item.path === task.path).length === 1) continue
+        && module.children?.filter(item => item.path === task.path).length === 1) continue
       if (from === day) additions.push(task)
       else additions.push({
-        id: availableId('carry:' + day + ':' + origin, ids), title: task.title, path: task.path, done: false,
+        id: availableId('carry:' + day + ':' + first + ':' + origin, ids), title: task.title, path: task.path, done: false,
         carry: { origin, first, from },
       })
     }
@@ -71,10 +77,12 @@ export type HistoryItem = {
   day: string
   uses: number
   status?: 'planned' | 'missing'
+  /** Transient vault object, only for detecting replacement while a picker is open. */
+  target?: unknown
 }
 
 /** One suggestion for each title or full path, newest occurrence first. */
-export function taskHistory(days: Plan['days'], today: string, module: Task, peers: Task[], exists: (path: string) => boolean) {
+export function taskHistory(days: Plan['days'], today: string, module: Task, peers: Task[], resolve: (path: string) => unknown) {
   const planned = new Set(module.children?.map(historyKey))
   const results = new Map<string, HistoryItem>()
   for (const day of Object.keys(days).filter(day => day < today).sort().reverse()) {
@@ -84,8 +92,9 @@ export function taskHistory(days: Plan['days'], today: string, module: Task, pee
       const prior = results.get(key)
       if (prior) { prior.uses++; continue }
       const path = task.path
-      const unavailable = path && ((module.folder && module.folder !== '/' && !path.startsWith(module.folder + '/')) || !exists(path))
-      results.set(key, { key, task, day, uses: 1, status: planned.has(key) ? 'planned' : unavailable ? 'missing' : undefined })
+      const target = path ? resolve(path) : undefined
+      const unavailable = path && ((module.folder && module.folder !== '/' && !path.startsWith(module.folder + '/')) || !target)
+      results.set(key, { key, task, day, target, uses: 1, status: planned.has(key) ? 'planned' : unavailable ? 'missing' : undefined })
     }
   }
   return [...results.values()]

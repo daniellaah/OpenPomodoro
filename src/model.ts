@@ -145,8 +145,8 @@ export type Plan = {
   unavailableModules?: { day: string; ids: string[] }
   /** Most recent first. Each setting applies until the next change, including days the vault was closed. */
   focusHoursChanges: FocusHoursChange[]
-  /** Today's checklist came from rollover and still follows the default budget and order. */
-  automaticDay?: string
+  /** Untouched rollovers still follow defaults, including dates ahead after travel. */
+  automaticDays?: string[]
   /** Checklist IDs already present before editing an earlier day after travelling west. */
   carryBaseline?: Record<string, string[]>
   days: DayPlans
@@ -782,7 +782,7 @@ function readSnapshot(value: unknown): StoredPlan {
     }
     return state
   }
-  if (isDay(value.automaticDay)) state.automaticDay = value.automaticDay
+  if (uniqueIds(value.automaticDays) && value.automaticDays.every(isDay)) state.automaticDays = value.automaticDays
   if (state.settings.carryDay && isObject(value.carryBaseline)) {
     state.carryBaseline = {}
     for (const [date, ids] of Object.entries(value.carryBaseline)) {
@@ -1092,7 +1092,7 @@ export function advance(state: Plan, now: number, available = allModules): Plan 
     // Only the latest snapshot continues. Never rescan older incomplete lists.
     rows = mergeChecklists(next, rows, next.days[from] ?? [], day, from)
     result.settings = { ...next.settings, carryDay: day }
-    delete result.automaticDay
+    delete result.automaticDays
   }
   if (next.carryBaseline) {
     const pending = { ...next.carryBaseline }
@@ -1106,7 +1106,7 @@ export function advance(state: Plan, now: number, available = allModules): Plan 
     else delete result.carryBaseline
   }
   if (rows.every((row, i) => row === base[i])) return result
-  if (!next.days[day] && day >= from) result.automaticDay = day
+  if (!next.days[day]) result.automaticDays = [...(result.automaticDays ?? []), day]
   result.days = { ...next.days, [day]: rows }
   return trackRevisitedDay(next, result, day)
 }
@@ -1333,7 +1333,7 @@ function saveTimelineRecord(state: Plan, record: TimeRecord & { planDay: string 
   }
   const records = previous ? state.records.map(row => row === previous ? record : row) : [...state.records, record]
   const next = { ...state, days, tasks, records }
-  if (record.kind === 'focus' && day === state.automaticDay) delete next.automaticDay
+  if (record.kind === 'focus') freezePlan(next, day)
   return next
 }
 
@@ -1350,12 +1350,19 @@ function restAfter(state: Plan, id: string, now: number): Plan {
   return beginBreak(state, id, breakAfter(state, now), now)
 }
 
+/** Only called on a freshly created result of a successful edit. */
+function freezePlan(next: Plan, day: string) {
+  if (!next.automaticDays?.includes(day)) return
+  next.automaticDays = next.automaticDays.filter(date => date !== day)
+  if (!next.automaticDays.length) delete next.automaticDays
+}
+
 export function reduce(state: Plan, action: Action, now: number, available = allModules): Plan {
   if (action.type === 'refresh-module-availability') return restoreAvailableModules(state, activePlanDay(state, now), available)
   if (action.type === 'start-focus') state = restoreAvailableModules(state, activePlanDay(state, now), available)
   let next = applyAction(state, action, now, available)
-  if (next.automaticDay && ((action.type === 'start-focus' && next.timer?.planDay === next.automaticDay)
-    || (action.type === 'save-plan' && action.day === next.automaticDay))) delete next.automaticDay
+  if (action.type === 'start-focus' && next.timer) freezePlan(next, timerDay(next, next.timer))
+  if (action.type === 'save-plan') freezePlan(next, action.day)
   if (action.type === 'settings' || action.type === 'restore-module-folder')
     next = restoreAvailableModules(next, activePlanDay(next, now), available)
   // Undoing a Later move supplies the original module order, including its place among completed modules.
@@ -1478,11 +1485,12 @@ function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-modul
       }
       const next = { ...state, settings, later, tasks: [...catalog.values()], days,
         defaults: templateOnly || action.asDefault ? { ...state.defaults, [today]: defaultRows(rows) } : state.defaults }
-      const automatic = next.automaticDay
-      if (automatic && automatic >= today && days[automatic] && (templateOnly || (action.asDefault && automatic > today))
-        && !dayLocked(state, automatic, now)) {
-        const base = defaultPlanOn(next, automatic)
-        next.days = { ...days, [automatic]: mergeChecklists(next, base, days[automatic], automatic, automatic) }
+      if (templateOnly || action.asDefault) {
+        for (const date of next.automaticDays ?? []) {
+          if (date < today || (!templateOnly && date === day) || !days[date] || dayLocked(state, date, now)) continue
+          const base = defaultPlanOn(next, date)
+          next.days = { ...next.days, [date]: mergeChecklists(next, base, days[date], date, date) }
+        }
       }
       return templateOnly ? next : syncPlanTitles(next)
     }

@@ -343,14 +343,17 @@ export class DailyPlanList {
     openPlanPicker(picker, anchor)
   }
 
-  private async addChildren(row: Task, day: string, additions: PlanTask[], reuse = false) {
+  private async addChildren(row: Task, day: string, additions: PlanTask[], reuse?: HistoryItem[]) {
     const state = this.plugin.store!.state
     const rows = dailyPlan(state, day)
     const current = rows.find(item => item.id === row.id && item.folder === row.folder)
     if (!current || (reuse && (day !== activePlanDay(state, Date.now()) || !this.plugin.moduleAvailable(current, state)))) return false
     if (reuse) {
-      const offered = this.pastTasks(current, day).filter(item => !item.status)
-      if (!additions.every(task => offered.some(({ task: past }) => past.path === task.path && past.title === task.title))) return false
+      const offered = new Map(this.pastTasks(current, day).map(item => [item.key, item]))
+      for (const item of reuse) {
+        const fresh = offered.get(item.key)
+        if (!fresh || fresh.status || fresh.target !== item.target || fresh.task.title !== item.task.title) return false
+      }
     }
     const children = current.children ?? []
     const paths = new Set(children.map(child => child.path))
@@ -383,7 +386,7 @@ export class DailyPlanList {
 
   private pastTasks(row: Task, day: string) {
     const state = this.plugin.store!.state
-    return taskHistory(state.days, day, row, dailyPlan(state, day), path => !!this.plugin.app.vault.getAbstractFileByPath(path))
+    return taskHistory(state.days, day, row, dailyPlan(state, day), path => this.plugin.app.vault.getAbstractFileByPath(path))
   }
 
   private renderTaskEntry(details: HTMLElement, row: Task, day: string, key: string) {
@@ -405,7 +408,7 @@ export class DailyPlanList {
       draft.text = ''
       const task = suggestion ? reuseTask(suggestion) : { id: crypto.randomUUID(), title, path: null, done: false }
       const { id } = task
-      const ok = await this.addChildren(row, day, [task], !!suggestion)
+      const ok = await this.addChildren(row, day, [task], suggestion && [suggestion])
       if (this.taskDrafts.get(key) !== draft) return
       if (!ok) { draft.text = original; this.redraw() }
       const doc = this.root.ownerDocument
@@ -454,7 +457,7 @@ export class DailyPlanList {
         this.dismissTaskEntry?.()
         this.focus('add-task-' + row.id)
         this.history = historyPicker(this.plugin.app, planTaskLabel(this.plugin.app, row), day, past,
-          items => this.addChildren(row, day, items.map(reuseTask), true))
+          items => this.addChildren(row, day, items.map(reuseTask), items))
       }, 'op-task-browse')
       browse.dataset.opFocus = 'history-' + row.id
       browse.setAttribute('aria-label', label)

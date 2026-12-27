@@ -1953,3 +1953,24 @@ test('an Other module can reuse a linked file promoted from a previous focus', a
   assert.equal(item.done, false)
   assert.notEqual(item.id, 'linked')
 })
+
+test('history submission rejects a replacement file at the selected path', async t => {
+  const { page } = await fixture(t, [module('Writing', 30)])
+  await page.evaluate(async path => {
+    const plugin = app.plugins.plugins['open-pomodoro']
+    const state = plugin.store.state
+    const yesterday = '2026-12-01'
+    const prior = { ...state.tasks[0], day: yesterday, children: [{ id: 'linked', title: 'Outline', done: true, path }] }
+    await plugin.store.replace({ ...state, days: { ...state.days, [yesterday]: [prior] } })
+  }, outline)
+  await click(page, 'add-task-Writing')
+  await click(page, 'history-Writing')
+  await page.locator('.op-history-choice input').click()
+  await page.evaluate(async path => {
+    await app.vault.delete(app.vault.getFileByPath(path))
+    await app.vault.create(path, 'replacement')
+  }, outline)
+  await page.locator('.op-task-history .mod-cta').click()
+  await page.waitForSelector('.op-task-history [role=alert]:not(:empty)')
+  assert.equal((await rows(page))[0].children.length, 0)
+})

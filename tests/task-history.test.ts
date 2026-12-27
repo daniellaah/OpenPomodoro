@@ -78,7 +78,7 @@ test('merge appends after existing open tasks, respects a checked path, and keep
   ] }]
   const { children, estimate } = advance(state, at(day)).days[day][0]
   assert.equal(estimate, 30)
-  assert.deepEqual(children!.map(item => item.id), ['different', 'carry:' + day + ':a', 'prior'])
+  assert.deepEqual(children!.map(item => item.id), ['different', 'carry:' + day + ':' + from + ':a', 'prior'])
   const named = { ...other, children: [text] }
   assert.equal(mergeChecklists(state, [], [named, { ...named, id: 'second' }], day, from).length, 2)
 })
@@ -160,7 +160,7 @@ test('legacy dates reusing module and child IDs roll over into a readable snapsh
   const next = advance(reload(state), at(day))
   assert.deepEqual(next.days[day].map(row => row.id), ['books', 'books:2', 'books:3', 'study'])
   assert.deepEqual(reload(next), next)
-  state.days[day] = [{ ...books, day, children: [{ ...done, id: 'carry:' + day + ':a' }] }]
+  state.days[day] = [{ ...books, day, children: [{ ...done, id: 'carry:' + day + ':' + from + ':a' }] }]
   const merged = advance(reload(state), at(day))
   assert.equal(merged.days[day][0].children!.length, 3)
   assert.deepEqual(reload(merged), merged)
@@ -193,7 +193,7 @@ test('earlier focus leaves future automatic plan live for default budget changes
   const current = advance(fixture(), now)
   const west = reduce(current, { type: 'settings', value: { timeZone: 'America/Los_Angeles' } }, now)
   const running = reduce(west, { type: 'start-focus', taskId: books.id, id: 'timer', minutes: 25 }, now)
-  assert.equal(running.automaticDay, day)
+  assert.deepEqual(running.automaticDays, [day])
   const changed = reduce(running, { type: 'save-default-plan', day: from, rows: [{ ...books, estimate: 120 }],
     basis: JSON.stringify(defaultPlanOn(running, from)) }, now)
   assert.equal(changed.days[day][0].estimate, 120)
@@ -234,4 +234,34 @@ test('a task reopened on a revisited date continues on the next day', () => {
     rows: [{ ...books, children: [text, file, { ...done, done: false, completedAt: undefined }] }] }, now)
   const returned = advance(reload(reopened), at(day))
   assert.deepEqual(returned.days[day][0].children!.map(task => task.title), ['Draft', 'Read', 'Practice'])
+})
+
+test('rollover protects detached session assignments and recognizes distinct tasks sharing a path', () => {
+  const state = fixture()
+  const paired = { ...file, id: 'paired', title: 'Part two' }
+  state.days[from] = [{ ...books, children: [file, paired] }]
+  state.days[day] = [{ ...books, day, children: [{ ...file, id: 'first', carry: { first: from, origin: file.id, from } }] }]
+  const detached = 'carry:' + day + ':' + from + ':paired'
+  state.records = [{ id: 'focus', kind: 'focus', type: null, taskId: books.id, title: 'Books', planned: 25,
+    start: at(day, '09:00'), end: at(day, '09:25'), planDay: day, tasks: [{ id: detached, title: 'Removed' }] }]
+  state.carryBaseline = { [from]: [JSON.stringify([books.id, file.id])] }
+  const next = reload(advance(state, at(day)))
+  assert.deepEqual(next.days[day][0].children!.map(item => item.title), ['Read', 'Part two'])
+  assert.notEqual(next.days[day][0].children![1].id, detached)
+  assert.deepEqual(next.records[0].tasks, state.records[0].tasks)
+})
+
+test('an intermediate day after crossing the date line can follow defaults alongside a later plan', () => {
+  const state = fixture()
+  const future = '2026-12-28'
+  const next = advance(state, at(future))
+  const revisited = reduce(next, { type: 'save-plan', day: from, basis: planBasis(next, from),
+    rows: [{ ...books, children: [{ ...text, id: 'fresh' }] }] }, at(from))
+  const middle = reload(advance(revisited, at(day)))
+  assert.deepEqual(middle.automaticDays, [future, day])
+  const changed = reduce(middle, { type: 'save-default-plan', day, rows: [{ ...books, day, estimate: 120 }],
+    basis: JSON.stringify(defaultPlanOn(middle, day)) }, at(day))
+  assert.equal(changed.days[day][0].estimate, 120)
+  assert.equal(changed.days[future][0].estimate, 120)
+  assert.deepEqual(save(changed, changed.days[day]).automaticDays, [future])
 })
