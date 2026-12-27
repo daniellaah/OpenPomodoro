@@ -433,7 +433,11 @@ export class PlannerView extends ItemView implements HoverParent {
       remove: record ? () => this.plugin.run({ type: 'delete-record', id: record.id, expected: record }) : undefined,
     })
     this.editor = { key, start: draft.start, element, day, close, dirty, refreshLabels }
-    element.onkeydown = event => { if (event.key === 'Escape') { event.preventDefault(); close() } }
+    element.onkeydown = event => {
+      if (event.key !== 'Escape' || event.isComposing) return
+      event.preventDefault()
+      close()
+    }
     this.render()
     first.focus({ preventScroll: true })
     first.select()
