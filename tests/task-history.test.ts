@@ -116,7 +116,7 @@ test('history searches only older tasks in the same module and reuses a clean co
   const { days } = fixture()
   days['2026-12-01'] = [{ ...books, children: [{ ...text, title: ' Draft ' }, file, { ...file, path: 'Books/Gone' }] }]
   days[later] = [{ ...books, children: [text] }]
-  const history = taskHistory(days, day, { ...books, id: 'again', children: [file] }, path => path === file.path)
+  const history = taskHistory(days, day, { ...books, id: 'again', children: [file] }, [books], path => path === file.path)
   assert.deepEqual(history.map(item => [item.day, item.uses, item.status]), [
     [from, 2, undefined], [from, 1, undefined], [from, 2, 'planned'], ['2026-12-01', 1, 'missing'],
   ])
@@ -124,6 +124,31 @@ test('history searches only older tasks in the same module and reuses a clean co
   const task = reuseTask(searchHistory(history, '  pract ')[0])
   assert.notEqual(task.id, done.id)
   assert.deepEqual(task, { id: task.id, title: 'Practice', path: null, done: false })
-  assert.equal(taskHistory(days, day, { ...other, id: 'new' }, () => true).length, 1)
+  assert.equal(taskHistory(days, day, { ...other, id: 'new' }, [], () => true).length, 1)
   assert.equal(reuseTask(history[2]).path, file.path)
+})
+
+test('travel west carries new work back into an existing plan without replaying deleted tasks', () => {
+  const early = at(day, '03:30')
+  const current = save(advance(fixture(), early), [{ ...books, day, children: [done] }])
+  const west = reduce(current, { type: 'settings', value: { timeZone: 'America/Los_Angeles' } }, early)
+  const local = reduce(west, { type: 'save-plan', day: from, basis: planBasis(west, from),
+    rows: [{ ...books, children: [text, file, { ...text, id: 'fresh', title: 'Fresh' }] }] }, early)
+  const returned = advance(reload(local), at(day))
+  assert.deepEqual(returned.days[day][0].children!.map(task => task.title), ['Fresh', 'Practice'])
+  assert.equal(returned.carryExtras, undefined)
+  assert.equal(advance(returned, at(day)), returned)
+  const skipped = advance(local, at(later))
+  assert.deepEqual(skipped.days[later][0].children!.map(task => task.title), ['Fresh'])
+})
+
+test('named modules allow promoted vault files and do not cross-match identically named defaults', () => {
+  const state = fixture()
+  state.days[from] = [{ ...other, children: [file] }]
+  state.defaults[from] = [other, { ...other, id: 'namesake' }]
+  const peers = dailyPlan(state, day)
+  assert.equal(taskHistory(state.days, day, peers[1], peers, () => true).length, 0)
+  const [item] = taskHistory(state.days, day, peers[0], peers, () => true)
+  assert.equal(item.status, undefined)
+  assert.equal(reuseTask(item).path, file.path)
 })

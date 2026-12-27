@@ -149,6 +149,8 @@ export type Plan = {
   focusHoursChanges: FocusHoursChange[]
   /** Today's checklist came from rollover and still follows the default budget and order. */
   automaticDay?: string
+  /** New checklist items added on a previously processed date after travelling west. */
+  carryExtras?: Record<string, string[]>
   days: DayPlans
   stops: Record<string, number>
   defaults: DayPlans
@@ -783,6 +785,13 @@ function readSnapshot(value: unknown): StoredPlan {
     return state
   }
   if (isDay(value.automaticDay)) state.automaticDay = value.automaticDay
+  if (state.settings.carryDay && isObject(value.carryExtras)) {
+    state.carryExtras = {}
+    for (const [date, ids] of Object.entries(value.carryExtras)) {
+      if (!isDay(date) || !uniqueIds(ids)) throw new Error(UNREADABLE)
+      state.carryExtras[date] = ids
+    }
+  }
   const plans = (obj: unknown): obj is DayPlans => isObject(obj) && Object.entries(obj).every(([day, rows]) =>
     isDay(day) && Array.isArray(rows) && rows.every(validRow) && uniquePlanRows(rows))
   // Versions 4–6 automatically copied ordinary saves into routines. Only an explicit save creates a default.
@@ -1077,17 +1086,47 @@ export function advance(state: Plan, now: number, available = allModules): Plan 
   const from = next.settings.carryDay
   if (!from) return next
   const day = activePlanDay(next, now)
-  // Read only the last processed snapshot, even if the vault skipped several
-  // dates. An empty or deleted list stops the chain permanently.
-  if (from >= day || dayLocked(next, day, now)) return next
+  if (!carryDue(next, day) || dayLocked(next, day, now)) return next
   const base = dailyPlan(next, day)
-  const rows = mergeChecklists(base, next.days[from] ?? [], day, from)
-  const result = { ...next, settings: { ...next.settings, carryDay: day } }
-  delete result.automaticDay
+  const result = { ...next }
+  let rows = base
+  if (from < day) {
+    // Only the latest snapshot continues. Never rescan older incomplete lists.
+    rows = mergeChecklists(rows, next.days[from] ?? [], day, from)
+    result.settings = { ...next.settings, carryDay: day }
+    delete result.automaticDay
+  }
+  if (next.carryExtras) {
+    const pending = { ...next.carryExtras }
+    for (const [date, ids] of Object.entries(pending)) {
+      if (date >= day) continue
+      const source = (next.days[date] ?? []).map(row => ({ ...row, children: row.children?.filter(item => ids.includes(item.id)) }))
+      rows = mergeChecklists(rows, source, day, date)
+      delete pending[date]
+    }
+    if (Object.keys(pending).length) result.carryExtras = pending
+    else delete result.carryExtras
+  }
   if (rows.every((row, i) => row === base[i])) return result
-  if (!next.days[day]) result.automaticDay = day
+  if (!next.days[day] && day >= from) result.automaticDay = day
   result.days = { ...next.days, [day]: rows }
-  return result
+  return trackRevisitedDay(next, result, day)
+}
+
+export function carryDue(state: Plan, day: string) {
+  return !!state.settings.carryDay && (state.settings.carryDay < day || Object.keys(state.carryExtras ?? {}).some(date => date < day))
+}
+
+// Do not rewind the cursor and replay items already removed on the later day.
+// Remember just the new IDs until we can merge them with that day's saved plan.
+function trackRevisitedDay(previous: Plan, next: Plan, day: string) {
+  if (!next.settings.carryDay || day >= next.settings.carryDay || next.days[day] === previous.days[day]) return next
+  const ids = (state: Plan) => (state.days[day] ?? []).flatMap(row => row.children?.map(task => task.id) ?? [])
+  const before = new Set(ids(previous))
+  const added = ids(next).filter(id => !before.has(id))
+  if (!added.length) return next
+  const pending = new Set([...(next.carryExtras?.[day] ?? []), ...added])
+  return { ...next, carryExtras: { ...next.carryExtras, [day]: [...pending] } }
 }
 
 function advanceTimer(state: Plan, now: number): Plan {
@@ -1334,6 +1373,8 @@ export function reduce(state: Plan, action: Action, now: number, available = all
   }
   if (next === state || action.type === 'set-best-alignment') return next
   const day = activePlanDay(next, now)
+  if (!next.settings.carryDay && next.carryExtras) delete next.carryExtras
+  next = trackRevisitedDay(state, next, day)
   if (action.type === 'start-focus' || (state.timer?.kind === 'focus' && state.timer.id !== next.timer?.id)) {
     next = updateTurn(state, next, state.timer?.kind === 'focus' ? timerDay(state, state.timer) : day, available)
   }

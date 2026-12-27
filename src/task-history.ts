@@ -53,17 +53,17 @@ export type HistoryItem = {
 }
 
 /** One suggestion for each title or full path, newest occurrence first. */
-export function taskHistory(days: Plan['days'], today: string, module: Task, exists: (path: string) => boolean) {
+export function taskHistory(days: Plan['days'], today: string, module: Task, peers: Task[], exists: (path: string) => boolean) {
   const planned = new Set(module.children?.map(historyKey))
   const results = new Map<string, HistoryItem>()
   for (const day of Object.keys(days).filter(day => day < today).sort().reverse()) {
-    const row = matchingModule(days[day], module, days[today] ?? [module])
+    const row = matchingModule(days[day], module, peers)
     for (const task of row?.children ?? []) {
       const key = historyKey(task)
       const prior = results.get(key)
       if (prior) { prior.uses++; continue }
       const path = task.path
-      const unavailable = path && (!module.folder || (module.folder !== '/' && !path.startsWith(module.folder + '/')) || !exists(path))
+      const unavailable = path && ((module.folder && module.folder !== '/' && !path.startsWith(module.folder + '/')) || !exists(path))
       results.set(key, { key, task, day, uses: 1, status: planned.has(key) ? 'planned' : unavailable ? 'missing' : undefined })
     }
   }

@@ -1933,3 +1933,23 @@ test('rollover without a timer, inline recommendations and batch history reuse s
   await settled(page)
   assert.equal((await rows(page))[0].children.at(-1).title, 'Revise conclusion')
 })
+
+test('an Other module can reuse a linked file promoted from a previous focus', async t => {
+  const { page, vault } = await fixture(t, [module('Email', 30)])
+  await page.evaluate(async path => {
+    const plugin = app.plugins.plugins['open-pomodoro']
+    const state = plugin.store.state
+    const yesterday = '2026-12-01'
+    const prior = { ...state.tasks[0], day: yesterday,
+      children: [{ id: 'linked', title: 'Chapter outline', done: true, path }] }
+    await plugin.store.replace({ ...state, days: { ...state.days, [yesterday]: [prior] } })
+  }, outline)
+  await click(page, 'add-task-Email')
+  await page.locator('.op-recent-tasks [role=option]').click()
+  await page.waitForSelector('.op-plan-task-link')
+  await openPlanner(page, vault, 'en', now)
+  const [item] = (await rows(page))[0].children
+  assert.equal(item.path, outline)
+  assert.equal(item.done, false)
+  assert.notEqual(item.id, 'linked')
+})

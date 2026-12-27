@@ -5,7 +5,7 @@ import { TOMATO_ICON, TOMATO_ICON_SVG } from './tomato-icon.ts'
 import { DeviceTimerStorage } from './device-timer.ts'
 import { promptRecordTasks } from './modals.ts'
 import { PlanStore } from './store.ts'
-import { isObject, readStoredPlan, dailyPlan, dayDeadline, focusOpensAt, wallClock, availableFocusMinutes, planBasis, advance, phase, activePlanDay, dayLocked, recordDay, roundTasks, type Plan, type Task, type Action } from './model.ts'
+import { isObject, readStoredPlan, dailyPlan, dayDeadline, focusOpensAt, wallClock, availableFocusMinutes, planBasis, advance, carryDue, phase, activePlanDay, dayLocked, recordDay, roundTasks, type Plan, type Task, type Action } from './model.ts'
 import { LONG_OTHER_MINUTES, SettingsTab } from './settings.ts'
 import { clockText, drawIcon, overText } from './ui.ts'
 import { PlannerView, VIEW_TYPE } from './view.ts'
@@ -283,7 +283,10 @@ export default class OpenPomodoro extends Plugin {
         if (row.id === action.addedTaskModule) {
           const existing = new Set(prior?.children?.map(task => task.id))
           for (const task of row.children ?? []) {
-            if (task.path && !existing.has(task.id)) verify(row.folder, task.path)
+            if (!task.path || existing.has(task.id)) continue
+            // Named modules can promote a task from anywhere in the vault via a focus record.
+            if (row.folder) verify(row.folder, task.path)
+            else if (!this.app.vault.getAbstractFileByPath(task.path)) throw new Error(t('File not found.', '未找到文件。'))
           }
         }
       }
@@ -366,7 +369,7 @@ export default class OpenPomodoro extends Plugin {
     this.paintStatus(now)
     for (const view of this.views()) view.paintTimer(now)
 
-    const rollover = state.settings.carryDay && state.settings.carryDay < day && !dayLocked(state, day, now)
+    const rollover = carryDue(state, day) && !dayLocked(state, day, now)
     if (this.settling || (!rollover && (!timer || advance(state, now, this.moduleAvailable) === state))) return
     this.settling = true
     void this.store?.dispatch().then(() => {

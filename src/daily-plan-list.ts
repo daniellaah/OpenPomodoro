@@ -382,7 +382,8 @@ export class DailyPlanList {
   }
 
   private pastTasks(row: Task, day: string) {
-    return taskHistory(this.plugin.store!.state.days, day, row, path => !!this.plugin.app.vault.getAbstractFileByPath(path))
+    const state = this.plugin.store!.state
+    return taskHistory(state.days, day, row, dailyPlan(state, day), path => !!this.plugin.app.vault.getAbstractFileByPath(path))
   }
 
   private renderTaskEntry(details: HTMLElement, row: Task, day: string, key: string) {
