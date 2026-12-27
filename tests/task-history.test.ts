@@ -62,7 +62,10 @@ test('an untouched rollover follows changes to defaults until a user saves or st
   const next = advance(fixture(), at(day))
   const change = (state: Plan) => reduce(state, { type: 'save-default-plan', day,
     rows: [{ ...books, day, estimate: 120 }], basis: JSON.stringify(defaultPlanOn(state, day)) }, at(day))
+  const { automaticDays, ...earlier } = next
+  assert.deepEqual(automaticDays, [day])
   const updated = change(reload(next))
+  assert.deepEqual(change(readPlan({ ...earlier, automaticDay: day })), updated)
   assert.equal(updated.days[day][0].estimate, 120)
   assert.deepEqual(updated.days[day][0].children, next.days[day][0].children)
   const saved = save(next, next.days[day])
@@ -244,6 +247,7 @@ test('rollover protects detached session assignments and recognizes distinct tas
   const detached = 'carry:' + day + ':' + from + ':paired'
   state.records = [{ id: 'focus', kind: 'focus', type: null, taskId: books.id, title: 'Books', planned: 25,
     start: at(day, '09:00'), end: at(day, '09:25'), planDay: day, tasks: [{ id: detached, title: 'Removed' }] }]
+  state.settings.carryDay = day
   state.carryBaseline = { [from]: [JSON.stringify([books.id, file.id])] }
   const next = reload(advance(state, at(day)))
   assert.deepEqual(next.days[day][0].children!.map(item => item.title), ['Read', 'Part two'])

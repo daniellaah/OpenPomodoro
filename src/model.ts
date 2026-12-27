@@ -783,6 +783,7 @@ function readSnapshot(value: unknown): StoredPlan {
     return state
   }
   if (uniqueIds(value.automaticDays) && value.automaticDays.every(isDay)) state.automaticDays = value.automaticDays
+  else if (isDay(value.automaticDay)) state.automaticDays = [value.automaticDay]
   if (state.settings.carryDay && isObject(value.carryBaseline)) {
     state.carryBaseline = {}
     for (const [date, ids] of Object.entries(value.carryBaseline)) {
@@ -1098,8 +1099,8 @@ export function advance(state: Plan, now: number, available = allModules): Plan 
     const pending = { ...next.carryBaseline }
     for (const [date, ids] of Object.entries(pending)) {
       if (date >= day) continue
-      const source = (next.days[date] ?? []).map(row => ({ ...row, children: row.children?.filter(item => !ids.includes(JSON.stringify([row.id, item.id]))) }))
-      rows = mergeChecklists(next, rows, source, day, date)
+      // Keep siblings visible for path disambiguation, even when only one is eligible.
+      rows = mergeChecklists(next, rows, next.days[date] ?? [], day, date, new Set(ids))
       delete pending[date]
     }
     if (Object.keys(pending).length) result.carryBaseline = pending
