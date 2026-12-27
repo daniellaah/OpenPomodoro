@@ -3474,7 +3474,12 @@ test('module settings survive browsing all vault folders, reload, rename and rem
   await openCodingTaskFiles(page, 'System Design')
   await page.waitForSelector('.op-path-result')
   assert.deepEqual(await page.$$eval('.op-path-result', els => els.map(el => el.dataset.path)), ['System Design/Cache.md'])
-  await page.type('.prompt-input', 'Other')
+  // Wait for the picker to own keyboard focus and finish filtering before Escape.
+  const search = '.op-path-picker .prompt-input'
+  await page.locator(search).click()
+  await page.type(search, 'Other')
+  await page.waitForFunction(selector => document.activeElement === document.querySelector(selector)
+    && document.querySelector('.op-path-picker .prompt-results')?.textContent === 'No matching folders or files.', {}, search)
   assert.equal(await page.$('.op-path-actions button'), null)
   await page.keyboard.press('Escape')
   await page.waitForSelector('.op-path-picker', { hidden: true })
