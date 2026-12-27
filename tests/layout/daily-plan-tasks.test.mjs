@@ -751,7 +751,8 @@ test('leaving inline entry closes it without swallowing the next click or losing
   assert.equal(await page.$eval(input + ':focus', el => el.value), 'Draft')
   await page.keyboard.press('Tab')
   assert.ok(await page.$('.op-plan-task-entry button:focus'))
-  await page.click(key('completed-Writing'), { delay: 100 })
+  // Hold past the old 500ms fallback. The button must stay under the pointer until release.
+  await page.click(key('completed-Writing'), { delay: 750 })
   await closed()
   assert.ok(await page.$(key('done-done')))
   await click(page, 'add-task-Writing')
