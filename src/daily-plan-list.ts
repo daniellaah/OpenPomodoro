@@ -374,85 +374,75 @@ export class DailyPlanList {
     open(false)
   }
 
-  private renderTaskEntry(line: HTMLElement, row: Task, day: string, key: string) {
-    const draft = this.editingTask === key && this.taskDrafts.get(key)
-    const addKey = 'add-task-' + row.id
-    const add = textButton(line, '', () => {
-      this.editingTask = key
-      if (!this.taskDrafts.has(key)) this.taskDrafts.set(key, { text: '' })
-      this.redraw()
-      this.focus(addKey)
-    }, 'op-plan-add-task')
-    drawIcon(add.createSpan({ cls: 'op-button-icon' }), 'plus')
-    add.createSpan({ text: row.children?.length ? t('Add task', '添加任务') : t('Add the first task', '添加第一项任务') })
-    add.dataset.opFocus = addKey
-    if (draft) {
-      add.remove()
-      const field = line.createDiv({ cls: 'op-plan-task-entry' })
-      const label = t('Task name', '任务名称')
-      const input = field.createEl('input', { type: 'text', placeholder: label, attr: { 'aria-label': label, maxlength: TITLE_LIMIT } })
-      input.dataset.opFocus = addKey
-      input.value = draft.text
-      const submit = async () => {
-        const title = draft.text.trim()
-        if (!title || this.pending) return
-        // Saving redraws the panel. Clear this field for the next task, restoring its value if saving fails.
-        const original = draft.text
-        draft.text = ''
-        const id = crypto.randomUUID()
-        const ok = await this.addChildren(row, day, [{ id, title, path: null, done: false }])
-        if (this.taskDrafts.get(key) !== draft) return
-        if (!ok) { draft.text = original; this.redraw() }
-        const doc = this.root.ownerDocument
-        if (this.editingTask !== key || doc.activeElement !== doc.body || this.drawn?.day !== day) return
-        this.focus(addKey)
-        // Keep the new task visible above the sticky entry in long lists.
-        if (ok) this.root.querySelector('.op-child-line[data-sort-id="' + id + '"]')?.scrollIntoView({ block: 'nearest' })
-      }
-      const save = textButton(field, t('Add', '添加'), () => void submit(), 'mod-cta')
-      drawIcon(save.createSpan({ attr: { 'aria-hidden': 'true' } }), 'corner-down-left')
-      save.disabled = !draft.text.trim()
-      input.oninput = () => { draft.text = input.value; save.disabled = !draft.text.trim() }
-      // End editing immediately, but let a pending click land before shrinking the row under it.
-      const dismiss = async (after?: Promise<void>) => {
-        if (this.dismissTaskEntry !== dismiss) return
-        this.editingTask = undefined
-        this.dismissTaskEntry = undefined
-        line.removeEventListener('focusout', leave)
-        if (!draft.text.trim() && !this.pending) this.taskDrafts.delete(key)
-        if (after) await after
-        if (!line.isConnected || line.closest('[inert]') || !this.expanded.has(key)) return
-        line.onkeydown = null
-        field.replaceWith(add)
-        hint.remove()
-      }
-      this.dismissTaskEntry = dismiss
-      const leave = (event: FocusEvent) => {
-        if (this.pending || line.contains(event.relatedTarget as Node | null)) return
-        // Rebuilding the view also fires focusout. Only a live row can lose focus to another control.
-        line.win.setTimeout(() => {
-          if (line.isConnected && !line.contains(line.doc.activeElement)) void dismiss()
-        }, 0)
-      }
-      line.addEventListener('focusout', leave)
-      const close = () => {
-        this.taskDrafts.delete(key)
-        void dismiss()
-        this.focus(addKey)
-      }
-      line.onkeydown = event => {
-        if (event.isComposing || event.defaultPrevented) return
-        if (event.key === 'Escape') { event.preventDefault(); close() }
-        else if (event.target === input && event.key === 'Enter') { event.preventDefault(); void submit() }
-      }
-      const hint = line.createDiv({ cls: 'op-task-hint', attr: { id: 'op-task-hint-' + crypto.randomUUID() } })
-      input.setAttribute('aria-describedby', hint.id)
-      hint.createSpan({ text: t('Enter to add another', '回车添加并继续输入') })
-      textButton(hint, t('Esc to close', 'Esc 收起'), close)
+  private renderTaskEntry(details: HTMLElement, row: Task, day: string, key: string) {
+    const draft = this.taskDrafts.get(key)
+    if (!draft) return
+    const line = details.createDiv({ cls: 'op-child-line op-child-add', attr: { role: 'listitem' } })
+    const inputKey = 'task-name-' + row.id
+    const field = line.createDiv({ cls: 'op-plan-task-entry' })
+    const label = t('Task name', '任务名称')
+    const input = field.createEl('input', { type: 'text', placeholder: label, attr: { 'aria-label': label, maxlength: TITLE_LIMIT } })
+    input.dataset.opFocus = inputKey
+    input.value = draft.text
+    const submit = async () => {
+      const title = draft.text.trim()
+      if (!title || this.pending) return
+      // Saving redraws the panel. Clear this field for the next task, restoring its value if saving fails.
+      const original = draft.text
+      draft.text = ''
+      const id = crypto.randomUUID()
+      const ok = await this.addChildren(row, day, [{ id, title, path: null, done: false }])
+      if (this.taskDrafts.get(key) !== draft) return
+      if (!ok) { draft.text = original; this.redraw() }
+      const doc = this.root.ownerDocument
+      if (this.editingTask !== key || doc.activeElement !== doc.body || this.drawn?.day !== day) return
+      this.focus(inputKey)
+      // Only today's checklist scrolls independently. Keep the editor in view on earlier days.
+      if (ok) this.root.querySelector('.op-task-viewport > .op-child-line[data-sort-id="' + id + '"]')?.scrollIntoView({ block: 'nearest' })
     }
+    const save = textButton(field, t('Add', '添加'), () => void submit(), 'mod-cta')
+    drawIcon(save.createSpan({ attr: { 'aria-hidden': 'true' } }), 'corner-down-left')
+    save.disabled = !draft.text.trim()
+    input.oninput = () => { draft.text = input.value; save.disabled = !draft.text.trim() }
+    // End editing immediately, but let a pending click land before shrinking the row under it.
+    const dismiss = async (after?: Promise<void>) => {
+      if (this.dismissTaskEntry !== dismiss) return
+      this.editingTask = undefined
+      this.dismissTaskEntry = undefined
+      line.removeEventListener('focusout', leave)
+      if (!draft.text.trim() && !this.pending) this.taskDrafts.delete(key)
+      if (after) await after
+      if (!line.isConnected || line.closest('[inert]') || !this.expanded.has(key)) return
+      line.remove()
+    }
+    this.dismissTaskEntry = dismiss
+    const leave = (event: FocusEvent) => {
+      if (this.pending || line.contains(event.relatedTarget as Node | null)) return
+      // Rebuilding the view also fires focusout. Only a live row can lose focus to another control.
+      line.win.setTimeout(() => {
+        if (line.isConnected && !line.contains(line.doc.activeElement)) void dismiss()
+      }, 0)
+    }
+    line.addEventListener('focusout', leave)
+    const close = () => {
+      this.taskDrafts.delete(key)
+      void dismiss()
+      this.focus('add-task-' + row.id)
+    }
+    line.onkeydown = event => {
+      if (event.isComposing || event.defaultPrevented) return
+      if (event.key === 'Escape') { event.preventDefault(); close() }
+      else if (event.target === input && event.key === 'Enter') { event.preventDefault(); void submit() }
+    }
+    const hint = line.createDiv({ cls: 'op-task-hint', attr: { id: 'op-task-hint-' + crypto.randomUUID() } })
+    input.setAttribute('aria-describedby', hint.id)
+    hint.createSpan({ text: t('Enter to add another', '回车添加并继续输入') })
+    textButton(hint, t('Esc to close', 'Esc 收起'), close)
     if (row.folder) {
       const folder = textButton(line, '', () => {
         this.dismissTaskEntry?.()
+        // The picker needs a return target that survives dismissal of the inline editor.
+        this.focus('add-task-' + row.id)
         this.pickChildren(row, day)
       }, 'op-task-browse')
       folder.dataset.opFocus = 'browse-' + row.id
@@ -612,6 +602,18 @@ export class DailyPlanList {
       const time = actual?.time ?? 0
       // Pomodoros get their own column between the title and the minutes, so the counts line up row to row.
       tomatoCount(line, actual?.pomodoros ?? 0, 'op-plan-poms')
+      if (editable) {
+        const add = iconButton(line, 'plus', t('Add task · ', '添加任务 · ') + name, () => {
+          this.expandOnly(day, row.id)
+          this.editingTask = expandedKey
+          if (!this.taskDrafts.has(expandedKey)) this.taskDrafts.set(expandedKey, { text: '' })
+          this.redraw()
+          const input = this.root.querySelector<HTMLInputElement>('.op-plan-task-entry input')
+          input?.focus({ preventScroll: true })
+          input?.scrollIntoView({ block: 'nearest' })
+        }, 'op-plan-add-task')
+        add.dataset.opFocus = 'add-task-' + row.id
+      }
       const amount = line.createDiv({ cls: 'op-plan-amount' })
       if (editing) {
         // Planned minutes are typed straight in; the value is saved when the field is left or Enter is pressed.
@@ -673,6 +675,7 @@ export class DailyPlanList {
       details.setAttribute('role', 'list')
       details.setAttribute('aria-label', name + t(' tasks', '任务'))
       if (currentDay) details.dataset.taskViewport = expandedKey
+      if (this.editingTask === expandedKey) this.renderTaskEntry(details, row, day, expandedKey)
       const showDone = !currentDay || this.completedOpen.has(expandedKey)
       const completedKey = 'completed-' + row.id
       const ordered = currentDay ? groupRows(children, childDone) : children
@@ -740,13 +743,7 @@ export class DailyPlanList {
           this.focus(completedKey)
         }
       }
-      if (!children.length && !editable) childList.createDiv({ cls: 'op-plan-no-tasks', text: t('No tasks', '没有任务') })
-      if (editable) {
-        // The entry stays just above Completed, aligned with the task checkboxes.
-        const addLine = details.createDiv({ cls: 'op-child-line op-child-add', attr: { role: 'listitem' } })
-        if (completedCount) details.insertBefore(addLine, details.querySelector('.op-completed-row'))
-        this.renderTaskEntry(addLine, row, day, expandedKey)
-      }
+      if (!children.length) childList.createDiv({ cls: 'op-plan-no-tasks', text: t('No tasks', '没有任务') })
     }
     if (day !== today) {
       const { focus, target } = planProgress(saved, stats)

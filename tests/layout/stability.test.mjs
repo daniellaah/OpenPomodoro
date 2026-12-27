@@ -314,13 +314,13 @@ test('expanding a tall plan keeps both card edges aligned and the timer start bu
   assert.equal(await page.$('.op-child-line[data-done="true"]'), null)
   const add = '[data-op-focus="add-task-Writing"]'
   const checkAdd = async () => {
+    await page.hover('[data-sort-id="Writing"] .op-module-line .op-task-title')
     const placement = await page.$eval(add, button => {
-      const row = button.parentElement
       const box = button.getBoundingClientRect()
-      return [row.previousElementSibling?.dataset.done, row.nextElementSibling?.className,
+      return [button.closest('.op-module-line')?.parentElement.dataset.sortId, getComputedStyle(button).opacity,
         button.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))]
     })
-    assert.deepEqual(placement, ['false', 'op-completed-row', true])
+    assert.deepEqual(placement, ['Writing', '1', true])
   }
   await checkAdd()
   const geometry = () => page.evaluate(() => ['.op-module-line', '.op-plan-footer', '.op-now',

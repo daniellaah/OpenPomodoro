@@ -1445,7 +1445,6 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-child-line { background: var(--op-surface); }
 .op-child-line .op-plan-label { font-size: var(--font-ui-small); }
 .op-task-done .op-plan-label { color: var(--op-muted); }
-.op-plan-add-task { margin: 4px 12px 8px 30px; }
 .op-plan-module.op-lifted, .op-child-line.op-lifted { position: relative; z-index: 1; box-shadow: var(--op-lip); }
 .op-record-plan-choice {
   display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px;
@@ -1540,8 +1539,8 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 }
 .op-view .op-tasks button.op-plan-add:hover { border-color: color-mix(in srgb, var(--op-accent) 45%, var(--op-border)); background: var(--op-selection); color: var(--op-accent); }
 .op-view .op-tasks button.op-plan-add:focus-visible { outline: 2px solid var(--op-accent); outline-offset: 1px; }
-.op-plan-add .op-button-icon, .op-plan-add-task .op-button-icon, .op-plan-empty-add .op-button-icon { display: inline-flex; }
-.op-plan-add svg, .op-plan-add-task svg, .op-plan-empty-add svg { width: 14px; height: 14px; }
+.op-plan-add .op-button-icon, .op-plan-empty-add .op-button-icon { display: inline-flex; }
+.op-plan-add svg, .op-plan-empty-add svg { width: 14px; height: 14px; }
 
 .op-module-line { position: relative; gap: 6px; padding: 8px 12px 8px 8px; cursor: pointer; transition: background-color 120ms ease; }
 .op-module-line .op-task-title { transition: color 120ms ease; }
@@ -1599,20 +1598,22 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-tomato-count.op-plan-poms { flex: none; min-width: 60px; font-size: var(--font-ui-small); }
 .op-tomato-count.op-plan-poms .op-tomato { width: 22px; height: 22px; }
 
-/* Task rows and the add-task row share one grid: grip slot, checkbox or plus, then the label. */
+/* Task rows and the module action for adding a task. */
 .op-child-line { gap: 6px; }
 .op-view .op-tasks .op-child-line button.op-grip { flex: none; width: 24px; min-width: 24px; padding: 0; justify-content: center; }
 .op-child-line input[type="checkbox"] { width: 16px; height: 16px; margin: 0 4px; }
-.op-child-add { padding-block: 0; }
-.op-child-add:hover { background: transparent; }
+/* Reserve the button's space so hovering never shifts the title, count or minutes. */
 .op-view .op-tasks button.op-plan-add-task {
-  display: flex; flex: 1; align-items: center; justify-content: flex-start; gap: 6px; height: 32px; margin: 0; padding: 0 8px 0 0;
-  border: 0; border-radius: 8px; background: transparent; box-shadow: none;
-  color: var(--op-muted); font-size: var(--font-ui-small); font-weight: 400; cursor: pointer;
+  flex: none; width: 26px; height: 26px; padding: 0; justify-content: center; color: var(--op-muted);
 }
-.op-view .op-tasks button.op-plan-add-task .op-button-icon { display: inline-flex; justify-content: center; width: 16px; margin: 0 4px; }
-.op-view .op-tasks button.op-plan-add-task:hover { background: var(--op-row-hover); color: var(--op-accent); }
-.op-view .op-tasks button.op-plan-add-task:focus-visible { outline: 2px solid var(--op-accent); outline-offset: -2px; }
+@media (hover: hover) {
+  .op-plan-module:not(:hover) .op-plan-add-task:not(:focus-visible) { opacity: 0; pointer-events: none; }
+}
+.op-view .op-tasks button.op-plan-add-task:is(:hover, :focus-visible),
+.op-view .op-plan-module:has(.op-child-add) button.op-plan-add-task {
+  background: var(--op-coral-track); color: var(--op-coral-ink);
+}
+.op-view .op-tasks button.op-plan-add-task:focus-visible { outline: 2px solid var(--op-accent); }
 
 /* Vault tasks read as links to their notes. */
 .op-view .op-tasks button.op-plan-task-link {
@@ -1707,10 +1708,10 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
   margin-inline-start: calc(6px - var(--op-tree-indent));
   padding-inline-start: calc(var(--op-tree-indent) - 6px);
 }
-/* Keep Add task reachable while either group scrolls past it. */
-.op-task-viewport:has(.op-child-add) { scroll-padding-block: 34px; }
+/* Keep the editor above the checklist while scrolling through a long module. */
+.op-task-viewport:has(.op-child-add) { scroll-padding-block-start: 76px; }
 .op-task-viewport > .op-child-add {
-  position: sticky; inset-block: 0; z-index: 1; background: var(--op-surface);
+  position: sticky; top: 0; z-index: 1; background: var(--op-surface);
 }
 .op-completed-row {
   position: relative;
@@ -1732,25 +1733,23 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 /* Task controls sit at the row's end so the tree and the checkboxes stay clean. */
 .op-child-line .op-grip { order: 1; }
 .op-child-line .op-plan-remove { order: 2; }
-.op-view .op-tasks button.op-plan-add-task { height: 30px; gap: 8px; padding: 0 8px 0 0; }
-.op-view .op-tasks button.op-plan-add-task .op-button-icon { width: 16px; margin: 0; }
-.op-child-add:hover { background: transparent; }
-.op-child-add:has(.op-plan-task-entry) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 0; padding-block: 5px; }
-.op-task-viewport:has(.op-plan-task-entry) { scroll-padding-block: 76px; }
-.op-child-add:has(.op-plan-task-entry)::after { top: 25px; }
-.op-child-add:has(.op-plan-task-entry):last-child::before { bottom: auto; height: 25px; }
+.op-child-add { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 0; padding-block: 5px; }
+.op-child-add:hover { background: var(--op-surface); }
+.op-child-line.op-child-add::after { top: 25px; }
+.op-child-line.op-child-add:last-child::before { bottom: auto; height: 25px; }
+.op-child-list:has(.op-child-add) .op-plan-no-tasks { display: none; }
 .op-plan-task-entry {
   display: flex; align-items: center; gap: 4px; padding: 4px;
   border: 1px solid var(--op-border); border-radius: 8px; background: var(--background-primary);
 }
-.op-plan-task-entry:focus-within { border-color: var(--interactive-accent); }
+.op-plan-task-entry:focus-within { border-color: var(--op-coral); }
 .op-view .op-plan-task-entry input[type=text] {
   flex: 1; min-width: 0; height: 30px; padding: 0 6px; font-size: var(--font-ui-medium);
   border: 0; box-shadow: none; outline: none; background: transparent; caret-color: var(--interactive-accent);
 }
 .op-view .op-plan-task-entry button.mod-cta {
-  --op-btn-bg: var(--interactive-accent); --op-btn-ink: var(--text-on-accent); --op-btn-line: transparent;
-  --op-btn-hover: var(--interactive-accent-hover); --op-btn-down: var(--interactive-accent-hover);
+  --op-btn-bg: var(--op-coral-ink); --op-btn-ink: var(--op-surface); --op-btn-line: transparent;
+  --op-btn-hover: color-mix(in srgb, var(--op-coral-ink) 88%, var(--op-ink)); --op-btn-down: var(--op-btn-hover);
   flex: none; height: 30px; gap: 5px; padding-inline: 12px; font-size: var(--font-ui-small);
 }
 .op-view .op-plan-task-entry button.mod-cta:focus-visible { outline-color: var(--text-on-accent); outline-offset: -4px; }
@@ -2094,9 +2093,10 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
 
 /* Give the name and rename button a full line before the controls can crowd them out. */
 @container op-modules (width < 300px) {
-  .op-module-line { display: grid; grid-template-columns: 20px 20px minmax(0, 1fr) auto; }
+  .op-module-line { display: grid; grid-template-columns: 20px 20px minmax(0, 1fr) auto auto; }
   .op-module-line > .op-plan-label { grid-column: 3 / -1; }
   .op-module-line > .op-plan-poms { grid-column: 1 / 4; justify-self: end; }
+  .op-module-line > .op-plan-amount { grid-column: -2; }
 }
 
 /* Undo prompt for a removal from the plan: bottom centre of the planner pane, over its scrolling content.
