@@ -507,6 +507,14 @@ for (const matches of [true, false]) test('Enter activates focused batch control
   assert.equal(await page.$eval('.op-batch-footer details', el => el.open), true)
   await activate('.op-batch-footer button[aria-label="Remove · ' + draft + '"]')
   assert.equal(await page.$eval('.op-batch-footer summary', el => el.textContent), '1 selected')
+  assert.ok(await page.$('.op-batch-footer summary:focus'))
+  if (matches) {
+    await activate('.op-batch-footer button[aria-label="Remove · ' + outline + '"]')
+    assert.ok(await page.$(input + ':focus'))
+    assert.ok(await page.$('.op-batch-single:not([hidden])'))
+    await page.keyboard.press('Enter')
+    assert.equal(await page.$eval('.op-batch-footer summary', el => el.textContent), '1 selected')
+  }
   await activate('.op-batch-submit')
   await page.waitForSelector('.op-batch-picker', { hidden: true })
   await settled(page)

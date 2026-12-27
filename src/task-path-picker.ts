@@ -117,7 +117,8 @@ export class TaskPathPicker extends SuggestModal<Entry> {
         item.createSpan({ text: this.root === '/' ? path : path.slice(this.root.length + 1) })
         iconButton(item, 'x', t('Remove · ', '移除 · ') + path, () => {
           this.toggleFile(file)
-          summary.focus()
+          if (details.hidden) this.inputEl.focus()
+          else summary.focus()
         })
       }
     }
