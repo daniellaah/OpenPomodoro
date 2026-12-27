@@ -52,7 +52,7 @@ export class DefaultPlanEditor {
       if (today !== this.day) return this.redraw()
       const rows = defaultRows(dailyPlan(state, today))
       if (!rows.length) return this.redraw()
-      this.undo ??= this.draft
+      this.undo = this.draft
       this.draft = { rows, fromPlan: planBasis(state, today) }
       this.query = ''
       this.redraw('default-undo')
@@ -87,7 +87,7 @@ export class DefaultPlanEditor {
     if (stale || changed) {
       const warning = body.createDiv({ cls: 'op-default-warning', attr: { role: 'alert' } })
       warning.createSpan({ text: stale ? t('The day or default changed. Reopen the default plan to continue.', '计划日或默认计划已变更，请重新打开默认计划。')
-        : t('Today’s plan changed. Import again or undo the import.', '今日计划已变更，请重新导入或撤销导入。') })
+        : t('Today’s plan changed. Import again or reopen the default plan.', '今日计划已变更，请重新导入或重新打开默认计划。') })
     }
     const summary = body.createDiv({ cls: 'op-default-summary' })
     const total = summary.createEl('strong', { attr: { 'aria-live': 'polite' } })

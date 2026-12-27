@@ -1158,7 +1158,12 @@ function renameNote(state: Plan, from: string, to: string): Plan {
       ? task : { ...task, folder, note, ...(children ? { children } : {}) }
   }
   const tasks = state.tasks.map(rename)
-  const snapshots = (plans: DayPlans) => Object.fromEntries(Object.entries(plans).map(([day, rows]) => [day, rows.map(rename)]))
+  const snapshots = (plans: DayPlans) => Object.fromEntries(Object.entries(plans).map(([day, rows]) => {
+    const updated = rows.map(rename)
+    // A deleted folder can still own a budget and checklist at the destination path.
+    if (!uniquePlanRows(updated)) throw new Error('Folder rename conflicts with an existing plan module. Saved paths were kept.')
+    return [day, updated]
+  }))
   const renameLink = <T extends { folder?: string | null; note?: string | null }>(item: T): T => {
     const folder = item.folder && renamed(item.folder), note = item.note && renamed(item.note)
     return folder === item.folder && note === item.note ? item : { ...item, ...(folder ? { folder } : {}), ...(note ? { note } : {}) }

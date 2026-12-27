@@ -331,7 +331,7 @@ export class DailyPlanList {
     const state = this.plugin.store!.state
     const rows = dailyPlan(state, day)
     const current = rows.find(item => item.id === row.id && item.folder === row.folder)
-    if (!current || (reuse && (day !== activePlanDay(state, Date.now()) || !this.plugin.moduleAvailable(current)))) return false
+    if (!current || (reuse && day !== activePlanDay(state, Date.now()))) return false
     if (reuse) {
       const offered = new Map(this.pastTasks(current, day).map(item => [item.key, item]))
       for (const item of reuse) {

@@ -153,7 +153,10 @@ export default class OpenPomodoro extends Plugin {
     this.registerEvent(this.app.vault.on('delete', refreshPath))
     this.registerEvent(this.app.vault.on('create', refreshPath))
     this.registerEvent(this.app.vault.on('rename', (file, from) => {
-      if (this.store) void this.act({ type: 'rename-note', from, to: file.path }).then(() => refreshPath(file))
+      if (this.store) void this.act({ type: 'rename-note', from, to: file.path }).then(saved => {
+        if (saved) refreshPath(file)
+        else refreshAvailability()
+      })
     }))
     this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
       if (!this.store || !this.moduleFor(file)) return

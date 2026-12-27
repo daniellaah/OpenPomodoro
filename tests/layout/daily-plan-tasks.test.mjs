@@ -2024,6 +2024,10 @@ test('default tab imports only budgets, undoes, cancels and saves independently 
       await target.screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'default-plan-' + width + '.png') })
     }
   }
+  await importToday()
+  assert.equal((await names()).length, 3)
+  await page.click('.op-default-undo')
+  assert.equal(await page.$eval('.op-default-name input', el => el.value), 'Reflection')
   await page.focus(key('grip-Research'))
   await page.keyboard.press('ArrowUp')
   assert.deepEqual((await names()).slice(0, 2), ['Research', 'Writing'])
@@ -2049,4 +2053,22 @@ test('default tab imports only budgets, undoes, cancels and saves independently 
   await open()
   assert.deepEqual((await read(page)).defaults, saved.defaults)
   assert.equal((await names()).length, 4)
+})
+
+test('a missing module folder still accepts plain text from task history', async t => {
+  const { page } = await fixture(t, [module('Missing', 30)])
+  await page.evaluate(async () => {
+    const plugin = app.plugins.plugins['open-pomodoro']
+    const state = plugin.store.state
+    const yesterday = '2026-12-01'
+    const prior = { ...state.tasks[0], day: yesterday,
+      children: [{ id: 'prior', title: 'Outline', done: true, path: null }] }
+    await plugin.store.replace({ ...state, days: { ...state.days, [yesterday]: [prior] } })
+  })
+  await click(page, 'add-task-Missing')
+  await page.locator('.op-recent-tasks [role=option]').click()
+  await page.waitForFunction(date => app.plugins.plugins['open-pomodoro'].store.state.days[date][0].children.length, {}, day)
+  const [item] = (await rows(page))[0].children
+  assert.equal(item.title, 'Outline')
+  assert.equal(item.done, false)
 })

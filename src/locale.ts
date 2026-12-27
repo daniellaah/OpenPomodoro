@@ -19,6 +19,7 @@ const errors: Record<string, string> = {
   'Select a record adjacent to this gap.': '请选择与空档相邻的记录。',
   'Keep the entry within the selected gap.': '请将起止时间设在所选空档内。',
   'The plan changed. Reload the draft.': '计划已变化，请重新载入草稿。',
+  'Folder rename conflicts with an existing plan module. Saved paths were kept.': '目录重命名与已有计划模块冲突，已保留原路径。',
   'Choose unique modules and valid minute targets.': '请检查重复的模块目录和目标时长。',
   'Enter a thought of 1–300 characters.': '请填写 1 至 300 字的想法。',
   'Enter a thought.': '请填写稍后处理的想法。',
