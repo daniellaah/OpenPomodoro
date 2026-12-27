@@ -2289,8 +2289,10 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
   .op-view .op-default-editor button.op-default-import { padding: 0; }
 }
 @container op-planner (max-width: 420px) {
-  .op-view .op-plan-heading { gap: 10px; }
-  .op-view .op-plan-heading button.op-plan-tab { font-size: 14px; }
+  .op-view .op-plan-header { padding-inline: 10px; }
+  .op-view .op-plan-heading { gap: 8px; }
+  .op-view .op-plan-heading button.op-plan-tab { font-size: 13px; }
+  .op-plan-locked { font-size: 12px; }
   .op-default-summary { padding: 12px; }
   .op-default-footer { padding-inline: 10px; }
   .op-default-tools { flex-wrap: wrap; }
