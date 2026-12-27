@@ -200,10 +200,12 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
     row.focus({ preventScroll: true })
     row.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }
+  let pointerY = 0
   const pointAt = (event: MouseEvent) => {
     const rect = svg.getBoundingClientRect()
     if (!rect.width) return
-    tip.toggleClass('op-tip-below', event.clientY - rect.top < 125)
+    pointerY = event.clientY
+    tip.toggleClass('op-tip-below', pointerY - rect.top < 125)
     const position = (event.clientX - rect.left) * width / rect.width
     cursor = Math.max(begin, floorMinute(begin + Math.min(1, Math.max(0, (position - left) / (width - 8 - left))) * (end - begin)))
     show(cursor)
@@ -214,8 +216,9 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
     frame.win.clearTimeout(crossing)
     crossing = undefined
   }
-  const crossToTip = () => {
+  const crossToTip = (event: PointerEvent) => {
     cancelCrossing()
+    pointerY = event.clientY
     crossing = frame.win.setTimeout(() => {
       crossing = undefined
       restoreFocus(frame.doc.activeElement)
@@ -227,22 +230,29 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
   svg.addEventListener('pointermove', event => {
     if (pinned() || items.contains(frame.doc.activeElement)) return
     if (crossing !== undefined) {
-      if (event.movementY < 0) { crossToTip(); return }
+      if (event.clientY <= pointerY) { crossToTip(event); return }
       cancelCrossing()
     }
     if (active?.preview && !tip.hidden) {
       const box = tip.getBoundingClientRect()
-      const gap = tip.hasClass('op-tip-right') ? box.left - event.clientX : event.clientX - box.right
+      // Measure progress from the selected point, not the last mouse event. A
+      // diagonal path into a short card can include several horizontal steps.
+      const { clientX, clientY } = event
       if (tip.hasClass('op-tip-narrow')) {
-        if (tip.hasClass('op-tip-below') ? event.movementY > 0 : event.movementY < 0) return
-      } else if ((gap >= 0 && gap < 11) || (gap < 0 && event.clientY >= box.bottom && event.movementY < 0)) return
+        if (tip.hasClass('op-tip-below') ? clientY > pointerY : clientY < pointerY) return
+      } else {
+        const gap = tip.hasClass('op-tip-right') ? box.left - clientX : clientX - box.right
+        if (gap >= 0 && gap < 11) return
+        if (clientX >= box.left && clientX <= box.right && clientY >= box.bottom && clientY < pointerY) return
+      }
     }
     pointAt(event)
   })
   const leave = (event: PointerEvent) => {
     if (tip.contains(event.relatedTarget as Node | null)) return
-    if (!pointVisible && active?.preview && event.currentTarget !== tip && event.clientY <= (event.currentTarget as Element).getBoundingClientRect().top) {
-      crossToTip()
+    if (!pointVisible && active?.preview && event.currentTarget !== tip &&
+        event.clientY <= (event.currentTarget as Element).getBoundingClientRect().top) {
+      crossToTip(event)
       return
     }
     if (!pinned() && frame.doc.activeElement === pin && !pin.matches(':focus-visible')) pin.blur()

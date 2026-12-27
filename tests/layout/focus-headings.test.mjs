@@ -346,7 +346,7 @@ test('focus popover keeps the selected minute while moving into a note and opens
   await writeFile(data, JSON.stringify(state))
   await openPlanner(page, vault, 'zh', start + 34 * MINUTE)
   const chart = '.op-focus-curve', tip = '.op-curve-tooltip', links = tip + ' a.op-file-link'
-  const inspect = async () => {
+  const settleChart = async () => {
     // Wait for the desktop sidebars to finish collapsing before computing a pointer trajectory.
     await page.$eval(chart, svg => svg.scrollIntoView({ block: 'center' }))
     await page.waitForFunction(() => {
@@ -354,6 +354,9 @@ test('focus popover keeps the selected minute while moving into a note and opens
       const box = svg.getBoundingClientRect()
       return Math.abs(box.width - svg.viewBox.baseVal.width) < 1 && (innerWidth === 360 || box.width > 1135)
     }, { timeout: 3000 })
+  }
+  const inspect = async () => {
+    await settleChart()
     const point = await page.$eval(key('strip-record-current'), el => {
       const box = el.getBoundingClientRect()
       return { x: box.left + box.width * 0.9, y: box.top - 100 }
@@ -406,6 +409,25 @@ test('focus popover keeps the selected minute while moving into a note and opens
   const link = await page.$eval(links, el => el.getBoundingClientRect().toJSON())
   await page.mouse.move(link.x + 50, link.y + 10, { steps: 24 })
   assert.equal(await time(), past)
+  assert.ok(await page.$(links + ':hover'))
+
+  // A short popover sits well above the baseline. Include a horizontal step
+  // mid-approach before continuing diagonally to the file on the right.
+  await page.mouse.move(0, 0)
+  await page.setViewport({ width: 1480, height: 950 })
+  if (await page.$(key('range-full'))) await page.click(key('range-full'))
+  await settleChart()
+  const { x, y } = await page.$eval(key('strip-record-past'), el => {
+    const box = el.getBoundingClientRect()
+    return { x: box.left + box.width / 2, y: box.top - 17 }
+  })
+  await page.mouse.move(x, y)
+  const minute = await time()
+  const note = await page.$eval(links, el => el.getBoundingClientRect().toJSON())
+  await page.mouse.move(x + 14, y - 9, { steps: 3 })
+  await page.mouse.move(x + 19, y - 9)
+  await page.mouse.move(note.x + 90, note.y + 10, { steps: 22 })
+  assert.equal(await time(), minute)
   assert.ok(await page.$(links + ':hover'))
   assert.deepEqual(JSON.parse(await readFile(data, 'utf8')).records, state.records)
 })
