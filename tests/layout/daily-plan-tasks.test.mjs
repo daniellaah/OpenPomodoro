@@ -2014,6 +2014,10 @@ test('default tab imports only budgets, undoes, cancels and saves independently 
   assert.equal(await page.$eval('.op-default-row:last-child input[type=number]', el => el.value), '30')
   assert.equal(await page.$eval('.op-default-summary strong', el => el.textContent), '8h')
   assert.equal(await page.$eval('.op-default-share', el => el.textContent), '38%')
+  assert.deepEqual(await page.$$eval('.op-default-bar span', segments =>
+    segments.map(segment => Number(getComputedStyle(segment).flexGrow))), [180, 240, 30, 30])
+  assert.equal(await page.$eval('.op-default-bar span', el => getComputedStyle(el).backgroundColor),
+    await page.$eval('.op-default-dot', el => getComputedStyle(el).backgroundColor))
   await page.focus(key('default-tab'))
   for (const width of [360, 1280]) {
     await page.setViewport({ width, height: 1250 })

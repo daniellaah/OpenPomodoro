@@ -137,7 +137,7 @@ export class DefaultPlanEditor {
       const name = planTaskLabel(this.plugin.app, row)
       const color = 'var(--op-share-' + (index % 6) + ')'
       const segment = bar.createSpan()
-      segment.setCssProps({ 'background-color': color })
+      segment.setCssProps({ '--op-share': color })
       const line = list.createDiv({ cls: 'op-default-row' })
       line.dataset.sortId = row.id
       line.setCssProps({ '--op-share': color })
@@ -187,7 +187,7 @@ export class DefaultPlanEditor {
         const value = row.estimate ?? 0
         share.setText((sum ? Math.round(value * 100 / sum) : 0) + '%')
         segment.hidden = !value
-        segment.setCssProps({ 'flex-grow': String(value) })
+        segment.setCssProps({ '--op-share-minutes': String(value) })
         slider.setCssProps({ '--op-filled': 100 * slider.valueAsNumber / Number(slider.max) + '%' })
       })
       iconButton(line, 'trash-2', t('Remove · ', '移除 · ') + name, () => {

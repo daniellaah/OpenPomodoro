@@ -2228,7 +2228,7 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
 .op-default-summary strong { color: var(--op-ink); font-size: 22px; font-variant-numeric: tabular-nums; }
 .op-default-summary > span:last-of-type { margin-inline-start: auto; }
 .op-default-bar { flex-basis: 100%; display: flex; gap: 3px; height: 12px; margin-top: 4px; border-radius: 5px; overflow: hidden; background: var(--op-border); }
-.op-default-bar span { border-radius: 3px; }
+.op-default-bar span { flex-grow: var(--op-share-minutes); background: var(--op-share); border-radius: 3px; }
 .op-default-tools { margin-bottom: 8px; align-items: start; }
 .op-default-tools .op-folder-search { flex: 1; }
 .op-default-tools .op-hint:empty { display: none; }
