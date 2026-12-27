@@ -58,7 +58,7 @@ test('deletions, completion, a disabled switch and skipped days cannot resurrect
   assert.equal(on.days[day], next.days[day])
 })
 
-test('an untouched rollover follows changes to defaults until a user saves or starts focus', () => {
+test('saving a default preserves even an untouched rollover, its tasks and today’s budget', () => {
   const next = advance(fixture(), at(day))
   const change = (state: Plan) => reduce(state, { type: 'save-default-plan', day,
     rows: [{ ...books, day, estimate: 120 }], basis: JSON.stringify(defaultPlanOn(state, day)) }, at(day))
@@ -66,7 +66,9 @@ test('an untouched rollover follows changes to defaults until a user saves or st
   assert.deepEqual(automaticDays, [day])
   const updated = change(reload(next))
   assert.deepEqual(change(readPlan({ ...earlier, automaticDay: day })), updated)
-  assert.equal(updated.days[day][0].estimate, 120)
+  assert.deepEqual(updated.days[day], next.days[day])
+  assert.equal(updated.automaticDays, undefined)
+  assert.equal(dailyPlan(reload(updated), later)[0].estimate, 120)
   assert.deepEqual(updated.days[day][0].children, next.days[day][0].children)
   const saved = save(next, next.days[day])
   assert.equal(change(saved).days[day], saved.days[day])
@@ -255,7 +257,7 @@ test('rollover protects detached session assignments and recognizes distinct tas
   assert.deepEqual(next.records[0].tasks, state.records[0].tasks)
 })
 
-test('an intermediate day after crossing the date line can follow defaults alongside a later plan', () => {
+test('saving defaults after crossing the date line only updates later automatic plans', () => {
   const state = fixture()
   const future = '2026-12-28'
   const next = advance(state, at(future))
@@ -265,7 +267,18 @@ test('an intermediate day after crossing the date line can follow defaults along
   assert.deepEqual(middle.automaticDays, [future, day])
   const changed = reduce(middle, { type: 'save-default-plan', day, rows: [{ ...books, day, estimate: 120 }],
     basis: JSON.stringify(defaultPlanOn(middle, day)) }, at(day))
-  assert.equal(changed.days[day][0].estimate, 120)
+  assert.deepEqual(changed.days[day], middle.days[day])
   assert.equal(changed.days[future][0].estimate, 120)
   assert.deepEqual(save(changed, changed.days[day]).automaticDays, [future])
+})
+
+test('editing a virtual default snapshots today and rejects a stale import', () => {
+  const state = fixture()
+  const before = dailyPlan(state, day)
+  const updated = reload(reduce(state, { type: 'save-default-plan', day, basis: JSON.stringify(defaultPlanOn(state, day)),
+    rows: [] }, at(day)))
+  assert.deepEqual(dailyPlan(updated, day), before)
+  assert.deepEqual(dailyPlan(updated, later), [])
+  const copy = { type: 'save-default-plan' as const, day, basis: '[]', fromPlan: planBasis(updated, day), rows: before }
+  assert.throws(() => reduce(save(updated, []), copy, at(day)), /plan changed/)
 })

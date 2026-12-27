@@ -616,7 +616,7 @@ function uniquePlanRows(rows: Task[]): boolean {
   return new Set(folders).size === folders.length && new Set(rows.map(row => row.id)).size === rows.length
 }
 
-function defaultRows(rows: Task[]): Task[] {
+export function defaultRows(rows: Task[]): Task[] {
   return rows.map(({ children, ...row }) => ({ ...row, title: row.folder ? '' : specificTask(row), note: null, completedAt: null }))
 }
 
@@ -1399,7 +1399,7 @@ function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-modul
     case 'save-default-plan':
     case 'save-plan': {
       const templateOnly = action.type === 'save-default-plan'
-      if (!templateOnly || action.fromPlan !== undefined) requireOpenDay(state, action.day, now)
+      if (!templateOnly) requireOpenDay(state, action.day, now)
       if (templateOnly && action.fromPlan !== undefined && action.fromPlan !== planBasis(state, action.day))
         throw new Error('The plan changed. Reload the draft.')
       const day = action.day
@@ -1452,7 +1452,8 @@ function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-modul
       }
       let days = state.days
       if (!templateOnly) days = { ...days, [day]: rows }
-      else if (!days[today] && (action.fromPlan !== undefined || dayLocked(state, today, now))) days = { ...days, [today]: dailyPlan(state, today) }
+      // Keep today's visible plan independent, even when it was only a virtual copy of the default.
+      else if (!days[today]) days = { ...days, [today]: dailyPlan(state, today) }
       let settings = state.settings
       if (!templateOnly && settings.hiddenModuleNames?.length) {
         // Only adding or renaming an Other module brings its suggestion back.
@@ -1463,6 +1464,7 @@ function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-modul
       }
       const next = { ...state, settings, later, tasks: [...catalog.values()], days,
         defaults: templateOnly || action.asDefault ? { ...state.defaults, [today]: defaultRows(rows) } : state.defaults }
+      if (templateOnly) freezePlan(next, today)
       if (templateOnly || action.asDefault) {
         for (const date of next.automaticDays ?? []) {
           if (date < today || (!templateOnly && date === day) || !days[date] || dayLocked(state, date, now)) continue

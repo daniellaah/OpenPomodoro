@@ -1,3 +1,4 @@
+import { DefaultPlanEditor } from './default-plan-editor.ts'
 import { Menu, Modal } from 'obsidian'
 import type OpenPomodoro from './main.ts'
 import { CategoryPicker } from './module-picker.ts'
@@ -93,6 +94,7 @@ export class DailyPlanList {
   private toast?: UndoToast
   /** What the plan last drew, so an undo from the prompt or the keyboard restores into the current rows. */
   private drawn?: { state: Plan; day: string; rows: Task[] }
+  defaultEditor?: DefaultPlanEditor
   private editing = false
   private picker?: CategoryPicker
   private childPicker?: TaskPathPicker
@@ -509,7 +511,30 @@ export class DailyPlanList {
     panel.inert = this.pending
     const header = panel.createDiv({ cls: 'op-plan-header' })
     const heading = header.createDiv({ cls: 'op-plan-heading' })
-    heading.createEl('h2', { text: day === today ? t("Today's plan", '今日计划') : t('Daily plan', '每日计划') })
+    if (day === today) {
+      const redraw = (key?: string) => {
+        this.redraw()
+        if (key) this.focus(key, false)
+      }
+      const current = textButton(heading, t("Today's plan", '今日计划'), () => this.defaultEditor?.cancel(), 'op-plan-tab')
+      current.dataset.opFocus = 'today-tab'
+      current.setAttribute('aria-pressed', String(!this.defaultEditor))
+      const defaults = textButton(heading, t('Default plan', '默认计划'), () => {
+        if (this.defaultEditor) return
+        this.defaultEditor = new DefaultPlanEditor(this.plugin, today, redraw, () => {
+          this.defaultEditor = undefined
+          redraw('today-tab')
+        })
+        redraw('default-tab')
+      }, 'op-plan-tab')
+      defaults.dataset.opFocus = 'default-tab'
+      defaults.setAttribute('aria-pressed', String(!!this.defaultEditor))
+      if (this.defaultEditor) {
+        this.defaultEditor.render(panel, header, state, today, (list, items, reorder) =>
+          this.sortable(list, items, () => false, async next => { reorder(next); return true }))
+        return
+      }
+    } else heading.createEl('h2', { text: t('Daily plan', '每日计划') })
     const addButton = (parent: HTMLElement, cls: string) => {
       const button = parent.createEl('button', { cls: 'op-add-category ' + cls, attr: { type: 'button', 'aria-label': t('Add module', '添加模块') } })
       drawIcon(button.createSpan({ cls: 'op-button-icon' }), 'plus')

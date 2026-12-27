@@ -1150,7 +1150,7 @@ test('plan rows use regular text and align minute slashes across mixed digit cou
   }
 })
 
-test('editing a legacy default in Settings preserves a recorded day and its 1500-minute module', async t => {
+test('editing a legacy default in the planner preserves a recorded day and its 1500-minute module', async t => {
   const { page, vault } = await fixture(t, [module('Writing', 1500, [child('A', false, 750), child('B', false, 750)]), module('Reading', 25)], [], ['Writing', 'Reading'], now, 9)
   const state = await read(page)
   state.defaults[day] = state.days[day].map(({ children, ...row }) => row)
@@ -1172,19 +1172,15 @@ test('editing a legacy default in Settings preserves a recorded day and its 1500
   assert.equal(before.days[tomorrow][0].estimate, 1500)
   assert.equal(before.days[tomorrow][0].children, undefined)
 
-  await page.evaluate(() => app.plugins.plugins['open-pomodoro'].openModuleSettings())
-  await page.waitForFunction(() => app.setting.activeTab?.containerEl.querySelector('.op-default-summary'))
-  await page.evaluate(() => [...app.setting.activeTab.containerEl.querySelectorAll('button')].find(el => el.textContent === 'Edit default plan').click())
+  await click(page, 'default-tab')
   const target = '.op-default-rows input[aria-label="Target minutes · Writing"]'
-  await page.waitForFunction(selector => document.querySelector(selector) || app.setting.activeTab.containerEl.ownerDocument.querySelector(selector), {}, target)
-  await page.evaluate(selector => {
-    const input = document.querySelector(selector) ?? app.setting.activeTab.containerEl.ownerDocument.querySelector(selector)
+  await page.$eval(target, input => {
     input.value = '60'
     input.dispatchEvent(new Event('input'))
-    input.closest('.modal-content').querySelector('.mod-cta').click()
-  }, target)
+  })
+  await page.click('.op-default-save')
   await page.waitForFunction(date => app.plugins.plugins['open-pomodoro'].store.state.defaults[date]?.[0].estimate === 60, {}, tomorrow)
-  await page.evaluate(() => app.setting.close())
+  await page.waitForSelector('.op-plan-module[data-sort-id="Writing"]')
   assert.deepEqual((await read(page)).days[tomorrow], before.days[tomorrow])
   assert.deepEqual((await read(page)).records, before.records)
   assert.match(await page.$eval('.op-plan-module[data-sort-id="Writing"] .op-plan-amount', el => el.textContent), /25 \/ 1500/)
@@ -1713,7 +1709,7 @@ test('today starts from defaults, updates its budget live, and moves Later by dr
     for (const id of ['Writing', 'Email']) await expand(page, id)
     assert.deepEqual(await childOrder(page), [])
     assert.deepEqual(await page.$$eval('.op-plan-header button', buttons =>
-      buttons.map(button => [button.ariaLabel, button.textContent])), [['Add module', 'Add module']])
+      buttons.map(button => [button.ariaLabel, button.textContent])), [[null, "Today's plan"], [null, 'Default plan'], ['Add module', 'Add module']])
     // Each module exposes its own task action even when collapsed.
     const controls = await page.$$eval('.op-module-line button', buttons => buttons.map(button => button.ariaLabel ?? ''))
     assert.ok(controls.includes('Show tasks · Writing'))
@@ -1989,4 +1985,68 @@ test('history submission rejects a replacement file at the selected path', async
   await page.locator('.op-task-history .mod-cta').click()
   await page.waitForSelector('.op-task-history [role=alert]:not(:empty)')
   assert.equal((await rows(page))[0].children.length, 0)
+})
+
+test('default tab imports only budgets, undoes, cancels and saves independently of the timer and today', async t => {
+  const writing = module('Writing', 180, [child('Outline', true, 25, outline)])
+  const { page, vault } = await fixture(t, [writing, module('Research', 240), module('Reading', 30)], [record('morning', writing, 32)])
+  await page.setViewport({ width: 1280, height: 950 })
+  const before = await read(page)
+  const open = () => click(page, 'default-tab')
+  const confirm = () => page.locator('.modal-content .mod-warning').click()
+  const names = () => page.$$eval('.op-default-row', rows => rows.map(row => row.dataset.sortId))
+  const importToday = async () => {
+    await page.locator('.op-default-import').click()
+    await confirm()
+    await page.waitForSelector('.op-default-undo')
+  }
+  await open()
+  await importToday()
+  assert.deepEqual(await names(), ['Writing', 'Research', 'Reading'])
+  await page.click('.op-default-undo')
+  assert.deepEqual(await names(), [])
+  await importToday()
+  await page.click('.op-default-add')
+  assert.equal(await page.$eval('.op-default-save', el => el.disabled), true)
+  await page.type('.op-default-name input', 'Reflection')
+  const last = '.op-default-row:last-child input[type=range]'
+  await page.$eval(last, el => { el.value = '30'; el.dispatchEvent(new Event('input')) })
+  assert.equal(await page.$eval('.op-default-row:last-child input[type=number]', el => el.value), '30')
+  assert.equal(await page.$eval('.op-default-summary strong', el => el.textContent), '8h')
+  assert.equal(await page.$eval('.op-default-share', el => el.textContent), '38%')
+  await page.focus(key('default-tab'))
+  for (const width of [360, 1280]) {
+    await page.setViewport({ width, height: 1250 })
+    await settled(page)
+    assert.equal(await page.$eval('.op-default-editor', el => el.scrollWidth <= el.clientWidth + 1), true)
+    if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
+      const target = await page.$(width === 360 ? '.op-default-editor' : '.op-columns')
+      await target.screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'default-plan-' + width + '.png') })
+    }
+  }
+  await page.focus(key('grip-Research'))
+  await page.keyboard.press('ArrowUp')
+  assert.deepEqual((await names()).slice(0, 2), ['Research', 'Writing'])
+  await page.evaluate(() => app.plugins.plugins['open-pomodoro'].act({ type: 'start-break', id: 'draft-break' }))
+  assert.equal(await page.$eval('.op-default-name input', el => el.value), 'Reflection')
+  const timer = (await read(page)).timer
+  assert.equal(timer.id, 'draft-break')
+  await page.locator('.op-default-save').click()
+  await page.waitForSelector('.op-default-editor', { hidden: true })
+  const saved = await read(page)
+  assert.deepEqual(saved.timer, timer)
+  assert.deepEqual(saved.days, before.days)
+  assert.deepEqual(saved.records, before.records)
+  assert.deepEqual(saved.defaults[day].map(row => [row.folder, row.title, row.estimate]),
+    [['Research', '', 240], ['Writing', '', 180], ['Reading', '', 30], [null, 'Reflection', 30]])
+  assert.ok(saved.defaults[day].every(row => !row.note && !row.children && !row.completedAt))
+  await open()
+  await page.locator('.op-default-remove').click()
+  await click(page, 'today-tab')
+  await confirm()
+  await page.waitForSelector('.op-default-editor', { hidden: true })
+  await openPlanner(page, vault, 'en', now)
+  await open()
+  assert.deepEqual((await read(page)).defaults, saved.defaults)
+  assert.equal((await names()).length, 4)
 })

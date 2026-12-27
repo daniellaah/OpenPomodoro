@@ -3173,9 +3173,9 @@ test('a saved overnight plan accepts the last edit and exposes its read-only his
 })
 
 async function moduleSettingsWindow(page) {
-  await page.waitForFunction(() => app.setting.activeTab?.containerEl.querySelector('.op-default-summary'))
+  await page.waitForFunction(() => app.setting.activeTab?.containerEl.querySelector('.op-settings .setting-item select'))
   for (const candidate of await page.browser().pages()) {
-    if (await candidate.$('.op-default-summary')) return candidate
+    if (await candidate.$('.op-settings .setting-item select')) return candidate
   }
   throw new Error('Plan settings window did not open')
 }
@@ -3360,8 +3360,8 @@ test('daily focus hours in Settings autosave edits and clear both fields while p
 test('settings search opens localized controls and the legacy settings tab saves the same values', async t => {
   const { page, vault } = await openTestVault(t)
   for (const [lang, labels] of [
-    ['en', ['Short break', 'Time zone', 'System notifications', 'Default plan', 'Daily focus hours', 'Long Other time threshold', 'Default gap labels']],
-    ['zh', ['短休息', '时区', '系统通知', '默认计划', '每日专注时段', '其他时间高亮阈值', '默认空档标签']],
+    ['en', ['Short break', 'Time zone', 'System notifications', 'Carry over unfinished tasks', 'Daily focus hours', 'Long Other time threshold', 'Default gap labels']],
+    ['zh', ['短休息', '时区', '系统通知', '自动继承未完成任务', '每日专注时段', '其他时间高亮阈值', '默认空档标签']],
   ]) {
     await openPlanner(page, vault, lang, now)
     await page.evaluate(() => app.plugins.plugins['open-pomodoro'].openModuleSettings())
@@ -3370,12 +3370,12 @@ test('settings search opens localized controls and the legacy settings tab saves
     const groups = await page.evaluate(() => Object.fromEntries(app.setting.activeTab.getSettingDefinitions()
       .map(group => [group.heading, group.items.map(item => item.name)])))
     if (lang === 'en') {
-      assert.deepEqual(groups.Plan, ['Default plan', 'Carry over unfinished tasks'])
-      assert.deepEqual(groups.Day, ['Daily focus hours', 'Time zone'])
+      assert.equal(groups.Plan, undefined)
+      assert.deepEqual(groups.Day, ['Carry over unfinished tasks', 'Daily focus hours', 'Time zone'])
       assert.deepEqual(groups.Timeline, ['Long Other time threshold', 'Automatically record short breaks', 'Default gap labels', '1 · Wash up', '2 · Meal', '3 · Commute'])
     } else {
-      assert.deepEqual(groups['计划'], ['默认计划', '自动继承未完成任务'])
-      assert.deepEqual(groups['计划日'], ['每日专注时段', '时区'])
+      assert.equal(groups['计划'], undefined)
+      assert.deepEqual(groups['计划日'], ['自动继承未完成任务', '每日专注时段', '时区'])
       assert.deepEqual(groups['时间线'], ['其他时间高亮阈值', '自动记录短休息', '默认空档标签', '1 · 洗漱', '2 · 吃饭', '3 · 通勤'])
     }
     const names = await settings.$$eval('.op-settings .setting-item-name', rows => rows.map(row => row.textContent))
@@ -3466,48 +3466,40 @@ test('default plan searches all vault paths, dismisses results and preserves mis
   await openPlanner(page, vault, 'zh', now)
   await page.evaluate(async () => {
     for (const path of ['One', 'Two', 'One/Design', 'Two/Design']) await app.vault.createFolder(path)
-    app.plugins.plugins['open-pomodoro'].openModuleSettings()
   })
-  const settings = await moduleSettingsWindow(page)
-  async function edit() {
-    await settings.$$eval('.setting-item button', buttons => buttons.find(b => b.textContent === '编辑默认计划').click())
-    await page.waitForFunction(() => document.querySelector('.op-default-rows') || app.setting.activeTab.containerEl.ownerDocument.querySelector('.op-default-rows'))
-    const modal = await page.$('.op-default-rows') ? page : settings
-    await modal.bringToFront()
-    return modal
-  }
-  const modal = await edit()
+  await page.locator('[data-op-focus=default-tab]').click()
   const search = '.op-folder-search input'
-  await modal.locator(search).click()
-  await modal.type(search, 'design')
+  await page.locator(search).click()
+  await page.type(search, 'design')
   const options = '.op-folder-results [role=option]'
-  assert.deepEqual(await modal.$$eval(options, els => els.map(el => el.textContent)), ['One/Design', 'Two/Design'])
-  await modal.keyboard.press('Escape')
-  assert.equal(await modal.$eval('.op-folder-results', list => list.hidden), true)
-  await modal.locator(search).click()
-  await modal.keyboard.press('ArrowDown')
-  await modal.keyboard.press('Enter')
-  await modal.waitForSelector('.op-default-rows input[type=number]')
-  await modal.locator(search).click()
-  assert.equal(await modal.$(options + '[title="Two/Design"]'), null)
-  await modal.keyboard.press('Escape')
-  await modal.locator('.modal-content .mod-cta').click()
-  await settings.waitForFunction(() => document.querySelector('.op-default-summary')?.textContent.includes('Design'))
+  assert.deepEqual(await page.$$eval(options, els => els.map(el => el.textContent)), ['One/Design', 'Two/Design'])
+  await page.keyboard.press('Escape')
+  assert.equal(await page.$eval('.op-folder-results', list => list.hidden), true)
+  await page.locator(search).click()
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('.op-default-rows input[type=number]')
+  await page.locator(search).click()
+  assert.equal(await page.$(options + '[title="Two/Design"]'), null)
+  await page.keyboard.press('Escape')
+  await page.locator('.op-default-save').click()
+  await page.waitForSelector('.op-default-editor', { hidden: true })
   await page.evaluate(() => app.vault.delete(app.vault.getFolderByPath('Two/Design'), true))
-  await edit()
-  await modal.waitForFunction(() => document.querySelector('.op-default-rows').textContent.includes('目录缺失'))
-  await modal.$eval('.op-default-rows input[type=number]', input => {
+  await page.locator('[data-op-focus=default-tab]').click()
+  await page.waitForFunction(() => document.querySelector('.op-default-rows').textContent.includes('目录缺失'))
+  await page.$eval('.op-default-rows input[type=number]', input => {
     input.value = '45'
     input.dispatchEvent(new Event('input'))
   })
-  await modal.locator('.modal-content .mod-cta').click()
-  await settings.waitForFunction(() => document.querySelector('.op-default-summary')?.textContent.includes('45m'))
+  await page.locator('.op-default-save').click()
+  await page.waitForSelector('.op-default-editor', { hidden: true })
   const data = await page.evaluate(() => app.plugins.plugins['open-pomodoro'].loadData())
   assert.equal('moduleFolders' in data.settings, false)
   assert.equal(data.defaults[day][0].folder, 'Two/Design')
+  assert.equal(data.defaults[day][0].estimate, 45)
 })
 
-test('settings recover after a failed load and keep timer locks and default plan summaries live', async t => {
+test('settings recover after a failed load and keep timer locks live without a default plan entry', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'en', now)
   const saved = await page.evaluate(async () => {
@@ -3534,14 +3526,7 @@ test('settings recover after a failed load and keep timer locks and default plan
   await page.evaluate(() => app.plugins.plugins['open-pomodoro'].act({ type: 'end-break', id: 'settings-test' }))
   assert.equal(await settings.$eval(zone, input => input.disabled), false)
 
-  await settings.$$eval('.setting-item button', buttons => buttons.find(button => button.textContent === 'Edit default plan').click())
-  await page.waitForFunction(() => document.querySelector('.op-default-rows') || app.setting.activeTab.containerEl.ownerDocument.querySelector('.op-default-rows'))
-  const modal = await page.$('.op-default-rows') ? page : settings
-  const clickButton = label => modal.$$eval('.modal-content button', (buttons, label) => buttons.find(button => button.textContent === label).click(), label)
-  await clickButton('+ Add Other')
-  await modal.type('.op-default-rows input[type="text"]', 'Settings test')
-  await clickButton('Save default plan')
-  await settings.waitForFunction(() => document.querySelector('.op-default-summary')?.textContent.includes('Settings test'))
+  assert.doesNotMatch(await settings.$eval('.vertical-tab-content', el => el.textContent), /Default plan|Edit default plan/i)
 })
 
 test('Edit record Now keeps exact instants, pending edits and existing validation', async t => {

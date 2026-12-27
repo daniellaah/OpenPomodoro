@@ -1,5 +1,4 @@
 import { GapLabelSettings } from './gap-label-settings.ts'
-import { defaultPlanSetting } from './default-plan-settings.ts'
 import { row, type SettingRow } from './settings-row.ts'
 import { errorText, t } from './locale.ts'
 import { type App, Notice, PluginSettingTab, requireApiVersion, Setting } from 'obsidian'
@@ -21,7 +20,6 @@ export class SettingsTab extends PluginSettingTab {
   private savingZone?: { value: string; fields: Set<HTMLInputElement> }
   private readonly gapLabels: GapLabelSettings
   private refreshFocusHours?: () => void
-  private refreshDefaultPlan?: () => void
 
   constructor(app: App, plugin: OpenPomodoro) {
     super(app, plugin)
@@ -39,7 +37,6 @@ export class SettingsTab extends PluginSettingTab {
     if (!this.containerEl.isConnected) return
     this.lockControls?.(!!this.plugin.store?.state.timer)
     this.refreshFocusHours?.()
-    this.refreshDefaultPlan?.()
   }
 
   private refreshDefinitions() {
@@ -75,8 +72,13 @@ export class SettingsTab extends PluginSettingTab {
         })
       })
     return [
-      group(t('Plan', '计划'), [
-        row(t('Default plan', '默认计划'), undefined, setting => { this.refreshDefaultPlan = defaultPlanSetting(setting, this.plugin) }),
+      group(t('Timer', '计时器'), [
+        numeric('focusMinutes', t('Focus', '专注'), t('The length the dial offers first. Change it for one pomodoro with − and + on the dial.', '默认专注时长。可用表盘的 − 和 ＋ 调整单次时长。'), numbered(FOCUS_OPTIONS, 'm')),
+        numeric('shortBreak', t('Short break', '短休息'), t('The default break after a pomodoro. Adjust the current break with − and + on the dial.', '每个番茄结束后默认的休息时长，休息中可用表盘上的 − 和 + 调整。'), numbered(BREAK_OPTIONS, 'm')),
+        numeric('longBreak', t('Long break', '长休息'), t('Replaces the short break after several pomodoros in a row.', '连续完成指定数量的番茄后使用长休息。'), numbered(BREAK_OPTIONS, 'm')),
+        numeric('longBreakEvery', t('Long break after', '长休息间隔'), t('The count resets after 10m away from focus.', '离开专注 10m 后，连续番茄数重新计算。'), numbered([2, 3, 4, 5, 6], t(' pomodoros', ' 个番茄'))),
+      ]),
+      group(t('Day', '计划日'), [
         row(t('Carry over unfinished tasks', '自动继承未完成任务'),
           t('Starting next plan day, bring forward unchecked tasks. Focus time stays on its original day.',
             '从下一个计划日起自动带入未勾选的任务，专注时间保留在原日期。'), setting => {
@@ -85,14 +87,6 @@ export class SettingsTab extends PluginSettingTab {
               if (!await this.set({ carryDay })) toggle.setValue(!!this.plugin.store!.state.settings.carryDay)
             }))
           }),
-      ]),
-      group(t('Timer', '计时器'), [
-        numeric('focusMinutes', t('Focus', '专注'), t('The length the dial offers first. Change it for one pomodoro with − and + on the dial.', '默认专注时长。可用表盘的 − 和 ＋ 调整单次时长。'), numbered(FOCUS_OPTIONS, 'm')),
-        numeric('shortBreak', t('Short break', '短休息'), t('The default break after a pomodoro. Adjust the current break with − and + on the dial.', '每个番茄结束后默认的休息时长，休息中可用表盘上的 − 和 + 调整。'), numbered(BREAK_OPTIONS, 'm')),
-        numeric('longBreak', t('Long break', '长休息'), t('Replaces the short break after several pomodoros in a row.', '连续完成指定数量的番茄后使用长休息。'), numbered(BREAK_OPTIONS, 'm')),
-        numeric('longBreakEvery', t('Long break after', '长休息间隔'), t('The count resets after 10m away from focus.', '离开专注 10m 后，连续番茄数重新计算。'), numbered([2, 3, 4, 5, 6], t(' pomodoros', ' 个番茄'))),
-      ]),
-      group(t('Day', '计划日'), [
         row(t('Daily focus hours', '每日专注时段'), undefined,
           setting => this.addFocusHoursSetting(setting)),
         row(t('Time zone', '时区'), undefined,

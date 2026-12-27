@@ -260,7 +260,7 @@ export default class OpenPomodoro extends Plugin {
         throw new Error(t('Choose an existing file or subfolder inside the module.', '请重新选择模块内存在的文件或子目录。'))
     }
     if (action.type === 'save-default-plan') {
-      const previous = defaultPlanOn(state, action.day)
+      const previous = action.fromPlan === undefined ? defaultPlanOn(state, action.day) : dailyPlan(state, action.day)
       for (const row of action.rows) {
         if (row.folder && !previous.some(old => old.id === row.id && old.folder === row.folder)) verify(row.folder, null)
       }
