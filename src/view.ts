@@ -74,6 +74,8 @@ function focusHeading(record: Pick<TimeRecord, 'title' | 'folder' | 'note' | 'ad
   return category
 }
 
+type PreviewItem = { title: string; path?: string }
+
 type FocusDetail = (RecordLink | { title: string; includeInChart: boolean }) & { tasks: Pick<TimeRecord, 'title' | 'comment'>[] }
 
 function focusDetails(record: Pick<TimeRecord, 'title' | 'note' | 'comment' | 'additionalTasks' | 'links'>, category: string) {
@@ -294,7 +296,7 @@ export class PlannerView extends ItemView implements HoverParent {
     // tooltips opened from them don't count, nor does the pane's own scrollbar.
     this.registerDomEvent(this.contentEl.doc, 'pointerdown', event => {
       const target = event.target instanceof Element ? event.target : null
-      if (!target || target.closest('.menu, .modal-container, .suggestion-container, .tooltip')) return
+      if (!target || target.closest('.menu, .modal-container, .suggestion-container, .tooltip, .op-curve-tooltip')) return
       // The pane's empty margins count as outside; only its scrollbar doesn't.
       if (target instanceof HTMLElement && event instanceof MouseEvent
         && /auto|scroll/.test(target.win.getComputedStyle(target).overflow)) {
@@ -1462,9 +1464,9 @@ export class PlannerView extends ItemView implements HoverParent {
       if (this.editor?.key === key) list.createEl('li').append(this.editor.element)
     }
     const linkRecord = (record: DailyRecord) => {
-      const row = this.renderRecord(list, state, record, day, locked, past)
+      const { row, preview } = this.renderRecord(list, state, record, day, locked, past)
       const title = row.querySelector<HTMLElement>('.op-record-title')!
-      curve?.linkRow(record, row, title.dataset.curveLabel ?? title.textContent ?? '')
+      curve?.linkRow(record, row, title.dataset.curveLabel ?? title.textContent ?? '', preview)
       appendEditor(record.id)
     }
     if (sleep) linkRecord({ ...sleep, source: sleep })
@@ -1561,6 +1563,27 @@ export class PlannerView extends ItemView implements HoverParent {
     }
   }
 
+  // Keep the full label for the slider and strip. Only mount links for the inspected record.
+  private focusPreview(record: TimeRecord, category: string, items: PreviewItem[]) {
+    return {
+      category,
+      render: (parent: HTMLElement) => {
+        for (const [index, { title, path }] of items.entries()) {
+          if (!path || !this.app.vault.getFileByPath(path)) {
+            parent.createDiv({ cls: 'op-tip-text', text: title })
+            continue
+          }
+          const link = this.noteLink(parent, path, 'curve-' + record.id + '-' + index, false, title)
+          link.title = path
+          link.empty()
+          link.createSpan({ cls: 'op-tip-filename', text: title })
+          drawIcon(link.createSpan({ prepend: true, attr: { 'aria-hidden': 'true' } }), UI_ICONS.file)
+          drawIcon(link.createSpan({ attr: { 'aria-hidden': 'true' } }), 'arrow-up-right')
+        }
+      },
+    }
+  }
+
   private renderSessionTasks(parent: HTMLElement, state: Plan, record: TimeRecord, category: string) {
     const tasks = record.tasks ?? []
     let ordered = tasks
@@ -1601,6 +1624,15 @@ export class PlannerView extends ItemView implements HoverParent {
       record.links.forEach((link, index) => this.showRecordLink(list.createEl('li'), link, 'linked-' + record.id + '-' + index))
     }
     parent.dataset.curveLabel = labels.join(' · ')
+    const items: PreviewItem[] = [...ordered]
+    for (const link of record.links ?? []) {
+      if ('path' in link && !items.some(item => item.path === link.path) && this.app.vault.getFileByPath(link.path)) {
+        items.push({ title: link.path.split('/').at(-1)!, path: link.path })
+      }
+    }
+    if (!items.length) return
+    if (record.comment) items.push({ title: record.comment })
+    return this.focusPreview(record, category, items)
   }
 
   private recordSubject(parent: HTMLElement, state: Plan, record: TimeRecord) {
@@ -1618,8 +1650,7 @@ export class PlannerView extends ItemView implements HoverParent {
     const legacyType = record.type && record.type !== 'pomodoro' ? typeName(record.type) : ''
     const category = focusCategory(this.app, folder, record.activityName, legacyType)
     if (record.tasks) {
-      this.renderSessionTasks(parent, state, record, !folder && record.taskId && record.title ? record.title : category)
-      return
+      return this.renderSessionTasks(parent, state, record, !folder && record.taskId && record.title ? record.title : category)
     }
     const items = focusDetails({ ...record, title: sessionTitle(this.app, record) }, category)
     if (!items.length && !(folder && legacyType)) { recordCaption(parent, record.kind, category); return }
@@ -1635,9 +1666,14 @@ export class PlannerView extends ItemView implements HoverParent {
       caption.after(count)
       summary.setAttribute('aria-label', caption.textContent + ' · ' + unit)
     }
-    const files = items.filter(item => 'path' in item && !this.app.vault.getFolderByPath(item.path))
+    const files = items.filter((item): item is FocusDetail & { path: string } => 'path' in item && !this.app.vault.getFolderByPath(item.path))
     const fileCount = files.length
-    if (fileCount > 1) labels.push(t(fileCount + ' linked files', fileCount + ' 个关联文件'))
+    const preview: PreviewItem[] = files.map(({ path }) => ({ title: path.split('/').at(-1)!, path }))
+    const describe = (title: string) => {
+      labels.push(title)
+      preview.push({ title })
+    }
+    if (fileCount > 1) describe(t(fileCount + ' linked files', fileCount + ' 个关联文件'))
     if (folder && legacyType) body.createDiv({ text: legacyType })
     const singleTaskTitle = heading === category ? '' : heading
     if (items.length) {
@@ -1647,7 +1683,7 @@ export class PlannerView extends ItemView implements HoverParent {
         let linkLabel = ''
         if ('title' in detail) {
           row.createSpan({ text: detail.title })
-          if (detail.includeInChart) labels.push(detail.title)
+          if (detail.includeInChart) describe(detail.title)
         } else {
           this.showRecordLink(row, detail, 'linked-' + record.id + '-' + index)
           linkLabel = row.textContent ?? ''
@@ -1658,12 +1694,13 @@ export class PlannerView extends ItemView implements HoverParent {
           if (title && 'path' in detail && title !== linkLabel) row.createDiv({ text: title })
           if (task.comment) {
             row.createDiv({ cls: 'op-record-comment', text: task.comment })
-            labels.push(task.comment)
+            describe(task.comment)
           }
         }
       }
     }
     parent.dataset.curveLabel = labels.join(' · ')
+    if (fileCount) return this.focusPreview(record, category, preview)
   }
 
   private renderRunningRecord(list: HTMLElement, state: Plan, timer: Timer, day: string, now: number) {
@@ -1708,7 +1745,7 @@ export class PlannerView extends ItemView implements HoverParent {
     const longOther = source.kind === 'other' && source.type !== 'sleep'
       && source.end - source.start >= this.plugin.longOtherMinutes * MINUTE
     const subjectTitle = row.createDiv({ cls: 'op-record-title' })
-    this.recordSubject(subjectTitle, state, source)
+    const preview = this.recordSubject(subjectTitle, state, source)
     if (longOther) {
       // A long non-focus block is flagged by a red outlined alert circle between its time range and its duration, nothing else.
       const why = past ? t('Long activity', '较长活动') : t('Long block', '长空档')
@@ -1719,7 +1756,7 @@ export class PlannerView extends ItemView implements HoverParent {
       button.dataset.opFocus = 'record-' + record.id
       button.dataset.opStart = String(record.start)
     }
-    return row
+    return { row, preview }
   }
 
   private async mergeGap(adjacent: TimeRecord, side: MergeSide, gap: GapRange, day: string) {

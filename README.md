@@ -103,6 +103,8 @@ The dashed line on today's chart shows the average cumulative focus of your best
 
 Hover over the chart or use the arrow keys to compare today with both averages at the selected time. The lead or deficit is relative to the best 7 days. The tooltip also shows the average for the most recent 7 days, including days without focus.
 
+Move into a focus popover to open a linked note by name. Pin it to keep the selected time in place while moving across the chart. With the chart focused, use the arrow keys to select a focus session, Tab to reach the pin and note links, and Escape to dismiss the popover. Clicking the chart itself still locates the record.
+
 To log an activity that just ended, open **Add record** at the bottom of the timeline and select **NOW** beside the end time. The duration updates immediately. Select **Save** to add the record.
 
 Use the date control to browse earlier days. Choose the edit button on a record to change its time fields. For **Focus**, choose a module. Under **Session tasks**, expand **Link from daily plan** to find the same tasks offered when recording a timer. Select a task’s name to open its linked file or folder.

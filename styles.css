@@ -633,7 +633,48 @@
   font-variant-numeric: tabular-nums;
 }
 .op-curve-tooltip.op-tip-right { --op-tip-left: calc(var(--op-cursor-x) + 10px); }
-.op-tip-time { display: block; margin-bottom: 4px; }
+/* Keep the graph's activity strip clear. Only the list scrolls on a long session. */
+.op-curve-tooltip.op-tip-detailed:not([hidden]) {
+  --op-tip-width: min(440px, max(var(--op-cursor-x), 100% - var(--op-cursor-x)) - 16px);
+  display: flex;
+  flex-direction: column;
+  pointer-events: auto;
+  max-height: 244px;
+  padding: 8px 10px;
+  overflow: auto;
+}
+.op-tip-header { display: flex; align-items: center; gap: 9px; margin-bottom: 4px; }
+.op-tip-detailed .op-tip-time { font-size: 14px; white-space: nowrap; }
+.op-tip-kind { padding: 1px 8px; border-radius: 6px; color: var(--op-accent); background: var(--op-selection); white-space: nowrap; }
+.op-tip-category { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.op-view .op-tip-header button.op-tip-pin { margin-inline-start: auto; flex: none; width: 22px; height: 22px; padding: 3px; }
+.op-tip-pin[aria-pressed="true"] { color: var(--text-accent); background: var(--background-modifier-hover); }
+.op-tip-items { min-height: 26px; overflow-y: auto; overscroll-behavior: contain; font-size: 13px; line-height: 16px; }
+.op-tip-text { padding: 3px 5px; color: var(--op-muted); overflow-wrap: anywhere; }
+.op-tip-items .op-file-link {
+  display: flex; align-items: center; gap: 7px;
+  padding: 3px 5px; border-radius: 5px;
+  text-decoration: none; color: var(--link-color); cursor: pointer;
+}
+.op-tip-filename { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.op-tip-items .op-file-link span[aria-hidden] { flex: none; display: flex; color: var(--op-muted); }
+.op-tip-items .op-file-link svg { width: 14px; height: 14px; }
+.op-tip-items .op-file-link span:last-child { margin-inline-start: auto; color: inherit; visibility: hidden; }
+.op-tip-items .op-file-link:is(:hover, :focus-visible) {
+  color: var(--link-color-hover); background: color-mix(in srgb, var(--text-accent) 9%, transparent);
+  text-decoration: underline;
+}
+.op-tip-items .op-file-link:is(:hover, :focus-visible) span { visibility: visible; color: inherit; }
+.op-tip-detailed .op-tip-stats { border-top: 1px solid var(--op-border); margin-top: 4px; padding-top: 3px; line-height: 16px; }
+.op-tip-detailed .op-tip-metric { margin-block: 1px; }
+.op-tip-detailed .op-tip-delta { margin-top: 3px; padding-top: 3px; }
+.op-curve-tooltip.op-tip-detailed.op-tip-narrow {
+  --op-tip-width: calc(100% - 12px);
+}
+.op-curve-tooltip.op-tip-narrow:has(.op-tip-stats:not([hidden])) { max-height: 116px; }
+.op-tip-narrow.op-tip-below { inset-block-start: 130px; }
+.op-tip-narrow .op-tip-stats { flex: none; }
+.op-tip-narrow .op-tip-items { flex: none; overflow: visible; }
 .op-tip-context { margin-block-end: 4px; color: var(--op-muted); overflow-wrap: anywhere; }
 .op-tip-metric { display: grid; grid-template-columns: 13px 1fr auto; align-items: center; gap: 6px; margin-block: 2px; }
 .op-tip-metric > span { color: var(--op-muted); }
