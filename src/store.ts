@@ -10,10 +10,10 @@ export class PlanStore {
   private readonly save: SavePlan
   private readonly onUpdate: PlanUpdate
   private readonly clock: () => number
-  private readonly available?: (row: Task, state: Plan) => boolean
+  private readonly available?: (row: Task) => boolean
 
   constructor(state: Plan, save: SavePlan, onUpdate: PlanUpdate, clock: () => number = Date.now,
-    available?: (row: Task, state: Plan) => boolean) {
+    available?: (row: Task) => boolean) {
     this.available = available
     this.current = state
     this.save = save

@@ -447,43 +447,37 @@ test('a holder that ends during its break and re-enters starts a fresh turn, eve
   }
 })
 
-test('a folder missing or hidden at a turn checkpoint rejoins after the current head', () => {
+test('a folder missing at a turn checkpoint rejoins after the current head', () => {
   const [b, a] = ['B', 'A'].map(id => ({ ...row(id), folder: id, title: '' }))
-  for (const source of ['settings', 'vault']) {
-    for (const sessions of [1, 4]) {
-      let bExists = source === 'settings'
-      const available = (row: Task, state: Plan) => !!row.folder && state.settings.moduleFolders.includes(row.folder)
-        && (row.folder !== 'B' || bExists)
-      const initial = emptyPlan()
-      initial.settings.timeZone = 'UTC'
-      initial.settings.moduleFolders = source === 'settings' ? ['A'] : ['B', 'A']
-      let state = save(initial, [b, a]), time = now
-      for (let i = 0; i < sessions; i++) {
-        state = reduce(state, { type: 'start-focus', id: 'focus' + i, taskId: 'A', minutes: 25 }, time, available)
-        time += 25 * MINUTE
-        state = reduce(state, { type: 'start-break', id: 'rest' + i }, time, available)
-        time += 5 * MINUTE
-      }
-      assert.deepEqual(state.days[day].map(row => row.id), ['B', 'A'])
-      state = readPlan(JSON.parse(JSON.stringify(state)))
-      bExists = true
-      state = reduce(state, source === 'settings'
-        ? { type: 'settings', value: { moduleFolders: ['B', 'A'] } }
-        : { type: 'refresh-module-availability' }, time, available)
-      assert.deepEqual(state.days[day].map(row => row.id), ['A', 'B'])
-      assert.equal(state.turn?.elapsed, (sessions === 1 ? 25 : 0) * MINUTE)
-      assert.equal(reduce(state, { type: 'refresh-module-availability' }, time, available), state)
-      assert.deepEqual(readPlan(state), state)
-      const remainingRounds = sessions === 1 ? 3 : 4
-      for (let i = 0; i < remainingRounds; i++) {
-        assert.equal(suggestedModule(state, day, row => available(row, state))?.id, 'A')
-        state = reduce(state, { type: 'start-focus', id: 'again' + i, taskId: 'A', minutes: 25 }, time, available)
-        time += 25 * MINUTE
-        state = reduce(state, { type: 'start-break', id: 'pause' + i }, time, available)
-        time += 5 * MINUTE
-      }
-      assert.equal(suggestedModule(state, day, row => available(row, state))?.id, 'B')
+  for (const sessions of [1, 4]) {
+    let bExists = false
+    const available = (row: Task) => row.folder !== 'B' || bExists
+    const initial = emptyPlan()
+    initial.settings.timeZone = 'UTC'
+    let state = save(initial, [b, a]), time = now
+    for (let i = 0; i < sessions; i++) {
+      state = reduce(state, { type: 'start-focus', id: 'focus' + i, taskId: 'A', minutes: 25 }, time, available)
+      time += 25 * MINUTE
+      state = reduce(state, { type: 'start-break', id: 'rest' + i }, time, available)
+      time += 5 * MINUTE
     }
+    assert.deepEqual(state.days[day].map(row => row.id), ['B', 'A'])
+    state = readPlan(JSON.parse(JSON.stringify(state)))
+    bExists = true
+    state = reduce(state, { type: 'refresh-module-availability' }, time, available)
+    assert.deepEqual(state.days[day].map(row => row.id), ['A', 'B'])
+    assert.equal(state.turn?.elapsed, (sessions === 1 ? 25 : 0) * MINUTE)
+    assert.equal(reduce(state, { type: 'refresh-module-availability' }, time, available), state)
+    assert.deepEqual(readPlan(state), state)
+    const remainingRounds = sessions === 1 ? 3 : 4
+    for (let i = 0; i < remainingRounds; i++) {
+      assert.equal(suggestedModule(state, day, available)?.id, 'A')
+      state = reduce(state, { type: 'start-focus', id: 'again' + i, taskId: 'A', minutes: 25 }, time, available)
+      time += 25 * MINUTE
+      state = reduce(state, { type: 'start-break', id: 'pause' + i }, time, available)
+      time += 5 * MINUTE
+    }
+    assert.equal(suggestedModule(state, day, available)?.id, 'B')
   }
 })
 
@@ -491,8 +485,8 @@ for (const ends of ['during the break', 'on timer save']) {
   test('a folder restored after the last holder ends ' + ends + ' follows the reopened module', () => {
     const initial = emptyPlan()
     initial.settings.timeZone = 'UTC'
-    initial.settings.moduleFolders = ['A']
-    const available = (row: Task, state: Plan) => !!row.folder && state.settings.moduleFolders.includes(row.folder)
+    const folders = new Set(['A'])
+    const available = (row: Task) => !!row.folder && folders.has(row.folder)
     const b = { ...row('B'), folder: 'B', title: '' }
     const a = { ...row('A'), folder: 'A', title: '', estimate: ends === 'on timer save' ? 25 : 120 }
     const end = now + 25 * MINUTE
@@ -500,9 +494,10 @@ for (const ends of ['during the break', 'on timer save']) {
     state = reduce(state, { type: 'start-focus', id: 'first', taskId: 'A', minutes: 25 }, now, available)
     state = reduce(state, { type: 'start-break', id: 'break' }, end, available)
     if (ends === 'during the break') state = save(state, [b, { ...a, estimate: 25 }], end)
-    assert.equal(suggestedModule(state, day, row => available(row, state)), undefined)
+    assert.equal(suggestedModule(state, day, available), undefined)
     state = save(readPlan(state), [b, { ...a, estimate: 120 }], end)
-    state = reduce(readPlan(state), { type: 'settings', value: { moduleFolders: ['A', 'B'] } }, end, available)
+    folders.add('B')
+    state = reduce(readPlan(state), { type: 'refresh-module-availability' }, end, available)
     assert.deepEqual(state.days[day].map(row => row.id), ['A', 'B'])
     state = reduce(readPlan(state), { type: 'start-focus', id: 'next', taskId: 'A', minutes: 25 }, end, available)
     assert.equal(state.turn?.elapsed, 0)
@@ -513,30 +508,27 @@ for (const ends of ['during the break', 'on timer save']) {
 test('restoring a planned folder clears only its own absence during a running turn', () => {
   const initial = emptyPlan()
   initial.settings.timeZone = 'UTC'
-  initial.settings.moduleFolders = ['A']
-  const available = (row: Task, state: Plan) => !!row.folder && state.settings.moduleFolders.includes(row.folder)
+  const folders = new Set(['A'])
+  const available = (row: Task) => !!row.folder && folders.has(row.folder)
   const rows = ['B', 'C', 'A'].map(id => ({ ...row(id), folder: id, title: '' }))
   const running = reduce(save(initial, rows), { type: 'start-focus', id: 'first', taskId: 'A', minutes: 25 }, now, available)
-  const restored = reduce(running, { type: 'restore-module-folder', day, id: 'B', folder: 'B' }, now, available)
+  folders.add('B')
+  const restored = reduce(running, { type: 'refresh-module-availability' }, now, available)
   assert.deepEqual(restored.unavailableModules, { day, ids: ['C'] })
   assert.deepEqual(restored.days[day].map(row => row.id), ['A', 'C', 'B'])
   assert.deepEqual(restored.timer, running.timer)
   assert.deepEqual(restored.turn, running.turn)
 })
 
-test('restoring requires a matching open module and historical additions leave a locked queue alone', () => {
+test('historical additions leave a locked queue alone', () => {
   const [b, a] = ['B', 'A'].map(folder => ({ ...row(folder.toLowerCase()), folder, title: '' }))
   const initial = emptyPlan()
   initial.settings.timeZone = 'UTC'
   const state = save(initial, [b, a])
-  state.settings.moduleFolders = ['A']
   state.unavailableModules = { day, ids: ['b'] }
-  const restore = { type: 'restore-module-folder' as const, day, id: 'b', folder: 'B' }
-  assert.throws(() => reduce(state, { ...restore, id: 'a' }, now), /plan changed/)
   state.stops[day] = now
-  assert.throws(() => reduce(state, restore, now), /locked/)
   const yesterday = '2026-11-01'
-  const saved = reduce(state, { type: 'save-plan', day: yesterday, historical: true, addFolder: 'B',
+  const saved = reduce(state, { type: 'save-plan', day: yesterday, historical: true,
     basis: planBasis(state, yesterday), rows: [{ ...b, id: 'prior' }] }, now)
   assert.deepEqual(saved.days[day], state.days[day])
 })

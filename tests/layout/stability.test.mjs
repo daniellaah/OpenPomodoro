@@ -23,7 +23,7 @@ const cases = [
 
 function fixture(name) {
   const state = emptyPlan()
-  state.settings = { ...state.settings, moduleFolders: ['Coding', 'Reading', 'Writing'], timeZone: 'UTC', notifications: false }
+  state.settings = { ...state.settings, timeZone: 'UTC', notifications: false }
   state.tasks = ['Coding', 'Reading', 'Writing'].map(folder => ({
     id: folder, folder, day, note: null, completedAt: null, estimate: 60,
     title: 'A long task title with enough words to wrap in a narrow split pane',
@@ -35,7 +35,6 @@ function fixture(name) {
     start: now - (190 + i * 61) * MINUTE, end: now - (130 + i * 61) * MINUTE,
   }))
   if (name === 'empty') {
-    state.settings.moduleFolders = []
     state.days[day] = state.tasks = []
   } else if (name === 'waiting') {
     state.focusHoursChanges = [{ from: day, hours: { start: '16:00', end: '22:00' }, timeZone: 'UTC' }]
@@ -54,7 +53,7 @@ function fixture(name) {
 
 // Runs in the actual Obsidian renderer, after the store has notified the view.
 async function measure(state) {
-  for (const path of state.settings.moduleFolders) {
+  for (const path of new Set(state.tasks.map(row => row.folder).filter(Boolean))) {
     if (!window.app.vault.getFolderByPath(path)) await window.app.vault.createFolder(path)
   }
   await window.app.plugins.plugins['open-pomodoro'].store.replace(state)
@@ -643,13 +642,13 @@ test('Timeline shows whole-minute progress and historical goals without writing 
     panel.querySelector('.op-average-tip > span')?.textContent ?? null,
   ]).flat())
   const show = day => page.evaluate(day => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(day), day)
-  // No module folder exists yet, so nothing is planned: no planned total and nothing left to do.
-  assert.deepEqual(await values(), ['4h50m', null, 1, null])
-  assert.equal(await page.$('.op-today-summary :is(.op-pace-week, .op-goal-ring)'), null)
+  // Missing folders retain their budgets. Unassigned focus counts only toward actual time.
+  assert.deepEqual(await values(), ['0m', '/ 3h', 1, '截至 20:10，今天多 4h 14m'])
+  assert.equal(await page.$$eval('.op-folder-missing', rows => rows.length), 3)
   // Today carries no cutoff chip; only a locked past day says when it ended.
   assert.equal(await page.$('.op-cutoff'), null)
   // Only one of the best seven days has focus. The other six count as zero.
-  assert.deepEqual(await page.$$eval('.op-end-label', els => els.map(el => el.textContent)), ['近 30 天最佳 7 日均值 42m'])
+  assert.deepEqual(await page.$$eval('.op-end-label', els => els.map(el => el.textContent)), ['目标 3h', '近 30 天最佳 7 日均值 42m'])
   assert.ok(await page.$('.op-arrow-focus'))
   assert.ok((await page.$$eval('.op-duration-label', els => els.map(el => el.textContent))).includes('45m'))
 
@@ -700,7 +699,7 @@ test('Timeline shows whole-minute progress and historical goals without writing 
   assert.equal(await modified(), before)
 
   await page.evaluate(measure, state)
-  // The newly visible modules have targets, but the unassigned session credits none of them.
+  assert.equal(await page.$('.op-folder-missing'), null)
   assert.deepEqual(await values(), ['0m', '/ 3h', 1, '截至 20:10，今天多 4h 14m'])
   assert.equal(await page.$eval('.op-actual-total', el => el.textContent), '4h50m')
   assert.equal(await page.$eval('.op-goal-ring', ring => ring.textContent), '0%')
@@ -760,7 +759,7 @@ test('history module records reconcile with the saved plan in wide and narrow pa
     return { id: date + time, planDay: date, start, end: start + minutes * MINUTE,
       taskId: 'task-' + folder, kind: 'focus', title, type: null, planned: null, folder }
   }
-  state.settings = { ...state.settings, timeZone: 'UTC', moduleFolders: ['写作', '阅读'], notifications: false }
+  state.settings = { ...state.settings, timeZone: 'UTC', notifications: false }
   state.days[saved] = [task('写作', 90, saved), task('阅读', 45, saved)]
   state.days[edge] = [task('阅读', 30, edge)]
   state.tasks = state.days[day] = [task('写作', 15, day)]
@@ -839,7 +838,6 @@ test('history module records reconcile with the saved plan in wide and narrow pa
   await page.evaluate(async edit => {
     const plugin = app.plugins.plugins['open-pomodoro']
     await app.vault.createFolder('新模块')
-    await plugin.run({ type: 'settings', value: { moduleFolders: ['新模块'] } })
     await plugin.run(edit)
   }, edit)
   await openPlanner(page, vault, 'zh', now)
@@ -855,10 +853,10 @@ test("Today's summary follows the running focus, saved records and editable esti
   const today = '2026-12-03', prior = shiftDay(today, -1)
   const at = (date, time) => Date.parse(date + 'T' + time + ':00Z')
   const state = emptyPlan()
-  state.settings = { ...state.settings, timeZone: 'UTC', moduleFolders: ['Writing', 'Reading'],
+  state.settings = { ...state.settings, timeZone: 'UTC',
     focusMinutes: 25, notifications: false }
   state.focusHoursChanges = [{ from: today, hours: { start: '08:00', end: '22:30' }, timeZone: 'UTC' }]
-  state.tasks = state.settings.moduleFolders.map(folder => ({
+  state.tasks = ['Writing', 'Reading'].map(folder => ({
     id: folder, folder, title: '', note: null, estimate: 60, day: today, completedAt: null,
   }))
   state.days[today] = state.tasks
@@ -871,7 +869,7 @@ test("Today's summary follows the running focus, saved records and editable esti
     ...['09:00', '10:00', '11:00'].map(time => record(today, time, 'Writing', 21)), record(today, '12:00', 'Reading', 17)]
   await page.evaluate(async folders => {
     for (const folder of folders) await app.vault.createFolder(folder)
-  }, state.settings.moduleFolders)
+  }, state.tasks.map(row => row.folder))
   const file = join(vault, '.obsidian', 'plugins', 'open-pomodoro', 'data.json')
   const bytes = JSON.stringify(state, null, 2)
   await writeFile(file, bytes)
@@ -2296,12 +2294,15 @@ test('timeline durations stay on one line in the duration column and wash-up fil
     await page.select('.op-form select:has(option[value="wash-up"])', 'wash-up')
     await page.type('.op-form textarea.op-form-wide', 'AM')
     if (language === 'zh') {
+      // Creating an unrelated file must not replace the planner underneath the picker.
+      const heading = await page.$('.op-plan-heading')
       await page.evaluate(async () => { await window.app.vault.create('Notes.md', '') })
       const addLink = page.locator('.op-add-record-link')
       await addLink.click()
       await page.locator('.op-path-result[data-path="Notes.md"]').click()
       await page.waitForSelector('.op-path-picker', { hidden: true })
       await page.waitForSelector('.op-record-link-chip [title="Notes.md"]')
+      assert.ok(await heading.evaluate(el => el.isConnected))
       await addLink.click()
       await page.locator('.op-path-picker .prompt-input').fill('https://example.org/notes')
       await page.locator('.op-path-actions button').click()
@@ -2337,7 +2338,6 @@ test('timeline selects real vault targets, saves remarks and renders historical 
     await vault.create('Projects/Second.md', '')
   })
   const state = fixture('ready')
-  state.settings.moduleFolders.push('Projects', 'Projects-Archive')
   const project = { ...state.tasks[0], id: 'outline', folder: 'Projects', title: 'Outline', note: 'Projects/Child/Outline.md' }
   state.tasks.push(project)
   state.records = [{ ...state.records[0], kind: 'other', type: 'retired-activity', title: '旧备注', planned: null, taskId: null }]
@@ -2881,7 +2881,6 @@ test('Coding task picker browses direct folders and finds nested problems by num
   }, { root, problems, leetcode, file })
   const state = fixture('ready')
   state.tasks[0].estimate = 250
-  state.settings.moduleFolders[0] = root
   state.tasks[0].folder = root
   state.tasks[0].title = ''
   state.tasks = [...state.tasks, { ...state.tasks[0], id: 'old-coding', day: null, folder: 'Attachments/Coding' }]
@@ -3002,9 +3001,7 @@ for (const lang of ['en', 'zh']) {
   })
 }
 
-// Carrying today's latest task over to the next focus, and the picker's recent-task groups, were removed with the
-// timer card's "Link task" button. A folder module now starts unlinked, and deleting its folder still drops it.
-test('a folder module starts unlinked after earlier linked focus and leaves the plan with its folder', async t => {
+test('a folder module starts unlinked and retains its row when the folder is deleted', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'zh', now)
   const root = 'Coding'
@@ -3035,10 +3032,9 @@ test('a folder module starts unlinked after earlier linked focus and leaves the 
   await page.waitForFunction(() => !app.plugins.plugins['open-pomodoro'].store.state.timer)
   assert.equal(await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.records.length), records)
 
-  // Deleting a module folder itself drops it from the plan once the folder has left the vault.
   assert.ok(await page.$('.op-plan-module[data-sort-id="Reading"]'))
   await page.evaluate(async () => { await app.vault.delete(app.vault.getFolderByPath('Reading'), true) })
-  await page.waitForSelector('.op-plan-module[data-sort-id="Reading"]', { hidden: true })
+  await page.waitForSelector('.op-plan-module[data-sort-id="Reading"] .op-folder-missing')
 })
 
 test('Start takes the first runnable module including named Other modules', async t => {
@@ -3177,11 +3173,11 @@ test('a saved overnight plan accepts the last edit and exposes its read-only his
 })
 
 async function moduleSettingsWindow(page) {
-  await page.waitForFunction(() => app.setting.activeTab?.containerEl.querySelector('.op-folder-search input'))
+  await page.waitForFunction(() => app.setting.activeTab?.containerEl.querySelector('.op-settings .setting-item select'))
   for (const candidate of await page.browser().pages()) {
-    if (await candidate.$('.op-folder-search input')) return candidate
+    if (await candidate.$('.op-settings .setting-item select')) return candidate
   }
-  throw new Error('Module settings window did not open')
+  throw new Error('Plan settings window did not open')
 }
 
 test('the open planner refreshes when data.json is restored externally', async t => {
@@ -3364,8 +3360,8 @@ test('daily focus hours in Settings autosave edits and clear both fields while p
 test('settings search opens localized controls and the legacy settings tab saves the same values', async t => {
   const { page, vault } = await openTestVault(t)
   for (const [lang, labels] of [
-    ['en', ['Short break', 'Time zone', 'System notifications', 'Module folders', 'Daily focus hours', 'Long Other time threshold', 'Default gap labels']],
-    ['zh', ['短休息', '时区', '系统通知', '模块目录', '每日专注时段', '其他时间高亮阈值', '默认空档标签']],
+    ['en', ['Short break', 'Time zone', 'System notifications', 'Carry over unfinished tasks', 'Daily focus hours', 'Long Other time threshold', 'Default gap labels']],
+    ['zh', ['短休息', '时区', '系统通知', '自动继承未完成任务', '每日专注时段', '其他时间高亮阈值', '默认空档标签']],
   ]) {
     await openPlanner(page, vault, lang, now)
     await page.evaluate(() => app.plugins.plugins['open-pomodoro'].openModuleSettings())
@@ -3374,10 +3370,12 @@ test('settings search opens localized controls and the legacy settings tab saves
     const groups = await page.evaluate(() => Object.fromEntries(app.setting.activeTab.getSettingDefinitions()
       .map(group => [group.heading, group.items.map(item => item.name)])))
     if (lang === 'en') {
-      assert.deepEqual(groups.Day, ['Daily focus hours', 'Time zone'])
+      assert.equal(groups.Plan, undefined)
+      assert.deepEqual(groups.Day, ['Carry over unfinished tasks', 'Daily focus hours', 'Time zone'])
       assert.deepEqual(groups.Timeline, ['Long Other time threshold', 'Automatically record short breaks', 'Default gap labels', '1 · Wash up', '2 · Meal', '3 · Commute'])
     } else {
-      assert.deepEqual(groups['计划日'], ['每日专注时段', '时区'])
+      assert.equal(groups['计划'], undefined)
+      assert.deepEqual(groups['计划日'], ['自动继承未完成任务', '每日专注时段', '时区'])
       assert.deepEqual(groups['时间线'], ['其他时间高亮阈值', '自动记录短休息', '默认空档标签', '1 · 洗漱', '2 · 吃饭', '3 · 通勤'])
     }
     const names = await settings.$$eval('.op-settings .setting-item-name', rows => rows.map(row => row.textContent))
@@ -3415,7 +3413,7 @@ test('settings search opens localized controls and the legacy settings tab saves
   }
 })
 
-test('module settings survive browsing all vault folders, reload, rename and removal', async t => {
+test('direct folder selection scopes task files and follows renames after reload', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'en', now)
   await page.evaluate(async () => {
@@ -3423,43 +3421,11 @@ test('module settings survive browsing all vault folders, reload, rename and rem
     await app.vault.create('System Design/Cache.md', '')
     await app.vault.createFolder('System Design Archive')
     await app.vault.create('System Design Archive/Other.md', '')
-    app.plugins.plugins['open-pomodoro'].openModuleSettings()
   })
-  const settings = await moduleSettingsWindow(page)
-  await settings.type('.op-folder-search input', 'system design')
-  await settings.waitForSelector('.op-folder-results [aria-selected="true"]')
-  await settings.click('.op-folder-results [aria-selected="true"]')
-  // The same folder change refreshes both the open list and the 1.13+ global search index.
-  async function checkModule(settingsPage, path, present) {
-    await settingsPage.waitForFunction((path, present) =>
-      [...document.querySelectorAll('.op-module-entry .setting-item-name')].some(el => el.title === path) === present, {}, path, present)
-    if (!await page.evaluate(() => typeof app.setting.activeTab.update === 'function')) return
-    const search = '.setting-search-container input'
-    const query = value => settingsPage.$eval(search, (input, value) => {
-      input.value = value
-      input.dispatchEvent(new Event('input', { bubbles: true }))
-    }, value)
-    await query('Module folder')
-    await settingsPage.waitForFunction((path, present) => {
-      const group = [...document.querySelectorAll('.setting-search-result-group')]
-        .find(el => el.querySelector('.setting-search-result-tab-label')?.textContent === 'OpenPomodoro')
-      if (!group) return false
-      const names = Array.from(group.querySelectorAll('.setting-search-result-item'), el => el.textContent)
-      return names.includes('Module folders') && names.includes('Module folder · ' + path) === present
-    }, {}, path, present)
-    await query('')
-  }
   const choose = async label => {
     await page.waitForFunction(label => [...document.querySelectorAll('.suggestion-item')].some(el => el.textContent === label), {}, label)
     await page.$$eval('.suggestion-item', (els, label) => els.find(el => el.textContent === label).click(), label)
   }
-  await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.settings.moduleFolders.includes('System Design'))
-  await checkModule(settings, 'System Design', true)
-  await page.evaluate(async () => {
-    app.setting.close()
-    const plugin = app.plugins.plugins['open-pomodoro']
-    await plugin.store.replace(await plugin.loadData())
-  })
   const addModule = await page.waitForSelector('[data-op-focus="plan-add"]')
   await addModule.evaluate(button => button.scrollIntoView({ block: 'center', behavior: 'instant' }))
   await addModule.click()
@@ -3489,117 +3455,51 @@ test('module settings survive browsing all vault folders, reload, rename and rem
   await page.evaluate(async () => {
     await app.fileManager.renameFile(app.vault.getFolderByPath('System Design'), 'Design')
   })
-  await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.settings.moduleFolders.includes('Design'), { polling: 50 })
-  await page.evaluate(() => app.plugins.plugins['open-pomodoro'].openModuleSettings())
-  await page.waitForFunction(() => app.setting.activeTab?.containerEl.querySelector('[aria-label="Remove module · Design"]'))
-  const reopened = await moduleSettingsWindow(page)
-  await checkModule(reopened, 'Design', true)
-  await page.evaluate(() => app.setting.activeTab.containerEl.querySelector('[aria-label="Remove module · Design"]').click())
-  await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.settings.moduleFolders.length === 0)
-  await checkModule(reopened, 'Design', false)
+  await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.tasks.some(row => row.folder === 'Design'))
+  await openPlanner(page, vault, 'en', now)
+  assert.equal(await page.$eval('.op-plan-module .op-task-title', el => el.textContent), 'Design')
   assert.equal(await page.evaluate(() => !!app.vault.getFileByPath('Design/Cache.md')), true)
 })
 
-test('folder search dismisses results before inline settings or the separate settings window', async t => {
+test('default plan searches all vault paths, dismisses results and preserves missing folders', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'zh', now)
-  const version = (await page.title()).match(/Obsidian (\d+)\.(\d+)\.\d+/)
-  assert.ok(version, 'expected the desktop runtime version in the window title')
-  const separate = Number(version[1]) > 1 || Number(version[2]) >= 13
-  if (separate) await page.evaluate(() => app.vault.setConfig('settingsPopoutWindow', true))
-  const path = 'Job-Search/Interview-Prep/System-Design/' + 'Distributed-Systems-'.repeat(7) + 'Notes'
-  await page.evaluate(async path => {
-    await app.vault.createFolder(path)
-    app.plugins.plugins['open-pomodoro'].openModuleSettings()
-  }, path)
-  let settings = await moduleSettingsWindow(page)
-  assert.equal(settings !== page, separate, 'expected the settings target for this runtime')
-  if (!separate) assert.ok(await settings.$('.modal.mod-settings .op-folder-search input'))
-  t.diagnostic(version[0] + (separate ? ' · separate settings window' : ' · inline settings dialog'))
-  for (const width of [900, 700]) {
-    await settings.setViewport({ width, height: 700 })
-    const layout = await settings.$eval('.op-module-controls', controls => {
-      const row = controls.closest('.setting-item')
-      const info = row.querySelector('.setting-item-info')
-      const visible = el => {
-        const box = el.getBoundingClientRect()
-        return box.width > 0 && box.height > 0 && box.left >= 0 && box.right <= innerWidth &&
-          el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
-      }
-      return {
-        info: visible(info), search: visible(controls.querySelector('input')), description: info.textContent,
-      }
-    })
-    assert.ok(layout.info && layout.search, width + 'px ' + JSON.stringify(layout))
-    assert.match(layout.description, /尚未配置任务模块/)
-  }
+  await page.evaluate(async () => {
+    for (const path of ['One', 'Two', 'One/Design', 'Two/Design']) await app.vault.createFolder(path)
+  })
+  await page.locator('[data-op-focus=default-tab]').click()
   const search = '.op-folder-search input'
-  async function dismissResults(query) {
-    const input = await settings.waitForSelector(search, { visible: true })
-    const state = () => input.evaluate(el => ({
-      connected: el.isConnected, focused: el.ownerDocument.activeElement === el,
-      value: el.value, expanded: el.getAttribute('aria-expanded'),
-    }))
-    const expected = { connected: true, focused: true, value: query }
-    assert.deepEqual(await state(), { ...expected, expanded: 'true' })
-    await settings.keyboard.press('Escape')
-    assert.deepEqual(await state(), { ...expected, expanded: 'false' })
-    assert.equal(await settings.$eval('.op-folder-results', list => list.hidden), true)
-  }
-  await settings.type(search, 'Job-Search')
-  assert.ok(await settings.$('.op-folder-results [role="option"]'))
-  await dismissResults('Job-Search')
-  await settings.$eval(search, el => { el.value = '' })
-  await settings.type(search, 'missing-folder')
-  assert.equal(await settings.$$eval('.op-folder-results [role="option"]', options => options.length), 0)
-  assert.match(await settings.$eval('.op-folder-search [role="status"]', el => el.textContent), /没有匹配/)
-  await settings.keyboard.press('Enter')
-  await dismissResults('missing-folder')
-  assert.equal(await settings.$eval('.op-folder-search [role="status"]', el => el.textContent), '')
-  await settings.$eval(search, el => { el.value = '' })
-  await settings.type(search, 'interview-prep/SYSTEM')
-  assert.deepEqual(await settings.$$eval('.op-folder-results [role="option"]', options => options.map(el => el.textContent)),
-    ['Job-Search/Interview-Prep/System-Design', path])
-  const lines = await settings.$$eval('.op-folder-results [role="option"]', options => options.map(option => {
-    const range = document.createRange()
-    range.selectNodeContents(option)
-    const left = option.getBoundingClientRect().left + parseFloat(getComputedStyle(option).paddingLeft)
-    return Array.from(range.getClientRects(), rect => rect.left - left)
-  }))
-  assert.ok(lines[1].length > 1, 'the long path wraps')
-  assert.ok(lines.flat().every(offset => Math.abs(offset) < 1), 'each line starts at the left padding')
-  const longOption = await settings.$('::-p-aria([role="option"][name="' + path + '"])')
-  assert.ok(longOption, 'the full long path is the accessible option name')
-  assert.equal(await longOption.evaluate(el => el.title), path)
-  await dismissResults('interview-prep/SYSTEM')
-  await settings.keyboard.press('ArrowDown') // Reopen at the first result.
-  await settings.keyboard.press('ArrowDown')
-  assert.equal(await settings.$eval('.op-folder-results [aria-selected="true"]', el => el.title), path)
-  await settings.keyboard.press('Enter')
-  await page.waitForFunction(async path =>
-    (await app.plugins.plugins['open-pomodoro'].loadData())?.settings.moduleFolders.includes(path), {}, path)
-  await settings.waitForSelector('.op-module-entry', { visible: true })
-  assert.equal(await settings.$$eval('.op-folder-results [role="option"]', (options, path) => options.some(el => el.textContent === path), path), false)
-  // Saving can rebuild the search field. Exercise a later Escape from the collapsed field.
-  await settings.click(search)
-  await dismissResults(await settings.$eval(search, el => el.value))
-  await settings.keyboard.press('Escape')
-  if (!separate) {
-    await page.waitForSelector('.modal.mod-settings', { hidden: true })
-    assert.equal(await page.$('.modal.mod-settings'), null)
-    await page.evaluate(() => app.plugins.plugins['open-pomodoro'].openModuleSettings())
-    settings = await moduleSettingsWindow(page)
-  }
-  await settings.waitForSelector('.op-module-entry', { visible: true })
-  assert.equal(await settings.$eval('.op-module-entry .setting-item-name', el => el.title), path)
-  assert.equal(await settings.$eval('.op-module-entry', row => {
-    const name = row.querySelector('.setting-item-name')
-    const remove = row.querySelector('.extra-setting-button').getBoundingClientRect()
-    return name.scrollWidth <= name.clientWidth + 1 && remove.right <= innerWidth
-  }), true)
+  await page.locator(search).click()
+  await page.type(search, 'design')
+  const options = '.op-folder-results [role=option]'
+  assert.deepEqual(await page.$$eval(options, els => els.map(el => el.textContent)), ['One/Design', 'Two/Design'])
+  await page.keyboard.press('Escape')
+  assert.equal(await page.$eval('.op-folder-results', list => list.hidden), true)
+  await page.locator(search).click()
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('.op-default-rows input[type=number]')
+  await page.locator(search).click()
+  assert.equal(await page.$(options + '[title="Two/Design"]'), null)
+  await page.keyboard.press('Escape')
+  await page.locator('.op-default-save').click()
+  await page.waitForSelector('.op-default-editor', { hidden: true })
+  await page.evaluate(() => app.vault.delete(app.vault.getFolderByPath('Two/Design'), true))
+  await page.locator('[data-op-focus=default-tab]').click()
+  await page.waitForFunction(() => document.querySelector('.op-default-rows').textContent.includes('目录缺失'))
+  await page.$eval('.op-default-rows input[type=number]', input => {
+    input.value = '45'
+    input.dispatchEvent(new Event('input'))
+  })
+  await page.locator('.op-default-save').click()
+  await page.waitForSelector('.op-default-editor', { hidden: true })
+  const data = await page.evaluate(() => app.plugins.plugins['open-pomodoro'].loadData())
+  assert.equal('moduleFolders' in data.settings, false)
+  assert.equal(data.defaults[day][0].folder, 'Two/Design')
+  assert.equal(data.defaults[day][0].estimate, 45)
 })
 
-test('settings recover after a failed load and keep timer locks and default plan summaries live', async t => {
+test('settings recover after a failed load and keep timer locks live without a default plan entry', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'en', now)
   const saved = await page.evaluate(async () => {
@@ -3626,14 +3526,7 @@ test('settings recover after a failed load and keep timer locks and default plan
   await page.evaluate(() => app.plugins.plugins['open-pomodoro'].act({ type: 'end-break', id: 'settings-test' }))
   assert.equal(await settings.$eval(zone, input => input.disabled), false)
 
-  await settings.$$eval('.setting-item button', buttons => buttons.find(button => button.textContent === 'Edit default plan').click())
-  await page.waitForFunction(() => document.querySelector('.op-default-rows') || app.setting.activeTab.containerEl.ownerDocument.querySelector('.op-default-rows'))
-  const modal = await page.$('.op-default-rows') ? page : settings
-  const clickButton = label => modal.$$eval('.modal-content button', (buttons, label) => buttons.find(button => button.textContent === label).click(), label)
-  await clickButton('+ Add Other')
-  await modal.type('.op-default-rows input[type="text"]', 'Settings test')
-  await clickButton('Save default plan')
-  await settings.waitForFunction(() => document.querySelector('.op-default-summary')?.textContent.includes('Settings test'))
+  assert.doesNotMatch(await settings.$eval('.vertical-tab-content', el => el.textContent), /Default plan|Edit default plan/i)
 })
 
 test('Edit record Now keeps exact instants, pending edits and existing validation', async t => {
@@ -3660,7 +3553,7 @@ test('Edit record Now keeps exact instants, pending edits and existing validatio
   const end = form + ' input[aria-label="End time"]'
   const nowButton = form + ' button[aria-label="Set end time to now"]'
   const load = () => page.evaluate(async state => {
-    for (const path of state.settings.moduleFolders) {
+    for (const path of new Set(state.tasks.map(row => row.folder).filter(Boolean))) {
       if (!app.vault.getFolderByPath(path)) await app.vault.createFolder(path)
     }
     await app.plugins.plugins['open-pomodoro'].store.replace(state)
@@ -4129,7 +4022,6 @@ test('session tasks keep separate identities, draft notes and references without
   }))
   const shared = folder + '/Notes'
   children.push(...['Draft', 'Review'].map(title => ({ id: title, title, path: shared, done: false })))
-  state.settings.moduleFolders = [folder]
   state.days[day] = state.tasks = [{ ...state.tasks[0], folder, id: folder, children, title: '' }]
   const tasks = children.slice(0, 2).map(({ id, title, path }) => ({ id, title, path }))
   tasks[0].comment = '补充延迟、吞吐量和可用性的例子。'

@@ -1,6 +1,7 @@
+import { DefaultPlanEditor } from './default-plan-editor.ts'
 import { Menu, Modal } from 'obsidian'
 import type OpenPomodoro from './main.ts'
-import { CategoryPicker, type PlannedFolder } from './module-picker.ts'
+import { CategoryPicker } from './module-picker.ts'
 import { openPlanPicker } from './modals.ts'
 import { historyPicker, suggestTasks } from './task-history-picker.ts'
 import { taskHistory, reuseTask, type HistoryItem } from './task-history.ts'
@@ -93,6 +94,7 @@ export class DailyPlanList {
   private toast?: UndoToast
   /** What the plan last drew, so an undo from the prompt or the keyboard restores into the current rows. */
   private drawn?: { state: Plan; day: string; rows: Task[] }
+  defaultEditor?: DefaultPlanEditor
   private editing = false
   private picker?: CategoryPicker
   private childPicker?: TaskPathPicker
@@ -178,20 +180,13 @@ export class DailyPlanList {
   }
 
   private async save(state: Plan, day: string, rows: Task[], options: Pick<Extract<Action, { type: 'save-plan' }>,
-    'addFolder' | 'addedTaskModule' | 'restoredModule' | 'laterTransfer' | 'historical'> = {}) {
+    'addedTaskModule' | 'restoredModule' | 'laterTransfer' | 'historical'> = {}) {
     if (this.pending) return false
     this.pending = true
     const panel = this.root.querySelector<HTMLElement>('.op-tasks')
     if (panel) panel.inert = true
     try {
-      // A module hidden in Settings still owns its saved day's tasks and records.
-      const allRows = rows.slice()
-      if (day === activePlanDay(state, Date.now())) {
-        dailyPlan(state, day).forEach((row, index) => {
-          if (!this.plugin.moduleAvailable(row, state) && !rows.some(next => next.id === row.id)) allRows.splice(index, 0, row)
-        })
-      }
-      const ok = await this.plugin.act({ type: 'save-plan', day, rows: allRows, basis: planBasis(state, day), historical: true, ...options })
+      const ok = await this.plugin.act({ type: 'save-plan', day, rows, basis: planBasis(state, day), historical: true, ...options })
       if (ok) this.undoMove = undefined
       return ok
     } finally { this.pending = false; this.redraw() }
@@ -318,23 +313,12 @@ export class DailyPlanList {
     const rows = dailyPlan(state, day)
     // A picker opened today must not silently become a history edit at midnight.
     const today = day === activePlanDay(state, Date.now())
-    const planned = new Map<string, PlannedFolder>()
-    for (const row of rows) {
-      const { id, folder } = row
-      if (!folder) continue
-      // Only today's list filters out unconfigured folders. Re-enable the original row in place.
-      if (!today || this.plugin.moduleAvailable(row, state)) planned.set(folder, 'visible')
-      else planned.set(folder, { restore: () => {
-        this.expandOnly(day, id)
-        void this.plugin.act({ type: 'restore-module-folder', day, id, folder })
-          .then(ok => { if (ok) this.focus('expand-' + id) })
-      } })
-    }
+    const planned = new Set(rows.flatMap(row => row.folder ? [row.folder] : []))
     const picker = new CategoryPicker(this.plugin.app, planned, recentOtherModuleNames(state, day), state.settings.focusMinutes,
       (folder, title, estimate) => {
         const row = { id: crypto.randomUUID(), folder, title, day, note: null, estimate, completedAt: null }
         this.expandOnly(day, row.id)
-        void this.save(state, day, [...rows, row], { addFolder: folder ?? undefined, historical: !today })
+        void this.save(state, day, [...rows, row], { historical: !today })
           .then(ok => { if (ok) this.focus('expand-' + row.id) })
       }, name => this.plugin.act({ type: 'remove-module-suggestion', name }), () => {
         if (this.picker === picker) this.picker = undefined
@@ -347,7 +331,7 @@ export class DailyPlanList {
     const state = this.plugin.store!.state
     const rows = dailyPlan(state, day)
     const current = rows.find(item => item.id === row.id && item.folder === row.folder)
-    if (!current || (reuse && (day !== activePlanDay(state, Date.now()) || !this.plugin.moduleAvailable(current, state)))) return false
+    if (!current || (reuse && day !== activePlanDay(state, Date.now()))) return false
     if (reuse) {
       const offered = new Map(this.pastTasks(current, day).map(item => [item.key, item]))
       for (const item of reuse) {
@@ -472,6 +456,7 @@ export class DailyPlanList {
         this.focus('add-task-' + row.id)
         this.pickChildren(row, day)
       }, 'op-task-browse')
+      folder.disabled = !this.plugin.moduleAvailable(row)
       folder.dataset.opFocus = 'browse-' + row.id
       const label = t('From folder', '从目录选')
       folder.setAttribute('aria-label', label)
@@ -510,7 +495,7 @@ export class DailyPlanList {
     if (this.childPicker?.containerEl.isConnected) this.childPicker.updatePlan()
     else this.childPicker = undefined
     const editable = day <= today && !dayLocked(state, day, Date.now())
-    const saved = day === today ? this.plugin.configuredPlan(state, day) : dailyPlan(state, day)
+    const saved = dailyPlan(state, day)
     const records = recordsOn(state, day)
     const stats = moduleStats(records)
     const timer = day === today && state.timer?.kind === 'focus' && timerDay(state, state.timer) === day ? state.timer : null
@@ -526,7 +511,30 @@ export class DailyPlanList {
     panel.inert = this.pending
     const header = panel.createDiv({ cls: 'op-plan-header' })
     const heading = header.createDiv({ cls: 'op-plan-heading' })
-    heading.createEl('h2', { text: day === today ? t("Today's plan", '今日计划') : t('Daily plan', '每日计划') })
+    if (day === today) {
+      const redraw = (key?: string) => {
+        this.redraw()
+        if (key) this.focus(key, false)
+      }
+      const current = textButton(heading, t("Today's plan", '今日计划'), () => this.defaultEditor?.cancel(), 'op-plan-tab')
+      current.dataset.opFocus = 'today-tab'
+      current.setAttribute('aria-pressed', String(!this.defaultEditor))
+      const defaults = textButton(heading, t('Default plan', '默认计划'), () => {
+        if (this.defaultEditor) return
+        this.defaultEditor = new DefaultPlanEditor(this.plugin, today, redraw, () => {
+          this.defaultEditor = undefined
+          redraw('today-tab')
+        })
+        redraw('default-tab')
+      }, 'op-plan-tab')
+      defaults.dataset.opFocus = 'default-tab'
+      defaults.setAttribute('aria-pressed', String(!!this.defaultEditor))
+      if (this.defaultEditor) {
+        this.defaultEditor.render(panel, header, state, today, (list, items, reorder) =>
+          this.sortable(list, items, () => false, async next => { reorder(next); return true }))
+        return
+      }
+    } else heading.createEl('h2', { text: t('Daily plan', '每日计划') })
     const addButton = (parent: HTMLElement, cls: string) => {
       const button = parent.createEl('button', { cls: 'op-add-category ' + cls, attr: { type: 'button', 'aria-label': t('Add module', '添加模块') } })
       drawIcon(button.createSpan({ cls: 'op-button-icon' }), 'plus')
@@ -619,6 +627,9 @@ export class DailyPlanList {
       const label = line.createDiv({ cls: 'op-plan-label' })
       const titleLine = label.createDiv({ cls: 'op-plan-title-line' })
       titleLine.createSpan({ cls: 'op-task-title', text: name, attr: { title: name } })
+      if (!this.plugin.moduleAvailable(row)) {
+        titleLine.createSpan({ cls: 'op-folder-missing', text: t('Missing folder', '目录缺失'), attr: { title: row.folder! } })
+      }
       const updateRow = (next: Task) => this.save(state, day, rows.map(item => item.id === row.id ? next : item))
       if (editing && !row.folder) {
         // A module typed by name (no folder) can be renamed while editing.

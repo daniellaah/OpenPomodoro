@@ -656,17 +656,19 @@ test('a deleted task keeps its history and folderless statistics when a namesake
   assert.deepEqual(focusByTask(rows), new Map([[record.taskId, expected]]))
 })
 
-test('module settings import dated and default folders once and respect removal on later loads', () => {
+test('legacy folder lists have no effect on saved plans, defaults or carry settings', () => {
   const state = plan()
   const [base] = state.tasks
   const coding = { ...base, folder: 'Coding' }
   const design = { ...base, folder: 'System Design', id: 'design' }
   const legacy = { ...state, settings: {}, days: { [day]: [coding] }, defaults: { [day]: [coding, design] } }
-  const imported = readPlan(legacy)
-  assert.deepEqual(imported.settings.moduleFolders, ['Coding', 'System Design'])
-  const removed = reduce(imported, { type: 'settings', value: { moduleFolders: [] } }, start)
-  assert.deepEqual(readPlan(removed).settings.moduleFolders, [])
-  assert.deepEqual(removed.days, imported.days)
+  const expected = readPlan({ ...legacy, settings: { carryDay: day } })
+  for (const moduleFolders of [[], ['System Design'], ['No longer in the plan']]) {
+    const imported = readPlan({ ...legacy, settings: { carryDay: day, moduleFolders } })
+    assert.equal('moduleFolders' in imported.settings, false)
+    assert.deepEqual(imported, expected)
+    assert.deepEqual(readPlan(JSON.parse(JSON.stringify(imported))), expected)
+  }
 })
 
 test('settings fall back to their defaults one by one, and a day cannot move under a running timer', () => {
@@ -1121,4 +1123,19 @@ test('Now end-only edits keep manual plan-day, lock and maximum-length rules acr
   assert.throws(() => reduce({ ...state, records: [changed] }, {
     type: 'edit-record', id: record.id, expected: record, record: { ...record, end: now },
   }, now), /changed/)
+})
+
+test('renaming onto a missing module never persists duplicate paths in a day or default', async () => {
+  for (const source of ['days', 'defaults'] as const) {
+    const state = emptyPlan()
+    state.settings = settings
+    const rows = ['Books', 'Reading'].map(folder => ({ ...task, title: '', id: folder, folder, completedAt: null }))
+    state.tasks = rows
+    state[source][day] = rows
+    let writes = 0
+    const store = new PlanStore(readPlan(state), async () => { writes++ }, () => {}, () => start)
+    await assert.rejects(store.dispatch({ type: 'rename-note', from: 'Books', to: 'Reading' }), /conflicts/)
+    assert.equal(writes, 0)
+    assert.deepEqual(readPlan(store.state)[source][day], rows)
+  }
 })

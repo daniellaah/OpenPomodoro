@@ -195,7 +195,6 @@ test('A running focus shows a linked task even when it has the module’s name',
   const { page, vault } = await openTestVault(t)
   const plan = emptyPlan()
   plan.settings.timeZone = 'UTC'
-  plan.settings.moduleFolders = ['Writing']
   plan.days[day] = plan.tasks = [{ id: 'writing', folder: 'Writing', title: '', note: null, estimate: 25, completedAt: null, day }]
   await page.evaluate(async () => {
     await app.vault.createFolder('Writing')

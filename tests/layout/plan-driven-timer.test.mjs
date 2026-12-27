@@ -27,7 +27,6 @@ async function fixture(t, rows, time = '09:00', seed) {
   page.setDefaultTimeout(6000)
   const state = emptyPlan()
   state.settings.timeZone = 'UTC'
-  state.settings.moduleFolders = ['Writing', 'Research']
   state.tasks = state.days[day] = rows
   state.focusHoursChanges = [{ from: day, hours: { start: '08:00', end: '22:00' }, timeZone: 'UTC' }]
   await page.evaluate(async outline => {
@@ -177,15 +176,13 @@ test('a temporarily unavailable folder keeps its turn if another module never st
 })
 
 const round = '.op-round-tasks'
-for (const source of ['Settings', 'vault']) test('restoring a folder from ' + source + ' preserves the current module’s new 90-minute turn', async t => {
+test('restoring a vault folder preserves the current module’s new 90-minute turn', async t => {
   const desktop = await fixture(t, [research(), row('Email', 300)])
   const { page } = desktop
-  const availability = visible => page.evaluate(async (source, visible) => {
-    if (source === 'Settings') {
-      await app.plugins.plugins['open-pomodoro'].run({ type: 'settings', value: { moduleFolders: visible ? ['Writing', 'Research'] : ['Writing'] } })
-    } else if (visible) await app.vault.createFolder('Research')
+  const availability = visible => page.evaluate(async visible => {
+    if (visible) await app.vault.createFolder('Research')
     else await app.vault.delete(app.vault.getFolderByPath('Research'), true)
-  }, source, visible)
+  }, visible)
   await availability(false)
   for (let i = 0; i < 4; i++) await session(page)
   assert.equal((await read(page)).turn.elapsed, 0)

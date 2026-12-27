@@ -3,7 +3,7 @@ import { t } from './locale.ts'
 
 const byPath = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
-/** Keep the search and its results in the settings window, including detached windows. */
+/** Keep the search and its results in the planner pane, including detached windows. */
 export function folderSearch(keymap: Keymap, parent: HTMLElement, paths: () => string[], add: (path: string) => Promise<void>,
   label: (path: string) => string = path => path) {
   const box = parent.createDiv({ cls: 'op-folder-search' })
@@ -53,7 +53,7 @@ export function folderSearch(keymap: Keymap, parent: HTMLElement, paths: () => s
   const show = () => {
     if (saving || input.ownerDocument.activeElement !== input) return
     if (!scope) {
-      // The host dispatches modal shortcuts before the input receives keydown.
+      // The host dispatches shortcuts before the input receives keydown.
       // Inherit the active scope so its other shortcuts still work while searching.
       scope = new Scope((keymap as Keymap & { scope?: Scope }).scope)
       scope.register([], 'Escape', event => {

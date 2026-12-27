@@ -29,7 +29,7 @@ async function fixture(t, modules, records, now = stamp('12:00', next), locked =
   page.setDefaultTimeout(7000)
   await page.emulateTimezone('UTC')
   const state = emptyPlan()
-  Object.assign(state.settings, { timeZone: 'Pacific/Kiritimati', moduleFolders: ['Writing', 'Reading'] })
+  Object.assign(state.settings, { timeZone: 'Pacific/Kiritimati' })
   state.days[day] = modules
   state.days[next] = [{ ...module([child('Today only', 60)], 'Reading'), day: next }]
   state.records = records

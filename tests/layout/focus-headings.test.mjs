@@ -50,7 +50,7 @@ test('focus headings, chart labels and disclosures survive a tracked rename and 
   await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }])
   const data = join(vault, '.obsidian/plugins/open-pomodoro/data.json')
   const state = emptyPlan()
-  Object.assign(state.settings, { timeZone: 'UTC', moduleFolders: [folder], notifications: false })
+  Object.assign(state.settings, { timeZone: 'UTC', notifications: false })
   state.days[history] = [{ id: 'draft', day: history, folder: null, title: '', note: fixtures.M5.note, estimate: 25, completedAt: null }]
   state.records = Object.entries(fixtures).map(([id, fields], index) => focusRecord(id, history, index, fields))
   state.records.push(

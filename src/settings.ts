@@ -1,11 +1,9 @@
 import { GapLabelSettings } from './gap-label-settings.ts'
-import { folderSearch } from './settings-folder-search.ts'
-import { defaultPlanSetting } from './default-plan-settings.ts'
 import { row, type SettingRow } from './settings-row.ts'
 import { errorText, t } from './locale.ts'
 import { type App, Notice, PluginSettingTab, requireApiVersion, Setting } from 'obsidian'
 import type OpenPomodoro from './main.ts'
-import { displayCategory, runUiAction } from './ui.ts'
+import { runUiAction } from './ui.ts'
 import { BREAK_OPTIONS, FOCUS_OPTIONS, focusHoursOn, nextOpenFocusHoursDay, focusHoursIssue, isZone, activePlanDay, type Settings } from './model.ts'
 
 export const LONG_OTHER_MINUTES = [5, 10, 15, 20, 30, 45, 60, 90, 120]
@@ -18,12 +16,10 @@ function group(heading: string, items: SettingRow[]) {
 
 export class SettingsTab extends PluginSettingTab {
   private readonly plugin: OpenPomodoro
-  private indexedFolders?: string[]
   private lockControls?: (locked: boolean) => void
   private savingZone?: { value: string; fields: Set<HTMLInputElement> }
   private readonly gapLabels: GapLabelSettings
   private refreshFocusHours?: () => void
-  private refreshDefaultPlan?: () => void
 
   constructor(app: App, plugin: OpenPomodoro) {
     super(app, plugin)
@@ -34,16 +30,13 @@ export class SettingsTab extends PluginSettingTab {
   refreshPlanControls() {
     // Structural changes must also refresh the search index while the tab is closed.
     const settings = this.plugin.store?.state.settings
-    const folders = settings?.moduleFolders
-    if (this.gapLabels.rowsChanged(settings)
-      || folders?.length !== this.indexedFolders?.length || folders?.some((path, i) => path !== this.indexedFolders?.[i])) {
+    if (this.gapLabels.rowsChanged(settings)) {
       this.refreshDefinitions()
       return
     }
     if (!this.containerEl.isConnected) return
     this.lockControls?.(!!this.plugin.store?.state.timer)
     this.refreshFocusHours?.()
-    this.refreshDefaultPlan?.()
   }
 
   private refreshDefinitions() {
@@ -57,14 +50,13 @@ export class SettingsTab extends PluginSettingTab {
 
   getSettingDefinitions() {
     const settings = this.plugin.store?.state.settings
-    this.indexedFolders = settings?.moduleFolders
     const gapLabelRows = this.gapLabels.rows(settings)
     if (!settings) {
       return [group('', [row('OpenPomodoro', this.plugin.loadError || t('OpenPomodoro is loading.', '正在读取计划…'), setting => {
         if (this.plugin.loadError) setting.addButton(button => button.setButtonText(t('Retry loading plan', '重新读取计划')).onClick(async () => {
           button.setDisabled(true)
           await this.plugin.retryLoad()
-          if (!this.plugin.store) this.refreshDefinitions()
+          this.refreshDefinitions()
         }))
       })])]
     }
@@ -79,20 +71,14 @@ export class SettingsTab extends PluginSettingTab {
           })
         })
       })
-    const folderHint = t('Search by folder name or path. Select a result to add it as a module.', '可按目录名或路径搜索，选中结果即可添加模块。')
     return [
-      group(t('Task modules', '任务模块'), [
-        row(t('Module folders', '模块目录'), settings.moduleFolders.length ? folderHint : t('No modules configured yet. ', '尚未配置任务模块。') + folderHint,
-          setting => this.addFolderSearch(setting)),
-        ...settings.moduleFolders.map(path => row(t('Module folder · ', '模块目录 · ') + path, undefined, setting => {
-          setting.setName(displayCategory(this.app, { folder: path }))
-          setting.nameEl.title = path
-          setting.settingEl.addClass('op-module-entry')
-          if (!this.app.vault.getFolderByPath(path)) setting.setDesc(t('Folder missing from this vault', '仓库中找不到此目录'))
-          setting.addExtraButton(button => button.setIcon('x').setTooltip(t('Remove module · ', '移除模块 · ') + path).onClick(() =>
-            this.set({ moduleFolders: this.plugin.store!.state.settings.moduleFolders.filter(folder => folder !== path) })))
-        })),
-        row(t('Default plan', '默认计划'), undefined, setting => { this.refreshDefaultPlan = defaultPlanSetting(setting, this.plugin) }),
+      group(t('Timer', '计时器'), [
+        numeric('focusMinutes', t('Focus', '专注'), t('The length the dial offers first. Change it for one pomodoro with − and + on the dial.', '默认专注时长。可用表盘的 − 和 ＋ 调整单次时长。'), numbered(FOCUS_OPTIONS, 'm')),
+        numeric('shortBreak', t('Short break', '短休息'), t('The default break after a pomodoro. Adjust the current break with − and + on the dial.', '每个番茄结束后默认的休息时长，休息中可用表盘上的 − 和 + 调整。'), numbered(BREAK_OPTIONS, 'm')),
+        numeric('longBreak', t('Long break', '长休息'), t('Replaces the short break after several pomodoros in a row.', '连续完成指定数量的番茄后使用长休息。'), numbered(BREAK_OPTIONS, 'm')),
+        numeric('longBreakEvery', t('Long break after', '长休息间隔'), t('The count resets after 10m away from focus.', '离开专注 10m 后，连续番茄数重新计算。'), numbered([2, 3, 4, 5, 6], t(' pomodoros', ' 个番茄'))),
+      ]),
+      group(t('Day', '计划日'), [
         row(t('Carry over unfinished tasks', '自动继承未完成任务'),
           t('Starting next plan day, bring forward unchecked tasks. Focus time stays on its original day.',
             '从下一个计划日起自动带入未勾选的任务，专注时间保留在原日期。'), setting => {
@@ -101,14 +87,6 @@ export class SettingsTab extends PluginSettingTab {
               if (!await this.set({ carryDay })) toggle.setValue(!!this.plugin.store!.state.settings.carryDay)
             }))
           }),
-      ]),
-      group(t('Timer', '计时器'), [
-        numeric('focusMinutes', t('Focus', '专注'), t('The length the dial offers first. Change it for one pomodoro with − and + on the dial.', '默认专注时长。可用表盘的 − 和 ＋ 调整单次时长。'), numbered(FOCUS_OPTIONS, 'm')),
-        numeric('shortBreak', t('Short break', '短休息'), t('The default break after a pomodoro. Adjust the current break with − and + on the dial.', '每个番茄结束后默认的休息时长，休息中可用表盘上的 − 和 + 调整。'), numbered(BREAK_OPTIONS, 'm')),
-        numeric('longBreak', t('Long break', '长休息'), t('Replaces the short break after several pomodoros in a row.', '连续完成指定数量的番茄后使用长休息。'), numbered(BREAK_OPTIONS, 'm')),
-        numeric('longBreakEvery', t('Long break after', '长休息间隔'), t('The count resets after 10m away from focus.', '离开专注 10m 后，连续番茄数重新计算。'), numbered([2, 3, 4, 5, 6], t(' pomodoros', ' 个番茄'))),
-      ]),
-      group(t('Day', '计划日'), [
         row(t('Daily focus hours', '每日专注时段'), undefined,
           setting => this.addFocusHoursSetting(setting)),
         row(t('Time zone', '时区'), undefined,
@@ -150,21 +128,6 @@ export class SettingsTab extends PluginSettingTab {
         item.render(setting)
       }
     }
-  }
-
-  private addFolderSearch(setting: Setting) {
-    setting.settingEl.addClass('op-module-setting')
-    setting.controlEl.addClass('op-module-controls')
-    folderSearch(this.app.keymap, setting.controlEl, () => {
-      const configured = new Set(this.plugin.store!.state.settings.moduleFolders)
-      return this.app.vault.getAllFolders(true).map(folder => folder.path).filter(path => !configured.has(path))
-    }, async path => {
-      const current = this.plugin.store!.state.settings.moduleFolders
-      if (!this.app.vault.getFolderByPath(path) || current.includes(path)) return
-      if (await this.set({ moduleFolders: [...current, path] })) {
-        this.containerEl.querySelector<HTMLInputElement>('.op-folder-search input')?.focus({ preventScroll: true })
-      }
-    }, path => path === '/' ? this.app.vault.getName() : path)
   }
 
   private addTimeZoneSetting(zoneSetting: Setting) {

@@ -27,7 +27,6 @@ export type Settings = {
   autoBreakShortGaps?: boolean
   gapLabelDefaults?: string[]
   hiddenModuleNames?: string[]
-  moduleFolders: string[]
   /** Minutes the dial offers first. */
   focusMinutes: number
   shortBreak: number
@@ -47,7 +46,6 @@ export function gapLabelDefaults(settings: Settings): string[] {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  moduleFolders: [],
   focusMinutes: 25, shortBreak: 5, longBreak: 15, longBreakEvery: 3, dayStartHour: 4,
   timeZone: '', notifications: true, bestAlignment: 'clock',
 }
@@ -173,7 +171,7 @@ type SelectedGap = { day: string; start: number; end: number }
 export type Action =
   | { type: 'remove-module-suggestion'; name: string }
   | { type: 'set-focus-hours'; day: string; hours: FocusHours | null }
-  | { type: 'save-plan'; day: string; basis: string; rows: Task[]; asDefault?: boolean; historical?: boolean; addFolder?: string; addedTaskModule?: string; restoredModule?: Task; restoreModulePosition?: { id: string; indexInGroup: number }; laterTransfer?: LaterTransfer }
+  | { type: 'save-plan'; day: string; basis: string; rows: Task[]; asDefault?: boolean; historical?: boolean; addedTaskModule?: string; restoredModule?: Task; restoreModulePosition?: { id: string; indexInGroup: number }; laterTransfer?: LaterTransfer }
   | { type: 'save-default-plan'; day: string; basis: string; rows: Task[]; fromPlan?: string }
   | { type: 'park'; id: string; text: string }
   | { type: 'edit-park'; id: string; expected: string; text: string }
@@ -187,7 +185,6 @@ export type Action =
   | { type: 'plan-task'; id: string; day: string | null }
   | { type: 'move-task'; id: string; target: string; after: boolean }
   | { type: 'refresh-module-availability' }
-  | { type: 'restore-module-folder'; day: string; id: string; folder: string }
   | { type: 'rename-note'; from: string; to: string }
   | { type: 'start-focus'; manualDay?: string; tasks?: TaskAssignment[]; links?: RecordLink[]; id: string; taskId: string | null; activityName?: string; title?: string; note?: string | null; minutes: number }
   | { type: 'stop-focus' | 'add-overtime'; id: string; breakId: string }
@@ -472,7 +469,7 @@ export const floorMinute = (time: number) => Math.floor(time / MINUTE) * MINUTE
 // --- Reading saved data ---------------------------------------------------------------------------------------------
 
 export function emptyPlan(): Plan {
-  return { version: 11, focusHoursChanges: [], days: {}, stops: {}, defaults: {}, later: [], tasks: [], records: [], timer: null, settings: { ...DEFAULT_SETTINGS, moduleFolders: [] } }
+  return { version: 11, focusHoursChanges: [], days: {}, stops: {}, defaults: {}, later: [], tasks: [], records: [], timer: null, settings: { ...DEFAULT_SETTINGS } }
 }
 
 export function isObject(value: unknown): value is Record<string, unknown> {
@@ -583,7 +580,6 @@ export function readSettings(value: unknown): Settings {
     ...(Array.isArray(saved.hiddenModuleNames) ? {
       hiddenModuleNames: [...new Set(saved.hiddenModuleNames.filter(isText).map(moduleNameKey))],
     } : {}),
-    moduleFolders: Array.isArray(saved.moduleFolders) ? [...new Set(saved.moduleFolders.filter(isText))] : [],
     focusMinutes: FOCUS_OPTIONS.includes(saved.focusMinutes as number) ? saved.focusMinutes as number : DEFAULT_SETTINGS.focusMinutes,
     shortBreak: BREAK_OPTIONS.includes(saved.shortBreak as number) ? saved.shortBreak as number : DEFAULT_SETTINGS.shortBreak,
     longBreak: BREAK_OPTIONS.includes(saved.longBreak as number) ? saved.longBreak as number : DEFAULT_SETTINGS.longBreak,
@@ -620,7 +616,7 @@ function uniquePlanRows(rows: Task[]): boolean {
   return new Set(folders).size === folders.length && new Set(rows.map(row => row.id)).size === rows.length
 }
 
-function defaultRows(rows: Task[]): Task[] {
+export function defaultRows(rows: Task[]): Task[] {
   return rows.map(({ children, ...row }) => ({ ...row, title: row.folder ? '' : specificTask(row), note: null, completedAt: null }))
 }
 
@@ -671,10 +667,6 @@ function migrateDailyTasks(state: Plan): Plan {
 /** Validate the persisted snapshot before comparing it to a pending device write. */
 export function readStoredPlan(value: unknown): StoredPlan {
   const state = readSnapshot(value)
-  if (isObject(value) && !(isObject(value.settings) && 'moduleFolders' in value.settings)) {
-    const rows = [...Object.values(state.days).flat(), ...Object.values(state.defaults).flat()]
-    state.settings.moduleFolders = [...new Set(rows.flatMap(row => row.folder ? [row.folder] : []))]
-  }
   if (state.records.some(r => !r.planDay)) {
     state.records = state.records.map(r => r.planDay ? r : { ...r, planDay: recordDay(state, r) })
   }
@@ -1165,11 +1157,13 @@ function renameNote(state: Plan, from: string, to: string): Plan {
     return folder === task.folder && note === task.note && children?.every((child, i) => child === task.children![i]) !== false
       ? task : { ...task, folder, note, ...(children ? { children } : {}) }
   }
-  const moduleFolders = state.settings.moduleFolders.map(path => renamed(path)!)
-  const settings = moduleFolders.some((path, i) => path !== state.settings.moduleFolders[i])
-    ? { ...state.settings, moduleFolders: [...new Set(moduleFolders)] } : state.settings
   const tasks = state.tasks.map(rename)
-  const snapshots = (plans: DayPlans) => Object.fromEntries(Object.entries(plans).map(([day, rows]) => [day, rows.map(rename)]))
+  const snapshots = (plans: DayPlans) => Object.fromEntries(Object.entries(plans).map(([day, rows]) => {
+    const updated = rows.map(rename)
+    // A deleted folder can still own a budget and checklist at the destination path.
+    if (!uniquePlanRows(updated)) throw new Error('Folder rename conflicts with an existing plan module. Saved paths were kept.')
+    return [day, updated]
+  }))
   const renameLink = <T extends { folder?: string | null; note?: string | null }>(item: T): T => {
     const folder = item.folder && renamed(item.folder), note = item.note && renamed(item.note)
     return folder === item.folder && note === item.note ? item : { ...item, ...(folder ? { folder } : {}), ...(note ? { note } : {}) }
@@ -1201,8 +1195,8 @@ function renameNote(state: Plan, from: string, to: string): Plan {
     if (!tasks?.some(task => renamed(task.note) !== task.note)) return next
     return { ...next, additionalTasks: tasks.map(task => ({ ...task, note: renamed(task.note) })) }
   })
-  if (settings === state.settings && timer === state.timer && records.every((record, index) => record === state.records[index]) && tasks.every((task, index) => task === state.tasks[index]) && ![...Object.values(state.days), ...Object.values(state.defaults)].some(rows => rows.some(row => rename(row) !== row))) return state
-  return syncPlanTitles({ ...state, settings, tasks, records, timer, days: snapshots(state.days), defaults: snapshots(state.defaults) })
+  if (timer === state.timer && records.every((record, index) => record === state.records[index]) && tasks.every((task, index) => task === state.tasks[index]) && ![...Object.values(state.days), ...Object.values(state.defaults)].some(rows => rows.some(row => rename(row) !== row))) return state
+  return syncPlanTitles({ ...state, tasks, records, timer, days: snapshots(state.days), defaults: snapshots(state.defaults) })
 }
 
 function recordRange(state: Plan, value: RecordInput, known: TimeRecord | undefined, now: number, gap?: SelectedGap) {
@@ -1364,8 +1358,6 @@ export function reduce(state: Plan, action: Action, now: number, available = all
   let next = applyAction(state, action, now, available)
   if (action.type === 'start-focus' && next.timer) freezePlan(next, timerDay(next, next.timer))
   if (action.type === 'save-plan') freezePlan(next, action.day)
-  if (action.type === 'settings' || action.type === 'restore-module-folder')
-    next = restoreAvailableModules(next, activePlanDay(next, now), available)
   // Undoing a Later move supplies the original module order, including its place among completed modules.
   if (action.type === 'save-plan' && action.laterTransfer?.restoreAt === undefined)
     next = orderChangedDay(state, next, action.day, action.restoreModulePosition)
@@ -1403,14 +1395,6 @@ function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-modul
       }
       return next
     }
-    case 'restore-module-folder': {
-      // Re-enable the saved row without rewriting the plan or validating unrelated legacy budgets.
-      if (action.day !== today || !dailyPlan(state, today).some(row => row.id === action.id && row.folder === action.folder))
-        throw new Error('The plan changed. Reload the draft.')
-      requireOpenDay(state, today, now)
-      if (settings.moduleFolders.includes(action.folder)) return state
-      return { ...state, settings: { ...settings, moduleFolders: [...settings.moduleFolders, action.folder] } }
-    }
     case 'remove-module-suggestion': {
       const key = moduleNameKey(action.name)
       const hidden = settings.hiddenModuleNames ?? []
@@ -1420,7 +1404,7 @@ function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-modul
     case 'save-default-plan':
     case 'save-plan': {
       const templateOnly = action.type === 'save-default-plan'
-      if (!templateOnly || action.fromPlan !== undefined) requireOpenDay(state, action.day, now)
+      if (!templateOnly) requireOpenDay(state, action.day, now)
       if (templateOnly && action.fromPlan !== undefined && action.fromPlan !== planBasis(state, action.day))
         throw new Error('The plan changed. Reload the draft.')
       const day = action.day
@@ -1473,10 +1457,9 @@ function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-modul
       }
       let days = state.days
       if (!templateOnly) days = { ...days, [day]: rows }
-      else if (!days[today] && (action.fromPlan !== undefined || dayLocked(state, today, now))) days = { ...days, [today]: dailyPlan(state, today) }
-      const folder = !templateOnly && action.addFolder
-      let settings = folder && rows.some(row => row.folder === folder) && !state.settings.moduleFolders.includes(folder)
-        ? { ...state.settings, moduleFolders: [...state.settings.moduleFolders, folder] } : state.settings
+      // Keep today's visible plan independent, even when it was only a virtual copy of the default.
+      else if (!days[today]) days = { ...days, [today]: dailyPlan(state, today) }
+      let settings = state.settings
       if (!templateOnly && settings.hiddenModuleNames?.length) {
         // Only adding or renaming an Other module brings its suggestion back.
         const added = otherModuleKeys(rows)
@@ -1486,6 +1469,7 @@ function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-modul
       }
       const next = { ...state, settings, later, tasks: [...catalog.values()], days,
         defaults: templateOnly || action.asDefault ? { ...state.defaults, [today]: defaultRows(rows) } : state.defaults }
+      if (templateOnly) freezePlan(next, today)
       if (templateOnly || action.asDefault) {
         for (const date of next.automaticDays ?? []) {
           if (date < today || (!templateOnly && date === day) || !days[date] || dayLocked(state, date, now)) continue
@@ -1558,9 +1542,9 @@ function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-modul
         throw new Error(now >= cutoff ? 'Focus ended at ' + wallClock(cutoff, settings) + ' today.'
           : 'Choose a focus that can finish by ' + wallClock(cutoff, settings) + '.')
       }
-      const task = action.manualDay === undefined ? suggestedModule(state, today, row => available(row, state))
+      const task = action.manualDay === undefined ? suggestedModule(state, today, available)
         : action.manualDay === today && dailyPlan(state, today).find(row =>
-          row.id === action.taskId && hasFocusBudget(row) && available(row, state))
+          row.id === action.taskId && hasFocusBudget(row) && available(row))
       if (!task || task.id !== action.taskId) throw new Error('Choose a module from the plan for this date.')
       const note = task.folder ? action.note ?? null : task.note
       const selected = [...(action.tasks ?? [])]
@@ -1859,10 +1843,10 @@ function eligibleModules(state: Plan, day: string, available: (row: Task) => boo
   return [...open.filter(row => !returning.has(row.id)), ...open.filter(row => returning.has(row.id))]
 }
 
-type AvailableModule = (row: Task, state: Plan) => boolean
+type AvailableModule = (row: Task) => boolean
 const allModules: AvailableModule = () => true
 
-/** Write back the eligible queue without moving hidden, zero-budget or ended slots. */
+/** Write back the eligible queue without moving unavailable, zero-budget or ended slots. */
 function queueOrder(state: Plan, day: string, queue: Task[]) {
   const slots = new Set(queue.map(row => row.id))
   let index = 0
@@ -1876,10 +1860,10 @@ function restoreAvailableModules(state: Plan, day: string, available: AvailableM
   const rows = new Map(dailyPlan(state, day).map(row => [row.id, row]))
   const waiting = absent.ids.filter(id => {
     const row = rows.get(id)
-    return row && !available(row, state)
+    return row && !available(row)
   })
   if (waiting.length === absent.ids.length) return state
-  const queue = eligibleModules(state, day, row => available(row, state))
+  const queue = eligibleModules(state, day, available)
   const { unavailableModules, ...rest } = state
   return { ...rest, days: queueOrder(state, day, queue), ...(waiting.length ? { unavailableModules: { day, ids: waiting } } : {}) }
 }
@@ -1893,9 +1877,9 @@ function updateTurn(previous: Plan, next: Plan, day: string, available: Availabl
   next = restoreAvailableModules(next, day, available)
   // Use the queue before starting: a running focus temporarily makes even a finished module eligible.
   const queueState = starting ? previous : next
-  const open = eligibleModules(queueState, day, row => available(row, queueState))
+  const open = eligibleModules(queueState, day, available)
   // A folder can disappear and return between sessions. Only absences observed during a turn affect queue order.
-  const unavailable = dailyPlan(next, day).filter(row => !available(row, next)).map(row => row.id)
+  const unavailable = dailyPlan(next, day).filter(row => !available(row)).map(row => row.id)
   const { unavailableModules, ...rest } = next
   next = unavailable.length ? { ...rest, unavailableModules: { day, ids: unavailable } } : rest
   const holder = open[0]
