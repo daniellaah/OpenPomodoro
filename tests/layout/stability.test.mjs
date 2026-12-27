@@ -4160,6 +4160,13 @@ test('session tasks keep separate identities, draft notes and references without
   await page.keyboard.press('Backspace')
   assert.equal(await page.$(notes + '.op-has-note'), null)
   await page.keyboard.type('Draft note')
+  // Dismissing an IME candidate must leave the field and the record open.
+  const ime = await page.createCDPSession()
+  await ime.send('Input.imeSetComposition', { text: '字', selectionStart: 1, selectionEnd: 1 })
+  await page.keyboard.press('Escape')
+  await ime.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 })
+  await ime.detach()
+  assert.equal(await page.$eval('.op-record-form:not([inert]) .op-assignment-comment:focus', el => el.value), 'Draft note')
   await page.keyboard.press('Escape')
   assert.ok(await page.$(notes + '.op-has-note[aria-expanded=false]:focus'))
   await select('0')
