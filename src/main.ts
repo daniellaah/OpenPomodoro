@@ -126,11 +126,14 @@ export default class OpenPomodoro extends Plugin {
     this.statusText = this.status.createSpan({ cls: 'op-status-time' })
     this.registerDomEvent(this.status, 'click', () => void this.open())
     this.registerDomEvent(window, 'focus', () => this.tick())
-    // A linked task on the card, or a module folder itself, may be renamed or deleted without any stored path
-    // changing. Moving or deleting a folder reports each file inside it, so the redraws are combined into one.
+    // A folder operation emits events for each child. Only redraw views that actually
+    // reference a changed path, so unrelated vault activity cannot interrupt an editor.
+    const changedPaths = new Set<string>()
     const redraw = debounce((state: Plan) => {
-      // Publishing a newer plan already redrew the view. Keep its focus and hover state.
-      if (this.store?.state === state) this.renderViews()
+      if (this.store?.state === state) {
+        for (const view of this.views()) view.refreshLinkedPaths(state, changedPaths)
+      }
+      changedPaths.clear()
     }, 50, true)
     this.register(() => redraw.cancel())
     const refreshAvailability = () => {
@@ -144,6 +147,7 @@ export default class OpenPomodoro extends Plugin {
         const rows = dailyPlan(state, activePlanDay(state, Date.now()))
         if (rows.some(row => row.folder === file.path)) return refreshAvailability()
       }
+      changedPaths.add(file.path)
       redraw(state)
     }
     this.registerEvent(this.app.vault.on('delete', refreshPath))

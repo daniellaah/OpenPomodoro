@@ -2294,12 +2294,15 @@ test('timeline durations stay on one line in the duration column and wash-up fil
     await page.select('.op-form select:has(option[value="wash-up"])', 'wash-up')
     await page.type('.op-form textarea.op-form-wide', 'AM')
     if (language === 'zh') {
+      // Creating an unrelated file must not replace the planner underneath the picker.
+      const heading = await page.$('.op-plan-heading')
       await page.evaluate(async () => { await window.app.vault.create('Notes.md', '') })
       const addLink = page.locator('.op-add-record-link')
       await addLink.click()
       await page.locator('.op-path-result[data-path="Notes.md"]').click()
       await page.waitForSelector('.op-path-picker', { hidden: true })
       await page.waitForSelector('.op-record-link-chip [title="Notes.md"]')
+      assert.ok(await heading.evaluate(el => el.isConnected))
       await addLink.click()
       await page.locator('.op-path-picker .prompt-input').fill('https://example.org/notes')
       await page.locator('.op-path-actions button').click()

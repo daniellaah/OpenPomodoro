@@ -525,6 +525,14 @@ export class PlannerView extends ItemView implements HoverParent {
 
   // --- Rendering ----------------------------------------------------------------------------------------------------
 
+  refreshLinkedPaths(state: Plan, paths: ReadonlySet<string>) {
+    const day = this.day ?? activePlanDay(state, Date.now())
+    const changed = (path?: string | null) => !!path && paths.has(path)
+    if (dailyPlan(state, day).some(row => changed(row.folder) || changed(row.note) || row.children?.some(task => changed(task.path)))
+      || recordsOn(state, day).some(record => changed(record.folder) || record.tasks?.some(task => changed(task.path))
+        || [...recordLinkedItems(record).keys()].some(changed))) this.render()
+  }
+
   render() {
     const root = this.contentEl
     this.stopTimelineTracking?.()
