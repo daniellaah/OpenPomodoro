@@ -397,8 +397,8 @@ export class DailyPlanList {
       const doc = this.root.ownerDocument
       if (this.editingTask !== key || doc.activeElement !== doc.body || this.drawn?.day !== day) return
       this.focus(inputKey)
-      // Keep the new task visible below the sticky entry in long lists.
-      if (ok) this.root.querySelector('.op-child-line[data-sort-id="' + id + '"]')?.scrollIntoView({ block: 'nearest' })
+      // Only today's checklist scrolls independently. Keep the editor in view on earlier days.
+      if (ok) this.root.querySelector('.op-task-viewport > .op-child-line[data-sort-id="' + id + '"]')?.scrollIntoView({ block: 'nearest' })
     }
     const save = textButton(field, t('Add', '添加'), () => void submit(), 'mod-cta')
     drawIcon(save.createSpan({ attr: { 'aria-hidden': 'true' } }), 'corner-down-left')
@@ -441,6 +441,8 @@ export class DailyPlanList {
     if (row.folder) {
       const folder = textButton(line, '', () => {
         this.dismissTaskEntry?.()
+        // The picker needs a return target that survives dismissal of the inline editor.
+        this.focus('add-task-' + row.id)
         this.pickChildren(row, day)
       }, 'op-task-browse')
       folder.dataset.opFocus = 'browse-' + row.id

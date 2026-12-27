@@ -866,8 +866,9 @@ test('inline task entry keeps plain text separate from vault paths and stays rea
   await page.waitForSelector('.op-batch-picker .prompt-input')
   await page.keyboard.press('Escape')
   await page.waitForSelector('.op-batch-picker', { hidden: true })
-  await page.waitForSelector('button' + key('add-task-Writing'))
-  await click(page, 'add-task-Writing')
+  await page.waitForSelector('button' + key('add-task-Writing') + ':focus')
+  await page.keyboard.press('Enter')
+  await settled(page)
   assert.equal(await page.$eval(input, el => el.value.trim()), '整理读书笔记')
   await page.focus(input)
   await page.keyboard.press('Enter')
@@ -894,6 +895,24 @@ test('inline task entry keeps plain text separate from vault paths and stays rea
   await openPlanner(page, vault, 'en', now)
   assert.deepEqual((await rows(page))[0].children.map(({ title, path, done }) => [title, path, done]),
     [['整理读书笔记', null, false], [outline, null, false], ['done', null, true]])
+})
+
+test('adding to a long editable historical plan keeps the focused editor in view', async t => {
+  const tasks = Array.from({ length: 60 }, (_, i) => child('item-' + i))
+  const { page, vault } = await fixture(t, [module('Writing', 60, tasks)])
+  await openPlanner(page, vault, 'en', now + 24 * 60 * MINUTE)
+  await page.evaluate(day => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(day), day)
+  await click(page, 'show-daily-plan')
+  await click(page, 'add-task-Writing')
+  await page.keyboard.type('Next chapter')
+  await page.keyboard.press('Enter')
+  await settled(page)
+  assert.equal((await rows(page))[0].children.at(-1).title, 'Next chapter')
+  assert.ok(await page.$eval('.op-plan-task-entry input:focus', input => {
+    const pane = input.closest('.op-view').getBoundingClientRect()
+    const field = input.getBoundingClientRect()
+    return field.top >= pane.top && field.bottom <= pane.bottom
+  }))
 })
 
 test('a failed inline save keeps the draft and retry reveals the new task below the sticky field', async t => {
