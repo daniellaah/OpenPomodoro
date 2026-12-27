@@ -4,7 +4,8 @@ import {
   MINUTE, focusRecordDay, isTimelineRecord, localDateTime, recordDay, parseLocalDateTime, shiftDay, wallClock,
   type Plan, type RecordInput, type RecordKind, type Settings, type TimeRecord,
 } from './model.ts'
-import { recordFields, renderRecordTasks, type OpenModuleMenu } from './record-fields.ts'
+import { recordFields, type OpenModuleMenu } from './record-fields.ts'
+import { renderSessionPicker, SessionTaskDraft } from './session-task-picker.ts'
 import type { PlanTask, TaskAssignment } from './plan-list.ts'
 import { CATEGORIES, UI_ICONS } from './catalog.ts'
 import { drawIcon, inFlight, intervalText, textButton } from './ui.ts'
@@ -84,25 +85,29 @@ function footer(modal: Pick<Modal, 'contentEl' | 'close'>, main: string, save: (
   })
 }
 
-export function promptRecordTasks(app: App, candidates: PlanTask[], assigned: TaskAssignment[], save: (tasks: TaskAssignment[]) => Promise<void>) {
-  if (!candidates.length) return
+export function promptRecordTasks(app: App, candidates: PlanTask[], record: TimeRecord, save: (tasks: TaskAssignment[]) => Promise<void>) {
+  const assigned = record.tasks ?? []
+  if (!candidates.length && !assigned.length) return
   const modal = new Modal(app)
   modal.setTitle(t('Which tasks did you work on this round?', '这一轮做了哪些任务？'))
   modal.contentEl.addClass('op-round-tasks')
-  const selected = new Map(assigned.map(task => [task.id, task]))
+  const draft = new SessionTaskDraft(assigned)
+  draft.expanded = true
   const choices = modal.contentEl.createDiv({ cls: 'op-record-plan-choice' })
-  renderRecordTasks(choices, candidates, selected)
+  const render = () => renderSessionPicker(choices, draft, candidates, { start: record.start, end: record.end, changed: render })
+  render()
   const refresh = (tasks: PlanTask[]) => {
-    const remaining = tasks.filter(task => candidates.some(candidate => candidate.id === task.id))
-    if (remaining.length === candidates.length && remaining.every((task, i) => task === candidates[i])) return
-    candidates = remaining
-    for (const id of selected.keys()) if (!remaining.some(task => task.id === id) && !assigned.some(task => task.id === id)) selected.delete(id)
-    const focused = choices.doc.activeElement
-    renderRecordTasks(choices, remaining, selected)
-    if (focused instanceof HTMLInputElement) choices.querySelector<HTMLInputElement>('input[value="' + CSS.escape(focused.value) + '"]')?.focus()
+    if (tasks.length === candidates.length && tasks.every((task, i) => task === candidates[i])) return
+    candidates = tasks
+    for (const map of [draft.selected, draft.removed]) {
+      for (const id of map.keys()) if (!tasks.some(task => task.id === id) && !assigned.some(task => task.id === id)) map.delete(id)
+    }
+    const focused = choices.doc.activeElement?.closest<HTMLElement>('[data-task-id]')?.dataset.taskId
+    render()
+    if (focused) choices.querySelector<HTMLElement>('[data-task-id="' + CSS.escape(focused) + '"] .op-task-action')?.focus()
   }
   footer(modal, t('Save selection', '保存选择'), async () => {
-    await save([...selected.values()])
+    await save([...draft.selected.values()])
     modal.close()
   }, undefined, { label: assigned.length ? t('Keep recorded tasks', '保留已记录的任务') : t('Record module only', '仅记录模块'), run: async () => modal.close() })
   modal.open()
@@ -167,6 +172,7 @@ export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
   currentState: () => Plan
   currentGap: () => { start: number; end: number } | undefined
   openModuleMenu: OpenModuleMenu
+  openNote: (path: string, event: MouseEvent) => void
   save: (input: RecordInput) => Promise<void>; remove?: () => Promise<void>; close: () => void
 }) {
   const { state, record, draft, isGap } = options
@@ -290,7 +296,7 @@ export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
   }
   const subjectParent = contentEl.createDiv({ cls: 'op-record-details' })
   const subject = recordFields(app, subjectParent, record?.kind ?? options.draft.kind, record, options.openModuleMenu,
-    () => focusRecordDay(options.currentState(), start, record), options.currentState, isGap)
+    () => focusRecordDay(options.currentState(), start, record), options.currentState, isGap, () => ({ start, end }), options.openNote)
 
   describeSettings(contentEl)
   for (const key of ['length', 'start', 'end'] as const) {

@@ -516,7 +516,9 @@ for (const language of ['en', 'zh']) {
       await page.evaluate(() => app.plugins.disablePlugin('open-pomodoro'))
       if (assets) for (const file of ['main.js', 'styles.css', 'manifest.json']) await copyFile(join(assets, file), join(pluginDir, file))
       await openPlanner(page, vault, language, now)
-      // Plugin reload creates a fresh tab; wait for the host to size it before comparing SVG coordinates.
+    }
+    // Wait for the host to finish sizing both the initial tab and the reopened one before comparing SVG coordinates.
+    const settlePlot = async () => {
       await page.evaluate(() => { delete window.readabilityPane })
       await page.waitForFunction(() => {
         const width = document.querySelector('.op-focus-curve').getBoundingClientRect().width
@@ -538,9 +540,11 @@ for (const language of ['en', 'zh']) {
     await page.evaluate(measure, state)
     await page.evaluate(state => app.plugins.plugins['open-pomodoro'].saveData(state), state)
     const stored = await readFile(join(pluginDir, 'data.json'), 'utf8')
+    await settlePlot()
     const baseline = await page.evaluate(timelineSnapshot)
     if (process.env.OPENPOMODORO_BASELINE_ASSETS) await screenshot('timeline-readability-before')
     await reopen(process.env.OPENPOMODORO_BASELINE_ASSETS ? join(process.cwd(), 'dist') : undefined)
+    await settlePlot()
     assert.deepEqual(await page.evaluate(timelineSnapshot), baseline)
     assert.equal(await readFile(join(pluginDir, 'data.json'), 'utf8'), stored, 'opening the fixture must not migrate or rewrite it')
     const zh = language === 'zh'
@@ -2404,7 +2408,7 @@ test('timeline selects real vault targets, saves remarks and renders historical 
   assert.deepEqual(await shownNotes(), ['第一稿'])
   await edit()
   await chooseKind('break')
-  assert.deepEqual(await page.$$eval(form + ' .setting-item[hidden] .setting-item-name', els => els.map(el => el.textContent)), ['任务', '本轮备注'])
+  assert.deepEqual(await page.$$eval(form + ' .setting-item[hidden] .setting-item-name', els => els.map(el => el.textContent)), ['本轮涉及的任务 · 1', '本轮备注'])
   await page.$eval(save, button => button.click())
   await page.waitForFunction(() => !document.querySelector('.op-form'))
   assert.ok((await rowText()).includes('休息'))
@@ -2811,7 +2815,7 @@ test('planner controls and focus follow the view into a popout window', async t 
     assert.equal(await target.$eval('.op-record-form', form =>
       form.closest('li').previousElementSibling.contains(form.ownerDocument.querySelector('[data-op-focus="record-record-0"]'))), true)
 
-    await target.$eval('.op-add-record-link', button => button.click())
+    await target.$eval('.op-add-task-file', button => button.click())
     await target.waitForSelector('.op-path-nav')
     // A focus record in a folder module links task files from that folder only, so there is no web-address action.
     assert.ok(await target.$('.op-path-nav + .op-path-limit + .prompt-results'))
@@ -2853,7 +2857,7 @@ async function openCodingTaskFiles(page, module = 'Coding') {
   await page.waitForSelector('.op-focus-menu-option')
   await page.$$eval('.menu-item', (items, module) => items.find(el => el.textContent === module).click(), module)
   await page.waitForSelector('.op-focus-menu-option', { hidden: true })
-  await page.$eval('.op-add-record-link', button => button.click())
+  await page.$eval('.op-add-task-file', button => button.click())
 }
 
 test('Coding task picker browses direct folders and finds nested problems by number or name', async t => {
@@ -2904,8 +2908,8 @@ test('Coding task picker browses direct folders and finds nested problems by num
   assert.equal((await paths())[0], file)
   await page.keyboard.press('Enter')
   await page.waitForSelector('.op-path-picker', { hidden: true })
-  assert.deepEqual(await page.$$eval('.op-record-form .op-record-link-chip > span', els => els.map(el => el.title)), [file])
-  assert.equal(await page.$eval('.op-record-form .op-record-link-chip > span', el => el.textContent), 'LeetCode_0112_Path_Sum')
+  assert.deepEqual(await page.$$eval('.op-record-form .op-task-entry .op-session-title', els => els.map(el => el.title)), [file])
+  assert.equal(await page.$eval('.op-record-form .op-task-entry .op-session-title', el => el.textContent), 'LeetCode_0112_Path_Sum')
   await page.click('.op-record-form .mod-cta')
   await page.waitForSelector('.op-record-form', { hidden: true })
   const selected = await page.evaluate(day => {
@@ -2923,7 +2927,7 @@ test('task link searches show a narrowing hint only above 100 file or folder mat
   state.tasks[0].estimate = 250
   await page.evaluate(measure, state)
   // Task links are chosen in a focus record's task file picker, which searches the module folder.
-  const chips = () => page.$$eval('.op-record-form .op-record-link-chip > span', els => els.map(el => el.title))
+  const chips = () => page.$$eval('.op-record-form .op-task-entry .op-session-title', els => els.map(el => el.title))
   for (const [kind, prefix, extension] of [['file', 'Note', '.md'], ['folder', 'Shelf', '']]) {
     const paths = Array.from({ length: 101 }, (_, i) =>
       `Coding/${prefix}-${i < 100 ? 'A' : 'B'}-${i < 10 ? 'X' : 'Y'}-${String(i + 1).padStart(3, '0')}${extension}`)
@@ -2933,7 +2937,7 @@ test('task link searches show a narrowing hint only above 100 file or folder mat
         else await app.vault.create(path, '')
       }
     }, { kind, paths })
-    if (await page.$('.op-record-form')) await page.$eval('.op-add-record-link', button => button.click())
+    if (await page.$('.op-record-form')) await page.$eval('.op-add-task-file', button => button.click())
     else await openCodingTaskFiles(page)
     const search = async (query, expected, truncated = false) => {
       await page.locator('.op-path-picker input').fill(query)
@@ -3657,23 +3661,24 @@ test('Edit record Now keeps exact instants, pending edits and existing validatio
   const snapshot = () => page.evaluate(() => structuredClone(app.plugins.plugins['open-pomodoro'].store.state))
   const setClock = time => page.evaluate(time => { window.plannerTestTime = time }, time)
   const open = async () => {
-    const owner = state.records.find(row => row.id === 'fictional-now').planDay
-    const day = `.op-calendar [data-day="${owner}"]`
-    // A minute tick can redraw the toolbar between finding the button and clicking it, so retry until the calendar opens.
-    for (let attempt = 0; attempt < 3; attempt++) {
-      await page.click('[data-op-focus="date"]').catch(() => {})
-      if (await page.waitForSelector(day, { timeout: 2000 }).catch(() => null)) break
+    const edit = '[data-op-focus="record-fictional-now"]'
+    if (!await page.$(edit)) {
+      const owner = state.records.find(row => row.id === 'fictional-now').planDay
+      await page.$eval('[data-op-focus="date"]', button => button.click())
+      await page.locator(`.op-calendar [data-day="${owner}"]`).click()
+      await openHistoryTimeline(page)
     }
-    await page.click(day)
-    await openHistoryTimeline(page)
-    await page.$eval('[data-op-focus="record-fictional-now"]', button => button.click())
+    await page.$eval(edit, button => button.click())
     await waitForEditor(page)
   }
   const cancel = async () => {
     await page.$eval(form + ' .modal-button-container', el => [...el.querySelectorAll('button')].find(b => b.textContent === 'Cancel').click())
     await page.waitForSelector(form, { hidden: true })
   }
-  const save = () => page.click(form + ' .mod-cta')
+  const save = async () => {
+    await page.focus(form + ' .mod-cta')
+    await page.keyboard.press('Enter')
+  }
   const message = () => page.$eval(end, el => el.closest('.setting-item').querySelector('[role="alert"]').textContent)
   const values = () => page.$$eval(form + ' input[type="datetime-local"], ' + form + ' .op-form-time input', fields => fields.map(el => el.value))
   const manualEnd = value => page.$eval(end, (el, value) => {
@@ -3683,14 +3688,8 @@ test('Edit record Now keeps exact instants, pending edits and existing validatio
 
   function assertSavedEnd(before, saved, endTime) {
     const [record] = before.records
-    const [file, text] = record.tasks
-    const children = saved.days[record.planDay].find(row => row.id === record.taskId).children
-    const plannedFile = children.find(task => task.path === file.path)
-    assert.ok(plannedFile)
-    assert.notEqual(plannedFile.id, file.id)
-    const binding = { id: plannedFile.id, title: file.title, path: file.path }
-    assert.deepEqual(children, [{ ...binding, done: false }, { id: text.id, title: text.title, path: null, done: false }])
-    assert.deepEqual(saved.records, [{ ...record, end: endTime, tasks: [binding, text] }])
+    assert.deepEqual(saved.days[record.planDay], before.days[record.planDay])
+    assert.deepEqual(saved.records, [{ ...record, end: endTime }])
   }
 
   for (const seconds of [true, false]) {
@@ -3734,7 +3733,7 @@ test('Edit record Now keeps exact instants, pending edits and existing validatio
   // A later manual edit uses the existing minute picker rules after Now.
   await load()
   await open()
-  await page.click(nowButton)
+  await page.locator(nowButton).click()
   await manualEnd('2026-01-01T23:09')
   await save()
   await page.waitForSelector(form, { hidden: true })
@@ -3746,12 +3745,12 @@ test('Edit record Now keeps exact instants, pending edits and existing validatio
   await load()
   const beforeMidnight = await snapshot()
   await open()
-  await page.click(nowButton)
+  await page.locator(nowButton).click()
   assert.deepEqual(await values(), ['20', '2026-01-01T23:50', '2026-01-02T00:10'])
   await cancel()
   assert.deepEqual(await snapshot(), beforeMidnight)
   await open()
-  await page.click(nowButton)
+  await page.locator(nowButton).click()
   await save()
   await page.waitForSelector(form, { hidden: true })
   assertSavedEnd(beforeMidnight, await snapshot(), midnight)
@@ -3762,7 +3761,7 @@ test('Edit record Now keeps exact instants, pending edits and existing validatio
     const before = await snapshot()
     await open()
     await setClock(invalid)
-    await page.click(nowButton)
+    await page.locator(nowButton).click()
     assert.equal(await message(), 'The end time must be after the start time.')
     assert.equal(await page.$eval(end, el => el.getAttribute('aria-invalid')), 'true')
     await save()
@@ -3784,7 +3783,7 @@ test('Edit record Now keeps exact instants, pending edits and existing validatio
     await load()
     const before = await snapshot()
     await open()
-    await page.click(nowButton)
+    await page.locator(nowButton).click()
     await save()
     await page.waitForFunction(selector => document.querySelector(selector)?.getAttribute('aria-invalid') === 'true', {}, end)
     const error = await message()
@@ -3803,7 +3802,7 @@ test('Edit record Now keeps exact instants, pending edits and existing validatio
   state.days['2026-01-02'] = state.tasks.map(task => ({ ...task, day: '2026-01-02' }))
   await load()
   await open()
-  await page.click(nowButton)
+  await page.locator(nowButton).click()
   assert.deepEqual(await values(), ['30', '2026-01-02T06:40', '2026-01-02T07:10'])
   await cancel()
 })
@@ -3976,8 +3975,10 @@ test('focus counts follow the saved task list when references or tasks are remov
     assert.doesNotMatch(tooltip, /https:\/\//)
     await page.click('[data-op-focus="record-record-0"]')
     await waitForEditor(page)
-    assert.equal(await page.$$eval('.op-record-links .op-record-link-chip', els => els.length), total)
-    await page.locator('.op-record-links button[aria-label="Remove ' + path + '"]').click()
+    assert.equal(await page.$$eval('.op-record-links .op-record-link-chip', els => els.length), total - tasks)
+    assert.equal(await page.$$eval('.op-record-plan-choice .op-task-entry', els => els.length), tasks)
+    await page.locator(index === 0 ? '.op-record-links button[aria-label="Remove ' + path + '"]'
+      : '.op-task-entry[data-task-id="file:' + path + '"] .op-task-action').click()
     await page.locator('.op-record-form .mod-cta').click()
     await page.waitForSelector('.op-record-form', { hidden: true })
   }
@@ -4070,7 +4071,14 @@ async function checkAssignmentNotes(t, tasks, kind, createItems) {
   }
   await page.locator('[data-op-focus="record-record-0"]').click()
   await waitForEditor(page)
-  assert.equal(await page.$eval('.op-record-task-list .op-line-label', el => el.textContent), kind === 'file' ? '文件备注' : '任务备注')
+  assert.equal(await page.$('.op-record-links .op-record-link-chip'), null)
+  assert.equal(await page.$('.op-task-entry .op-assignment-comment:not([hidden])'), null)
+  assert.deepEqual(await page.$$eval('.op-task-entry .op-session-title', els => els.map(el => el.textContent)),
+    titles.map(title => title.replace(/\.md$/i, '')))
+  assert.equal(await page.$$eval('.op-task-entry button.op-session-title', els => els.length), kind === 'file' ? 3 : 1)
+  await page.$$eval('.op-edit-task-note', buttons => buttons.forEach(button => button.click()))
+  assert.deepEqual(await page.$$eval('.op-assignment-comment:not([hidden])', els => els.map(el => el.value)),
+    tasks.map(task => task.comment ?? ''))
   for (const width of [1200, 360]) {
     await page.setViewport({ width, height: 900 })
     await motionSettled(page)
@@ -4079,23 +4087,18 @@ async function checkAssignmentNotes(t, tasks, kind, createItems) {
       assert.ok(await page.$eval(expanded + ' .op-record-plan-task .op-record-comment', note =>
         note.getBoundingClientRect().top >= note.previousElementSibling.getBoundingClientRect().bottom))
     }
-    const layout = await page.$eval('.op-record-task-list', list => {
-      const session = list.querySelector('.op-task-comment-input').getBoundingClientRect()
-      return [...list.querySelectorAll('.op-task-entry')].map(label => {
-        const title = label.querySelector('span')
-        const text = document.createRange()
-        text.selectNodeContents(title)
-        const lines = [...text.getClientRects()]
-        const input = label.control.getBoundingClientRect()
-        return { title: title.textContent, lines: lines.length,
-          aligned: Math.abs(input.right - session.right) <= 1 && lines.every(line => Math.abs(line.left - session.left) <= 1),
-          inline: lines.every(line => line.right < input.left && line.top >= input.top && line.bottom <= input.bottom),
-          stacked: Math.abs(input.left - session.left) <= 1 && lines.every(line => line.right <= input.right + 1 && line.bottom < input.top) }
-      })
-    })
-    assert.deepEqual(layout.map(item => item.title), titles)
-    assert.ok(layout.every(item => item.aligned && (width === 360 ? item.stacked : item.inline)), JSON.stringify({ width, layout }))
-    if (width === 360) assert.ok(layout[1].lines > 1)
+    const layout = await page.$$eval('.op-task-entry', rows => rows.map(row => {
+      const box = row.getBoundingClientRect()
+      const title = row.querySelector('.op-session-title').getBoundingClientRect()
+      const input = row.querySelector('.op-assignment-comment').getBoundingClientRect()
+      const action = row.querySelector('.op-task-action').getBoundingClientRect()
+      const note = row.querySelector('.op-edit-task-note').getBoundingClientRect()
+      return { sameLine: Math.abs(action.top - note.top) <= 1, fits: row.scrollWidth <= row.clientWidth + 1 && action.right <= box.right + 1,
+        aligned: Math.abs(input.left - box.left) <= 1 && Math.abs(input.right - box.right) <= 1,
+        below: input.top >= Math.max(title.bottom, action.bottom) - 1 }
+    }))
+    assert.equal(layout.length, tasks.length)
+    assert.ok(layout.every(item => item.sameLine && item.fits && item.aligned && item.below), JSON.stringify({ width, layout }))
     if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
       const field = await page.$('.op-record-task-field')
       await field.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
@@ -4103,6 +4106,64 @@ async function checkAssignmentNotes(t, tasks, kind, createItems) {
     }
   }
 }
+
+test('session tasks keep separate identities, draft notes and references without changing the plan', async t => {
+  const { page, vault } = await openTestVault(t)
+  await page.setViewport({ width: 1280, height: 920 })
+  await openPlanner(page, vault, 'zh', now)
+  const state = fixture('ready')
+  const folder = 'machine-learning-system-design'
+  const titles = ['04-functional-vs-non-functional-requirements.md', '05-defining-success-business-metrics-vs-ml-metrics.md',
+    '07-back-of-the-envelope-estimation-for-ml-systems.md']
+  const children = titles.map((title, index) => ({
+    id: String(index), title, path: folder + '/' + title, done: index < 2,
+    ...(index < 2 && { completedAt: now - (150 - index) * MINUTE }),
+  }))
+  const shared = folder + '/Notes'
+  children.push(...['Draft', 'Review'].map(title => ({ id: title, title, path: shared, done: false })))
+  state.settings.moduleFolders = [folder]
+  state.days[day] = state.tasks = [{ ...state.tasks[0], folder, id: folder, children, title: '' }]
+  const tasks = children.slice(0, 2).map(({ id, title, path }) => ({ id, title, path }))
+  state.records = [{ ...state.records[0], title: folder, folder, taskId: folder, tasks, planDay: day,
+    start: now - 161 * MINUTE, end: now - 130 * MINUTE }]
+  await page.evaluate(measure, state)
+  await page.evaluate(async ({ children, shared }) => {
+    for (const task of children.slice(0, 3)) await app.vault.create(task.path, '')
+    await app.vault.createFolder(shared)
+    await app.vault.create('Reference.md', '')
+  }, { children, shared })
+  const open = async () => {
+    await page.locator('[data-op-focus="record-record-0"]').click()
+    await waitForEditor(page)
+  }
+  await open()
+  const picker = '.op-record-form .op-record-plan-choice'
+  const select = id => page.locator(picker + ' .op-task-action[value="' + id + '"]').click()
+  assert.deepEqual(await page.$$eval(picker + ' .op-task-entry .op-session-status', els => els.map(el => el.innerText)), ['已完成', '已完成'])
+  assert.equal(await page.$(picker + ' input[type=checkbox], .op-record-link-chip'), null)
+  if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
+    await (await page.$('.op-record-form')).screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'session-tasks.png') })
+  }
+  await page.locator('.op-edit-task-note').click()
+  await page.locator('.op-assignment-comment:not([hidden])').fill('Draft note')
+  await select('0')
+  await page.locator('.op-plan-candidates > summary').click()
+  await select('0')
+  assert.equal(await page.$eval('[data-task-id="0"] .op-assignment-comment', input => input.value), 'Draft note')
+  await select('Draft')
+  await select('Review')
+  await select('Draft')
+  await page.locator('.op-record-form .op-add-record-link').click()
+  await page.locator('.op-path-result[data-path="Reference.md"]').click()
+  await page.locator('.op-record-form .mod-cta').click()
+  await page.waitForSelector('.op-record-form', { hidden: true })
+  const saved = await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state)
+  assert.deepEqual(saved.days[day][0].children, children)
+  assert.deepEqual(saved.records[0].tasks.map(task => task.id), ['1', '0', 'Review'])
+  assert.equal(saved.records[0].tasks[1].comment, 'Draft note')
+  assert.deepEqual(saved.records[0].links, [{ path: 'Reference.md' }])
+  assert.equal(totals(recordsOn(saved, day)).focus, 31 * MINUTE)
+})
 
 test('one focus task list retains files, folders, remarks and plan IDs through edits and a desktop restart', async t => {
   const desktop = await openTestVault(t)
@@ -4138,26 +4199,31 @@ test('one focus task list retains files, folders, remarks and plan IDs through e
     await page.waitForSelector(form, { hidden: true })
   }
   const pick = async path => {
-    await page.locator(form + ' .op-add-record-link').click()
+    await page.locator(form + ' .op-add-task-file').click()
     await page.locator('.op-path-picker input').fill(path.split('/').at(-1))
     await page.locator('.op-path-result[data-path="' + path + '"]').click()
     if (path === 'Coding/Notes') await page.locator('.op-path-use').click()
     await page.waitForSelector('.op-path-picker', { hidden: true })
   }
-  const remove = path => page.locator(form + ' button[aria-label="Remove ' + path + '"]').click()
+  const taskRow = path => form + ' .op-task-entry:has(.op-session-title[title="' + path + '"])'
+  const remove = path => page.locator(taskRow(path) + ' .op-task-action').click()
   const save = () => close('.mod-cta')
   const read = async () => JSON.parse(await readFile(file, 'utf8')).records[0]
 
   await open()
   await remove(paths[0])
-  assert.equal(await page.$eval(form + ' input[value="planned-a"]', el => el.checked), false)
+  assert.equal(await page.$(taskRow(paths[0])), null)
+  await page.locator(form + ' .op-plan-candidates > summary').click()
+  await page.locator(form + ' .op-task-action[value="planned-a"]').click()
+  assert.equal(await page.$eval(taskRow(paths[0]) + ' input', el => el.value), 'First draft')
   await close('::-p-aria(Cancel)')
   assert.deepEqual(await read(), original)
 
   await open()
   await pick(paths[1])
   await pick('Coding/Notes')
-  await page.locator(form + ' input[aria-label="Task note · A.md"]').fill('The second A')
+  await page.locator(taskRow(paths[1]) + ' .op-edit-task-note').click()
+  await page.locator(taskRow(paths[1]) + ' input[aria-label="Task note · A"]').fill('The second A')
   await save()
   const saved = await read()
   assert.deepEqual(saved.tasks.map(task => [task.path, task.comment]), [

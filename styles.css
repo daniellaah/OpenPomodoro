@@ -1152,19 +1152,13 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 }
 .op-activity-picker > .op-record-icon { position: absolute; inset-inline-start: 8px; top: 50%; transform: translateY(-50%); pointer-events: none; }
 .op-record-form textarea.op-form-wide { min-height: 64px; resize: vertical; padding: 8px 10px; }
-.op-record-form .op-record-task-list { display: grid; grid-template-columns: minmax(0, 1fr); }
-.op-record-task-field > :is(.setting-item-info, .setting-item-control) { grid-column: -2 / -1; text-align: start; }
-.op-task-entry { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; text-align: start; }
-.op-task-entry > span { white-space: normal; overflow-wrap: anywhere; }
-.op-task-entry + .op-task-entry { margin-top: 6px; }
-.op-task-entry input { flex: 1 1 16em; width: 100%; }
 .op-task-body > input[type="text"] { width: 100%; min-width: 0; }
 .op-record-activities, .op-record-links { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .op-record-link-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding-inline-start: 7px; background: var(--background-secondary); border-radius: 5px; }
 .op-record-link-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .op-view .op-record-link-chip button.clickable-icon { min-height: 24px; height: 24px; width: 24px; }
 .op-linked-items:not(:first-child) { margin-top: 6px; }
-.op-record-form .setting-item-control .op-add-record-link { --op-btn-bg: transparent; --op-btn-line: transparent; }
+.op-record-form .setting-item-control :is(.op-add-record-link, .op-add-task-file) { --op-btn-bg: transparent; --op-btn-line: transparent; }
 .op-record-form .modal-button-container { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 6px; margin: 18px 0 0; padding: 0; border: 0; }
 @container (max-width: 579px) {
   .op-form-line > .op-line-label { display: none; }
@@ -1453,9 +1447,39 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-task-done .op-plan-label { color: var(--op-muted); }
 .op-plan-add-task { margin: 4px 12px 8px 30px; }
 .op-plan-module.op-lifted, .op-child-line.op-lifted { position: relative; z-index: 1; box-shadow: var(--op-lip); }
-.op-record-plan-choice { display: grid; gap: 4px; max-width: 100%; min-width: 0; }
-.op-record-plan-choice label { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; cursor: pointer; }
-.op-record-plan-choice input[type="checkbox"] { flex: none; }
+.op-record-plan-choice {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px;
+  width: 100%; min-width: 0; text-align: start; font-size: var(--font-ui-small);
+}
+.op-session-task-line { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.op-session-task-info { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.op-session-status { color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.op-session-task-info .op-session-status { display: inline-block; margin-inline-start: 6px; }
+.op-task-entry + .op-task-entry { border-block-start: 1px solid var(--background-modifier-border); padding-top: 4px; }
+.op-record-plan-choice .op-task-entry input { width: 100%; min-width: 0; margin-block: 4px; }
+.op-record-plan-choice summary { cursor: pointer; color: var(--text-muted); line-height: 32px; }
+.op-plan-candidates[open] { padding: 0 8px 6px; background: var(--background-secondary); border-radius: 6px; }
+.op-previous-tasks { padding-inline-start: 8px; }
+.op-record-plan-choice .op-session-task-line button,
+.op-record-plan-choice .op-task-entry .op-promote-task {
+  width: auto; flex: none; height: auto; padding: 4px 6px; border: 0; background: transparent; box-shadow: none;
+  color: var(--text-muted); font-size: var(--font-ui-smaller); cursor: pointer;
+}
+.op-record-plan-choice .op-task-candidate .op-task-action,
+.op-record-plan-choice .op-task-entry .op-promote-task[aria-pressed="true"] { color: var(--text-accent); }
+.op-record-plan-choice .op-task-entry button.op-session-title {
+  display: inline; padding: 0; text-align: start; white-space: normal; overflow-wrap: anywhere;
+  color: var(--text-accent); font: inherit; line-height: 1.45;
+}
+.op-record-plan-choice .op-task-entry button.op-promote-task { white-space: normal; text-align: start; }
+.op-record-plan-choice .op-session-task-line button:hover,
+.op-record-plan-choice .op-task-entry .op-promote-task:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
+.op-record-plan-choice :is(summary, button):focus-visible { outline: 2px solid var(--interactive-accent); }
+@container (max-width: 440px) {
+  .op-task-entry .op-session-task-line { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 0; }
+  .op-task-entry .op-session-task-info { grid-column: 1 / -1; }
+  .op-record-plan-choice .op-session-task-line > button { white-space: normal; overflow-wrap: anywhere; }
+}
 @container op-planner (max-width: 440px) {
   .op-module-line, .op-child-line { padding-inline: 4px; gap: 2px; }
   .op-view .op-tasks button.clickable-icon { min-width: 22px; width: 22px; padding: 2px; }

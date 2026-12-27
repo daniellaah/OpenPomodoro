@@ -4,50 +4,16 @@ import { t } from './locale.ts'
 import { NOTES_LIMIT, webAddress, dailyPlan, gapLabelDefaults, planModuleForFocus, recordDay, recordLinkValue, type Plan, type RecordInput, type RecordLink, type RecordKind, type Task, type TimeRecord } from './model.ts'
 import { CATEGORIES, UI_ICONS, recordIcons, typeName } from './catalog.ts'
 import { displayCategory, planTaskLabel, drawIcon, textButton } from './ui.ts'
-import { bindSessionTask, taskForPath, taskSnapshot, type PlanTask, type TaskAssignment } from './plan-list.ts'
+import { taskForPath } from './plan-list.ts'
+import { SessionTaskDraft, renderSessionPicker } from './session-task-picker.ts'
 
 type Subject = Omit<RecordInput, 'start' | 'end'>
 
 export type OpenModuleMenu = (anchor: HTMLElement, day: string, selected: string | null | undefined, choose: (task: Task) => void) => void
 
-function repeatedLabels(labels: string[]) {
-  const seen = new Set<string>(), repeated = new Set<string>()
-  for (const label of labels) {
-    if (seen.has(label)) repeated.add(label)
-    seen.add(label)
-  }
-  return repeated
-}
-
-/** The checkboxes only edit record attribution. Completion belongs to the plan. */
-export function renderRecordTasks(parent: HTMLElement, tasks: PlanTask[], selected: Map<string, TaskAssignment>) {
-  parent.empty()
-  const duplicateTitles = repeatedLabels(tasks.map(task => task.title))
-  const choices = tasks.map(task => ({
-    task: selected.get(task.id) ?? taskSnapshot(task),
-    name: task.path && duplicateTitles.has(task.title) ? task.title + ' · ' + task.path : task.title,
-    status: task.done ? t(' (done)', '（已完成）') : '',
-  }))
-  const present = new Set(tasks.map(task => task.id))
-  for (const task of selected.values()) {
-    if (!present.has(task.id)) choices.push({ task, name: task.title, status: task.standalone ? '' : t(' (removed)', '（已移除）') })
-  }
-  const duplicateNames = repeatedLabels(choices.map(choice => choice.name))
-  choices.forEach(({ task, name, status }, i) => {
-    const label = name + (duplicateNames.has(name) ? ' · #' + (i + 1) : '') + status
-    const row = parent.createEl('label')
-    const input = row.createEl('input', { type: 'checkbox', value: task.id, attr: { 'aria-label': label } })
-    input.checked = selected.has(task.id)
-    row.createSpan({ text: label })
-    input.onchange = () => {
-      if (input.checked) bindSessionTask(selected, task)
-      else selected.delete(task.id)
-    }
-  })
-}
-
 export function recordFields(app: App, parent: HTMLElement, initialKind: RecordKind, record: TimeRecord | undefined,
-  openModuleMenu: OpenModuleMenu, planDay: () => string, currentState: () => Plan, isGap: boolean) {
+  openModuleMenu: OpenModuleMenu, planDay: () => string, currentState: () => Plan, isGap: boolean,
+  interval: () => { start: number; end: number }, openNote: (path: string, event: MouseEvent) => void) {
   let kind = initialKind
   const previous = record?.kind === 'focus' ? record : undefined
   let selectionDay = planDay()
@@ -57,18 +23,17 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   }
   const moduleChoice = (row: Task) => ({ id: row.id, folder: row.folder, label: planTaskLabel(app, row), note: row.note })
   let selected = recordedDayChoice
-  let assignments = new Map(previous?.tasks?.map(task => [task.id, task]))
-  let recordedAssignments = new Map(assignments)
+  const original = new SessionTaskDraft(previous?.tasks)
+  let draft = original
   let sessionComment = previous?.comment
   let links = [...(record?.links ?? [])]
   function selectTask(day: string, choice: typeof recordedDayChoice) {
-    if (selected && selected === recordedDayChoice) recordedAssignments = new Map(assignments)
     selectionDay = day
     selected = choice
-    assignments = new Map(choice && choice === recordedDayChoice ? recordedAssignments : [])
+    draft = choice && choice === recordedDayChoice ? original : new SessionTaskDraft()
     if (choice?.note) {
-      const task = taskForPath(choice.note, moduleChildren(), assignments.values())
-      assignments.set(task.id, task)
+      const task = taskForPath(choice.note, selectedModule()?.children ?? [], draft.selected.values())
+      draft.link(task)
     }
   }
   let otherType = record?.kind === 'other' && !record.additionalTypes ? record.type : 'other'
@@ -100,7 +65,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
         const height = parent.offsetHeight
         kind = key
         refresh()
-        const field = kind === 'focus' ? task : notes
+        const field = kind === 'focus' ? sessionNote : notes
         revealGrowth(height, field.settingEl.hidden ? typeRow.settingEl : field.settingEl)
       }
       const caption = label.createSpan({ cls: 'op-kind-label' })
@@ -124,15 +89,16 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   }
   renderTypes()
   types.onchange = () => { otherType = types.value; refresh() }
-  const taskChoice = new Setting(parent).setName(t('Tasks', '任务'))
-  const childSelect = taskChoice.controlEl.createDiv({ cls: 'op-record-plan-choice', attr: { role: 'group', 'aria-label': t('Tasks', '任务') } })
-  const moduleChildren = () => {
+  const taskChoice = new Setting(parent).setClass('op-record-task-field')
+  const childSelect = taskChoice.controlEl.createDiv({ cls: 'op-record-plan-choice', attr: { role: 'group', 'aria-label': t('Session tasks', '本轮涉及的任务') } })
+  const selectedModule = () => {
     const rows = dailyPlan(currentState(), selectionDay)
-    const row = previous && selected === recordedDayChoice ? planModuleForFocus(rows, previous) : rows.find(row => row.id === selected?.id)
-    return row?.children ?? []
+    return previous && selected === recordedDayChoice ? planModuleForFocus(rows, previous) : rows.find(row => row.id === selected?.id)
   }
-  const task = new Setting(parent).setName(t('Session note', '本轮备注'))
-  task.settingEl.addClass('op-record-task-field')
+  const sessionNote = new Setting(parent).setName(t('Session note', '本轮备注'))
+  const comment = sessionNote.controlEl.createEl('input', { cls: 'op-task-comment-input op-form-wide', type: 'text',
+    value: sessionComment ?? '', attr: { maxlength: NOTES_LIMIT, 'aria-label': t('Session note', '本轮备注') } })
+  comment.oninput = () => { sessionComment = comment.value }
   const announce = () => parent.dispatchEvent(new Event('change', { bubbles: true }))
   const multiple = activities.length ? header.createDiv({ cls: 'op-record-activities' }) : undefined
   function renderActivities() {
@@ -176,46 +142,47 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
       const height = parent.offsetHeight
       if (selected?.id !== current.id || selectionDay !== planDay()) selectTask(planDay(), moduleChoice(current))
       refresh(); announce()
-      revealGrowth(height, task.settingEl)
+      revealGrowth(height, sessionNote.settingEl)
     })
   })
   pickFolder.setAttribute('aria-describedby', moduleError.id)
-  task.controlEl.addClass('op-record-task-list')
-  const renderTasks = () => {
-    task.controlEl.empty()
-    if (kind !== 'focus' || !selected) return
-    const comment = task.controlEl.createEl('input', { cls: 'op-task-comment-input', type: 'text',
-      value: sessionComment ?? '', attr: { maxlength: NOTES_LIMIT, 'aria-label': t('Session note', '本轮备注') } })
-    comment.oninput = () => { sessionComment = comment.value }
-    if (!assignments.size) return
-    const onlyFiles = [...assignments.values()].every(item => item.path && app.vault.getFileByPath(item.path))
-    task.controlEl.createDiv({ cls: 'op-line-label', text: onlyFiles ? t('File notes', '文件备注') : t('Task notes', '任务备注') })
-    for (const item of assignments.values()) {
-      const label = task.controlEl.createEl('label', { cls: 'op-task-entry' })
-      label.createSpan({ text: item.title })
-      const input = label.createEl('input', { cls: 'op-assignment-comment', type: 'text', value: item.comment ?? '',
-        attr: { maxlength: NOTES_LIMIT, 'aria-label': t('Task note', '任务备注') + ' · ' + item.title } })
-      input.oninput = () => assignments.set(item.id, { ...item, comment: input.value })
-    }
+  let renderedModule: Task | undefined
+  function renderTasks() {
+    taskChoice.settingEl.hidden = kind !== 'focus' || !selected
+    if (taskChoice.settingEl.hidden) return
+    const module = selectedModule()
+    renderedModule = module
+    const count = draft.selected.size
+    taskChoice.setName(t('Session tasks', '本轮涉及的任务') + (count ? ' · ' + count : ''))
+    renderSessionPicker(childSelect, draft, module?.children ?? [], {
+      ...interval(), editor: { app, openNote, planDay: module && selectionDay },
+      changed: () => { renderTasks(); renderLinks(); announce() },
+    })
   }
+  const addFile = textButton(taskChoice.controlEl, '', () => {
+    const root = selected?.folder ?? '/'
+    new TaskPathPicker(app, root, path => {
+      const height = parent.offsetHeight
+      const task = taskForPath(path, selectedModule()?.children ?? [], draft.selected.values())
+      draft.link(task)
+      renderTasks(); renderLinks(); announce()
+      addFile.focus({ preventScroll: true })
+      revealGrowth(height, taskChoice.settingEl)
+    }, { excluded: taskPaths() }).open()
+  }, 'op-add-task-file')
+  addFile.setAttribute('aria-haspopup', 'dialog')
   const notes = new Setting(parent).setClass('op-record-notes').setName(t('Notes', '备注'))
   const memo = notes.controlEl.createEl('textarea', { cls: 'op-form-wide', attr: { rows: 2, placeholder: t('What did you do?', '这段时间做了什么？') } })
   memo.maxLength = NOTES_LIMIT
   memo.value = record && record.kind !== 'focus' ? record.title : ''
 
   const linked = new Setting(parent).setName(t('Linked items', '关联项目'))
-  // Linked files sit right under the type and module they belong to, above the notes.
   taskChoice.settingEl.after(linked.settingEl)
   const chips = linked.controlEl.createDiv({ cls: 'op-record-links' })
-  function linkedItems() {
-    const items = new Map(links.map(link => [recordLinkValue(link), link]))
-    if (kind === 'focus') {
-      for (const task of assignments.values()) if (task.path) items.set(task.path, { path: task.path })
-    }
-    return items
+  function taskPaths() {
+    return kind === 'focus' ? [...draft.selected.values()].flatMap(task => task.path ? [task.path] : []) : []
   }
   function removeItem(value: string) {
-    if (kind === 'focus') for (const [id, task] of assignments) if (task.path === value) assignments.delete(id)
     links = links.filter(link => recordLinkValue(link) !== value)
     refresh()
     announce()
@@ -223,7 +190,10 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   }
   const renderLinks = () => {
     chips.empty()
-    for (const [value, link] of linkedItems()) {
+    const paths = new Set(taskPaths())
+    for (const link of links) {
+      const value = recordLinkValue(link)
+      if (paths.has(value)) continue
       const chip = chips.createDiv({ cls: 'op-record-link-chip' })
       chip.createSpan({ text: 'path' in link ? label(link.path) : link.url, attr: { title: value } })
       const remove = textButton(chip, '', () => removeItem(value), 'clickable-icon')
@@ -234,33 +204,15 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   }
   const add = (link: RecordLink) => {
     const height = parent.offsetHeight
-    if (!linkedItems().has(recordLinkValue(link))) {
+    if (!links.some(item => recordLinkValue(item) === recordLinkValue(link))) {
       links.push(link)
     }
     renderLinks(); announce(); addLink.focus({ preventScroll: true })
     revealGrowth(height, linked.settingEl)
   }
-  function bindFile(path: string) {
-    const height = parent.offsetHeight
-    const task = taskForPath(path, moduleChildren(), assignments.values())
-    bindSessionTask(assignments, task)
-    links = links.filter(link => !('path' in link) || link.path !== path)
-    refresh()
-    announce()
-    addLink.focus({ preventScroll: true })
-    revealGrowth(height, linked.settingEl)
-  }
   const addLink = textButton(linked.controlEl, '', () => {
-    if (kind === 'focus' && selected?.folder) {
-      // A focus record in a module with a folder links only to items inside that folder: files or subfolders, several allowed.
-      new TaskPathPicker(app, selected.folder, bindFile, { excluded: [...assignments.values()].flatMap(task => task.path ? [task.path] : []) }).open()
-      return
-    }
-    const picker = new TaskPathPicker(app, '/', path => {
-      if (kind === 'focus' && selected) bindFile(path)
-      else add({ path })
-    }, {
-      excluded: [...linkedItems().keys()],
+    const picker = new TaskPathPicker(app, '/', path => add({ path }), {
+      excluded: [...links.map(recordLinkValue), ...taskPaths()],
       folderAction: t('Link this folder', '关联此目录'),
       actions: query => {
         const url = webAddress(query)
@@ -277,12 +229,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
     picker.open()
   }, 'op-add-record-link')
 
-  childSelect.addEventListener('change', () => { renderLinks(); renderTasks() })
-
   function refresh() {
-    const candidates = moduleChildren().filter(task => !task.done || assignments.has(task.id))
-    taskChoice.settingEl.hidden = kind !== 'focus' || !(candidates.length || assignments.size)
-    renderRecordTasks(childSelect, candidates, assignments)
     moduleError.empty()
     pickFolder.removeAttribute('aria-invalid')
     moduleError.hidden = kind !== 'focus'
@@ -290,14 +237,14 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
     activity.dataset.kind = kind
     activity.hidden = kind === 'break' || (kind === 'other' && activities.length > 0)
     renderActivities()
-    task.settingEl.hidden = kind !== 'focus' || !selected
+    sessionNote.settingEl.hidden = kind !== 'focus' || !selected
     types.hidden = kind !== 'other'
     pickFolder.hidden = kind !== 'focus'
     renderTasks()
     renderLinks()
-    const inFolder = kind === 'focus' && !!selected?.folder
-    linked.setName(inFolder ? t('Task files', '任务文件') : t('Linked items', '关联项目'))
-    addLink.setText(inFolder ? t('＋ Add task file', '＋ 添加任务文件') : t('＋ Link an item or web address', '＋ 关联文件或网址'))
+    addFile.setText(selected?.folder ? t('＋ From folder', '＋ 从文件夹添加') : t('＋ From vault', '＋ 从库中添加'))
+    linked.setName(kind === 'focus' ? t('References', '参考资料') : t('Linked items', '关联项目'))
+    addLink.setText(t('＋ Link an item or web address', '＋ 关联文件或网址'))
     addLink.setAttribute('aria-haspopup', 'dialog')
     const selectedLabel = selected?.label ?? ''
     pickFolder.setText(selectedLabel || t('Choose planned task', '选择计划任务'))
@@ -311,6 +258,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   refresh()
   return {
     refreshLabels() {
+      if (kind === 'focus' && selected && renderedModule !== selectedModule()) renderTasks()
       const next = gapLabelDefaults(currentState().settings)
       if (labels.length === next.length && labels.every((id, i) => id === next[i])) return
       labels = next
@@ -319,11 +267,11 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
     },
     /** Everything the form would save, read without validating, so a caller can tell whether anything changed. */
     snapshot() {
-      return JSON.stringify([kind, links, activities, otherType, memo.value, selected?.id, sessionComment, [...assignments.values()]])
+      return JSON.stringify([kind, links, activities, otherType, memo.value, selected?.id, sessionComment, [...draft.selected.values()], [...draft.addToPlan]])
     },
     dateChanged() {
       const day = planDay()
-      if (selectionDay === day) return
+      if (selectionDay === day) { renderTasks(); return }
       const planned = dailyPlan(currentState(), day).find(row => row.id === selected?.id)
       const restore = previous && day === recordDay(currentState(), previous)
         && (planned ? planned.id === previous.taskId : !selected || selected.id === previous.taskId)
@@ -346,7 +294,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
         return
       }
       return { kind, links, type: keepOriginal ? previous.type : null, title: selected?.label ?? '', taskId: taskId ?? null,
-        tasks: [...assignments.values()], comment: sessionComment }
+        tasks: [...draft.selected.values()], comment: sessionComment, addToPlan: [...draft.addToPlan] }
     },
   }
 }

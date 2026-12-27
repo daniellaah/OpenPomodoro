@@ -198,7 +198,7 @@ test('only the runnable head starts and task attribution is separate from comple
   state = reduce(readPlan(state), { type: 'start-break', id: 'rest' }, now + 25 * MINUTE)
   const record = state.records[0]
   const candidates = roundTasks(state, record)
-  assert.deepEqual(candidates.map(task => [task.id, task.completedAt]), [['text', now + 8 * MINUTE], ['another', undefined]])
+  assert.deepEqual(candidates.map(task => [task.id, task.completedAt]), [['text', now + 8 * MINUTE], ['another', undefined], ['before', undefined]])
   assert.deepEqual(record.tasks, [])
   const selected = candidates.map(({ id, title }) => ({ id, title }))
   state = reduce(state, { type: 'edit-record', id: record.id, expected: record, record: { ...record, tasks: selected } }, now + 25 * MINUTE)

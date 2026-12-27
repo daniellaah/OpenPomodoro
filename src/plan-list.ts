@@ -80,18 +80,21 @@ export function bindSessionTask(selected: Map<string, TaskAssignment>, task: Tas
   selected.set(task.id, task)
 }
 
-/** Add missing bindings to the day in record order, keeping checked children at the end. */
-export function syncRecordTasks(children: PlanTask[], selected: TaskAssignment[]) {
+/** Promote only explicitly requested bindings. All other snapshots belong to the record alone. */
+export function addRecordTasksToPlan(children: PlanTask[], selected: TaskAssignment[], requested: Set<string>) {
   const additions: PlanTask[] = []
   const bindings = new Map<string, TaskAssignment>()
   for (const binding of selected) {
+    if (!requested.has(binding.id)) {
+      bindSessionTask(bindings, binding)
+      continue
+    }
     let child = children.find(task => task.id === binding.id)
     if (!child && binding.standalone && binding.path) {
       const matches = children.filter(task => task.path === binding.path)
       if (matches.length > 1) {
         // A file-only selection cannot identify which of several planned tasks owns that path.
-        bindSessionTask(bindings, binding)
-        continue
+        throw new Error('Choose a task from the plan for this date.')
       }
       child = matches[0]
     }
