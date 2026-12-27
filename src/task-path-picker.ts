@@ -19,7 +19,7 @@ export type RecentEntry = { path: string; detail?: string }
 type Options = {
   excluded?: string[]
   plannedTasks?: () => readonly { path: string | null }[] | undefined
-  batch?: { module: string; submit: (paths: string[]) => void }
+  batch?: { module: string; submit: (paths: string[]) => void; single: () => void }
   folderAction?: string
   actions?: (query: string) => { label: string; run: () => void }[]
   /** Listed above the folder's contents while the query is empty, in the root and in the folder it opened in. */
@@ -90,6 +90,7 @@ export class TaskPathPicker extends SuggestModal<Entry> {
     this.containerEl.addClass('op-batch-picker')
     this.releaseControls = allowPickerControls(this, 'button, summary')
     const footer = this.modalEl.createDiv({ cls: 'op-batch-footer' })
+    const single = textButton(footer, t('Single selection', '单选'), () => { this.close(); batch.single() }, 'op-batch-single')
     const details = footer.createEl('details')
     const summary = details.createEl('summary')
     const list = details.createEl('ul')
@@ -107,8 +108,8 @@ export class TaskPathPicker extends SuggestModal<Entry> {
       summary.setText(t(`${count} selected`, `已选 ${count} 项`))
       commit.setText(t(`Add to ${batch.module} (${count})`, `加入 ${batch.module} (${count})`))
       commit.disabled = !count
-      const actions = this.modalEl.querySelector<HTMLElement>('.op-path-actions')
-      if (actions) actions.hidden = count > 0
+      single.hidden = count > 0
+      details.hidden = !count
       list.empty()
       for (const file of this.selected) {
         const path = file.path

@@ -59,7 +59,7 @@ async function menu(page, selector, label) {
 }
 async function addTasks(page, moduleId) {
   await expand(page, moduleId)
-  await click(page, 'add-task-' + moduleId)
+  await click(page, 'browse-' + moduleId)
 }
 // Planned minutes and module removal live in the plan's edit mode, toggled from the footer.
 const editing = page => page.$('.op-tasks.op-plan-editing').then(Boolean)
@@ -98,19 +98,21 @@ async function addModule(page, name, minutes = 25) {
   return (await rows(page)).find(row => (row.folder ?? row.title) === title).id
 }
 async function switchToSingle(page) {
-  await page.locator('.op-batch-picker .op-path-actions button').click()
+  await page.locator('.op-batch-picker .op-batch-single').click()
   await page.waitForSelector('.op-path-picker:not(.op-batch-picker) .prompt-input', { visible: true })
 }
 async function addChild(page, moduleId, name, kind) {
   await expand(page, moduleId)
   const before = (await rows(page)).find(row => row.id === moduleId).children?.length ?? 0
-  await addTasks(page, moduleId)
-  if (kind !== 'other') await switchToSingle(page)
-  if (kind === 'other') {
-    await page.type('input[aria-label="Task name"]', name); await page.keyboard.press('Enter')
-  } else if (kind === 'text') {
-    await page.waitForSelector('.prompt-input', {visible:true}); await page.type('.prompt-input', name); await page.locator('.op-path-actions button').click()
+  if (kind === 'text' || kind === 'other') {
+    await click(page, 'add-task-' + moduleId)
+    await page.keyboard.type(name)
+    await page.keyboard.press('Enter')
+    await settled(page)
+    await page.keyboard.press('Escape')
   } else {
+    await addTasks(page, moduleId)
+    await switchToSingle(page)
     await page.locator('.op-path-result[data-path="' + name + '"]').click()
     if (kind === 'folder') await page.locator('.op-path-use').click()
   }
@@ -470,10 +472,9 @@ test('folder batches keep selection order across searches, commit once, and leav
   await page.keyboard.press('Escape')
   await budget(page, '7h 10m')
   await click(page, 'expand-' + deep)
-  await addTasks(page, deep)
-  await switchToSingle(page)
-  await page.locator('.op-path-picker .prompt-input').fill('Outline next steps')
-  await page.locator('.op-path-actions button').click()
+  await click(page, 'add-task-' + deep)
+  await page.keyboard.type('Outline next steps')
+  await page.keyboard.press('Enter')
   await page.waitForFunction((day, deep) => app.plugins.plugins['open-pomodoro'].store.state.days[day]
     .find(row => row.id === deep).children?.length === 1, {}, day, deep)
   await click(page, 'now-main')
@@ -681,9 +682,9 @@ test('single and batch pickers distinguish matching note names, and keep legacy 
   await page.click(result('Coding/Hash')); await page.click(result(nested))
   await settled(page)
   for (let i = 0; i < 2; i++) {
-    await single()
-    await page.locator('.prompt-input').fill('Read notes')
-    await page.click('.op-path-actions button')
+    await click(page, 'add-task-Coding')
+    await page.keyboard.type('Read notes')
+    await page.keyboard.press('Enter')
     await settled(page)
     await single()
     await page.click(result('Coding/Array')); await page.click('.op-path-use')
@@ -701,6 +702,80 @@ test('a module can start with a zero budget and can later be given a budget inli
   assert.equal((await rows(page))[0].estimate, 0)
   await setTarget(page, id, 1440)
   await budget(page, '24h')
+})
+
+test('inline task entry keeps plain text separate from vault paths and stays ready for the next task', async t => {
+  const { page, vault } = await fixture(t, [module('Writing', 60, [child('done', true)]), module('Email', 30)])
+  await expand(page, 'Writing')
+  const input = '.op-task-entry input'
+  const submit = '.op-task-entry button'
+  await click(page, 'add-task-Writing')
+  assert.equal(await page.$('.op-path-picker'), null)
+  assert.ok(await page.$(input + ':focus'))
+  await page.keyboard.type('  ')
+  await page.keyboard.press('Enter')
+  assert.equal(await page.$eval(submit, el => el.disabled), true)
+  await page.keyboard.type('整理读书笔记  ')
+  await page.$eval(input, el => {
+    for (const key of ['Enter', 'Escape']) el.dispatchEvent(new KeyboardEvent('keydown', { key, isComposing: true, bubbles: true }))
+  })
+  await settled(page)
+  assert.deepEqual(await childOrder(page), [])
+  await click(page, 'browse-Writing')
+  await page.waitForSelector('.op-batch-picker .prompt-input')
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('.op-batch-picker', { hidden: true })
+  await click(page, 'completed-Writing')
+  assert.equal(await page.$eval(input, el => el.value.trim()), '整理读书笔记')
+  await page.focus(input)
+  await page.keyboard.press('Enter')
+  await settled(page)
+  assert.equal(await page.$eval(input + ':focus', el => el.value), '')
+  await page.keyboard.type(outline)
+  await page.click(submit)
+  await settled(page)
+  assert.equal(await page.$eval(input + ':focus', el => el.value), '')
+  for (const width of [320, 360, 740]) {
+    assert.ok(await page.$eval(input, (el, width) => {
+      el.closest('.op-view').style.width = width + 'px'
+      const line = el.closest('.op-child-add')
+      return line.scrollWidth <= line.clientWidth && el.clientWidth >= 75
+    }, width))
+  }
+  await page.keyboard.type('Discard me')
+  await page.keyboard.press('Escape')
+  assert.ok(await page.$('button' + key('add-task-Writing') + ':focus'))
+  await expand(page, 'Email')
+  assert.equal(await page.$(key('browse-Email')), null)
+  await click(page, 'add-task-Email')
+  assert.equal(await page.$eval(input, el => el.value), '')
+  await openPlanner(page, vault, 'en', now)
+  assert.deepEqual((await rows(page))[0].children.map(({ title, path, done }) => [title, path, done]),
+    [['整理读书笔记', null, false], [outline, null, false], ['done', null, true]])
+})
+
+test('a failed inline save keeps the draft and retry reveals the new task above the sticky field', async t => {
+  const tasks = Array.from({ length: 18 }, (_, i) => child('item-' + i))
+  const { page } = await fixture(t, [module('Writing', 60, tasks)])
+  await expand(page, 'Writing')
+  await click(page, 'add-task-Writing')
+  await page.keyboard.type('Next chapter')
+  await page.evaluate(() => {
+    const plugin = app.plugins.plugins['open-pomodoro']
+    const act = plugin.act
+    plugin.act = async () => { plugin.act = act; return false }
+  })
+  await page.keyboard.press('Enter')
+  await settled(page)
+  assert.equal(await page.$eval('.op-task-entry input:focus', el => el.value), 'Next chapter')
+  assert.equal((await rows(page))[0].children.length, tasks.length)
+  await page.keyboard.press('Enter')
+  await settled(page)
+  assert.equal((await rows(page))[0].children.length, tasks.length + 1)
+  assert.ok(await page.$eval('.op-child-add', el => {
+    const item = el.previousElementSibling.getBoundingClientRect()
+    return item.bottom <= el.getBoundingClientRect().top + 1 && item.top >= el.parentElement.getBoundingClientRect().top - 1
+  }))
 })
 
 test('inline targets, typed/file/folder tasks, persistent pointer and keyboard order, and cutoff', async t => {
