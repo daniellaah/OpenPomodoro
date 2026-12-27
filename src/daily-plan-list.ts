@@ -96,6 +96,8 @@ export class DailyPlanList {
   private picker?: CategoryPicker
   private childPicker?: TaskPathPicker
   private taskDrafts = new Map<string, { text: string }>()
+  private editingTask?: string
+  dismissTaskEntry?: (after?: Promise<void>) => void
   private cancelSort: (() => void)[] = []
   private moves = new Map<string, (step: number) => void>()
   private pending = false
@@ -108,6 +110,7 @@ export class DailyPlanList {
 
   reset() {
     this.updateRunning = undefined
+    this.dismissTaskEntry = undefined
     for (const cancel of this.cancelSort) cancel()
     this.cancelSort = []
     this.moves.clear()
@@ -372,18 +375,19 @@ export class DailyPlanList {
   }
 
   private renderTaskEntry(line: HTMLElement, row: Task, day: string, key: string) {
-    const draft = this.taskDrafts.get(key)
+    const draft = this.editingTask === key && this.taskDrafts.get(key)
     const addKey = 'add-task-' + row.id
-    if (!draft) {
-      const add = textButton(line, '', () => {
-        this.taskDrafts.set(key, { text: '' })
-        this.redraw()
-        this.focus(addKey)
-      }, 'op-plan-add-task')
-      drawIcon(add.createSpan({ cls: 'op-button-icon' }), 'plus')
-      add.createSpan({ text: row.children?.length ? t('Add task', '添加任务') : t('Add the first task', '添加第一项任务') })
-      add.dataset.opFocus = addKey
-    } else {
+    const add = textButton(line, '', () => {
+      this.editingTask = key
+      if (!this.taskDrafts.has(key)) this.taskDrafts.set(key, { text: '' })
+      this.redraw()
+      this.focus(addKey)
+    }, 'op-plan-add-task')
+    drawIcon(add.createSpan({ cls: 'op-button-icon' }), 'plus')
+    add.createSpan({ text: row.children?.length ? t('Add task', '添加任务') : t('Add the first task', '添加第一项任务') })
+    add.dataset.opFocus = addKey
+    if (draft) {
+      add.remove()
       const field = line.createDiv({ cls: 'op-plan-task-entry' })
       const label = t('Task name', '任务名称')
       const input = field.createEl('input', { type: 'text', placeholder: label, attr: { 'aria-label': label, maxlength: TITLE_LIMIT } })
@@ -400,7 +404,7 @@ export class DailyPlanList {
         if (this.taskDrafts.get(key) !== draft) return
         if (!ok) { draft.text = original; this.redraw() }
         const doc = this.root.ownerDocument
-        if (doc.activeElement !== doc.body || this.drawn?.day !== day) return
+        if (this.editingTask !== key || doc.activeElement !== doc.body || this.drawn?.day !== day) return
         this.focus(addKey)
         // Keep the new task visible above the sticky entry in long lists.
         if (ok) this.root.querySelector('.op-child-line[data-sort-id="' + id + '"]')?.scrollIntoView({ block: 'nearest' })
@@ -409,9 +413,31 @@ export class DailyPlanList {
       drawIcon(save.createSpan({ attr: { 'aria-hidden': 'true' } }), 'corner-down-left')
       save.disabled = !draft.text.trim()
       input.oninput = () => { draft.text = input.value; save.disabled = !draft.text.trim() }
+      // End editing immediately, but let a pending click land before shrinking the row under it.
+      const dismiss = async (after?: Promise<void>) => {
+        if (this.dismissTaskEntry !== dismiss) return
+        this.editingTask = undefined
+        this.dismissTaskEntry = undefined
+        line.removeEventListener('focusout', leave)
+        if (!draft.text.trim() && !this.pending) this.taskDrafts.delete(key)
+        if (after) await after
+        if (!line.isConnected || line.closest('[inert]') || !this.expanded.has(key)) return
+        line.onkeydown = null
+        field.replaceWith(add)
+        hint.remove()
+      }
+      this.dismissTaskEntry = dismiss
+      const leave = (event: FocusEvent) => {
+        if (this.pending || line.contains(event.relatedTarget as Node | null)) return
+        // Rebuilding the view also fires focusout. Only a live row can lose focus to another control.
+        line.win.setTimeout(() => {
+          if (line.isConnected && !line.contains(line.doc.activeElement)) void dismiss()
+        }, 0)
+      }
+      line.addEventListener('focusout', leave)
       const close = () => {
         this.taskDrafts.delete(key)
-        this.redraw()
+        void dismiss()
         this.focus(addKey)
       }
       line.onkeydown = event => {
@@ -425,7 +451,10 @@ export class DailyPlanList {
       textButton(hint, t('Esc to close', 'Esc 收起'), close)
     }
     if (row.folder) {
-      const folder = textButton(line, '', () => this.pickChildren(row, day), 'op-task-browse')
+      const folder = textButton(line, '', () => {
+        this.dismissTaskEntry?.()
+        this.pickChildren(row, day)
+      }, 'op-task-browse')
       folder.dataset.opFocus = 'browse-' + row.id
       const label = t('From folder', '从目录选')
       folder.setAttribute('aria-label', label)
@@ -470,6 +499,8 @@ export class DailyPlanList {
     const running = runningModuleId(state, day)
     const done = (row: Task) => moduleDone(row, stats, running)
     const rows = groupRows(saved, done)
+    if (this.editingTask && (!editable || !this.expanded.has(this.editingTask)
+      || !rows.some(row => day + '/' + row.id === this.editingTask))) this.editingTask = undefined
     if (this.undoMove && !canUndoMove(this.undoMove, state, day, records)) this.undoMove = undefined
     if (this.undoRemoval && !canUndoRemoval(this.undoRemoval, state, day)) this.forgetRemoval()
     this.drawn = { state, day, rows }
@@ -530,6 +561,7 @@ export class DailyPlanList {
         if (expanded) {
           if (own && isClosing(own)) return
           this.expanded.delete(expandedKey)
+          this.editingTask = undefined
           expand.setAttribute('aria-expanded', 'false')
           line.removeClass('op-expanded')
           if (own) void closeMotion(own, () => { own.remove(); this.redraw() })

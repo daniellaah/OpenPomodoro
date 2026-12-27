@@ -131,9 +131,15 @@ function expandDetails(summary: HTMLElement, body: HTMLElement) {
 /** Settles at the click that ends the current press (or soon after, if none comes), so a redraw cannot swallow it. */
 function afterClick(doc: Document) {
   return new Promise<void>(resolve => {
-    const run = () => { doc.removeEventListener('click', run); resolve() }
-    doc.addEventListener('click', run)
-    window.setTimeout(run, 500)
+    const controller = new AbortController()
+    const { signal } = controller
+    const win = doc.defaultView!
+    const run = () => { controller.abort(); resolve() }
+    doc.addEventListener('click', run, { signal })
+    // A held press can last arbitrarily long. Only start the no-click fallback on release.
+    doc.addEventListener('pointerup', () => win.setTimeout(run, 500), { signal, capture: true, once: true })
+    doc.addEventListener('pointercancel', run, { signal, capture: true })
+    win.addEventListener('blur', run, { signal })
   })
 }
 
@@ -301,6 +307,7 @@ export class PlannerView extends ItemView implements HoverParent {
       // would otherwise move the pressed button away before the click arrives. A press inside the open form leaves
       // the rows around it alone.
       const doc = this.contentEl.doc
+      if (!this.contentEl.contains(target.closest('.op-child-add'))) this.planList.dismissTaskEntry?.(afterClick(doc))
       const inForm = !!target.closest('.op-record-form') || !!this.editor?.element.contains(target)
       const folding = inForm ? [] : Array.from(this.contentEl.querySelectorAll<HTMLDetailsElement>('.op-record-disclosure[open]:not(.op-disclosure-closing)'))
         .filter(details => !row || details.closest('.op-record') !== row)
