@@ -58,7 +58,7 @@ async function menu(page, selector, label) {
   await settled(page)
 }
 async function addTasks(page, moduleId) {
-  await expand(page, moduleId)
+  await click(page, 'add-task-' + moduleId)
   await click(page, 'browse-' + moduleId)
 }
 // Planned minutes and module removal live in the plan's edit mode, toggled from the footer.
@@ -746,6 +746,50 @@ test('a module can start with a zero budget and can later be given a budget inli
   await budget(page, '24h')
 })
 
+test('hover reveals the module add button without moving columns and opens entry above tasks', async t => {
+  const { page } = await fixture(t, [module('Writing', 60, [child('Chapter 3'), child('Notes', true)]), module('Email', 30)])
+  await page.setViewport({ width: 1440, height: 960 })
+  const add = key('add-task-Writing')
+  const columns = () => page.$$eval('.op-module-line > *', els => els.map(el => el.offsetLeft))
+  const opacity = id => page.$eval(key('add-task-' + id), button => getComputedStyle(button).opacity)
+  await page.hover('.op-plan-heading')
+  await settled(page)
+  const before = await columns()
+  assert.equal(await opacity('Writing'), '0')
+  await page.hover('.op-module-line .op-task-title')
+  await settled(page)
+  assert.equal(await opacity('Writing'), '1')
+  assert.equal(await opacity('Email'), '0')
+  assert.deepEqual(await columns(), before)
+  assert.ok(await page.$('.op-plan-poms + ' + add + ' + .op-plan-amount'))
+  await page.click(add)
+  await settled(page)
+  assert.ok(await page.$(key('expand-Writing') + '[aria-expanded=true]'))
+  assert.ok(await page.$('.op-task-viewport > .op-child-add:first-child input:focus'))
+  assert.ok(await page.$('.op-child-add + [data-sort-id="Chapter 3"] + .op-completed-row'))
+  assert.ok(await page.$('.op-child-add .op-task-browse'))
+  if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
+    await (await page.$('.op-tasks')).screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'daily-plan-tasks.png') })
+  }
+  await page.hover('.op-plan-heading')
+  await settled(page)
+  assert.equal(await opacity('Writing'), '0')
+  await page.keyboard.press('Escape')
+  await settled(page)
+  assert.ok(await page.$(add + ':focus-visible'))
+  assert.equal(await opacity('Writing'), '1')
+  await page.keyboard.press('Enter')
+  await settled(page)
+  await page.keyboard.type('Draft')
+  await page.hover(key('expand-Email'))
+  await page.click(key('add-task-Email'))
+  await settled(page)
+  assert.equal(await page.$('.op-task-browse'), null)
+  assert.ok(await page.$('[data-sort-id="Email"] .op-child-add input:focus'))
+  await click(page, 'add-task-Writing')
+  assert.equal(await page.$eval('.op-child-add input:focus', el => el.value), 'Draft')
+})
+
 test('folding or switching modules hides inline entry until explicitly reopened', async t => {
   const { page } = await fixture(t, [module('Writing', 60, [child('done', true)]), module('Email', 30)])
   const input = '.op-plan-task-entry input'
@@ -776,7 +820,7 @@ test('folding or switching modules hides inline entry until explicitly reopened'
 test('leaving inline entry closes it without swallowing the next click or losing the draft', async t => {
   const { page } = await fixture(t, [module('Writing', 60, [child('done', true)])])
   const input = '.op-plan-task-entry input'
-  const closed = () => page.waitForSelector('button' + key('add-task-Writing'), { visible: true })
+  const closed = () => page.waitForSelector(input, { hidden: true })
   await expand(page, 'Writing')
   await click(page, 'add-task-Writing')
   await page.keyboard.type('Draft')
@@ -852,7 +896,7 @@ test('inline task entry keeps plain text separate from vault paths and stays rea
     [['整理读书笔记', null, false], [outline, null, false], ['done', null, true]])
 })
 
-test('a failed inline save keeps the draft and retry reveals the new task above the sticky field', async t => {
+test('a failed inline save keeps the draft and retry reveals the new task below the sticky field', async t => {
   const tasks = Array.from({ length: 18 }, (_, i) => child('item-' + i))
   const { page } = await fixture(t, [module('Writing', 60, tasks)])
   await expand(page, 'Writing')
@@ -871,8 +915,8 @@ test('a failed inline save keeps the draft and retry reveals the new task above 
   await settled(page)
   assert.equal((await rows(page))[0].children.length, tasks.length + 1)
   assert.ok(await page.$eval('.op-child-add', el => {
-    const item = el.previousElementSibling.getBoundingClientRect()
-    return item.bottom <= el.getBoundingClientRect().top + 1 && item.top >= el.parentElement.getBoundingClientRect().top - 1
+    const item = el.parentElement.lastElementChild.getBoundingClientRect()
+    return item.top >= el.getBoundingClientRect().bottom - 1 && item.bottom <= el.parentElement.getBoundingClientRect().bottom + 1
   }))
 })
 
@@ -906,7 +950,7 @@ test('inline targets, typed/file/folder tasks, persistent pointer and keyboard o
   }
   assert.deepEqual(await order(page), [research, writing, email])
   assert.ok(await page.$(key('grip-' + writing)))
-  assert.ok(await page.$('.op-task-viewport > .op-child-add:first-child + .op-completed-row'))
+  assert.ok(await page.$('.op-task-viewport > .op-completed-row:first-child'))
   await click(page, 'done-' + text)
   assert.deepEqual(await childOrder(page), [text, file, folder])
   assert.equal(await page.$('.op-module-line.op-task-done'), null)
@@ -928,6 +972,7 @@ test('inline targets, typed/file/folder tasks, persistent pointer and keyboard o
     plugin.tick()
   }, day)
   assert.equal(await page.$(key('plan-add')), null)
+  assert.equal(await page.$('.op-plan-add-task'), null)
   assert.equal(await page.$eval(key('done-' + text), el => el.disabled), true)
   // After cutoff the edit button stays in place, disabled.
   assert.equal(await page.$eval(key('plan-edit'), el => el.disabled), true)
@@ -1618,11 +1663,11 @@ test('today starts from defaults, updates its budget live, and moves Later by dr
     assert.deepEqual(await childOrder(page), [])
     assert.deepEqual(await page.$$eval('.op-plan-header button', buttons =>
       buttons.map(button => [button.ariaLabel, button.textContent])), [['Add module', 'Add module']])
-    // Module rows carry their own controls; adding tasks is the last row of the open task list.
+    // Each module exposes its own task action even when collapsed.
     const controls = await page.$$eval('.op-module-line button', buttons => buttons.map(button => button.ariaLabel ?? ''))
     assert.ok(controls.includes('Show tasks · Writing'))
-    assert.ok(controls.every(label => !label.startsWith('Add task')))
-    assert.ok(await page.$(key('add-task-Email')))
+    assert.deepEqual(controls.filter(label => label.startsWith('Add task')), ['Add task · Writing', 'Add task · Email'])
+    assert.equal(await page.$('.op-child-add'), null)
     await checkPrior(page, seed)
   }
   const editor = 'Reply to editor comments', figures = 'Fix figure captions', talk = 'Outline the talk'
