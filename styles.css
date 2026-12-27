@@ -1473,7 +1473,8 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-module-budget .modal-button-container { margin-top: 0; }
 .op-batch-picker .prompt { display: flex; flex-direction: column; }
 .op-batch-picker .prompt-results { flex: 1 1 auto; min-height: 3em; overflow-y: auto; }
-.op-batch-picker .op-path-actions[hidden] { display: none; }
+.op-batch-footer [hidden] { display: none; }
+.op-batch-footer .op-batch-single { color: var(--text-muted); background: transparent; box-shadow: none; font-size: var(--font-ui-small); }
 .op-batch-footer { display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: 8px; border-top: 1px solid var(--background-modifier-border); padding: 8px 12px; }
 .op-batch-footer details { flex: 1 1 9em; min-width: 0; }
 .op-batch-footer summary { cursor: pointer; }
@@ -1555,7 +1556,7 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 
 /* Task rows and the add-task row share one grid: grip slot, checkbox or plus, then the label. */
 .op-child-line { gap: 6px; }
-.op-view .op-tasks .op-child-line button.op-grip, .op-child-spacer { flex: none; width: 24px; min-width: 24px; padding: 0; justify-content: center; }
+.op-view .op-tasks .op-child-line button.op-grip { flex: none; width: 24px; min-width: 24px; padding: 0; justify-content: center; }
 .op-child-line input[type="checkbox"] { width: 16px; height: 16px; margin: 0 4px; }
 .op-child-add { padding-block: 0; }
 .op-child-add:hover { background: transparent; }
@@ -1686,10 +1687,51 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 /* Task controls sit at the row's end so the tree and the checkboxes stay clean. */
 .op-child-line .op-grip { order: 1; }
 .op-child-line .op-plan-remove { order: 2; }
-.op-child-add .op-child-spacer { display: none; }
 .op-view .op-tasks button.op-plan-add-task { height: 30px; gap: 8px; padding: 0 8px 0 0; }
 .op-view .op-tasks button.op-plan-add-task .op-button-icon { width: 16px; margin: 0; }
 .op-child-add:hover { background: transparent; }
+.op-child-add:has(.op-plan-task-entry) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 0; padding-block: 5px; }
+.op-task-viewport:has(.op-plan-task-entry) { scroll-padding-block: 76px; }
+.op-child-add:has(.op-plan-task-entry)::after { top: 25px; }
+.op-child-add:has(.op-plan-task-entry):last-child::before { bottom: auto; height: 25px; }
+.op-plan-task-entry {
+  display: flex; align-items: center; gap: 4px; padding: 4px;
+  border: 1px solid var(--op-border); border-radius: 8px; background: var(--background-primary);
+}
+.op-plan-task-entry:focus-within { border-color: var(--interactive-accent); }
+.op-view .op-plan-task-entry input[type=text] {
+  flex: 1; min-width: 0; height: 30px; padding: 0 6px; font-size: var(--font-ui-medium);
+  border: 0; box-shadow: none; outline: none; background: transparent; caret-color: var(--interactive-accent);
+}
+.op-view .op-plan-task-entry button.mod-cta {
+  --op-btn-bg: var(--interactive-accent); --op-btn-ink: var(--text-on-accent); --op-btn-line: transparent;
+  --op-btn-hover: var(--interactive-accent-hover); --op-btn-down: var(--interactive-accent-hover);
+  flex: none; height: 30px; gap: 5px; padding-inline: 12px; font-size: var(--font-ui-small);
+}
+.op-view .op-plan-task-entry button.mod-cta:focus-visible { outline-color: var(--text-on-accent); outline-offset: -4px; }
+.op-plan-task-entry svg, .op-task-browse svg { display: block; width: 16px; height: 16px; }
+.op-task-hint { grid-row: 2; grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; color: var(--op-muted); font-size: var(--font-ui-smaller); }
+.op-view .op-task-hint button, .op-view .op-tasks button.op-task-browse {
+  height: auto; padding: 2px 0; border: 0; box-shadow: none; background: transparent; color: var(--op-muted); font-size: inherit; cursor: pointer;
+}
+.op-view .op-tasks button.op-task-browse {
+  display: flex; align-items: center; gap: 7px; padding: 4px; margin-inline-start: 26px; font-size: var(--font-ui-small); font-weight: 400;
+}
+.op-task-browse::before { content: ''; height: 20px; border-inline-start: 1px solid var(--op-border); margin-inline: -12px 5px; }
+.op-view .op-task-hint button:hover, .op-view .op-tasks button.op-task-browse:hover { color: var(--text-accent); }
+.op-view :is(.op-task-hint button, button.op-task-browse):focus-visible { outline: 2px solid var(--interactive-accent); }
+@container op-modules (width < 440px) {
+  .op-task-browse span:last-child, .op-plan-task-entry button span { display: none; }
+  .op-view .op-plan-task-entry button.mod-cta { padding-inline: 7px; }
+  .op-view .op-tasks button.op-task-browse { margin-inline-start: 10px; }
+  .op-task-browse::before { display: none; }
+  .op-task-hint { font-size: 11px; }
+}
+@container op-modules (width < 300px) {
+  .op-child-list { --op-tree-x: 38px; --op-tree-indent: 52px; padding-inline-end: 6px; }
+  .op-view .op-plan-task-entry input[type=text] { padding-inline: 2px; }
+}
+
 .op-plan-no-tasks { padding: 6px 0; }
 
 /* Earlier days have no remaining-time column. */

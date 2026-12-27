@@ -95,6 +95,7 @@ export class DailyPlanList {
   private editing = false
   private picker?: CategoryPicker
   private childPicker?: TaskPathPicker
+  private taskDrafts = new Map<string, { text: string }>()
   private cancelSort: (() => void)[] = []
   private moves = new Map<string, (step: number) => void>()
   private pending = false
@@ -337,41 +338,101 @@ export class DailyPlanList {
     openPlanPicker(picker, anchor)
   }
 
-  private addChildren(row: Task, day: string) {
-    const store = this.plugin.store!
-    const currentRow = (rows: Task[]) => rows.find(item => item.id === row.id && item.folder === row.folder)
-    const add = (additions: PlanTask[]) => {
-      const state = store.state
-      const rows = dailyPlan(state, day)
-      const current = currentRow(rows)
-      if (!current) return
-      const children = current.children ?? []
-      const paths = new Set(children.map(child => child.path))
-      const fresh = additions.filter(child => !child.path?.toLowerCase().endsWith('.md') || this.plugin.app.vault.getFolderByPath(child.path) || !paths.has(child.path))
-      if (!fresh.length) return
-      const next = withTasks(current, groupRows([...children, ...fresh], task => task.done))
-      this.expandOnly(day, row.id)
-      void this.save(state, day, rows.map(item => item === current ? next : item), {
-        addedTaskModule: fresh.some(child => child.path) ? current.id : undefined,
-      })
-    }
-    const task = (title: string, path: string | null): PlanTask => ({ id: crypto.randomUUID(), title, path, done: false })
-    const typed = () => this.askName(t('Task name', '任务名称'), title => add([task(title, null)]))
-    if (!row.folder) { typed(); return }
-    const addPaths = (paths: string[]) => add(paths.map(path => task(path.split('/').at(-1)!, path)))
+  private async addChildren(row: Task, day: string, additions: PlanTask[]) {
+    const state = this.plugin.store!.state
+    const rows = dailyPlan(state, day)
+    const current = rows.find(item => item.id === row.id && item.folder === row.folder)
+    if (!current) return false
+    const children = current.children ?? []
+    const paths = new Set(children.map(child => child.path))
+    const fresh = additions.filter(child => !child.path?.toLowerCase().endsWith('.md') || this.plugin.app.vault.getFolderByPath(child.path) || !paths.has(child.path))
+    if (!fresh.length) return false
+    const next = withTasks(current, groupRows([...children, ...fresh], task => task.done))
+    this.expandOnly(day, row.id)
+    return this.save(state, day, rows.map(item => item === current ? next : item), {
+      addedTaskModule: fresh.some(child => child.path) ? current.id : undefined,
+    })
+  }
+
+  private pickChildren(row: Task, day: string) {
     const folder = row.folder
+    if (!folder) return
+    const addPaths = (paths: string[]) => {
+      void this.addChildren(row, day, paths.map(path => ({ id: crypto.randomUUID(), title: path.split('/').at(-1)!, path, done: false })))
+    }
     const open = (single: boolean) => {
       const picker = new TaskPathPicker(this.plugin.app, folder, path => addPaths([path]), {
-        plannedTasks: () => currentRow(dailyPlan(store.state, day))?.children,
-        batch: single ? undefined : { module: planTaskLabel(this.plugin.app, row), submit: addPaths },
-        actions: query => single ? [{ label: query ? t('Use text · ', '使用文本 · ') + query : t('Type a task', '输入任务名称'),
-          run: () => query && query.length <= TITLE_LIMIT ? add([task(query, null)]) : typed() }]
-          : [{ label: t('Add one task…', '单项添加…'), run: () => open(true) }],
+        plannedTasks: () => dailyPlan(this.plugin.store!.state, day).find(item => item.id === row.id && item.folder === folder)?.children,
+        batch: single ? undefined : { module: planTaskLabel(this.plugin.app, row), submit: addPaths, single: () => open(true) },
       })
       this.childPicker = picker
       picker.open()
     }
     open(false)
+  }
+
+  private renderTaskEntry(line: HTMLElement, row: Task, day: string, key: string) {
+    const draft = this.taskDrafts.get(key)
+    const addKey = 'add-task-' + row.id
+    if (!draft) {
+      const add = textButton(line, '', () => {
+        this.taskDrafts.set(key, { text: '' })
+        this.redraw()
+        this.focus(addKey)
+      }, 'op-plan-add-task')
+      drawIcon(add.createSpan({ cls: 'op-button-icon' }), 'plus')
+      add.createSpan({ text: row.children?.length ? t('Add task', '添加任务') : t('Add the first task', '添加第一项任务') })
+      add.dataset.opFocus = addKey
+    } else {
+      const field = line.createDiv({ cls: 'op-plan-task-entry' })
+      const label = t('Task name', '任务名称')
+      const input = field.createEl('input', { type: 'text', placeholder: label, attr: { 'aria-label': label, maxlength: TITLE_LIMIT } })
+      input.dataset.opFocus = addKey
+      input.value = draft.text
+      const submit = async () => {
+        const title = draft.text.trim()
+        if (!title || this.pending) return
+        // Saving redraws the panel. Clear this field for the next task, restoring its value if saving fails.
+        const original = draft.text
+        draft.text = ''
+        const id = crypto.randomUUID()
+        const ok = await this.addChildren(row, day, [{ id, title, path: null, done: false }])
+        if (this.taskDrafts.get(key) !== draft) return
+        if (!ok) { draft.text = original; this.redraw() }
+        const doc = this.root.ownerDocument
+        if (doc.activeElement !== doc.body || this.drawn?.day !== day) return
+        this.focus(addKey)
+        // Keep the new task visible above the sticky entry in long lists.
+        if (ok) this.root.querySelector('.op-child-line[data-sort-id="' + id + '"]')?.scrollIntoView({ block: 'nearest' })
+      }
+      const save = textButton(field, t('Add', '添加'), () => void submit(), 'mod-cta')
+      drawIcon(save.createSpan({ attr: { 'aria-hidden': 'true' } }), 'corner-down-left')
+      save.disabled = !draft.text.trim()
+      input.oninput = () => { draft.text = input.value; save.disabled = !draft.text.trim() }
+      const close = () => {
+        this.taskDrafts.delete(key)
+        this.redraw()
+        this.focus(addKey)
+      }
+      line.onkeydown = event => {
+        if (event.isComposing || event.defaultPrevented) return
+        if (event.key === 'Escape') { event.preventDefault(); close() }
+        else if (event.target === input && event.key === 'Enter') { event.preventDefault(); void submit() }
+      }
+      const hint = line.createDiv({ cls: 'op-task-hint', attr: { id: 'op-task-hint-' + crypto.randomUUID() } })
+      input.setAttribute('aria-describedby', hint.id)
+      hint.createSpan({ text: t('Enter to add another', '回车添加并继续输入') })
+      textButton(hint, t('Esc to close', 'Esc 收起'), close)
+    }
+    if (row.folder) {
+      const folder = textButton(line, '', () => this.pickChildren(row, day), 'op-task-browse')
+      folder.dataset.opFocus = 'browse-' + row.id
+      const label = t('From folder', '从目录选')
+      folder.setAttribute('aria-label', label)
+      folder.title = label
+      drawIcon(folder.createSpan({ attr: { 'aria-hidden': 'true' } }), 'folder-open', 'folder')
+      folder.createSpan({ text: label })
+    }
   }
 
   private sortable<T extends { id: string }>(parent: HTMLElement, rows: T[], done: (row: T) => boolean,
@@ -649,15 +710,10 @@ export class DailyPlanList {
       }
       if (!children.length && !editable) childList.createDiv({ cls: 'op-plan-no-tasks', text: t('No tasks', '没有任务') })
       if (editable) {
-        // Laid out like a task row: the grip's slot, then the plus where checkboxes sit, then the label.
+        // The entry stays just above Completed, aligned with the task checkboxes.
         const addLine = details.createDiv({ cls: 'op-child-line op-child-add', attr: { role: 'listitem' } })
         if (completedCount) details.insertBefore(addLine, details.querySelector('.op-completed-row'))
-        addLine.createSpan({ cls: 'op-child-spacer', attr: { 'aria-hidden': 'true' } })
-        const addTask = addLine.createEl('button', { cls: 'op-plan-add-task', attr: { type: 'button' } })
-        drawIcon(addTask.createSpan({ cls: 'op-button-icon' }), 'plus')
-        addTask.createSpan({ text: children.length ? t('Add task', '添加任务') : t('Add the first task', '添加第一项任务') })
-        addTask.onclick = () => this.addChildren(row, day)
-        addTask.dataset.opFocus = 'add-task-' + row.id
+        this.renderTaskEntry(addLine, row, day, expandedKey)
       }
     }
     if (day !== today) {
