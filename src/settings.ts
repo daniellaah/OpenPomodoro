@@ -93,6 +93,14 @@ export class SettingsTab extends PluginSettingTab {
             this.set({ moduleFolders: this.plugin.store!.state.settings.moduleFolders.filter(folder => folder !== path) })))
         })),
         row(t('Default plan', '默认计划'), undefined, setting => { this.refreshDefaultPlan = defaultPlanSetting(setting, this.plugin) }),
+        row(t('Carry over unfinished tasks', '自动继承未完成任务'),
+          t('Starting next plan day, bring forward unchecked tasks. Focus time stays on its original day.',
+            '从下一个计划日起自动带入未勾选的任务，专注时间保留在原日期。'), setting => {
+            setting.addToggle(toggle => toggle.setValue(!!this.plugin.store!.state.settings.carryDay).onChange(async enabled => {
+              const carryDay = enabled ? activePlanDay(this.plugin.store!.state, Date.now()) : undefined
+              if (!await this.set({ carryDay })) toggle.setValue(!!this.plugin.store!.state.settings.carryDay)
+            }))
+          }),
       ]),
       group(t('Timer', '计时器'), [
         numeric('focusMinutes', t('Focus', '专注'), t('The length the dial offers first. Change it for one pomodoro with − and + on the dial.', '默认专注时长。可用表盘的 − 和 ＋ 调整单次时长。'), numbered(FOCUS_OPTIONS, 'm')),

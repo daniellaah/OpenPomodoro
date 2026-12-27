@@ -1,3 +1,7 @@
+export function specificTask(task: { title: string; note: string | null }): string {
+  return task.title || task.note?.split('/').at(-1)?.replace(/\.md$/i, '') || ''
+}
+
 /** Stable order within each completion group. Newly completed/reopened rows follow its existing members. */
 export function groupRows<T>(rows: T[], done: (row: T) => boolean, changed: (row: T) => boolean = () => false): T[] {
   const groups: T[][] = [[], [], [], []]
@@ -28,6 +32,7 @@ export type PlanTask = {
   title: string
   path: string | null
   done: boolean
+  carry?: { origin: string; first: string; from: string }
   /** Older plans can have a checked task with no known completion time. */
   completedAt?: number
   /** Legacy child target, retained on upgrade. */

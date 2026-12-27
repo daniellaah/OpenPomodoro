@@ -1,7 +1,8 @@
 /** The planner's rules, with no Obsidian in them: what a day is, what a timer means at a moment, and every change
  *  a user can make. `reduce` answers with the next state or throws the sentence the user is shown. */
 
-import { groupRows, markPlanTask, restoreRow, bindSessionTask, addRecordTasksToPlan, taskSnapshot, taskForPath, type PlanTask, type TaskAssignment } from './plan-list.ts'
+import { specificTask, groupRows, markPlanTask, restoreRow, bindSessionTask, addRecordTasksToPlan, taskSnapshot, taskForPath, type PlanTask, type TaskAssignment } from './plan-list.ts'
+import { mergeChecklists } from './task-history.ts'
 import { isGapLabel } from './activity-types.ts'
 
 export const MINUTE = 60_000
@@ -21,6 +22,8 @@ export const NOTES_LIMIT = 500
 export const LATER_TEXT_LIMIT = 300
 
 export type Settings = {
+  /** Last processed plan day. Absent when automatic carry is disabled. */
+  carryDay?: string
   autoBreakShortGaps?: boolean
   gapLabelDefaults?: string[]
   hiddenModuleNames?: string[]
@@ -69,9 +72,7 @@ export function categoryName(task: Pick<Task, 'folder'>): string {
   return task.folder?.split('/').at(-1) || 'Other'
 }
 
-export function specificTask(task: Pick<Task, 'title' | 'note'>): string {
-  return task.title || task.note?.split('/').at(-1)?.replace(/\.md$/i, '') || ''
-}
+export { specificTask }
 
 export function taskName(task: Pick<Task, 'title' | 'note' | 'folder'>): string {
   return specificTask(task) || categoryName(task)
@@ -144,6 +145,10 @@ export type Plan = {
   unavailableModules?: { day: string; ids: string[] }
   /** Most recent first. Each setting applies until the next change, including days the vault was closed. */
   focusHoursChanges: FocusHoursChange[]
+  /** Untouched rollovers still follow defaults, including dates ahead after travel. */
+  automaticDays?: string[]
+  /** Checklist IDs already present before editing an earlier day after travelling west. */
+  carryBaseline?: Record<string, string[]>
   days: DayPlans
   stops: Record<string, number>
   defaults: DayPlans
@@ -501,6 +506,8 @@ function isAssignment(value: unknown): value is TaskAssignment {
 function isPlanTask(value: unknown): value is PlanTask {
   return isObject(value) && isText(value.id) && isText(value.title) && (value.path === null || isText(value.path))
     && (value.estimate === undefined || isWhole(value.estimate, 0, 1440))
+    && (value.carry === undefined || (isObject(value.carry) && isText(value.carry.origin)
+      && isDay(value.carry.first) && isDay(value.carry.from)))
     && typeof value.done === 'boolean' && (value.completedAt === undefined || (value.done && isTime(value.completedAt)))
 }
 
@@ -568,6 +575,7 @@ export function readSettings(value: unknown): Settings {
   }
   const dayStartHour = whole('dayStartHour', 0, 12)
   return {
+    ...(isDay(saved.carryDay) ? { carryDay: saved.carryDay } : {}),
     ...(saved.autoBreakShortGaps === true ? { autoBreakShortGaps: true } : {}),
     ...(Array.isArray(saved.gapLabelDefaults) ? {
       gapLabelDefaults: [...new Set(saved.gapLabelDefaults.filter(isGapLabel))],
@@ -773,6 +781,15 @@ function readSnapshot(value: unknown): StoredPlan {
       }
     }
     return state
+  }
+  if (uniqueIds(value.automaticDays) && value.automaticDays.every(isDay)) state.automaticDays = value.automaticDays
+  else if (isDay(value.automaticDay)) state.automaticDays = [value.automaticDay]
+  if (state.settings.carryDay && isObject(value.carryBaseline)) {
+    state.carryBaseline = {}
+    for (const [date, ids] of Object.entries(value.carryBaseline)) {
+      if (!isDay(date) || !uniqueIds(ids)) throw new Error(UNREADABLE)
+      state.carryBaseline[date] = ids
+    }
   }
   const plans = (obj: unknown): obj is DayPlans => isObject(obj) && Object.entries(obj).every(([day, rows]) =>
     isDay(day) && Array.isArray(rows) && rows.every(validRow) && uniquePlanRows(rows))
@@ -1065,7 +1082,48 @@ function breakLimit(timer: BreakTimer, state: Plan): number {
 export function advance(state: Plan, now: number, available = allModules): Plan {
   let next = advanceTimer(state, now)
   if (next !== state && state.timer?.kind === 'focus') next = updateTurn(state, next, timerDay(state, state.timer), available)
-  return next
+  const from = next.settings.carryDay
+  if (!from) return next
+  const day = activePlanDay(next, now)
+  if (!carryDue(next, day) || dayLocked(next, day, now)) return next
+  const base = dailyPlan(next, day)
+  const result = { ...next }
+  let rows = base
+  if (from < day) {
+    // Only the latest snapshot continues. Never rescan older incomplete lists.
+    rows = mergeChecklists(next, rows, next.days[from] ?? [], day, from)
+    result.settings = { ...next.settings, carryDay: day }
+    delete result.automaticDays
+  }
+  if (next.carryBaseline) {
+    const pending = { ...next.carryBaseline }
+    for (const [date, ids] of Object.entries(pending)) {
+      if (date >= day) continue
+      // Keep siblings visible for path disambiguation, even when only one is eligible.
+      rows = mergeChecklists(next, rows, next.days[date] ?? [], day, date, new Set(ids))
+      delete pending[date]
+    }
+    if (Object.keys(pending).length) result.carryBaseline = pending
+    else delete result.carryBaseline
+  }
+  if (rows.every((row, i) => row === base[i])) return result
+  if (!next.days[day]) result.automaticDays = [...(result.automaticDays ?? []), day]
+  result.days = { ...next.days, [day]: rows }
+  return trackRevisitedDay(next, result, day)
+}
+
+export function carryDue(state: Plan, day: string) {
+  return !!state.settings.carryDay && (state.settings.carryDay < day || Object.keys(state.carryBaseline ?? {}).some(date => date < day))
+}
+
+// Capture the original IDs once, so removing and undoing a task on a
+// revisited date cannot replay work already deleted on the later date.
+function trackRevisitedDay(previous: Plan, next: Plan, day: string) {
+  if (!next.settings.carryDay || day >= next.settings.carryDay || next.carryBaseline?.[day]
+    || next.days[day] === previous.days[day]) return next
+  const ids = (previous.days[day] ?? []).flatMap(row =>
+    row.children?.filter(task => !task.done).map(task => JSON.stringify([row.id, task.id])) ?? [])
+  return { ...next, carryBaseline: { ...next.carryBaseline, [day]: [...new Set(ids)] } }
 }
 
 function advanceTimer(state: Plan, now: number): Plan {
@@ -1275,7 +1333,9 @@ function saveTimelineRecord(state: Plan, record: TimeRecord & { planDay: string 
     if (!previous && !days[day]) days = { ...days, [day]: dailyPlan(state, day) }
   }
   const records = previous ? state.records.map(row => row === previous ? record : row) : [...state.records, record]
-  return { ...state, days, tasks, records }
+  const next = { ...state, days, tasks, records }
+  if (record.kind === 'focus') freezePlan(next, day)
+  return next
 }
 
 function beginBreak(state: Plan, id: string, minutes: number, now: number): Plan {
@@ -1291,10 +1351,19 @@ function restAfter(state: Plan, id: string, now: number): Plan {
   return beginBreak(state, id, breakAfter(state, now), now)
 }
 
+/** Only called on a freshly created result of a successful edit. */
+function freezePlan(next: Plan, day: string) {
+  if (!next.automaticDays?.includes(day)) return
+  next.automaticDays = next.automaticDays.filter(date => date !== day)
+  if (!next.automaticDays.length) delete next.automaticDays
+}
+
 export function reduce(state: Plan, action: Action, now: number, available = allModules): Plan {
   if (action.type === 'refresh-module-availability') return restoreAvailableModules(state, activePlanDay(state, now), available)
   if (action.type === 'start-focus') state = restoreAvailableModules(state, activePlanDay(state, now), available)
   let next = applyAction(state, action, now, available)
+  if (action.type === 'start-focus' && next.timer) freezePlan(next, timerDay(next, next.timer))
+  if (action.type === 'save-plan') freezePlan(next, action.day)
   if (action.type === 'settings' || action.type === 'restore-module-folder')
     next = restoreAvailableModules(next, activePlanDay(next, now), available)
   // Undoing a Later move supplies the original module order, including its place among completed modules.
@@ -1308,6 +1377,8 @@ export function reduce(state: Plan, action: Action, now: number, available = all
   }
   if (next === state || action.type === 'set-best-alignment') return next
   const day = activePlanDay(next, now)
+  if (!next.settings.carryDay && next.carryBaseline) delete next.carryBaseline
+  next = trackRevisitedDay(state, next, day)
   if (action.type === 'start-focus' || (state.timer?.kind === 'focus' && state.timer.id !== next.timer?.id)) {
     next = updateTurn(state, next, state.timer?.kind === 'focus' ? timerDay(state, state.timer) : day, available)
   }
@@ -1415,6 +1486,13 @@ function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-modul
       }
       const next = { ...state, settings, later, tasks: [...catalog.values()], days,
         defaults: templateOnly || action.asDefault ? { ...state.defaults, [today]: defaultRows(rows) } : state.defaults }
+      if (templateOnly || action.asDefault) {
+        for (const date of next.automaticDays ?? []) {
+          if (date < today || (!templateOnly && date === day) || !days[date] || dayLocked(state, date, now)) continue
+          const base = defaultPlanOn(next, date)
+          next.days = { ...next.days, [date]: mergeChecklists(next, base, days[date], date, date) }
+        }
+      }
       return templateOnly ? next : syncPlanTitles(next)
     }
     case 'park': {

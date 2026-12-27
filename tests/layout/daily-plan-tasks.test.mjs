@@ -1861,3 +1861,116 @@ test('upgraded pre-task vault keeps its only migrated file and focus record on t
     await checkPrior(page, desktop.seed, true)
   }
 })
+
+test('rollover without a timer, inline recommendations and batch history reuse survive reload', async t => {
+  const yesterday = Date.parse('2026-12-01T14:00Z')
+  const writing = module('Writing', 60, [
+    child('Draft introduction'), child('Review examples', true), child('Outline', true, 25, outline),
+    child('Check sources', true), child('Revise conclusion', true),
+  ])
+  writing.day = '2026-12-01'
+  const { page, vault } = await fixture(t, [writing], [], ['Writing'], yesterday)
+  await page.setViewport({ width: 1440, height: 960 })
+  await page.evaluate(async now => {
+    const plugin = app.plugins.plugins['open-pomodoro']
+    await plugin.run({ type: 'settings', value: { carryDay: '2026-12-01' } })
+    window.plannerTestTime = now
+    window.dispatchEvent(new Event('focus'))
+  }, now)
+  await page.waitForFunction(day => app.plugins.plugins['open-pomodoro'].store.state.days[day]?.length, {}, day)
+  assert.equal((await rows(page))[0].children.length, 1)
+  await click(page, 'add-task-Writing')
+  assert.ok(await page.$('.op-task-carry'))
+  const input = '.op-plan-task-entry input'
+  const option = '.op-recent-tasks [role=option]'
+  assert.equal(await page.$$eval(option, els => els.length), 4)
+  await page.keyboard.type('Revi')
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await settled(page)
+  assert.equal((await rows(page))[0].children[1].title, 'Review examples')
+  assert.ok(await page.$(input + ':focus'))
+  await page.keyboard.type('Rev')
+  await page.keyboard.press('Enter')
+  await settled(page)
+  assert.equal((await rows(page))[0].children[2].title, 'Rev')
+  await page.keyboard.press('Escape')
+  assert.ok(await page.$(input + ':focus'))
+  assert.equal(await page.$('.op-recent-tasks:not([hidden])'), null)
+  await click(page, 'history-Writing')
+  const choices = '.op-history-choice'
+  await page.waitForSelector(choices, { visible: true })
+  assert.equal((await page.$$(choices + ' input:disabled')).length, 2)
+  await page.type('.op-task-history input[type=search]', 'Chapter')
+  assert.equal((await page.$$(choices)).length, 1)
+  await page.click('.op-history-day button')
+  await page.$eval('.op-task-history input[type=search]', el => { el.focus(); el.select() })
+  await page.keyboard.press('Backspace')
+  await page.click(choices + ' input:enabled:not(:checked)')
+  if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
+    await (await page.$('.modal:has(.op-task-history)')).screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'task-history.png') })
+  }
+  await page.keyboard.down('Control')
+  await page.keyboard.press('Enter')
+  await page.keyboard.up('Control')
+  await page.waitForSelector('.op-task-history', { hidden: true })
+  await openPlanner(page, vault, 'zh', now)
+  const tasks = (await rows(page))[0].children
+  assert.deepEqual(tasks.map(task => task.title), ['Draft introduction', 'Review examples', 'Rev', 'Outline', 'Check sources'])
+  assert.equal(tasks[3].path, outline)
+  assert.ok(tasks.every(task => !task.done && !task.completedAt))
+  assert.equal((await read(page)).days['2026-12-01'][0].children.filter(task => task.done).length, 4)
+  await click(page, 'add-task-Writing')
+  assert.equal(await page.$eval(key('history-Writing'), el => el.title), '从历史选')
+  for (const width of [320, 440, 740]) {
+    assert.ok(await page.$eval(input, (el, width) => {
+      el.closest('.op-view').style.width = width + 'px'
+      const line = el.closest('.op-child-add')
+      return line.scrollWidth <= line.clientWidth && el.clientWidth >= 70
+    }, width))
+  }
+  await page.click(option)
+  await settled(page)
+  assert.equal((await rows(page))[0].children.at(-1).title, 'Revise conclusion')
+})
+
+test('an Other module can reuse a linked file promoted from a previous focus', async t => {
+  const { page, vault } = await fixture(t, [module('Email', 30)])
+  await page.evaluate(async path => {
+    const plugin = app.plugins.plugins['open-pomodoro']
+    const state = plugin.store.state
+    const yesterday = '2026-12-01'
+    const prior = { ...state.tasks[0], day: yesterday,
+      children: [{ id: 'linked', title: 'Chapter outline', done: true, path }] }
+    await plugin.store.replace({ ...state, days: { ...state.days, [yesterday]: [prior] } })
+  }, outline)
+  await click(page, 'add-task-Email')
+  await page.locator('.op-recent-tasks [role=option]').click()
+  await page.waitForSelector('.op-plan-task-link')
+  await openPlanner(page, vault, 'en', now)
+  const [item] = (await rows(page))[0].children
+  assert.equal(item.path, outline)
+  assert.equal(item.done, false)
+  assert.notEqual(item.id, 'linked')
+})
+
+test('history submission rejects a replacement file at the selected path', async t => {
+  const { page } = await fixture(t, [module('Writing', 30)])
+  await page.evaluate(async path => {
+    const plugin = app.plugins.plugins['open-pomodoro']
+    const state = plugin.store.state
+    const yesterday = '2026-12-01'
+    const prior = { ...state.tasks[0], day: yesterday, children: [{ id: 'linked', title: 'Outline', done: true, path }] }
+    await plugin.store.replace({ ...state, days: { ...state.days, [yesterday]: [prior] } })
+  }, outline)
+  await click(page, 'add-task-Writing')
+  await click(page, 'history-Writing')
+  await page.locator('.op-history-choice input').click()
+  await page.evaluate(async path => {
+    await app.vault.delete(app.vault.getFileByPath(path))
+    await app.vault.create(path, 'replacement')
+  }, outline)
+  await page.locator('.op-task-history .mod-cta').click()
+  await page.waitForSelector('.op-task-history [role=alert]:not(:empty)')
+  assert.equal((await rows(page))[0].children.length, 0)
+})

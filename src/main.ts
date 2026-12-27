@@ -5,7 +5,7 @@ import { TOMATO_ICON, TOMATO_ICON_SVG } from './tomato-icon.ts'
 import { DeviceTimerStorage } from './device-timer.ts'
 import { promptRecordTasks } from './modals.ts'
 import { PlanStore } from './store.ts'
-import { isObject, readStoredPlan, dailyPlan, dayDeadline, focusOpensAt, wallClock, availableFocusMinutes, planBasis, advance, phase, activePlanDay, dayLocked, recordDay, roundTasks, type Plan, type Task, type Action } from './model.ts'
+import { isObject, readStoredPlan, dailyPlan, dayDeadline, focusOpensAt, wallClock, availableFocusMinutes, planBasis, advance, carryDue, phase, activePlanDay, dayLocked, recordDay, roundTasks, type Plan, type Task, type Action } from './model.ts'
 import { LONG_OTHER_MINUTES, SettingsTab } from './settings.ts'
 import { clockText, drawIcon, overText } from './ui.ts'
 import { PlannerView, VIEW_TYPE } from './view.ts'
@@ -57,7 +57,9 @@ export default class OpenPomodoro extends Plugin {
         throw new Error('OpenPomodoro could not read data.json. Keep a copy before restoring it.')
       }
       this.loadError = ''
-      this.store = new PlanStore(await this.persistence.load(data, true), async (next, previous, action) => {
+      const initial = await this.persistence.load(data, true)
+      if (data == null) initial.settings.carryDay = activePlanDay(initial, Date.now())
+      this.store = new PlanStore(initial, async (next, previous, action) => {
         if (action?.type !== 'set-best-alignment') return this.persistence.save(next, previous)
         // Changing the chart alignment must preserve the vault's original record and settings format.
         await this.app.vault.adapter.process(path, text => {
@@ -281,7 +283,10 @@ export default class OpenPomodoro extends Plugin {
         if (row.id === action.addedTaskModule) {
           const existing = new Set(prior?.children?.map(task => task.id))
           for (const task of row.children ?? []) {
-            if (task.path && !existing.has(task.id)) verify(row.folder, task.path)
+            if (!task.path || existing.has(task.id)) continue
+            // Named modules can promote a task from anywhere in the vault via a focus record.
+            if (row.folder) verify(row.folder, task.path)
+            else if (!this.app.vault.getAbstractFileByPath(task.path)) throw new Error(t('File not found.', '未找到文件。'))
           }
         }
       }
@@ -364,12 +369,13 @@ export default class OpenPomodoro extends Plugin {
     this.paintStatus(now)
     for (const view of this.views()) view.paintTimer(now)
 
-    if (!timer || this.settling || advance(state, now, this.moduleAvailable) === state) return
+    const rollover = carryDue(state, day) && !dayLocked(state, day, now)
+    if (this.settling || (!rollover && (!timer || advance(state, now, this.moduleAvailable) === state))) return
     this.settling = true
     void this.store?.dispatch().then(() => {
       this.lastWriteError = ''
     }).catch(error => {
-      const message = error instanceof Error ? errorText(error.message) : 'Could not save the finished timer.'
+      const message = error instanceof Error ? errorText(error.message) : t('Could not save the daily plan.', '无法保存每日计划。')
       if (message !== this.lastWriteError) new Notice(message)
       this.lastWriteError = message
     }).finally(() => { this.settling = false })
