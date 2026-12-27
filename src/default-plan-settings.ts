@@ -30,16 +30,17 @@ function editDefaultPlan(plugin: OpenPomodoro) {
   const body = modal.contentEl
   body.createEl('p', { cls: 'setting-item-description', text: t('New plans inherit these modules, their order and their target durations.', '新计划会沿用这些模块、排列顺序和目标时长。') })
   const list = body.createDiv({ cls: 'op-default-rows' })
-  const available = () => plugin.moduleFolders().filter(path => !rows.some(row => row.folder === path))
+  const available = () => {
+    const planned = new Set(rows.map(row => row.folder))
+    return plugin.app.vault.getAllFolders(true).map(folder => folder.path).filter(path => !planned.has(path))
+  }
   const search = folderSearch(plugin.app.keymap, body, available, async folder => {
-    if (!available().includes(folder)) return
+    if (!plugin.app.vault.getFolderByPath(folder) || rows.some(row => row.folder === folder)) return
     rows.push({ id: crypto.randomUUID(), day, folder, estimate: 25, title: '', note: null, completedAt: null })
     search.value = ''
     render()
     focusRow(rows.length - 1)
-  }, folder => displayCategory(plugin.app, { folder }))
-  search.placeholder = t('Search configured modules', '搜索已配置的模块')
-  search.setAttribute('aria-label', search.placeholder)
+  }, path => path === '/' ? plugin.app.vault.getName() : path)
   const focusRow = (index: number) => (list.children[index]?.querySelector('input') ?? search).focus()
   textButton(body, t('+ Add Other', '＋ 添加其他'), () => {
     rows.push({ id: crypto.randomUUID(), day, folder: null, estimate: 25, title: '', note: null, completedAt: null })
@@ -62,8 +63,7 @@ function editDefaultPlan(plugin: OpenPomodoro) {
   textButton(stale, t('Load current default', '载入最新默认计划'), () => { modal.close(); editDefaultPlan(plugin) })
   function render() {
     list.empty()
-    const configured = new Set(plugin.moduleFolders())
-    const updateSave = () => { save.disabled = rows.some(row => row.estimate === null || (row.folder ? !configured.has(row.folder) : !specificTask(row).trim())) }
+    const updateSave = () => { save.disabled = rows.some(row => row.estimate === null || (!row.folder && !specificTask(row).trim())) }
     rows.forEach((row, index) => {
       const name = displayCategory(plugin.app, row)
       const setting = new Setting(list).setName(name)
@@ -72,8 +72,11 @@ function editDefaultPlan(plugin: OpenPomodoro) {
           attr: { 'aria-label': t('Other · specific task', '其他 · 具体任务'), maxlength: TITLE_LIMIT } })
         input.value = specificTask(row)
         input.oninput = () => { row.title = input.value; row.note = null; updateSave() }
-      } else setting.nameEl.title = row.folder
-      if (row.folder && !configured.has(row.folder)) setting.setDesc(t('Module unavailable. Remove it or restore its folder in settings.', '该模块不可用，请移除它或在设置中恢复模块目录。'))
+      } else {
+        setting.nameEl.title = row.folder
+        if (!plugin.moduleAvailable(row)) setting.setDesc(t('Missing folder · ', '目录缺失 · ') + row.folder)
+        else if (row.folder !== '/' && row.folder.includes('/')) setting.setDesc(row.folder)
+      }
       const field = setting.controlEl.createEl('input', { type: 'number', attr: { min: 0, max: 1440, step: 1, required: '', 'aria-label': t('Target minutes · ', '目标分钟 · ') + name } })
       field.value = row.estimate?.toString() ?? ''
       field.oninput = () => {
@@ -95,7 +98,6 @@ function editDefaultPlan(plugin: OpenPomodoro) {
         focusRow(Math.min(index, rows.length - 1))
       })
     })
-    search.disabled = !available().length
     updateSave()
   }
   render()

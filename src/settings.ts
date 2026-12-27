@@ -1,11 +1,10 @@
 import { GapLabelSettings } from './gap-label-settings.ts'
-import { folderSearch } from './settings-folder-search.ts'
 import { defaultPlanSetting } from './default-plan-settings.ts'
 import { row, type SettingRow } from './settings-row.ts'
 import { errorText, t } from './locale.ts'
 import { type App, Notice, PluginSettingTab, requireApiVersion, Setting } from 'obsidian'
 import type OpenPomodoro from './main.ts'
-import { displayCategory, runUiAction } from './ui.ts'
+import { runUiAction } from './ui.ts'
 import { BREAK_OPTIONS, FOCUS_OPTIONS, focusHoursOn, nextOpenFocusHoursDay, focusHoursIssue, isZone, activePlanDay, type Settings } from './model.ts'
 
 export const LONG_OTHER_MINUTES = [5, 10, 15, 20, 30, 45, 60, 90, 120]
@@ -18,7 +17,6 @@ function group(heading: string, items: SettingRow[]) {
 
 export class SettingsTab extends PluginSettingTab {
   private readonly plugin: OpenPomodoro
-  private indexedFolders?: string[]
   private lockControls?: (locked: boolean) => void
   private savingZone?: { value: string; fields: Set<HTMLInputElement> }
   private readonly gapLabels: GapLabelSettings
@@ -34,9 +32,7 @@ export class SettingsTab extends PluginSettingTab {
   refreshPlanControls() {
     // Structural changes must also refresh the search index while the tab is closed.
     const settings = this.plugin.store?.state.settings
-    const folders = settings?.moduleFolders
-    if (this.gapLabels.rowsChanged(settings)
-      || folders?.length !== this.indexedFolders?.length || folders?.some((path, i) => path !== this.indexedFolders?.[i])) {
+    if (this.gapLabels.rowsChanged(settings)) {
       this.refreshDefinitions()
       return
     }
@@ -57,14 +53,13 @@ export class SettingsTab extends PluginSettingTab {
 
   getSettingDefinitions() {
     const settings = this.plugin.store?.state.settings
-    this.indexedFolders = settings?.moduleFolders
     const gapLabelRows = this.gapLabels.rows(settings)
     if (!settings) {
       return [group('', [row('OpenPomodoro', this.plugin.loadError || t('OpenPomodoro is loading.', '正在读取计划…'), setting => {
         if (this.plugin.loadError) setting.addButton(button => button.setButtonText(t('Retry loading plan', '重新读取计划')).onClick(async () => {
           button.setDisabled(true)
           await this.plugin.retryLoad()
-          if (!this.plugin.store) this.refreshDefinitions()
+          this.refreshDefinitions()
         }))
       })])]
     }
@@ -79,19 +74,8 @@ export class SettingsTab extends PluginSettingTab {
           })
         })
       })
-    const folderHint = t('Search by folder name or path. Select a result to add it as a module.', '可按目录名或路径搜索，选中结果即可添加模块。')
     return [
-      group(t('Task modules', '任务模块'), [
-        row(t('Module folders', '模块目录'), settings.moduleFolders.length ? folderHint : t('No modules configured yet. ', '尚未配置任务模块。') + folderHint,
-          setting => this.addFolderSearch(setting)),
-        ...settings.moduleFolders.map(path => row(t('Module folder · ', '模块目录 · ') + path, undefined, setting => {
-          setting.setName(displayCategory(this.app, { folder: path }))
-          setting.nameEl.title = path
-          setting.settingEl.addClass('op-module-entry')
-          if (!this.app.vault.getFolderByPath(path)) setting.setDesc(t('Folder missing from this vault', '仓库中找不到此目录'))
-          setting.addExtraButton(button => button.setIcon('x').setTooltip(t('Remove module · ', '移除模块 · ') + path).onClick(() =>
-            this.set({ moduleFolders: this.plugin.store!.state.settings.moduleFolders.filter(folder => folder !== path) })))
-        })),
+      group(t('Plan', '计划'), [
         row(t('Default plan', '默认计划'), undefined, setting => { this.refreshDefaultPlan = defaultPlanSetting(setting, this.plugin) }),
         row(t('Carry over unfinished tasks', '自动继承未完成任务'),
           t('Starting next plan day, bring forward unchecked tasks. Focus time stays on its original day.',
@@ -150,21 +134,6 @@ export class SettingsTab extends PluginSettingTab {
         item.render(setting)
       }
     }
-  }
-
-  private addFolderSearch(setting: Setting) {
-    setting.settingEl.addClass('op-module-setting')
-    setting.controlEl.addClass('op-module-controls')
-    folderSearch(this.app.keymap, setting.controlEl, () => {
-      const configured = new Set(this.plugin.store!.state.settings.moduleFolders)
-      return this.app.vault.getAllFolders(true).map(folder => folder.path).filter(path => !configured.has(path))
-    }, async path => {
-      const current = this.plugin.store!.state.settings.moduleFolders
-      if (!this.app.vault.getFolderByPath(path) || current.includes(path)) return
-      if (await this.set({ moduleFolders: [...current, path] })) {
-        this.containerEl.querySelector<HTMLInputElement>('.op-folder-search input')?.focus({ preventScroll: true })
-      }
-    }, path => path === '/' ? this.app.vault.getName() : path)
   }
 
   private addTimeZoneSetting(zoneSetting: Setting) {

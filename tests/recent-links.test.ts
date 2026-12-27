@@ -4,7 +4,7 @@ import { DEFAULT_SETTINGS, emptyPlan, reduce, shiftDay, type Plan, type Settings
 import { carriedLink, recentLinks, RECENT_LIMIT } from '../src/recent-links.ts'
 
 const minute = 60_000
-const settings: Settings = { ...DEFAULT_SETTINGS, timeZone: 'America/Los_Angeles', moduleFolders: ['Coding', 'Deep'] }
+const settings: Settings = { ...DEFAULT_SETTINGS, timeZone: 'America/Los_Angeles' }
 const day = '2026-11-27'
 const at = (clock: string, on = day) => Date.parse(on + 'T' + clock + ':00-08:00')
 const A = 'Coding/Problems/A.md', B = 'Coding/Problems/B.md', C = 'Coding/Patterns/C.md'

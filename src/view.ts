@@ -471,7 +471,7 @@ export class PlannerView extends ItemView implements HoverParent {
     const manual = this.nextModule
     const taskId = manual?.id ?? this.chosen(state, today)?.id
     if (!taskId) {
-      if (this.plugin.configuredPlan(state, today).length) new Notice(queueEnded())
+      if (dailyPlan(state, today).some(this.plugin.moduleAvailable)) new Notice(queueEnded())
       else this.addTask()
       return
     }
@@ -505,12 +505,12 @@ export class PlannerView extends ItemView implements HoverParent {
 
   private chosen(state: Plan, today: string): Task | undefined {
     if (this.nextModule) {
-      const selected = this.nextModule.day === today && this.plugin.configuredPlan(state, today)
-        .find(row => row.id === this.nextModule?.id && hasFocusBudget(row))
+      const selected = this.nextModule.day === today && dailyPlan(state, today)
+        .find(row => row.id === this.nextModule?.id && hasFocusBudget(row) && this.plugin.moduleAvailable(row))
       if (selected) return selected
       this.nextModule = undefined
     }
-    return suggestedModule(state, today, row => this.plugin.moduleAvailable(row, state))
+    return suggestedModule(state, today, this.plugin.moduleAvailable)
   }
 
   private show(day: string | null) {
@@ -569,7 +569,7 @@ export class PlannerView extends ItemView implements HoverParent {
     else this.laterEditor = undefined
     if (day === today) {
       const averages = focusAverages(state, day)
-      const rows = this.plugin.configuredPlan(state, day)
+      const rows = dailyPlan(state, day)
       const planned = planDuration(rows)
       const updateFocus = renderTodaySummary(page, state, day, rows, planned, averages.recent)
       const columns = page.createDiv({ cls: 'op-columns' })
@@ -807,7 +807,7 @@ export class PlannerView extends ItemView implements HoverParent {
     const opens = focusOpensAt(state, today)
     const waiting = current.name === 'idle' && opens !== null && now < opens
     const available = availableFocusMinutes(cutoff, now, opens)
-    const rows = this.plugin.configuredPlan(state, today)
+    const rows = dailyPlan(state, today).filter(this.plugin.moduleAvailable)
     const head = this.chosen(state, today)
     const done = rows.length > 0 && !head
     const closed = current.name === 'idle' && cutoff !== null && now >= cutoff
@@ -1046,7 +1046,7 @@ export class PlannerView extends ItemView implements HoverParent {
     const state = this.plugin.store!.state
     const menu = new Menu().setUseNativeMenu(false)
     const today = activePlanDay(state, Date.now())
-    const rows = day === today ? this.plugin.configuredPlan(state, day) : dailyPlan(state, day)
+    const rows = dailyPlan(state, day)
     for (const task of rows) {
       const title = createFragment()
       const label = planTaskLabel(this.app, task)
@@ -1318,7 +1318,7 @@ export class PlannerView extends ItemView implements HoverParent {
 
   private noteList(parent: HTMLElement, state: Plan) {
     const day = this.day ?? activePlanDay(state, Date.now())
-    const modules = this.plugin.configuredPlan(state, day)
+    const modules = dailyPlan(state, day)
     const notes = state.later.filter(note => note.state === 'open')
     const editor = this.laterEditor
     if (editor && !notes.some(note => note.id === editor.id)) this.laterEditor = undefined

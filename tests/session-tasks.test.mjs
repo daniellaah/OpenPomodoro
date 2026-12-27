@@ -10,7 +10,6 @@ const planned = { id: 'exercise', path, title: 'Exercise A', done: false }
 function fixture() {
   const data = emptyPlan()
   data.settings.timeZone = 'UTC'
-  data.settings.moduleFolders = ['Coding']
   data.days[day] = data.tasks = [{ id: 'm', day, folder: 'Coding', note: null, title: '', estimate: 90, completedAt: null, children: [planned] }]
   return data
 }

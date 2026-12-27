@@ -1440,16 +1440,7 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 
 .op-settings .op-focus-hours-controls { flex-wrap: wrap; align-items: flex-end; }
 .op-focus-hours-controls label { display: grid; gap: var(--size-2-1); font-size: var(--font-ui-smaller); }
-.op-settings .op-module-setting {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-}
-.op-settings .op-module-controls {
-  min-width: 0;
-  flex-wrap: wrap;
-  justify-content: flex-start;
-}
+.op-folder-missing { font-size: var(--font-ui-smaller); color: var(--text-warning); white-space: nowrap; }
 .op-folder-search { width: 100%; min-width: 0; text-align: left; }
 .op-folder-search input[type="search"] { width: 100%; }
 .op-folder-results:not([hidden]):not(:empty) {
@@ -1462,9 +1453,9 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 }
 .op-folder-results [role="option"] { padding: 6px 10px; overflow-wrap: anywhere; cursor: pointer; }
 .op-folder-results [aria-selected="true"], .op-folder-results [role="option"]:hover { background: var(--background-modifier-hover); }
-.op-settings .op-module-entry .setting-item-info { min-width: 0; overflow-wrap: anywhere; }
 .op-settings .op-default-summary { white-space: pre-line; overflow-wrap: anywhere; }
 .op-default-rows .setting-item { flex-wrap: wrap; gap: 6px 12px; }
+.op-default-rows .setting-item-info { min-width: 0; overflow-wrap: anywhere; }
 .op-default-rows .setting-item-control { flex: 0 1 auto; gap: 4px; }
 .op-default-rows input[type="number"] { width: 5em; }
 

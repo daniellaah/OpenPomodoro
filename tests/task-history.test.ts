@@ -13,7 +13,7 @@ const books: Task = { id: 'books', title: '', folder: 'Books', note: null, estim
 const other: Task = { ...books, id: 'study', folder: null, title: 'Study' }
 function fixture() {
   const state = emptyPlan()
-  Object.assign(state.settings, { timeZone: 'UTC', carryDay: from, moduleFolders: ['Books'] })
+  Object.assign(state.settings, { timeZone: 'UTC', carryDay: from })
   state.days[from] = [{ ...books, children: [text, done, file] }, { ...other, children: [{ ...text, id: 'x' }] }]
   state.defaults[from] = [{ ...books, id: 'template', estimate: 90 }]
   return state

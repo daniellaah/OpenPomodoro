@@ -15,6 +15,15 @@ function isDeviceState(value: unknown): value is DeviceState {
 async function digest(plan: Plan, raw?: unknown): Promise<string> {
   const version = isObject(raw) ? Number(raw.version) : plan.version
   const snapshot = readStoredPlan({ ...plan, timer: null })
+  // Reconstruct the retired field only for matching a handoff written by an older build.
+  // It appeared immediately before focusMinutes, after any optional settings.
+  const legacyFolders = isObject(raw) && isObject(raw.settings) && raw.settings.moduleFolders
+  if (Array.isArray(legacyFolders)) {
+    const { carryDay, autoBreakShortGaps, gapLabelDefaults, hiddenModuleNames, ...rest } = snapshot.settings
+    const moduleFolders = [...new Set(legacyFolders.filter(path => typeof path === 'string' && path.trim()))]
+    const legacySettings = { carryDay, autoBreakShortGaps, gapLabelDefaults, hiddenModuleNames, moduleFolders, ...rest }
+    snapshot.settings = legacySettings
+  }
   let wire: object = { ...snapshot, version }
   // Pending handoffs hash the normalized snapshot in its original field order.
   if (isObject(raw) && (version < 11 || 'goalHoursByDay' in raw || (isObject(raw.settings) && 'goalHours' in raw.settings))) {

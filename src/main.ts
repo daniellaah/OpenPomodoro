@@ -5,7 +5,7 @@ import { TOMATO_ICON, TOMATO_ICON_SVG } from './tomato-icon.ts'
 import { DeviceTimerStorage } from './device-timer.ts'
 import { promptRecordTasks } from './modals.ts'
 import { PlanStore } from './store.ts'
-import { isObject, readStoredPlan, dailyPlan, dayDeadline, focusOpensAt, wallClock, availableFocusMinutes, planBasis, advance, carryDue, phase, activePlanDay, dayLocked, recordDay, roundTasks, type Plan, type Task, type Action } from './model.ts'
+import { isObject, readStoredPlan, dailyPlan, defaultPlanOn, dayDeadline, focusOpensAt, wallClock, availableFocusMinutes, planBasis, advance, carryDue, phase, activePlanDay, dayLocked, recordDay, roundTasks, type Plan, type Task, type Action } from './model.ts'
 import { LONG_OTHER_MINUTES, SettingsTab } from './settings.ts'
 import { clockText, drawIcon, overText } from './ui.ts'
 import { PlannerView, VIEW_TYPE } from './view.ts'
@@ -26,16 +26,7 @@ export default class OpenPomodoro extends Plugin {
   private opening?: Promise<void>
   private taskPrompt?: { modal: Modal; refresh: (state: Plan) => void }
 
-  moduleFolders() {
-    return (this.store?.state.settings.moduleFolders ?? []).filter(path => this.app.vault.getFolderByPath(path))
-  }
-
-  moduleAvailable = (row: Task, state: Plan) => !row.folder ||
-    (state.settings.moduleFolders.includes(row.folder) && !!this.app.vault.getFolderByPath(row.folder))
-
-  configuredPlan(state: Plan, day: string) {
-    return dailyPlan(state, day).filter(row => this.moduleAvailable(row, state))
-  }
+  moduleAvailable = (row: Task) => !row.folder || !!this.app.vault.getFolderByPath(row.folder)
 
   openModuleSettings() {
     const settings = (this.app as typeof this.app & { setting: { open(): void; openTabById(id: string): void } }).setting
@@ -137,29 +128,28 @@ export default class OpenPomodoro extends Plugin {
     this.registerDomEvent(window, 'focus', () => this.tick())
     // A linked task on the card, or a module folder itself, may be renamed or deleted without any stored path
     // changing. Moving or deleting a folder reports each file inside it, so the redraws are combined into one.
-    const redraw = debounce(() => this.renderViews(), 50, true)
+    const redraw = debounce((state: Plan) => {
+      // Publishing a newer plan already redrew the view. Keep its focus and hover state.
+      if (this.store?.state === state) this.renderViews()
+    }, 50, true)
     this.register(() => redraw.cancel())
     const refreshAvailability = () => {
       if (this.store) void this.act({ type: 'refresh-module-availability' }).then(() => this.renderViews())
     }
     this.app.workspace.onLayoutReady(refreshAvailability)
-    // The configured folders, not just those still present: a deleted folder has already left the vault.
-    const inModule = (path: string) => (this.store?.state.settings.moduleFolders ?? [])
-      .some(folder => folder === path || folder === '/' || path.startsWith(folder + '/'))
     const refreshPath = (file: TAbstractFile) => {
-      if (file instanceof TFolder && this.store?.state.settings.moduleFolders.includes(file.path)) refreshAvailability()
-      else if (this.store && inModule(file.path)) redraw()
+      const state = this.store?.state
+      if (!state) return
+      if (file instanceof TFolder) {
+        const rows = dailyPlan(state, activePlanDay(state, Date.now()))
+        if (rows.some(row => row.folder === file.path)) return refreshAvailability()
+      }
+      redraw(state)
     }
     this.registerEvent(this.app.vault.on('delete', refreshPath))
     this.registerEvent(this.app.vault.on('create', refreshPath))
     this.registerEvent(this.app.vault.on('rename', (file, from) => {
-      const store = this.store
-      if (!store) return
-      const before = store.state
-      void this.act({ type: 'rename-note', from, to: file.path }).then(() => {
-        if (file instanceof TFolder && store.state.settings.moduleFolders.includes(file.path)) refreshAvailability()
-        else if (store.state === before && (inModule(file.path) || inModule(from))) redraw()
-      })
+      if (this.store) void this.act({ type: 'rename-note', from, to: file.path }).then(() => refreshPath(file))
     }))
     this.registerEvent(this.app.workspace.on('file-menu', (menu, file) => {
       if (!this.store || !this.moduleFor(file)) return
@@ -260,26 +250,25 @@ export default class OpenPomodoro extends Plugin {
   }
 
   private validateSelection(action: Action, state: Plan) {
-    const verify = (folder: string | null, note: string | null) => {
-      if (!folder || !this.moduleFolders().includes(folder)) throw new Error(t('Choose a module from Settings.', '请先在设置中配置模块目录。'))
+    const verify = (folder: string, note: string | null) => {
+      if (!this.app.vault.getFolderByPath(folder)) throw new Error(t('Choose an existing folder.', '请选择存在的目录。'))
       if (note && (note === folder || (folder !== '/' && !note.startsWith(folder + '/')) || !this.app.vault.getAbstractFileByPath(note)))
         throw new Error(t('Choose an existing file or subfolder inside the module.', '请重新选择模块内存在的文件或子目录。'))
     }
-    if (action.type === 'restore-module-folder' && !this.app.vault.getFolderByPath(action.folder))
-      throw new Error(t('Choose an existing folder.', '请选择存在的目录。'))
     if (action.type === 'save-default-plan') {
-      for (const row of action.rows) if (row.folder) verify(row.folder, null)
+      const previous = defaultPlanOn(state, action.day)
+      for (const row of action.rows) {
+        if (row.folder && !previous.some(old => old.id === row.id && old.folder === row.folder)) verify(row.folder, null)
+      }
     } else if (action.type === 'save-plan') {
       const previous = dailyPlan(state, action.day)
       const target = action.laterTransfer?.moduleId
-      if (target && !this.configuredPlan(state, action.day).some(row => row.id === target))
+      if (target && !previous.some(row => row.id === target))
         throw new Error(t('Choose a module from the plan for this date.', '请选择当天计划中的模块。'))
       for (const row of action.rows) {
         const prior = previous.find(task => task.folder === row.folder && task.id === row.id)
-        if (row.folder && row.folder === action.addFolder && !this.app.vault.getFolderByPath(row.folder))
-          throw new Error(t('Choose an existing folder.', '请选择存在的目录。'))
-        if (row.folder && row.folder !== action.addFolder && (!prior || prior.note !== row.note || this.moduleFolders().includes(row.folder)))
-          verify(row.folder, prior?.note === row.note ? null : row.note)
+        // An existing or undone row can still own a checklist after its folder disappears.
+        if (row.folder && row !== action.restoredModule && (!prior || prior.note !== row.note)) verify(row.folder, row.note)
         if (row.id === action.addedTaskModule) {
           const existing = new Set(prior?.children?.map(task => task.id))
           for (const task of row.children ?? []) {
@@ -298,9 +287,7 @@ export default class OpenPomodoro extends Plugin {
   }
 
   private moduleFor(file: TAbstractFile | null) {
-    if (!file) return undefined
-    return this.moduleFolders().filter(folder => folder === file.path || folder === '/' || file.path.startsWith(folder + '/'))
-      .sort((a, b) => b.split('/').filter(Boolean).length - a.split('/').filter(Boolean).length)[0]
+    return file instanceof TFolder ? file.path : file?.parent?.path
   }
 
   private async planNote(file: TAbstractFile) {

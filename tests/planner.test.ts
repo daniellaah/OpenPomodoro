@@ -656,17 +656,19 @@ test('a deleted task keeps its history and folderless statistics when a namesake
   assert.deepEqual(focusByTask(rows), new Map([[record.taskId, expected]]))
 })
 
-test('module settings import dated and default folders once and respect removal on later loads', () => {
+test('legacy folder lists have no effect on saved plans, defaults or carry settings', () => {
   const state = plan()
   const [base] = state.tasks
   const coding = { ...base, folder: 'Coding' }
   const design = { ...base, folder: 'System Design', id: 'design' }
   const legacy = { ...state, settings: {}, days: { [day]: [coding] }, defaults: { [day]: [coding, design] } }
-  const imported = readPlan(legacy)
-  assert.deepEqual(imported.settings.moduleFolders, ['Coding', 'System Design'])
-  const removed = reduce(imported, { type: 'settings', value: { moduleFolders: [] } }, start)
-  assert.deepEqual(readPlan(removed).settings.moduleFolders, [])
-  assert.deepEqual(removed.days, imported.days)
+  const expected = readPlan({ ...legacy, settings: { carryDay: day } })
+  for (const moduleFolders of [[], ['System Design'], ['No longer in the plan']]) {
+    const imported = readPlan({ ...legacy, settings: { carryDay: day, moduleFolders } })
+    assert.equal('moduleFolders' in imported.settings, false)
+    assert.deepEqual(imported, expected)
+    assert.deepEqual(readPlan(JSON.parse(JSON.stringify(imported))), expected)
+  }
 })
 
 test('settings fall back to their defaults one by one, and a day cannot move under a running timer', () => {

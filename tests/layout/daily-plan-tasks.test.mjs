@@ -37,7 +37,7 @@ async function fixture(t, modules, records = [], folders = ['Writing','Research'
   const { page, vault } = await openTestVault(t)
   page.setDefaultTimeout(6000)
   const state = emptyPlan()
-  Object.assign(state.settings, { moduleFolders: folders, timeZone: 'UTC' })
+  state.settings.timeZone = 'UTC'
   if (version) state.version = version
   state.tasks = state.days[new Date(time).toISOString().slice(0, 10)] = modules
   state.records = records
@@ -185,7 +185,7 @@ test('browse one folder level at a time and keep past focus linked when its pare
   await settled(page)
   const [added] = await rows(page)
   assert.equal(added.folder, path)
-  assert.deepEqual((await read(page)).settings.moduleFolders, [path])
+  assert.equal('moduleFolders' in (await read(page)).settings, false)
   await page.evaluate(async path => { await app.vault.createFolder(path + '/Practice') }, path)
   await click(page, 'plan-add')
   await enter(parent)
@@ -206,7 +206,7 @@ test('browse one folder level at a time and keep past focus linked when its pare
   await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.records[0]?.folder === 'interview-prep/coding')
   await openPlanner(page, vault, 'en', tomorrow)
   const saved = await read(page)
-  assert.deepEqual(saved.settings.moduleFolders, ['interview-prep/coding'])
+  assert.equal('moduleFolders' in (await read(page)).settings, false)
   assert.equal(saved.days[day][0].folder, 'interview-prep/coding')
   const focus = saved.records.find(record => record.id === 'session')
   assert.deepEqual([focus.folder, focus.taskId, focus.end - focus.start], ['interview-prep/coding', added.id, 25 * MINUTE])
@@ -225,7 +225,7 @@ test('the root module shows the vault name but keeps / through planning, focus a
   await page.locator('.op-module-budget button[type=submit]').click()
   await page.waitForSelector('.op-module-line .op-task-title')
   assert.equal(await text('.op-module-line .op-task-title'), name)
-  assert.deepEqual((await read(page)).settings.moduleFolders, ['/'])
+  assert.equal('moduleFolders' in (await read(page)).settings, false)
   assert.equal((await rows(page))[0].folder, '/')
   await click(page, 'now-main')
   await page.waitForSelector('.op-running-record')
@@ -249,57 +249,51 @@ test('the root module shows the vault name but keeps / through planning, focus a
   assert.deepEqual((await read(page)).records.find(row => row.id === saved.id), saved)
 })
 
-test('restore a hidden folder from the module picker without duplicating its plan or losing focus', async t => {
+test('an empty legacy folder list cannot hide today’s plan, focus or checklist on upgrade', async t => {
   const folder = 'Writing/Sources'
   const task = child('Review', true)
-  const hidden = module(folder, 45, [task])
-  // A saved legacy row with no target can be displayed but cannot be resubmitted as a new plan.
-  const { page, vault } = await fixture(t, [module('Reading', null), hidden, module('Research', 20)],
-    [record('session', hidden, 15, task)], ['Reading'])
+  const writing = module(folder, 45, [task])
+  const { page, vault } = await fixture(t, [writing, module('Reading', 30)], [record('session', writing, 15, task)])
   const before = await read(page)
-  assert.deepEqual(await order(page), ['Reading'])
-  const browse = async () => {
-    await click(page, 'plan-add')
-    await page.locator('.op-module-folder[title="Writing"]').click()
-    await page.locator('.op-module-folder[title="Writing/Sources"]').click()
-  }
-  await browse()
-  assert.equal(await page.$eval('.op-path-use', el => el.textContent), 'Restore to today’s plan')
-  if (process.env.OPENPOMODORO_EVIDENCE_DIR) await (await page.$('.op-plan-picker .prompt')).screenshot({
-    path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'restore-module.png'),
-  })
-  await page.locator('.op-path-use').click()
-  await page.waitForSelector(key('expand-' + folder) + '[aria-expanded=true]')
-  await settled(page)
-  assert.deepEqual(await order(page), ['Reading', folder])
+  before.settings.moduleFolders = []
+  before.settings.carryDay = day
+  const { children, ...reading } = module('Reading', 30)
+  before.defaults[day] = [reading]
+  await page.evaluate(state => app.plugins.plugins['open-pomodoro'].saveData(state), before)
   await openPlanner(page, vault, 'en', now)
-  const saved = await read(page)
-  assert.deepEqual(saved.settings.moduleFolders, ['Reading', folder])
-  assert.deepEqual(saved.days, before.days)
-  assert.deepEqual(saved.records, before.records)
-  await browse()
+  assert.deepEqual(await order(page), [folder, 'Reading'])
+  await budget(page, '1h 15m', '15m')
+  await click(page, 'plan-add')
+  await page.locator('.op-module-folder[title="Writing"]').click()
+  await page.locator('.op-module-folder[title="Writing/Sources"]').click()
   assert.equal(await page.$eval('.op-path-use', el => el.disabled), true)
   await page.keyboard.press('Escape')
-
-  // History shows even unconfigured folders, so there is nothing to restore there.
+  await run(page, { type: 'start-focus', id: 'round', taskId: folder, minutes: 25 })
+  await openPlanner(page, vault, 'en', now)
+  const saved = await read(page)
+  assert.equal(saved.timer.taskId, folder)
+  assert.equal('moduleFolders' in saved.settings, false)
+  assert.equal(saved.settings.carryDay, day)
+  assert.deepEqual(saved.days, before.days)
+  assert.deepEqual(saved.defaults, before.defaults)
+  assert.deepEqual(saved.records, before.records)
+  await run(page, { type: 'discard-focus', id: 'round' })
   await openPlanner(page, vault, 'en', now + 24 * 60 * MINUTE)
   await page.evaluate(day => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(day), day)
-  await page.waitForSelector(key('expand-Research'))
-  await click(page, 'plan-add')
-  await page.locator('.op-module-folder[title="Research"]').click()
-  assert.equal(await page.$eval('.op-path-use', el => el.disabled), true)
+  await page.waitForSelector(key('expand-' + folder))
+  assert.deepEqual((await read(page)).days[day], before.days[day])
 })
 
 test('a restored folder follows manual queue order after another module had a turn', async t => {
   const { page } = await fixture(t, [module('Research', 60), module('Reading', 60)], [], ['Reading'])
+  await page.evaluate(() => app.vault.delete(app.vault.getFolderByPath('Research'), true))
+  await page.waitForSelector('.op-folder-missing')
   await run(page, { type: 'start-focus', id: 'reading', taskId: 'Reading', minutes: 25 })
   await page.evaluate(() => { window.plannerTestTime += 25 * 60000 })
   await run(page, { type: 'stop-focus', id: 'reading', breakId: 'rest' })
   await run(page, { type: 'end-break', id: 'rest' })
-  await click(page, 'plan-add')
-  await page.locator('.op-module-folder[title="Research"]').click()
-  await page.locator('.op-path-use').click()
-  await page.waitForSelector(key('expand-Research'))
+  await page.evaluate(() => app.vault.createFolder('Research'))
+  await page.waitForSelector('.op-folder-missing', { hidden: true })
   await settled(page)
   assert.deepEqual(await order(page), ['Reading', 'Research'])
   await page.focus(key('grip-Research'))
@@ -311,14 +305,27 @@ test('a restored folder follows manual queue order after another module had a tu
   assert.deepEqual(await order(page), ['Research', 'Reading'])
 })
 
-test('a restore opened yesterday cannot reconfigure a folder today', async t => {
-  const { page } = await fixture(t, [module('Research', 60)], [], [])
-  await click(page, 'plan-add')
-  await page.locator('.op-module-folder[title="Research"]').click()
-  await page.evaluate(() => { window.plannerTestTime += 24 * 60 * 60000 })
-  await page.locator('.op-path-use').click()
-  await page.waitForFunction(() => [...document.querySelectorAll('.notice')].some(el => el.innerText.includes('The plan changed')))
-  assert.deepEqual((await read(page)).settings.moduleFolders, [])
+test('planning a note uses its parent folder once even with an empty plan', async t => {
+  const { page } = await fixture(t, [])
+  await page.evaluate(async () => {
+    const plugin = app.plugins.plugins['open-pomodoro']
+    const note = await app.vault.create('Writing/Sources/Example.md', '')
+    await plugin.planNote(note)
+    await plugin.planNote(note.parent)
+  })
+  const planned = await rows(page)
+  assert.deepEqual(planned.map(row => row.folder), ['Writing/Sources'])
+  assert.equal('moduleFolders' in (await read(page)).settings, false)
+  await run(page, { type: 'start-focus', id: 'shortcut', taskId: planned[0].id, minutes: 25 })
+  assert.equal((await read(page)).timer.folder, 'Writing/Sources')
+})
+
+test('a folder removed during selection cannot be added as a new plan row', async t => {
+  const { page } = await fixture(t, [])
+  const action = { type: 'save-plan', day, basis: planBasis(await read(page), day), rows: [module('Research', 60)] }
+  await page.evaluate(() => app.vault.delete(app.vault.getFolderByPath('Research'), true))
+  await assert.rejects(run(page, action), /existing folder/)
+  assert.deepEqual(await rows(page), [])
 })
 
 test('Enter after the budget field loses focus submits once without choosing a hidden module', async t => {
@@ -569,13 +576,20 @@ test('an open batch follows renamed notes and discards removed, moved or concurr
   assert.equal(writing.children[1].id, 'from-sync')
 })
 
-test('daily budget excludes unavailable modules while retaining their saved budgets', async t => {
+test('missing folders keep their visible budget while another module is edited', async t => {
   const { page } = await fixture(t, [module('Reading', 30), module('Absent folder', 60)])
-  await budget(page, '30m')
-  assert.deepEqual(await order(page), ['Reading'])
+  await budget(page, '1h 30m')
+  assert.deepEqual(await order(page), ['Reading', 'Absent folder'])
+  assert.equal(await page.$eval('.op-folder-missing', el => el.textContent), 'Missing folder')
   await setTarget(page, 'Reading', 45)
-  await budget(page, '45m')
+  await budget(page, '1h 45m')
   assert.deepEqual((await rows(page)).map(row => row.estimate), [45, 60])
+  const saved = await rows(page)
+  await editMode(page, true)
+  await click(page, 'delete-Absent folder')
+  await page.locator(key('removal-undo')).click()
+  await page.waitForSelector('.op-folder-missing')
+  assert.deepEqual(await rows(page), saved)
 })
 
 const acceptanceDay = '2026-12-10'
@@ -583,13 +597,13 @@ const onAcceptanceDay = clock => Date.parse(acceptanceDay + 'T' + clock + 'Z')
 const acceptanceFolders = ['Coding', 'Project-Deep-Dive']
 const headBudget = '2h 40m'
 
-for (const scenario of ['planned break', 'full overtime', 'discard', 'edit then discard', 'budget floor', 'overlap and hidden modules']) {
+for (const scenario of ['planned break', 'full overtime', 'discard', 'edit then discard', 'budget floor', 'overlap and missing folders']) {
   test('live focus against the daily plan · ' + scenario, async t => {
     const ten = onAcceptanceDay('10:00')
     const coding = { ...module('Coding', 100, [child('0039'), child('0057')]), day: acceptanceDay }
     const deep = { ...module('Project-Deep-Dive', 60), day: acceptanceDay }
     const focus = (id, from, to) => ({ ...record(id, coding, 1), planDay: acceptanceDay, start: onAcceptanceDay(from), end: onAcceptanceDay(to) })
-    const overlap = scenario === 'overlap and hidden modules', floor = scenario === 'budget floor'
+    const overlap = scenario === 'overlap and missing folders', floor = scenario === 'budget floor'
     const records = overlap ? [focus('one', '09:30', '09:50'), focus('two', '09:40', '10:00')]
       : floor ? [focus('ninety', '08:30', '10:00')] : []
     const { page, vault } = await fixture(t, [coding, deep], records, acceptanceFolders, ten)
@@ -598,10 +612,12 @@ for (const scenario of ['planned break', 'full overtime', 'discard', 'edit then 
     if (overlap) {
       await expect('30m')
       assert.match(await page.$eval('.op-plan-module[data-sort-id=Coding] .op-plan-amount', el => el.textContent), /30 \/ 100/)
-      await run(page, { type: 'settings', value: { moduleFolders: ['Coding'] } })
-      await expect('30m', '1h 40m')
-      assert.deepEqual(await order(page), ['Coding'])
-      await run(page, { type: 'settings', value: { moduleFolders: acceptanceFolders } })
+      await page.evaluate(() => app.vault.delete(app.vault.getFolderByPath('Project-Deep-Dive'), true))
+      await page.waitForSelector('.op-folder-missing')
+      await expect('30m')
+      assert.deepEqual(await order(page), acceptanceFolders)
+      await page.evaluate(() => app.vault.createFolder('Project-Deep-Dive'))
+      await page.waitForSelector('.op-folder-missing', { hidden: true })
       await expect('30m')
       assert.deepEqual(await order(page), acceptanceFolders)
       return
@@ -1566,7 +1582,7 @@ const at = (clock, date = day) => Date.parse(date + 'T' + clock + 'Z')
 
 function budgetFixture(legacy = false) {
   const state = emptyPlan()
-  Object.assign(state.settings, { moduleFolders: ['Writing', 'Research', 'Reading'], timeZone: 'UTC' })
+  state.settings.timeZone = 'UTC'
   state.focusHoursChanges = [{ from: earlier, hours, timeZone: 'UTC' }]
   state.later = [printer]
   const oldRow = (id, estimate) => {
