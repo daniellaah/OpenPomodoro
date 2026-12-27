@@ -91,7 +91,7 @@ export function promptRecordTasks(app: App, candidates: PlanTask[], record: Time
   const modal = new Modal(app)
   modal.setTitle(t('Which tasks did you work on this round?', '这一轮做了哪些任务？'))
   modal.contentEl.addClass('op-round-tasks')
-  const draft = new SessionTaskDraft(assigned)
+  const draft = new SessionTaskDraft(assigned, candidates)
   draft.expanded = true
   const choices = modal.contentEl.createDiv({ cls: 'op-record-plan-choice' })
   const render = () => renderSessionPicker(choices, draft, candidates, { start: record.start, end: record.end, changed: render })

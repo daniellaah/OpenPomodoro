@@ -1454,7 +1454,7 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-session-task-line { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .op-session-task-info { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .op-session-status { color: var(--text-muted); font-size: var(--font-ui-smaller); }
-.op-session-task-info .op-session-status { display: inline-block; margin-inline-start: 6px; }
+.op-session-task-info .op-session-status:not([hidden]) { display: inline-block; margin-inline-start: 6px; }
 .op-task-entry + .op-task-entry { border-block-start: 1px solid var(--background-modifier-border); padding-top: 4px; }
 .op-record-plan-choice .op-task-entry input { width: 100%; min-width: 0; margin-block: 4px; }
 .op-record-plan-choice summary { cursor: pointer; color: var(--text-muted); line-height: 32px; }

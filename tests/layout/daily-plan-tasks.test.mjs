@@ -702,6 +702,41 @@ test('single and batch pickers distinguish matching note names, and keep legacy 
     [existing, 'Coding/Array', array, hash, nested, 'Read notes', 'Coding/Array', 'Read notes', 'Coding/Array', existing])
 })
 
+test('relinking a legacy task without a saved path keeps its edited note and exposes the planned file', async t => {
+  const item = child('Outline', true, 25, outline)
+  const writing = module('Writing', 25, [item])
+  const legacy = { ...record('previous', writing, 25), planTask: { id: item.id, title: item.title } }
+  const { page } = await fixture(t, [writing], [legacy], ['Writing'], now, 9)
+  await click(page, 'record-previous')
+  assert.equal(await page.$eval('.op-task-entry button.op-session-title', el => el.title), outline)
+  await page.locator('.op-edit-task-note').click()
+  await page.locator('.op-assignment-comment').fill('Revised outline')
+  await page.locator('.op-task-entry .op-task-action').click()
+  await page.locator('.op-plan-candidates > summary').click()
+  await page.locator('.op-previous-tasks > summary').click()
+  await page.locator('.op-task-candidate .op-task-action').click()
+  assert.equal(await page.$eval('.op-assignment-comment', el => el.value), 'Revised outline')
+  await saveRecord(page)
+  const saved = await read(page)
+  assert.deepEqual(saved.records[0].tasks, [{ id: item.id, title: item.title, path: outline, comment: 'Revised outline' }])
+  assert.deepEqual(saved.days[day][0].children, [item])
+})
+
+test('relinking a renamed session file from the folder restores the draft note and original ID', async t => {
+  const writing = module('Writing', 25, [])
+  const file = { id: 'file:Writing/Old.md', path: outline, title: 'Chapter 3 outline.md', standalone: true }
+  const { page } = await fixture(t, [writing], [{ ...record('previous', writing, 25), tasks: [file] }])
+  await click(page, 'record-previous')
+  await page.locator('.op-edit-task-note').click()
+  await page.locator('.op-assignment-comment').fill('Revised chapter')
+  await page.locator('.op-task-entry .op-task-action').click()
+  await page.locator('.op-add-task-file').click()
+  await page.locator('.op-path-result[data-path="' + outline + '"]').click()
+  assert.equal(await page.$eval('.op-assignment-comment', el => el.value), 'Revised chapter')
+  await saveRecord(page)
+  assert.deepEqual((await read(page)).records[0].tasks, [{ ...file, comment: 'Revised chapter' }])
+})
+
 test('a module can start with a zero budget and can later be given a budget inline', async t => {
   const { page } = await fixture(t, [])
   const id = await addModule(page, 'Reading', 0)

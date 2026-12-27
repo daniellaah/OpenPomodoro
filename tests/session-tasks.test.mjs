@@ -94,6 +94,14 @@ test('only explicitly requested assignments enter the recorded day, without chan
   assert.deepEqual(save(noModule).days, noModule.days)
 })
 
+test('the file picker reserves a removed draft ID if another file reuses its old path', () => {
+  const renamed = { ...taskForPath(path, [], []), path: namesake, comment: 'Revised' }
+  const replacement = taskForPath(path, [], [], [renamed])
+  assert.notEqual(replacement.id, renamed.id)
+  assert.equal(replacement.comment, undefined)
+  assert.deepEqual(taskForPath(namesake, [], [replacement], [renamed]), renamed)
+})
+
 test('adding a focus to an inherited plan keeps renamed files distinct from new files at their old paths', () => {
   const plan = fixture()
   const oldFile = taskForPath(path, [], [])

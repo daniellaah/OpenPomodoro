@@ -23,7 +23,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   }
   const moduleChoice = (row: Task) => ({ id: row.id, folder: row.folder, label: planTaskLabel(app, row), note: row.note })
   let selected = recordedDayChoice
-  const original = new SessionTaskDraft(previous?.tasks)
+  const original = new SessionTaskDraft(previous?.tasks, previous && selectedModule()?.children)
   let draft = original
   let sessionComment = previous?.comment
   let links = [...(record?.links ?? [])]
@@ -91,7 +91,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   types.onchange = () => { otherType = types.value; refresh() }
   const taskChoice = new Setting(parent).setClass('op-record-task-field')
   const childSelect = taskChoice.controlEl.createDiv({ cls: 'op-record-plan-choice', attr: { role: 'group', 'aria-label': t('Session tasks', '本轮涉及的任务') } })
-  const selectedModule = () => {
+  function selectedModule() {
     const rows = dailyPlan(currentState(), selectionDay)
     return previous && selected === recordedDayChoice ? planModuleForFocus(rows, previous) : rows.find(row => row.id === selected?.id)
   }
@@ -163,7 +163,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
     const root = selected?.folder ?? '/'
     new TaskPathPicker(app, root, path => {
       const height = parent.offsetHeight
-      const task = taskForPath(path, selectedModule()?.children ?? [], draft.selected.values())
+      const task = taskForPath(path, selectedModule()?.children ?? [], draft.selected.values(), [...draft.removed.values()])
       draft.link(task)
       renderTasks(); renderLinks(); announce()
       addFile.focus({ preventScroll: true })

@@ -13,13 +13,18 @@ export class SessionTaskDraft {
   expanded = false
   completedOpen = false
 
-  constructor(assigned: TaskAssignment[] = []) {
-    for (const task of assigned) this.selected.set(task.id, task)
+  constructor(assigned: TaskAssignment[] = [], planned: PlanTask[] = []) {
+    for (const task of assigned) {
+      // Older records captured only the plan ID and title. Resolve their file within this day and module.
+      const path = !task.path && !task.standalone && planned.find(child => child.id === task.id)?.path
+      this.selected.set(task.id, path ? { ...task, path } : task)
+    }
   }
 
   link(task: TaskAssignment) {
     const prior = this.removed.get(task.id)
-    bindSessionTask(this.selected, prior && prior.path === task.path ? prior : task)
+    const restore = prior && (!prior.standalone && !task.standalone || prior.path === task.path)
+    bindSessionTask(this.selected, restore && prior.comment !== undefined ? { ...task, comment: prior.comment } : task)
     this.removed.delete(task.id)
     for (const id of this.addToPlan) if (!this.selected.has(id)) this.addToPlan.delete(id)
   }

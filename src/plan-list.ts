@@ -49,13 +49,16 @@ export function taskSnapshot(task: PlanTask): TaskAssignment {
   return { id: task.id, title: task.title, ...(task.path && { path: task.path }) }
 }
 
-export function taskForPath(path: string, children: PlanTask[], selected: Iterable<TaskAssignment>): TaskAssignment {
+export function taskForPath(path: string, children: PlanTask[], selected: Iterable<TaskAssignment>, removed: TaskAssignment[] = []): TaskAssignment {
   const assigned = [...selected]
   const existing = assigned.find(task => task.path === path)
   if (existing) return existing
   const matches = children.filter(task => task.path === path)
   if (matches.length === 1) return taskSnapshot(matches[0])
-  const used = new Set([...children, ...assigned].map(task => task.id))
+  // A renamed file keeps its original ID. Reserve it even if the old path is reused.
+  const prior = removed.find(task => task.standalone && task.path === path)
+  if (prior) return prior
+  const used = new Set([...children, ...assigned, ...removed].map(task => task.id))
   const base = 'file:' + path
   let id = base
   for (let n = 2; used.has(id); n++) id = base + ':' + n
