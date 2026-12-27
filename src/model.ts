@@ -1090,7 +1090,7 @@ export function advance(state: Plan, now: number, available = allModules): Plan 
   let rows = base
   if (from < day) {
     // Only the latest snapshot continues. Never rescan older incomplete lists.
-    rows = mergeChecklists(rows, next.days[from] ?? [], day, from)
+    rows = mergeChecklists(next, rows, next.days[from] ?? [], day, from)
     result.settings = { ...next.settings, carryDay: day }
     delete result.automaticDay
   }
@@ -1098,8 +1098,8 @@ export function advance(state: Plan, now: number, available = allModules): Plan 
     const pending = { ...next.carryBaseline }
     for (const [date, ids] of Object.entries(pending)) {
       if (date >= day) continue
-      const source = (next.days[date] ?? []).map(row => ({ ...row, children: row.children?.filter(item => !ids.includes(item.id)) }))
-      rows = mergeChecklists(rows, source, day, date)
+      const source = (next.days[date] ?? []).map(row => ({ ...row, children: row.children?.filter(item => !ids.includes(JSON.stringify([row.id, item.id]))) }))
+      rows = mergeChecklists(next, rows, source, day, date)
       delete pending[date]
     }
     if (Object.keys(pending).length) result.carryBaseline = pending
@@ -1120,7 +1120,8 @@ export function carryDue(state: Plan, day: string) {
 function trackRevisitedDay(previous: Plan, next: Plan, day: string) {
   if (!next.settings.carryDay || day >= next.settings.carryDay || next.carryBaseline?.[day]
     || next.days[day] === previous.days[day]) return next
-  const ids = (previous.days[day] ?? []).flatMap(row => row.children?.map(task => task.id) ?? [])
+  const ids = (previous.days[day] ?? []).flatMap(row =>
+    row.children?.filter(task => !task.done).map(task => JSON.stringify([row.id, task.id])) ?? [])
   return { ...next, carryBaseline: { ...next.carryBaseline, [day]: [...new Set(ids)] } }
 }
 
@@ -1481,7 +1482,7 @@ function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-modul
       if (automatic && automatic >= today && days[automatic] && (templateOnly || (action.asDefault && automatic > today))
         && !dayLocked(state, automatic, now)) {
         const base = defaultPlanOn(next, automatic)
-        next.days = { ...days, [automatic]: mergeChecklists(base, days[automatic], automatic, automatic) }
+        next.days = { ...days, [automatic]: mergeChecklists(next, base, days[automatic], automatic, automatic) }
       }
       return templateOnly ? next : syncPlanTitles(next)
     }

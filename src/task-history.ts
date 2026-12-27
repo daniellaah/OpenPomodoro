@@ -22,10 +22,13 @@ function availableId(id: string, taken: Set<string>) {
 }
 
 /** Merge into today's order and budgets. Reapplying defaults keeps the instances already created today. */
-export function mergeChecklists(base: Task[], source: Task[], day: string, from: string): Task[] {
+export function mergeChecklists(state: Plan, base: Task[], source: Task[], day: string, from: string): Task[] {
   const rows = base.slice()
-  const moduleIds = new Set(rows.map(row => row.id))
-  const reserved = new Set([...moduleIds, ...source.map(row => row.id)])
+  const catalog = new Map(state.tasks.map(row => [row.id, row.folder]))
+  const blocked = new Set(rows.map(row => row.id))
+  if (state.timer) blocked.add(state.timer.id)
+  for (const record of state.records) blocked.add(record.id)
+  const reserved = new Set([...blocked, ...catalog.keys(), ...source.map(row => row.id)])
   for (const module of source) {
     const open = module.children?.filter(task => !task.done)
     if (!open?.length) continue
@@ -33,22 +36,25 @@ export function mergeChecklists(base: Task[], source: Task[], day: string, from:
     const existing = target?.children ?? []
     const additions: PlanTask[] = []
     const ids = new Set(existing.map(task => task.id))
-    const origins = new Set(existing.map(task => task.carry?.origin ?? task.id))
+    // Migrated checklists may reuse the same child ID on different dates.
+    const origins = new Set(existing.map(task => (task.carry?.first ?? day) + ':' + (task.carry?.origin ?? task.id)))
     for (const task of open) {
       const origin = task.carry?.origin ?? task.id
-      if (origins.has(origin)) continue
+      const first = task.carry?.first ?? from
+      if (origins.has(first + ':' + origin)) continue
       if (task.path && existing.filter(item => item.path === task.path).length === 1
         && open.filter(item => item.path === task.path).length === 1) continue
       if (from === day) additions.push(task)
       else additions.push({
         id: availableId('carry:' + day + ':' + origin, ids), title: task.title, path: task.path, done: false,
-        carry: { origin, first: task.carry?.first ?? from, from },
+        carry: { origin, first, from },
       })
     }
     if (!additions.length) continue
     if (target) rows[rows.indexOf(target)] = { ...target, children: groupRows([...existing, ...additions], item => item.done) }
     else {
-      const id = moduleIds.has(module.id) ? availableId(module.id, reserved) : module.id
+      const conflict = blocked.has(module.id) || (catalog.has(module.id) && catalog.get(module.id) !== module.folder)
+      const id = conflict ? availableId(module.id, reserved) : module.id
       rows.push({ ...module, id, day, estimate: 0, completedAt: null, children: additions })
     }
   }

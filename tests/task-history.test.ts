@@ -80,7 +80,7 @@ test('merge appends after existing open tasks, respects a checked path, and keep
   assert.equal(estimate, 30)
   assert.deepEqual(children!.map(item => item.id), ['different', 'carry:' + day + ':a', 'prior'])
   const named = { ...other, children: [text] }
-  assert.equal(mergeChecklists([], [named, { ...named, id: 'second' }], day, from).length, 2)
+  assert.equal(mergeChecklists(state, [], [named, { ...named, id: 'second' }], day, from).length, 2)
 })
 
 test('legacy overnight cutoff, locked dates and a running focus keep their own plan day', () => {
@@ -199,4 +199,39 @@ test('earlier focus leaves future automatic plan live for default budget changes
   assert.equal(changed.days[day][0].estimate, 120)
   assert.deepEqual(changed.days[day][0].children, current.days[day][0].children)
   assert.equal(changed.days[from][0].estimate, 60)
+})
+
+test('v8 tasks with the same generated ID on different dates keep both titles through later days', () => {
+  const state = fixture()
+  state.days[from] = [{ ...books, title: 'Draft' }]
+  state.days[day] = [{ ...books, day, title: 'Read' }]
+  const upgraded = readPlan({ ...state, version: 8 })
+  const merged = advance(upgraded, at(day))
+  assert.deepEqual(merged.days[day][0].children!.map(task => task.title), ['Read', 'Draft'])
+  const next = advance(reload(merged), at(later))
+  assert.deepEqual(reload(next).days[later][0].children!.map(task => task.title), ['Read', 'Draft'])
+})
+
+test('carried modules avoid IDs reserved by the catalog, timer and records and remain editable', () => {
+  const state = fixture()
+  const current = { ...books, folder: 'Current' }
+  state.defaults[from] = [current]
+  state.tasks = [current, { ...books, id: 'books:2', folder: 'Archive' }]
+  state.timer = { id: 'books:3', kind: 'break', startedAt: at(day), planned: 5, planDay: day }
+  state.records = [{ id: 'books:4', kind: 'break', type: null, taskId: null, title: '', planned: 5,
+    start: at(from), end: at(from, '12:05'), planDay: from }]
+  const next = reload(advance(state, at(day)))
+  assert.equal(next.days[day][1].id, 'books:5')
+  const edited = save(next, next.days[day].map(row => ({ ...row, estimate: 45 })))
+  assert.ok(reload(edited).days[day].every(row => row.estimate === 45))
+})
+
+test('a task reopened on a revisited date continues on the next day', () => {
+  const now = at(day, '03:30')
+  const current = advance(fixture(), now)
+  const west = reduce(current, { type: 'settings', value: { timeZone: 'America/Los_Angeles' } }, now)
+  const reopened = reduce(west, { type: 'save-plan', day: from, basis: planBasis(west, from),
+    rows: [{ ...books, children: [text, file, { ...done, done: false, completedAt: undefined }] }] }, now)
+  const returned = advance(reload(reopened), at(day))
+  assert.deepEqual(returned.days[day][0].children!.map(task => task.title), ['Draft', 'Read', 'Practice'])
 })
