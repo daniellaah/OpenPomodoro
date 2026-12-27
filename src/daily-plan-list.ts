@@ -384,7 +384,7 @@ export class DailyPlanList {
       add.createSpan({ text: row.children?.length ? t('Add task', '添加任务') : t('Add the first task', '添加第一项任务') })
       add.dataset.opFocus = addKey
     } else {
-      const field = line.createDiv({ cls: 'op-task-entry' })
+      const field = line.createDiv({ cls: 'op-plan-task-entry' })
       const label = t('Task name', '任务名称')
       const input = field.createEl('input', { type: 'text', placeholder: label, attr: { 'aria-label': label, maxlength: TITLE_LIMIT } })
       input.dataset.opFocus = addKey

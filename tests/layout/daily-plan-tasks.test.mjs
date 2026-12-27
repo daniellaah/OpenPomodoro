@@ -715,8 +715,8 @@ test('a module can start with a zero budget and can later be given a budget inli
 test('inline task entry keeps plain text separate from vault paths and stays ready for the next task', async t => {
   const { page, vault } = await fixture(t, [module('Writing', 60, [child('done', true)]), module('Email', 30)])
   await expand(page, 'Writing')
-  const input = '.op-task-entry input'
-  const submit = '.op-task-entry button'
+  const input = '.op-plan-task-entry input'
+  const submit = '.op-plan-task-entry button'
   await click(page, 'add-task-Writing')
   assert.equal(await page.$('.op-path-picker'), null)
   assert.ok(await page.$(input + ':focus'))
@@ -775,7 +775,7 @@ test('a failed inline save keeps the draft and retry reveals the new task above 
   })
   await page.keyboard.press('Enter')
   await settled(page)
-  assert.equal(await page.$eval('.op-task-entry input:focus', el => el.value), 'Next chapter')
+  assert.equal(await page.$eval('.op-plan-task-entry input:focus', el => el.value), 'Next chapter')
   assert.equal((await rows(page))[0].children.length, tasks.length)
   await page.keyboard.press('Enter')
   await settled(page)
