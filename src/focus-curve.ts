@@ -1,4 +1,4 @@
-import { dayClock, intervalRange, minutesText } from './ui.ts'
+import { dayClock, iconButton, intervalRange, minutesText } from './ui.ts'
 import { t } from './locale.ts'
 import { focusHourTicks, recordedTicks, type ChartRange } from './chart-range.ts'
 import { focusThrough as at, type DayShape, type FocusAverages } from './day-shape.ts'
@@ -8,7 +8,8 @@ import { drawAnnotations } from './curve-annotations.ts'
 import { HOUR, MINUTE, floorMinute, wallClock, type Plan, type TimeRecord } from './model.ts'
 
 type Interval = { start: number; end: number }
-type LinkedRow = Interval & { row: HTMLElement; label: string }
+type FocusPreview = { category: string; render: (parent: HTMLElement) => void }
+type LinkedRow = Interval & { row: HTMLElement; label: string; preview?: FocusPreview }
 
 /** Cumulative focus over the day: this day as a filled line, the best seven days' average dashed, the goal dotted.
  *  An open interval ends at the live cursor. All positions use the selected planner day's bounds. */
@@ -51,11 +52,23 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
   // Unrecorded time from the last row up to now: the same hatched block as a gap, not linked to any row.
   const tail = strip.createSvg('rect', { cls: 'op-strip-tail', attr: { height: 6, rx: 3, 'aria-hidden': 'true', visibility: 'hidden' } })
   tail.style.fill = 'url(#' + hatchId + ')'
+  // Tab from the slider into the current note list before the activity strip.
   const tip = frame.createDiv({ cls: 'op-curve-tooltip', attr: { 'aria-hidden': 'true' } })
+  frame.insertBefore(tip, strip)
   tip.hidden = true
-  const tipTime = tip.createEl('strong', { cls: 'op-tip-time' })
+  const header = tip.createDiv({ cls: 'op-tip-header' })
+  const tipTime = header.createEl('strong', { cls: 'op-tip-time' })
+  const kind = header.createSpan({ cls: 'op-tip-kind', text: t('Focus', '专注') })
+  const category = header.createSpan({ cls: 'op-tip-category' })
+  const pinned = () => pin.getAttribute('aria-pressed') === 'true'
+  const pin = iconButton(header, 'pin', t('Pin details', '固定详情'), () => {
+    pin.setAttribute('aria-pressed', String(!pinned()))
+  }, 'op-tip-pin')
+  pin.setAttribute('aria-pressed', 'false')
   const tipContext = tip.createDiv({ cls: 'op-tip-context' })
-  const tipStats = tip.createDiv()
+  const items = tip.createDiv({ cls: 'op-tip-items' })
+  kind.hidden = category.hidden = pin.hidden = items.hidden = true
+  const tipStats = tip.createDiv({ cls: 'op-tip-stats' })
   const metric = (name: string, cls: string) => {
     const row = tipStats.createDiv({ cls: 'op-tip-metric ' + cls })
     row.createSpan({ text: name })
@@ -81,9 +94,10 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
   const showTip = (time: string, label: string, px: number) => {
     tipTime.setText(time)
     tipContext.setText(label)
-    tipContext.hidden = !label
+    tipContext.hidden = !!active?.preview || !label
     tip.style.setProperty('--op-cursor-x', px / width * 100 + '%')
     tip.toggleClass('op-tip-right', px < width / 2)
+    tip.toggleClass('op-tip-narrow', !!active?.preview && width < 620)
     tip.hidden = false
   }
   const highlight = (link?: LinkedRow) => {
@@ -91,6 +105,15 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
       active?.row.removeClass('op-record-preview')
       link?.row.addClass('op-record-preview')
       active = link
+      pin.setAttribute('aria-pressed', 'false')
+      const preview = link?.preview
+      tip.toggleClass('op-tip-detailed', !!preview)
+      tip.setAttribute('aria-hidden', String(!preview))
+      kind.hidden = category.hidden = pin.hidden = items.hidden = !preview
+      category.setText(preview?.category ?? '')
+      items.empty()
+      preview?.render(items)
+      items.scrollTop = tip.scrollTop = 0
     }
     band.setAttribute('visibility', link ? 'visible' : 'hidden')
     if (link) {
@@ -145,7 +168,6 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
   const hidePoint = () => {
     pointVisible = false
     svg.removeClass('op-curve-locatable')
-    tip.hidden = true
     guide.setAttribute('visibility', 'hidden')
     bestMarker.setAttribute('visibility', 'hidden')
     marker.setAttribute('visibility', 'hidden')
@@ -155,16 +177,20 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
     highlight(link)
     const range = intervalRange(link.start, link.end, day, settings)
     tipStats.hidden = true
-    const detail = link.label + ' · ' + minutesText(link.end - link.start)
-    showTip(range, detail, x((link.start + link.end) / 2))
+    const duration = ' · ' + minutesText(link.end - link.start)
+    const detail = link.label + duration
+    tip.removeClass('op-tip-below')
+    showTip(link.preview ? range + duration : range, detail, x((link.start + link.end) / 2))
     const text = range + ' · ' + detail
     if (rowStatus.textContent !== text) rowStatus.setText(text)
   }
   const restoreFocus = (focused: Element | null) => {
+    if (tip.contains(focused)) return
     if (focused === svg) { show(cursor); return }
     const link = segments.find(s => s.rect === focused)?.link ?? links.find(item => focused && item.row.contains(focused))
     if (link) { showRow(link); return }
     hidePoint()
+    tip.hidden = true
     highlight()
     rowStatus.empty()
   }
@@ -174,16 +200,78 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
     row.focus({ preventScroll: true })
     row.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }
+  let pointerY = 0
   const pointAt = (event: MouseEvent) => {
     const rect = svg.getBoundingClientRect()
     if (!rect.width) return
+    pointerY = event.clientY
+    tip.toggleClass('op-tip-below', pointerY - rect.top < 125)
     const position = (event.clientX - rect.left) * width / rect.width
     cursor = Math.max(begin, floorMinute(begin + Math.min(1, Math.max(0, (position - left) / (width - 8 - left))) * (end - begin)))
     show(cursor)
   }
-  svg.addEventListener('pointermove', pointAt)
-  svg.addEventListener('click', event => { pointAt(event); locate() })
-  svg.addEventListener('pointerleave', () => restoreFocus(svg.ownerDocument.activeElement))
+  // Give the pointer time to cross the space above a row or the activity strip.
+  let crossing: number | undefined
+  const cancelCrossing = () => {
+    frame.win.clearTimeout(crossing)
+    crossing = undefined
+  }
+  const crossToTip = (event: PointerEvent) => {
+    cancelCrossing()
+    pointerY = event.clientY
+    crossing = frame.win.setTimeout(() => {
+      crossing = undefined
+      restoreFocus(frame.doc.activeElement)
+    }, 350)
+  }
+  tip.addEventListener('pointerenter', cancelCrossing)
+  // Keep the inspected minute still while crossing the gap to the popover.
+  // Otherwise each pointermove shifts the target just out of reach.
+  svg.addEventListener('pointermove', event => {
+    if (pinned() || items.contains(frame.doc.activeElement)) return
+    if (crossing !== undefined) {
+      if (event.clientY <= pointerY) { crossToTip(event); return }
+      cancelCrossing()
+    }
+    if (active?.preview && !tip.hidden) {
+      const box = tip.getBoundingClientRect()
+      // Measure progress from the selected point, not the last mouse event. A
+      // diagonal path into a short card can include several horizontal steps.
+      const { clientX, clientY } = event
+      if (tip.hasClass('op-tip-narrow')) {
+        if (tip.hasClass('op-tip-below') ? clientY > pointerY : clientY < pointerY) return
+      } else {
+        const gap = tip.hasClass('op-tip-right') ? box.left - clientX : clientX - box.right
+        if (gap >= 0 && gap < 11) return
+        if (clientX >= box.left && clientX <= box.right && clientY >= box.bottom && clientY < pointerY) return
+      }
+    }
+    pointAt(event)
+  })
+  const leave = (event: PointerEvent) => {
+    if (tip.contains(event.relatedTarget as Node | null)) return
+    if (!pointVisible && active?.preview && event.currentTarget !== tip &&
+        event.clientY <= (event.currentTarget as Element).getBoundingClientRect().top) {
+      crossToTip(event)
+      return
+    }
+    if (!pinned() && frame.doc.activeElement === pin && !pin.matches(':focus-visible')) pin.blur()
+    restoreFocus(frame.doc.activeElement)
+  }
+  tip.addEventListener('pointerleave', leave)
+  tip.addEventListener('focusout', event => {
+    if (tip.contains(event.relatedTarget as Node | null)) return
+    pin.setAttribute('aria-pressed', 'false')
+    restoreFocus(event.relatedTarget as Element | null)
+  })
+  tip.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return
+    event.preventDefault()
+    svg.focus({ preventScroll: true })
+    restoreFocus(null)
+  })
+  svg.addEventListener('click', event => { cancelCrossing(); pointAt(event); locate() })
+  svg.addEventListener('pointerleave', leave)
   svg.addEventListener('focus', () => show(cursor))
   svg.addEventListener('blur', event => restoreFocus(event.relatedTarget as Element | null))
   svg.addEventListener('keydown', event => {
@@ -369,27 +457,30 @@ export function renderFocusCurve(parent: HTMLElement, state: Plan, day: string, 
     positionSegment(segment)
     positionTail()
     paintSpans()
-    const preview = () => showRow(link)
+    const preview = () => { cancelCrossing(); showRow(link) }
     rect.addEventListener('focus', preview)
-    rect.addEventListener('pointermove', preview)
+    rect.addEventListener('pointermove', () => { if (!pinned()) preview() })
     rect.addEventListener('blur', event => restoreFocus(event.relatedTarget as Element | null))
-    rect.addEventListener('pointerleave', () => restoreFocus(svg.ownerDocument.activeElement))
+    rect.addEventListener('pointerleave', leave)
     const activate = () => { preview(); locate() }
     rect.addEventListener('click', activate)
     rect.addEventListener('keydown', event => {
       if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); activate() }
     })
   }
-  function linkRow(interval: Interval & { id?: string }, row: HTMLElement, label: string) {
+  function linkRow(interval: Interval & { id?: string }, row: HTMLElement, label: string, preview?: FocusPreview) {
     row.tabIndex = row.querySelector('button') ? -1 : 0
     if (interval.start >= end || interval.end <= begin) return
-    const link = { start: interval.start, end: interval.end, row, label }
+    const link = { start: interval.start, end: interval.end, row, label, preview }
     links.push(link)
     const key = interval.id === undefined ? 'gap-' + interval.start : 'record-' + interval.id
     addSegment(link, key, row.dataset.kind, row.dataset.activity)
     // Scrolling a focused row into view can move other rows underneath a stationary pointer.
-    row.addEventListener('pointermove', () => { if (pointVisible || active !== link) showRow(link) })
-    row.addEventListener('pointerleave', () => restoreFocus(svg.ownerDocument.activeElement))
+    row.addEventListener('pointermove', () => {
+      cancelCrossing()
+      if (!pinned() && (pointVisible || active !== link)) showRow(link)
+    })
+    row.addEventListener('pointerleave', leave)
     row.addEventListener('focusin', () => showRow(link))
     row.addEventListener('focusout', event => {
       if (!row.contains(event.relatedTarget as Node | null)) restoreFocus(event.relatedTarget as Element | null)

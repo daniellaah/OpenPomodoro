@@ -321,3 +321,113 @@ test('focus disclosures retain module-named tasks and use the visible folder lab
     await page.waitForFunction(path => app.workspace.getActiveFile()?.path === path, {}, folderName + '/README.md')
   })
 })
+
+test('focus popover keeps the selected minute while moving into a note and opens its exact vault path', async t => {
+  const { page, vault } = await openTestVault(t)
+  await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }])
+  await page.setViewport({ width: 1480, height: 950 })
+  const names = ['0014_Longest_Common_Prefix', '0027_Remove_Element', '0075_Sort_Colors',
+    '1768_Merge_Strings_Alternately', '0209_Minimum_Size_Subarray_Sum'].map(name => 'LeetCode_' + name + '.md')
+  const paths = names.map(name => 'coding/' + name)
+  const state = emptyPlan()
+  state.settings.timeZone = 'UTC'
+  const start = Date.parse(today + 'T12:13Z')
+  const tasks = paths.map((path, i) => ({ id: 'file:' + path, title: names[i], path, standalone: true }))
+  state.records = [
+    focusRecord('current', today, 0, { start, end: start + 32 * MINUTE, folder: 'coding', tasks }),
+    focusRecord('past', history, 0, { note: paths[0], additionalTasks: [{ title: 'Missing', note: 'missing.md' }] }),
+  ]
+  await page.evaluate(async paths => {
+    await app.vault.createFolder('coding')
+    for (const path of paths) await app.vault.create(path, '')
+    await app.vault.create(paths[2].split('/')[1], '')
+  }, paths)
+  const data = join(vault, '.obsidian/plugins/open-pomodoro/data.json')
+  await writeFile(data, JSON.stringify(state))
+  await openPlanner(page, vault, 'zh', start + 34 * MINUTE)
+  const chart = '.op-focus-curve', tip = '.op-curve-tooltip', links = tip + ' a.op-file-link'
+  const settleChart = async () => {
+    // Wait for the desktop sidebars to finish collapsing before computing a pointer trajectory.
+    await page.$eval(chart, svg => svg.scrollIntoView({ block: 'center' }))
+    await page.waitForFunction(() => {
+      const svg = document.querySelector('.op-focus-curve')
+      const box = svg.getBoundingClientRect()
+      return Math.abs(box.width - svg.viewBox.baseVal.width) < 1 && (innerWidth === 360 || box.width > 1135)
+    }, { timeout: 3000 })
+  }
+  const inspect = async () => {
+    await settleChart()
+    const point = await page.$eval(key('strip-record-current'), el => {
+      const box = el.getBoundingClientRect()
+      return { x: box.left + box.width * 0.9, y: box.top - 100 }
+    })
+    await page.mouse.move(point.x, point.y)
+    await page.waitForSelector(links, { visible: true, timeout: 3000 })
+    return point
+  }
+  const point = await inspect()
+  const time = () => page.$eval('.op-tip-time', el => el.textContent)
+  const selected = await time()
+  assert.deepEqual(await page.$$eval(links, els => els.map(el => el.innerText)), names)
+  assert.ok(await page.$$eval('.op-tip-filename', els => els.every(el => el.clientWidth >= el.scrollWidth)))
+  assert.ok(await page.$eval('.op-tip-items', el => el.scrollHeight <= el.clientHeight))
+  const target = await page.$$eval(links, els => {
+    const rect = els[2].getBoundingClientRect()
+    return { x: rect.right - 40, y: rect.top + rect.height / 2 }
+  })
+  await page.mouse.move(target.x, target.y, { steps: 38 })
+  assert.equal(await time(), selected)
+  assert.equal(await page.$eval(links + ':hover', el => new URL(el.href).searchParams.get('file')), paths[2])
+  if (process.env.OPENPOMODORO_POPOVER_SCREENSHOT) {
+    await (await page.$('.op-curve-frame')).screenshot({ path: process.env.OPENPOMODORO_POPOVER_SCREENSHOT })
+  }
+  await page.mouse.click(target.x, target.y)
+  await page.waitForFunction(path => app.workspace.getActiveFile()?.path === path, {}, paths[2])
+  await page.evaluate(() => app.workspace.revealLeaf(app.workspace.getLeavesOfType('open-pomodoro-plan')[0]))
+  await page.waitForSelector(chart, { visible: true })
+  await inspect()
+  await page.click('.op-tip-pin')
+  await page.mouse.move(point.x + 210, point.y)
+  assert.equal(await time(), selected)
+  await page.keyboard.press('Tab')
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), names[0])
+  await page.keyboard.press('Escape')
+  assert.ok(await page.$eval(tip, el => el.hidden))
+  await page.setViewport({ width: 360, height: 900 })
+  await inspect()
+  assert.ok(await page.$eval(tip, el => {
+    const box = el.getBoundingClientRect(), frame = el.parentElement.getBoundingClientRect()
+    return box.left >= frame.left && box.right <= frame.right && box.bottom <= frame.bottom && el.scrollWidth <= el.clientWidth
+  }))
+  await page.mouse.move(0, 0)
+  await page.click(key('previous-day'))
+  await openHistoryTimeline(page)
+  await page.hover(key('strip-record-past'))
+  assert.deepEqual(await page.$$eval(links, els => els.map(el => el.textContent)), [names[0]])
+  assert.match(await page.$eval(tip, el => el.innerText), /missing.md/)
+  const past = await time()
+  const link = await page.$eval(links, el => el.getBoundingClientRect().toJSON())
+  await page.mouse.move(link.x + 50, link.y + 10, { steps: 24 })
+  assert.equal(await time(), past)
+  assert.ok(await page.$(links + ':hover'))
+
+  // A short popover sits well above the baseline. Include a horizontal step
+  // mid-approach before continuing diagonally to the file on the right.
+  await page.mouse.move(0, 0)
+  await page.setViewport({ width: 1480, height: 950 })
+  if (await page.$(key('range-full'))) await page.click(key('range-full'))
+  await settleChart()
+  const { x, y } = await page.$eval(key('strip-record-past'), el => {
+    const box = el.getBoundingClientRect()
+    return { x: box.left + box.width / 2, y: box.top - 17 }
+  })
+  await page.mouse.move(x, y)
+  const minute = await time()
+  const note = await page.$eval(links, el => el.getBoundingClientRect().toJSON())
+  await page.mouse.move(x + 14, y - 9, { steps: 3 })
+  await page.mouse.move(x + 19, y - 9)
+  await page.mouse.move(note.x + 90, note.y + 10, { steps: 22 })
+  assert.equal(await time(), minute)
+  assert.ok(await page.$(links + ':hover'))
+  assert.deepEqual(JSON.parse(await readFile(data, 'utf8')).records, state.records)
+})
