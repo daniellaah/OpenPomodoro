@@ -136,7 +136,7 @@ test('travel west carries new work back into an existing plan without replaying 
     rows: [{ ...books, children: [text, file, { ...text, id: 'fresh', title: 'Fresh' }] }] }, early)
   const returned = advance(reload(local), at(day))
   assert.deepEqual(returned.days[day][0].children!.map(task => task.title), ['Fresh', 'Practice'])
-  assert.equal(returned.carryExtras, undefined)
+  assert.equal(returned.carryBaseline, undefined)
   assert.equal(advance(returned, at(day)), returned)
   const skipped = advance(local, at(later))
   assert.deepEqual(skipped.days[later][0].children!.map(task => task.title), ['Fresh'])
@@ -151,4 +151,52 @@ test('named modules allow promoted vault files and do not cross-match identicall
   const [item] = taskHistory(state.days, day, peers[0], peers, () => true)
   assert.equal(item.status, undefined)
   assert.equal(reuseTask(item).path, file.path)
+})
+
+test('legacy dates reusing module and child IDs roll over into a readable snapshot', () => {
+  const state = fixture()
+  const otherFolder = { ...books, folder: 'Other' }
+  state.defaults[from] = [otherFolder, { ...books, id: 'books:2', folder: 'Third' }]
+  const next = advance(reload(state), at(day))
+  assert.deepEqual(next.days[day].map(row => row.id), ['books', 'books:2', 'books:3', 'study'])
+  assert.deepEqual(reload(next), next)
+  state.days[day] = [{ ...books, day, children: [{ ...done, id: 'carry:' + day + ':a' }] }]
+  const merged = advance(reload(state), at(day))
+  assert.equal(merged.days[day][0].children!.length, 3)
+  assert.deepEqual(reload(merged), merged)
+})
+
+test('legacy note-backed modules match displayed names instead of empty titles', () => {
+  const state = fixture()
+  const legacy = { ...other, title: '', note: 'Work/Study.md', children: [text] }
+  state.days[from] = [legacy]
+  const wrong = { ...other, id: 'new', title: '', note: 'Work/Exercise.md' }
+  assert.equal(taskHistory(state.days, day, wrong, [wrong], () => true).length, 0)
+  const target = { ...other, id: 'new', title: 'Study' }
+  assert.equal(taskHistory(state.days, day, target, [target], () => true).length, 1)
+  state.defaults[from] = [target]
+  assert.equal(advance(reload(state), at(day)).days[day].length, 1)
+})
+
+test('undo on a revisited day does not recreate a task removed on the later day', () => {
+  const now = at(day, '03:30')
+  const current = save(advance(fixture(), now), [])
+  const west = reduce(current, { type: 'settings', value: { timeZone: 'America/Los_Angeles' } }, now)
+  const remove = reduce(west, { type: 'save-plan', day: from, basis: planBasis(west, from), rows: [] }, now)
+  const undo = reduce(remove, { type: 'save-plan', day: from, basis: planBasis(remove, from),
+    rows: west.days[from], restoredModule: west.days[from][0] }, now)
+  assert.deepEqual(advance(reload(undo), at(day)).days[day], [])
+})
+
+test('earlier focus leaves future automatic plan live for default budget changes', () => {
+  const now = at(day, '03:30')
+  const current = advance(fixture(), now)
+  const west = reduce(current, { type: 'settings', value: { timeZone: 'America/Los_Angeles' } }, now)
+  const running = reduce(west, { type: 'start-focus', taskId: books.id, id: 'timer', minutes: 25 }, now)
+  assert.equal(running.automaticDay, day)
+  const changed = reduce(running, { type: 'save-default-plan', day: from, rows: [{ ...books, estimate: 120 }],
+    basis: JSON.stringify(defaultPlanOn(running, from)) }, now)
+  assert.equal(changed.days[day][0].estimate, 120)
+  assert.deepEqual(changed.days[day][0].children, current.days[day][0].children)
+  assert.equal(changed.days[from][0].estimate, 60)
 })
