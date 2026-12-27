@@ -59,7 +59,7 @@ Hover over a module and click **+** between the tomato count and the minutes, or
 
 In a folder module, choose **From folder** to browse instead. Press Enter on a note to select it. To add a folder as one task, open it and choose **Use this folder as task** beside its path. You can select the folder and individual notes together. Press Cmd+Enter on macOS or Ctrl+Enter on Windows and Linux to add the selection. Choose **Single selection** before selecting anything to add one file or folder immediately.
 
-Check a task when you finish it. Click a note or folder task to open it; Cmd-click or Ctrl-click opens it in a new tab. Drag its handle or use the arrow keys to reorder it. The trash button removes the task from the plan. To move a **Later** note into the checklist, drag it onto the module or choose **Move to module…**.
+Check a task to move it to the bottom of the checklist. Completed tasks stay visible. Uncheck one to put it after the other unfinished tasks. Click a note or folder task to open it; Cmd-click or Ctrl-click opens it in a new tab. Drag its handle or use the arrow keys to reorder it. The trash button removes the task from the plan. To move a **Later** note into the checklist, drag it onto the module or choose **Move to module…**.
 
 ![The plus button on Writing opens a task field and From folder above its checklist.](docs/images/daily-plan-tasks.png)
 

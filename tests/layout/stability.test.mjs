@@ -309,9 +309,7 @@ test('expanding a tall plan keeps both card edges aligned and the timer start bu
   const after = await bounds()
   assert.ok(after.aligned)
   assert.ok(before.startInView && after.startInView, JSON.stringify({ before, after }))
-  const toggle = '[data-op-focus="completed-Writing"]'
-  assert.equal(await page.$eval(toggle, el => el.textContent), 'Completed (8)')
-  assert.equal(await page.$('.op-child-line[data-done="true"]'), null)
+  assert.equal(await page.$$eval('.op-child-line[data-done="true"]', els => els.length), 8)
   const add = '[data-op-focus="add-task-Writing"]'
   const checkAdd = async () => {
     await page.hover('[data-sort-id="Writing"] .op-module-line .op-task-title')
@@ -333,18 +331,22 @@ test('expanding a tall plan keeps both card edges aligned and the timer start bu
   if (process.env.OPENPOMODORO_TASK_VIEWPORT_SCREENSHOT) {
     await (await page.$('.op-columns')).screenshot({ path: process.env.OPENPOMODORO_TASK_VIEWPORT_SCREENSHOT })
   }
-  await page.$eval(toggle, button => button.click())
-  assert.equal(await page.$$eval('.op-child-line[data-done="true"]', els => els.length), 8)
-  assert.equal(await page.$eval('.op-task-viewport', el => el.scrollTop), offset)
-  await checkAdd()
-  assert.deepEqual(await geometry(), original)
   await page.$eval('[data-op-focus="done-chapter-21"]', box => box.click())
   await page.waitForFunction(() => !document.querySelector('.op-tasks').inert
-    && document.querySelector('.op-plan-completed')?.textContent === 'Completed (9)')
+    && document.querySelectorAll('.op-child-line[data-done="true"]').length === 9
+    && document.querySelector('.op-task-viewport > :last-child').dataset.sortId === 'chapter-21')
   assert.equal(await page.$eval('.op-task-viewport', el => el.scrollTop), offset)
   await checkAdd()
   assert.deepEqual(await geometry(), original)
   assert.ok((await bounds()).aligned)
+  await page.focus('[data-op-focus="done-chapter-0"]')
+  await page.keyboard.press('Space')
+  await page.waitForSelector('.op-task-viewport > :last-child [data-op-focus="done-chapter-0"]:checked:focus')
+  assert.ok(await page.$eval('.op-task-viewport', list => {
+    const box = list.querySelector(':focus').getBoundingClientRect()
+    const viewport = list.getBoundingClientRect()
+    return box.top >= viewport.top && box.bottom <= viewport.bottom
+  }))
 })
 
 test('timer pills share one dot and respect both reduced-motion settings', async t => {
