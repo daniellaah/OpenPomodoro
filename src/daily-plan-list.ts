@@ -381,6 +381,7 @@ export class DailyPlanList {
     const field = line.createDiv({ cls: 'op-plan-task-entry' })
     const label = t('Task name', '任务名称')
     const input = field.createEl('input', { type: 'text', placeholder: label, attr: { 'aria-label': label, maxlength: TITLE_LIMIT } })
+    input.setAttribute('aria-keyshortcuts', 'Enter Escape')
     input.dataset.opFocus = inputKey
     input.value = draft.text
     const submit = async () => {
@@ -423,20 +424,15 @@ export class DailyPlanList {
       }, 0)
     }
     line.addEventListener('focusout', leave)
-    const close = () => {
-      this.taskDrafts.delete(key)
-      void dismiss()
-      this.focus('add-task-' + row.id)
-    }
     line.onkeydown = event => {
       if (event.isComposing || event.defaultPrevented) return
-      if (event.key === 'Escape') { event.preventDefault(); close() }
-      else if (event.target === input && event.key === 'Enter') { event.preventDefault(); void submit() }
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        this.taskDrafts.delete(key)
+        void dismiss()
+        this.focus('add-task-' + row.id)
+      } else if (event.target === input && event.key === 'Enter') { event.preventDefault(); void submit() }
     }
-    const hint = line.createDiv({ cls: 'op-task-hint', attr: { id: 'op-task-hint-' + crypto.randomUUID() } })
-    input.setAttribute('aria-describedby', hint.id)
-    hint.createSpan({ text: t('Enter to add another', '回车添加并继续输入') })
-    textButton(hint, t('Esc to close', 'Esc 收起'), close)
     if (row.folder) {
       const folder = textButton(line, '', () => {
         this.dismissTaskEntry?.()

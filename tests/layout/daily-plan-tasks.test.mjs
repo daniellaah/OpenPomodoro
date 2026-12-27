@@ -767,6 +767,7 @@ test('hover reveals the module add button without moving columns and opens entry
   assert.ok(await page.$(key('expand-Writing') + '[aria-expanded=true]'))
   assert.ok(await page.$('.op-task-viewport > .op-child-add:first-child input:focus'))
   assert.ok(await page.$('.op-child-add + [data-sort-id="Chapter 3"] + [data-sort-id="Notes"][data-done="true"]'))
+  assert.equal(await page.$eval('.op-child-add', el => el.innerText.replace(/\s+/g, ' ').trim()), 'Add From folder')
   assert.ok(await page.$('.op-child-add .op-task-browse'))
   if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
     await (await page.$('.op-tasks')).screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'daily-plan-tasks.png') })
