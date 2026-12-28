@@ -108,6 +108,38 @@ async function manual(page, id, module, minutes) {
   }, { id, module, minutes })
 }
 
+test('Escape protects unsaved round changes and keeps the recorded interval unique', async t => {
+  const { page } = await fixture(t, [writing()])
+  await start(page)
+  await record(page)
+  const original = focusRecords(await read(page))
+  await select(page, round, draft)
+  await page.locator(round + ' .op-complete-choice input').click()
+  const note = round + ' .op-round-note input'
+  await page.locator(note).fill('Recover this note')
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('.op-form .mod-warning')
+  assert.deepEqual(focusRecords(await read(page)), original)
+  assert.equal((await read(page)).days[day][0].children[1].done, false)
+  await page.locator('.op-form .modal-button-container button:first-child').click()
+  await page.waitForSelector(note + ':focus')
+  assert.equal(await page.$eval(note, el => el.value), 'Recover this note')
+  assert.ok(await page.$(round + ' .op-complete-choice input:checked'))
+  await page.locator(round + ' .mod-cta').click()
+  await page.waitForSelector(round, { hidden: true })
+  const saved = await read(page)
+  assert.deepEqual(focusRecords(saved).map(item => [item.id, item.comment]), [[original[0].id, 'Recover this note']])
+  assert.ok(saved.days[day][0].children.find(item => item.id === draft).done)
+  await endBreak(page)
+  await start(page)
+  await record(page)
+  await page.locator(note).fill('Discard this')
+  await page.keyboard.press('Escape')
+  await page.locator('.op-form .mod-warning').click()
+  await page.waitForSelector(round, { hidden: true })
+  assert.equal(focusRecords(await read(page))[1].comment, undefined)
+})
+
 test('command settlement drops removed choices and a locked day rejects an open selection', async t => {
   const { page } = await fixture(t, [writing()], '21:00')
   const command = id => page.evaluate(id => app.commands.executeCommandById('open-pomodoro:' + id), id)
