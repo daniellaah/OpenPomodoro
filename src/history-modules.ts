@@ -1,3 +1,4 @@
+import { focusTime } from './record-review.ts'
 import { type App, Modal } from 'obsidian'
 import { sessionTitle, typeName } from './catalog.ts'
 import { t } from './locale.ts'
@@ -6,15 +7,6 @@ import {
   otherTaskPrefix, planModuleKey, planProgress, specificTask, moduleCompletion, type DailyRecord, type Plan, type Task, type Totals,
 } from './model.ts'
 import { dayClock, displayCategory, textButton } from './ui.ts'
-
-// Preserve sub-minute contributions so the displayed records add up even when timers overlap.
-function focusTime(ms: number) {
-  const minutes = Math.floor(ms / MINUTE)
-  const seconds = (ms % MINUTE) / 1000
-  const whole = minutes + 'm'
-  if (!seconds) return whole
-  return (minutes ? whole + ' ' : '') + seconds + t(' s', ' 秒')
-}
 
 function actualTarget(time: number, target: number) {
   const actual = time % MINUTE ? focusTime(time) : String(time / MINUTE)

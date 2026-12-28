@@ -4167,7 +4167,7 @@ test('one focus task list retains files, folders, remarks and plan IDs through e
   await page.keyboard.press('Enter')
   const body = '.op-record-disclosure[open] .op-record-expanded'
   assert.deepEqual(await page.$$eval(body + ' .op-record-plan-task a', els => els.map(el => new URL(el.href).searchParams.get('file'))), paths.slice(0, 2))
-  assert.equal(await page.$eval(body + ' .op-record-plan-task button', el => el.ariaLabel), 'Open Coding/Notes')
+  assert.equal(await page.$eval(body + ' .op-record-plan-task button.op-note-link', el => el.ariaLabel), 'Open Coding/Notes')
   assert.deepEqual(await page.$$eval(body + ' .op-record-comment', els => els.map(el => el.textContent)), ['First draft', 'The second A', 'Session remark'])
   assert.equal(await page.$eval(body + ' a[target="_blank"]', el => el.href), link.url)
   await open()

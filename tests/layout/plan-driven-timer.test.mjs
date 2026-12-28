@@ -900,3 +900,36 @@ test('settlement keeps orphaned notes available and drops hidden completion afte
   await page.waitForSelector(round, { hidden: true })
   assert.deepEqual(focusRecords(await read(page))[0].tasks.map(item => item.id), [draft])
 })
+
+test('shared lesson records open once from a chapter and locate the exact lesson in the daily plan', async t => {
+  const parent = { id: 'Ch07', title: 'Ch07 · Video recommendation' }
+  const lessons = [{ id: 'one', title: '01 Requirements' }, { id: 'two', title: '02 Features', path: 'Writing/' + outline, customTitle: true }]
+  const chapter = { ...task('Ch07', 60), ...parent, subtasks: lessons }
+  const { page } = await fixture(t, [row('Study', 90, [chapter])], '09:00', async (_, state) => {
+    state.records = [{ id: 'shared', kind: 'focus', title: 'Study', type: null, planDay: day, taskId: 'Study', folder: null,
+      start: at('08:05'), end: at('08:22'), planned: 25, comment: 'Compare both approaches',
+      tasks: [{ ...lessons[0], parent }, { ...lessons[1], parent, comment: 'Check feature coverage' }] }]
+  })
+  await press(page, 'expand-Study')
+  await menu(page, 'task-options-Ch07', 'Related records')
+  await page.waitForSelector('.op-review-entry')
+  assert.equal((await page.$$('.op-review-entry')).length, 1)
+  assert.match(await page.$eval('.op-review-caption', el => el.textContent), /Linked time 17m/)
+  assert.match(await page.$eval('.op-review-entry', el => el.innerText), /Check feature coverage.*Compare both approaches/s)
+  if (process.env.OP_REVIEW_DIR)
+    await (await page.$('.modal:has(.op-review-entry)')).screenshot({ path: join(process.env.OP_REVIEW_DIR, 'related-records.png') })
+  await page.locator('.op-review-open').click()
+  const detail = key('timeline-record-shared') + ' details[open]'
+  await page.waitForSelector(detail + ' summary:focus')
+  await page.locator(detail + ' .op-session-lessons li:last-child .op-locate-task').click()
+  await page.waitForSelector('.op-subtask[data-sort-id="two"]:focus')
+  await page.keyboard.press('Space')
+  await painted(page)
+  assert.equal((await read(page)).timer, null)
+  await page.$eval('.op-subtask[data-sort-id="two"] .op-review-task', el => el.click())
+  await page.waitForSelector('.op-review-entry')
+  assert.equal((await page.$$('.op-review-entry')).length, 1)
+  await page.locator('.modal:has(.op-review-entry) .mod-cta').click()
+  await page.waitForSelector('[data-face="focus"]')
+  assert.equal((await read(page)).timer.tasks[0].id, 'two')
+})
