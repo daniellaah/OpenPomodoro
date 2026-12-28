@@ -41,6 +41,10 @@ export function renderHistoryTasks(parent: HTMLElement, state: Plan, day: string
       status = t('Done', '已完成') + ' · ' + (task.completedAt === undefined ? t('time unavailable', '无完成时间')
         : t('marked at ', '标记于 ') + dayClock(task.completedAt, day, state.settings))
     }
+    if (task.subtasks) {
+      const count = task.subtasks.filter(item => item.completed).length
+      status += ' · ' + count + '/' + task.subtasks.length
+    }
     row.createSpan({ cls: 'op-history-task-status', text: status })
   }
 }

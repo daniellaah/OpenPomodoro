@@ -16,7 +16,8 @@ import {
   moduleStats, planBasis, planModuleKey, planProgress, recentOtherModuleNames, recordsOn, runningModuleId, timerDay, TITLE_LIMIT,
   type Action, type DailyRecord, type LaterNote, type LaterTransfer, type Plan, type Task,
 } from './model.ts'
-import { groupRows, markPlanTask, moveRow, restoreRow, withTasks, type PlanTask } from './plan-list.ts'
+import { groupRows, markPlanTask, moveRow, restoreRow, withSubtasks, withTasks, type PlanTask, type Subtask } from './plan-list.ts'
+import { openSubtaskEditor } from './subtask-editor.ts'
 import { UndoToast } from './undo-toast.ts'
 import { dayClock, drawIcon, iconButton, minutesText, planTaskLabel, textButton } from './ui.ts'
 
@@ -89,6 +90,9 @@ function moduleTimeDisplay(amount: HTMLElement, row: Task, today: boolean) {
 
 export class DailyPlanList {
   private expanded = new Set<string>()
+  private openSubtasks = new Set<string>()
+  private showEarlier = new Set<string>()
+  private subtaskEditor?: Modal
   private undoMove?: UndoMove
   private undoRemoval?: UndoRemoval
   private toast?: UndoToast
@@ -121,7 +125,7 @@ export class DailyPlanList {
     this.cancelLaterDrag?.()
   }
 
-  close() { this.reset(); this.picker?.close(); this.childPicker?.close(); this.history?.close(); this.forgetRemoval() }
+  close() { this.reset(); this.picker?.close(); this.childPicker?.close(); this.history?.close(); this.subtaskEditor?.close(); this.forgetRemoval() }
 
   /** Undo the latest removal while its prompt shows (Cmd/Ctrl+Z in the planner). */
   undoLatest() { return this.toast?.undo() ?? false }
@@ -151,7 +155,7 @@ export class DailyPlanList {
     if (!ok) return
     const { module, task } = receipt.focus
     const block = this.root.querySelector<HTMLElement>('.op-plan-module[data-sort-id="' + CSS.escape(module) + '"]')
-    const row = task ? block?.querySelector<HTMLElement>('.op-child-line[data-sort-id="' + CSS.escape(task) + '"]') : block?.querySelector<HTMLElement>(':scope > .op-module-line')
+    const row = task ? block?.querySelector<HTMLElement>(':is(.op-child-line, .op-task-branch)[data-sort-id="' + CSS.escape(task) + '"]') : block?.querySelector<HTMLElement>(':scope > .op-module-line')
     if (row) {
       // The restored row lights up once where it went back, so the eye finds it.
       row.removeClass('op-restored')
@@ -336,7 +340,8 @@ export class DailyPlanList {
       const offered = new Map(this.pastTasks(current, day).map(item => [item.key, item]))
       for (const item of reuse) {
         const fresh = offered.get(item.key)
-        if (!fresh || fresh.status || fresh.target !== item.target || fresh.task.title !== item.task.title) return false
+        if (!fresh || fresh.status || fresh.target !== item.target || fresh.task.title !== item.task.title
+          || JSON.stringify(fresh.task.subtasks) !== JSON.stringify(item.task.subtasks)) return false
       }
     }
     const children = current.children ?? []
@@ -399,7 +404,7 @@ export class DailyPlanList {
       if (this.editingTask !== key || doc.activeElement !== doc.body || this.drawn?.day !== day) return
       this.focus(inputKey)
       // Only today's checklist scrolls independently. Keep the editor in view on earlier days.
-      if (ok) this.root.querySelector('.op-task-viewport > .op-child-line[data-sort-id="' + id + '"]')?.scrollIntoView({ block: 'nearest' })
+      if (ok) this.root.querySelector('.op-task-viewport > [data-sort-id="' + id + '"]')?.scrollIntoView({ block: 'nearest' })
     }
     const save = textButton(field, t('Add', '添加'), () => void submit(), 'mod-cta')
     drawIcon(save.createSpan({ attr: { 'aria-hidden': 'true' } }), 'corner-down-left')
@@ -488,6 +493,121 @@ export class DailyPlanList {
           event.preventDefault(); this.move(key, event.key === 'ArrowUp' ? -1 : 1)
         }
       }
+    }
+  }
+
+  private renderSubtasks(branch: HTMLElement, line: HTMLElement, scroll: HTMLElement, state: Plan, day: string,
+    currentDay: boolean, editable: boolean, module: Task, task: PlanTask, update: (task: PlanTask) => Promise<boolean>) {
+    const items = task.subtasks ?? []
+    const key = JSON.stringify([day, module.id, task.id])
+    const expanded = this.openSubtasks.has(key)
+    const name = task.title.replace(/\.md$/i, '')
+    const save = (next: Subtask[]) => update(withSubtasks(task, next, Date.now()))
+    const edit = (item?: Subtask) => {
+      this.subtaskEditor = openSubtaskEditor(this.plugin.app, day, name, async additions => {
+        const next = item ? items.map(entry => entry === item ? additions[0] : entry) : [...items, ...additions]
+        this.openSubtasks.add(key)
+        const ok = await save(next)
+        if (ok) this.root.win.requestAnimationFrame(() => this.focus('subtask-' + additions[0].id, false))
+        return ok
+      }, item)
+    }
+    if (items.length) {
+      const count = items.filter(item => item.completed).length
+      const progress = count + '/' + items.length
+      const toggle = textButton(line, progress, () => {
+        if (expanded) this.openSubtasks.delete(key)
+        else this.openSubtasks.add(key)
+        this.redraw()
+        this.focus('subtasks-' + task.id, false)
+      }, 'op-subtask-progress')
+      toggle.dataset.opFocus = 'subtasks-' + task.id
+      toggle.setAttribute('aria-expanded', String(expanded))
+      toggle.setAttribute('aria-label', t('Subtasks · ', '子任务 · ') + name + ' · ' + progress)
+      drawIcon(toggle.createSpan(), 'chevron-right')
+    }
+    if (editable) {
+      const options = iconButton(line, 'ellipsis', t('Task options · ', '任务选项 · ') + name, () => menuAt(options, menu => {
+        menu.addItem(entry => entry.setTitle(t('Add subtasks…', '添加子任务…')).setIcon('list-plus').onClick(() => edit()))
+        if (!currentDay) return
+        if (!state.settings.carryDay) {
+          menu.addItem(entry => entry.setTitle(t('Enable carry over in Settings → Day', '请在设置 → 计划日开启自动继承')).setDisabled(true))
+        } else {
+          menu.addItem(entry => entry.setTitle(t('Carry over if unfinished', '未完成时自动继承')).setChecked(!task.skipCarry)
+            .onClick(() => {
+              const next = { ...task }
+              if (next.skipCarry) delete next.skipCarry
+              else next.skipCarry = true
+              void update(next)
+            }))
+        }
+      }), 'op-task-options')
+      options.dataset.opFocus = 'task-options-' + task.id
+      options.setAttribute('aria-haspopup', 'menu')
+    }
+    if (!items.length || !expanded) return
+    const body = branch.createDiv({ cls: 'op-subtasks' })
+    const earlier = items.filter(item => item.completed && item.completed.day !== day)
+    const hidden = new Set(this.showEarlier.has(key) ? [] : earlier)
+    const visible = items.filter(item => !hidden.has(item))
+    const list = body.createDiv({ attr: { role: 'list', 'aria-label': t('Subtasks · ', '子任务 · ') + name } })
+    // Reorder only visible slots. Older completions stay in place when collapsed.
+    const grip = editable && visible.length > 1 && this.sortable(list, visible, () => false, ordered => {
+      let index = 0
+      return save(items.map(item => hidden.has(item) ? item : ordered[index++]))
+    }, scroll)
+    for (const item of visible) {
+      const row = list.createDiv({ cls: 'op-subtask', attr: { role: 'listitem' } })
+      row.dataset.sortId = item.id
+      if (grip) grip(row, item, item.title)
+      const label = row.createEl('label')
+      const check = label.createEl('input', { type: 'checkbox' })
+      check.checked = !!item.completed
+      check.disabled = !editable
+      check.dataset.opFocus = 'subtask-' + item.id
+      label.createSpan({ text: item.title })
+      check.onchange = () => {
+        const changed: Subtask = { id: item.id, title: item.title }
+        if (check.checked) changed.completed = { day, at: Date.now() }
+        const keyboard = check.matches(':focus-visible')
+        void save(items.map(entry => entry === item ? changed : entry)).then(ok => {
+          if (ok && keyboard && this.root.doc.activeElement === this.root.doc.body) this.focus('subtask-' + item.id, false)
+        })
+      }
+      if (item.completed) {
+        const { at, day: marked } = item.completed
+        row.createEl('time', { text: dayClock(at, day, state.settings),
+          attr: { datetime: new Date(at).toISOString(), title: marked + ' · ' + dayClock(at, marked, state.settings) } })
+      }
+      if (!editable) continue
+      iconButton(row, 'pencil', t('Edit subtask · ', '编辑子任务 · ') + item.title, () => edit(item)).dataset.opFocus = 'edit-subtask-' + item.id
+      const remove = async () => {
+        if (!await save(items.filter(entry => entry !== item))) return
+        this.offerUndo({ day, focus: { module: module.id, task: task.id },
+          restore: rows => rows.map(parent => {
+            if (parent.id !== module.id) return parent
+            const siblings = (parent.children ?? []).filter(entry => entry.id !== task.id)
+            const index = module.children!.filter(entry => entry.done === task.done).indexOf(task)
+            return withTasks(parent, restoreRow(siblings, task, index, entry => entry.done))
+          }) }, item.title, item.title)
+        this.focus(items.length === 1 ? 'task-options-' + task.id : 'subtasks-' + task.id)
+      }
+      iconButton(row, 'trash-2', t('Remove subtask · ', '移除子任务 · ') + item.title, () => void remove(), 'op-plan-remove')
+        .dataset.opFocus = 'remove-subtask-' + item.id
+    }
+    const footer = body.createDiv({ cls: 'op-subtask-footer' })
+    if (editable) textButton(footer, t('+ Add subtasks', '＋ 添加子任务'), () => edit()).dataset.opFocus = 'add-subtasks-' + task.id
+    if (earlier.length) {
+      const caption = hidden.size ? t(`Show ${earlier.length} completed earlier`, `查看此前完成的 ${earlier.length} 项`)
+        : t('Hide earlier completions', '收起此前完成的子任务')
+      const toggle = textButton(footer, caption, () => {
+        if (hidden.size) this.showEarlier.add(key)
+        else this.showEarlier.delete(key)
+        this.redraw()
+        this.focus('earlier-' + task.id)
+      })
+      toggle.dataset.opFocus = 'earlier-' + task.id
+      toggle.setAttribute('aria-expanded', String(!hidden.size))
     }
   }
 
@@ -718,13 +838,19 @@ export class DailyPlanList {
       const ordered = currentDay ? groupRows(children, childDone) : children
       const grip = editable && this.sortable(details, ordered, childDone, update, currentDay ? details : this.root)
       for (const child of ordered) {
-        const line = details.createDiv({ cls: 'op-child-line', attr: { role: 'listitem' } })
-        line.dataset.sortId = child.id
-        line.dataset.done = String(child.done)
+        const branch = details.createDiv({ cls: child.subtasks ? 'op-task-branch' : 'op-child-line', attr: { role: 'listitem' } })
+        branch.dataset.sortId = child.id
+        branch.dataset.done = String(child.done)
+        const line = child.subtasks ? branch.createDiv({ cls: 'op-child-line' }) : branch
         line.toggleClass('op-task-done', child.done)
         if (grip) grip(line, child, child.title)
         const checkbox = line.createEl('input', { type: 'checkbox', attr: { 'aria-label': child.title } })
-        checkbox.checked = child.done; checkbox.disabled = !editable
+        checkbox.checked = child.done
+        checkbox.disabled = !editable || !!child.subtasks
+        if (child.subtasks) {
+          checkbox.indeterminate = !child.done && child.subtasks.some(item => item.completed)
+          checkbox.title = t('Complete all subtasks to finish this task', '完成所有子任务后自动勾选')
+        }
         checkbox.dataset.opFocus = 'done-' + child.id
         checkbox.onchange = () => {
           const changed = children.map(item => item === child ? markPlanTask(item, checkbox.checked, Date.now()) : item)
@@ -748,6 +874,11 @@ export class DailyPlanList {
         } else {
           line.createSpan({ cls: 'op-plan-label', attr: { title: child.title } }).setText(child.title)
         }
+        this.renderSubtasks(branch, line, currentDay ? details : this.root, state, day, currentDay, editable, row, child, next => {
+          const changed = children.map(item => item === child ? next : item)
+          const ordered = next.done === child.done ? changed : groupRows(changed, childDone, item => item === next)
+          return this.save(state, day, rows.map(item => item === row ? withTasks(row, ordered) : item), { historical: !currentDay })
+        })
         if (child.carry) {
           const { first, from } = child.carry
           const hint = t('Carried from ' + from + ' · Created ' + first, '继承自 ' + from + ' · 首次创建于 ' + first)
