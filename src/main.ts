@@ -1,3 +1,4 @@
+import { assignmentKey } from './plan-list.ts'
 import { pathsOf } from './task-content.ts'
 import { CATEGORIES, sessionTitle } from './catalog.ts'
 import { errorText, t } from './locale.ts'
@@ -7,7 +8,7 @@ import { NoteIndex } from './note-index.ts'
 import { DeviceTimerStorage } from './device-timer.ts'
 import { promptRecordTasks } from './modals.ts'
 import { PlanStore } from './store.ts'
-import { isObject, readStoredPlan, dailyPlan, defaultPlanOn, dayDeadline, focusOpensAt, wallClock, availableFocusMinutes, planBasis, advance, carryDue, phase, activePlanDay, dayLocked, recordDay, roundTasks, type Plan, type Task, type Action } from './model.ts'
+import { focusModuleKey, isObject, readStoredPlan, dailyPlan, defaultPlanOn, dayDeadline, focusOpensAt, wallClock, availableFocusMinutes, planBasis, advance, carryDue, phase, activePlanDay, dayLocked, recordDay, roundTasks, type Plan, type Task, type Action } from './model.ts'
 import { LONG_OTHER_MINUTES, SettingsTab } from './settings.ts'
 import { clockText, drawIcon, overText } from './ui.ts'
 import { PlannerView, VIEW_TYPE } from './view.ts'
@@ -81,8 +82,13 @@ export default class OpenPomodoro extends Plugin {
     const day = recordDay(state, record)
     if (dayLocked(state, day, Date.now())) return
     this.taskPrompt?.modal.close()
-    const prompt = promptRecordTasks(this.app, roundTasks(state, record), record, tasks =>
-      this.run({ type: 'edit-record', id: record.id, expected: record, record: { ...record, tasks } }))
+    const worked = new Set<string>()
+    for (const past of state.records) {
+      if (past.kind === 'focus' && past.id !== record.id && recordDay(state, past) === day && focusModuleKey(past) === focusModuleKey(record))
+        for (const item of past.tasks ?? []) worked.add(assignmentKey(item))
+    }
+    const prompt = promptRecordTasks(this.app, roundTasks(state, record), record, worked, (tasks, comment, complete) =>
+      this.run({ type: 'edit-record', id: record.id, expected: record, record: { ...record, tasks, comment, complete } }))
     this.taskPrompt = prompt && { modal: prompt.modal, refresh: next => prompt.refresh(roundTasks(next, record)) }
   }
 

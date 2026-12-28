@@ -2,7 +2,7 @@ import { moveContent, validContent } from './task-content.ts'
 /** The planner's rules, with no Obsidian in them: what a day is, what a timer means at a moment, and every change
  *  a user can make. `reduce` answers with the next state or throws the sentence the user is shown. */
 
-import { legacyPath, noteBase, specificTask, groupRows, markPlanTask, restoreRow, bindSessionTask, addRecordTasksToPlan, assignmentKey, sameAssignment, planAssignments, taskForPath, sessionFile, type PlanTask, type TaskAssignment } from './plan-list.ts'
+import { withSubtasks, legacyPath, noteBase, specificTask, groupRows, markPlanTask, restoreRow, bindSessionTask, addRecordTasksToPlan, assignmentKey, sameAssignment, planAssignments, taskForPath, sessionFile, type PlanTask, type TaskAssignment } from './plan-list.ts'
 import { mergeChecklists } from './task-history.ts'
 import { isGapLabel } from './activity-types.ts'
 
@@ -165,6 +165,7 @@ export type TaskInput = Pick<Task, 'title' | 'note' | 'day' | 'estimate'>
 export type RecordInput = Pick<TimeRecord, 'tasks' | 'kind' | 'type' | 'additionalTypes' | 'activityName' | 'title' | 'taskId' | 'start' | 'end' | 'folder' | 'note' | 'comment' | 'links'> & {
   /** One-save opt-in by assignment ID. Never persisted on TimeRecord. */
   addToPlan?: string[]
+  complete?: TaskAssignment[]
 }
 
 type SelectedGap = { day: string; start: number; end: number }
@@ -1335,6 +1336,14 @@ function recordInput(state: Plan, id: string, value: RecordInput, now: number, g
   if (focus && !prior && !selected) throw new Error('Choose a task from the plan for this date.')
   const module = selected ?? (prior && planModuleForFocus(dailyPlan(state, day), prior))
   const tasks = focus ? sessionTasks(value.tasks ?? prior?.tasks ?? [], module?.children ?? [], prior?.tasks ?? []) : []
+  // A queued settlement must not transfer a new note to a rewritten assignment.
+  if (value.complete && value.tasks) {
+    const resolved = new Map(tasks.map(item => [assignmentKey(item), item]))
+    for (const item of value.tasks) {
+      const current = resolved.get(assignmentKey(item))
+      if (!current || !sameAssignment(item, current)) throw new Error('The plan changed. Reload the draft.')
+    }
+  }
   const folder = focus ? prior?.folder ?? selected?.folder ?? null : undefined
   const note = prior?.note ?? null
   const moduleTitle = selected?.folder ? categoryName(selected) : selected && taskName(selected)
@@ -1352,6 +1361,38 @@ function recordInput(state: Plan, id: string, value: RecordInput, now: number, g
   return { note, ...(focus && (!oldFocus || value.tasks || prior?.tasks) ? { tasks } : {}), ...(activityName ? { activityName } : {}), ...(links?.length ? { links } : {}), ...(folder !== undefined ? { folder } : {}), ...(focus && comment !== undefined ? { comment } : {}),
     ...(additionalTypes ? { additionalTypes } : {}),
     kind: value.kind, type: focus ? focusType : value.kind === 'break' ? null : value.type, title, taskId, start, end }
+}
+
+// A settlement may explicitly complete selected leaves. Validate against the live
+// plan and the saved assignment, then publish both changes in the same store write.
+function completeSelected(state: Plan, record: TimeRecord, requested: TaskAssignment[], now: number): Plan {
+  const day = recordDay(state, record)
+  const rows = dailyPlan(state, day)
+  const module = planModuleForFocus(rows, record)
+  const selected = new Map(record.tasks?.map(item => [assignmentKey(item), item]))
+  const planned = new Map(planAssignments(module?.children ?? []).map(item => [assignmentKey(item), item]))
+  const keys = new Set<string>()
+  const invalid = () => new Error('The plan changed. Reload the draft.')
+  if (!module?.children || record.kind !== 'focus') throw invalid()
+  for (const item of requested) {
+    const key = assignmentKey(item)
+    const current = planned.get(key), saved = selected.get(key)
+    if (!current || !saved || saved.standalone || !sameAssignment(current, item) || !sameAssignment(current, saved)) throw invalid()
+    keys.add(key)
+  }
+  const children = module.children.map(task => {
+    if (keys.has(assignmentKey(task))) {
+      if (task.subtasks) throw invalid()
+      return task.done ? task : markPlanTask(task, true, now)
+    }
+    if (!task.subtasks) return task
+    return withSubtasks(task, task.subtasks.map(lesson =>
+      !lesson.completed && keys.has(assignmentKey({ ...lesson, parent: task }))
+        ? { ...lesson, completed: { day, at: now } } : lesson), now)
+  })
+  const updated = { ...module, children: groupRows(children, task => task.done) }
+  return { ...state, days: { ...state.days, [day]: rows.map(row => row === module ? updated : row) },
+    tasks: day === activePlanDay(state, now) ? state.tasks.map(row => row.id === module.id ? updated : row) : state.tasks }
 }
 
 function saveTimelineRecord(state: Plan, record: TimeRecord & { planDay: string }, today: string, input: RecordInput, previous?: TimeRecord): Plan {
@@ -1704,7 +1745,8 @@ function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-modul
       if (!input.links) delete next.links
       if (!input.additionalTypes) delete next.additionalTypes
       if (next.kind !== 'focus') { delete next.folder; delete next.comment; delete next.additionalTasks }
-      return saveTimelineRecord(state, next, today, action.record, known)
+      const saved = saveTimelineRecord(state, next, today, action.record, known)
+      return action.record.complete?.length ? completeSelected(saved, next, action.record.complete, now) : saved
     }
     case 'delete-record': {
       const record = state.records.find(r => r.id === action.id)

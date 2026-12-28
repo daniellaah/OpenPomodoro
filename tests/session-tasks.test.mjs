@@ -301,3 +301,25 @@ test('reassigning an active timer preserves timing, rejects stale edits and neve
   assert.throws(() => reduce(state, { ...action, tasks: [{ id: 'missing', title: 'Unknown' }] }, now), /plan/)
   assert.equal(changed.days[day][0].children[0].done, false)
 })
+
+test('settlement completes only explicit linked leaves and saves both levels of notes atomically', () => {
+  const state = fixture()
+  const chapter = { id: 'c', title: 'Course', path: null, done: false, subtasks: [{ id: 'one', title: 'Lesson' }] }
+  state.tasks[0].children.push(chapter)
+  const all = planAssignments(state.tasks[0].children)
+  const record = { kind: 'focus', taskId: 'm', type: null, title: '', start: now - MINUTE, end: now }
+  const initial = reduce(state, { type: 'add-record', id: 'r', record }, now)
+  const edit = complete => reduce(initial, { type: 'edit-record', id: 'r', record: {
+    ...record, tasks: [all[0], { ...all[2], comment: 'Next' }], comment: 'Review', complete,
+  } }, now)
+  assert.throws(() => edit([all[1]]), /plan changed/)
+  assert.throws(() => edit([{ ...all[2], title: 'Old' }]), /plan changed/)
+  assert.equal(edit([]).days[day][0].children[1].done, false)
+  const result = readPlan(edit([all[2]]))
+  assert.equal(result.records[0].tasks[1].comment, 'Next')
+  assert.equal(result.records[0].comment, 'Review')
+  assert.ok(!('complete' in result.records[0]))
+  assert.equal(result.days[day][0].children[0].done, false)
+  assert.equal(result.days[day][0].children[1].done, true)
+  assert.deepEqual(result.days[day][0].children[1].subtasks[0].completed, { day, at: now })
+})

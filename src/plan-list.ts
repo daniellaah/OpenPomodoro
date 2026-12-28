@@ -100,7 +100,7 @@ export type TaskSnapshot = Pick<Subtask, 'id' | 'title' | 'customTitle' | 'conte
 export type TaskAssignment = TaskSnapshot & { parent?: TaskSnapshot; comment?: string; standalone?: true }
 
 // Lesson IDs are only unique within a chapter. A context snapshot isn't a second link.
-export function assignmentKey(task: TaskAssignment) {
+export function assignmentKey(task: { id: string; parent?: { id: string } }) {
   return JSON.stringify([task.parent?.id, task.id])
 }
 

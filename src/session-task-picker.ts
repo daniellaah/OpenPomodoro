@@ -1,6 +1,6 @@
 import type { App } from 'obsidian'
 import { openTaskReference } from './open-reference.ts'
-import { partText } from './task-content.ts'
+import { partText, pathsOf } from './task-content.ts'
 import { t } from './locale.ts'
 import { NOTES_LIMIT } from './model.ts'
 import { legacyPath, bindSessionTask, assignmentKey, assignmentGroups, sameAssignment, planAssignments, type PlanTask, type TaskAssignment } from './plan-list.ts'
@@ -13,6 +13,7 @@ export class SessionTaskDraft {
   removed = new Map<string, TaskAssignment>()
   addToPlan = new Set<string>()
   editing = new Set<string>()
+  complete = new Map<string, TaskAssignment>()
   expanded = false
   branches = new Map<string, boolean>()
   lastRemoval?: { id: string; index: number; promote: boolean; editing: boolean }
@@ -43,6 +44,7 @@ export class SessionTaskDraft {
     this.selected.delete(id)
     this.addToPlan.delete(id)
     this.editing.delete(id)
+    this.complete.delete(id)
   }
 
   undoRemoval() {
@@ -65,6 +67,9 @@ export class SessionTaskDraft {
 type Options = {
   changed: () => void
   app: App
+  search?: string
+  worked?: Set<string>
+  settlement?: boolean
   editor?: {
     planDay?: string
     openNote: (path: string, event: MouseEvent) => void
@@ -102,6 +107,13 @@ export function renderSessionPicker(parent: HTMLElement, draft: SessionTaskDraft
   const planned = new Set(all.map(assignmentKey))
   const detached = [...selected.values(), ...removed.values()].filter(task => !planned.has(assignmentKey(task)))
   const labels = taskLabels([...all.map(task => selected.get(assignmentKey(task)) ?? task), ...detached])
+  const query = options.search?.trim().toLowerCase() ?? ''
+  const live = new Map(all.map(item => [assignmentKey(item), item]))
+  const done = new Set<string>()
+  for (const task of tasks) {
+    if (task.done) done.add(assignmentKey(task))
+    for (const item of task.subtasks ?? []) if (item.completed) done.add(assignmentKey({ ...item, parent: task }))
+  }
   parent.empty()
 
   function title(info: HTMLElement, task: TaskAssignment, name: string) {
@@ -137,23 +149,32 @@ export function renderSessionPicker(parent: HTMLElement, draft: SessionTaskDraft
     const info = line.createDiv({ cls: 'op-session-task-info' })
     const path = task.path
     title(info, task, name)
+    if (!editor && plan) {
+      const status = done.has(key) ? t('Completed', '已完成')
+        : options.worked?.has(key) ? t('Worked on', '进行过') : t('Open', '未完成')
+      info.createSpan({ cls: 'op-round-status', text: status + (linked ? t(' · Linked', ' · 本轮已选') : '') })
+    }
     if (lessons.length) {
       const nested = entry.createDiv({ cls: 'op-session-lessons', attr: { role: 'group', 'aria-label': name } })
       const count = lessons.length
       const toggle = iconButton(line, UI_ICONS.next, t('Subtasks · ', '子任务 · ') + name, () => {
         draft.branches.set(key, nested.hidden)
-        display()
+        display(true)
       }, 'op-session-toggle')
       line.prepend(toggle)
-      const display = () => {
-        nested.hidden = !(draft.branches.get(key) ?? (tasks.length === 1 || selected.has(key) || count < total))
+      const display = (manual = false) => {
+        const expand = tasks.length === 1 || selected.has(key) || count < total || lessons.some(item => selected.has(assignmentKey(item)))
+        nested.hidden = (manual || !query) && !(draft.branches.get(key) ?? expand)
         toggle.setAttribute('aria-expanded', String(!nested.hidden))
-        if (!nested.hidden && !nested.childElementCount) for (const lesson of lessons) row(nested, lesson, false)
+        if (!nested.hidden && !nested.childElementCount) for (const lesson of lessons) row(nested, lesson, !editor && selected.has(assignmentKey(lesson)))
       }
       display()
-      const amount = count < total ? t(count + ' more', '另有 ' + count + ' 个子任务') : t(count + (count === 1 ? ' subtask' : ' subtasks'), count + ' 个子任务')
-      info.createSpan({ cls: 'op-session-status', text: amount })
-      if (selected.has(key)) {
+      const amount = query && count < total ? t(count + ' of ' + total + ' subtasks', '子任务 ' + count + '/' + total)
+        : count < total ? t(count + ' more', '另有 ' + count + ' 个子任务') : t(count + (count === 1 ? ' subtask' : ' subtasks'), count + ' 个子任务')
+      const status = info.querySelector('.op-round-status')
+      if (status) status.appendText(' · ' + amount)
+      else info.createSpan({ cls: 'op-session-status', text: amount })
+      if (editor && selected.has(key)) {
         if (!revised) line.createSpan({ cls: 'op-session-status', text: t('Linked', '已关联') })
         return
       }
@@ -161,7 +182,7 @@ export function renderSessionPicker(parent: HTMLElement, draft: SessionTaskDraft
     const state = !plan && info.createSpan({ cls: 'op-session-status',
       text: task.standalone ? t('Session only', '仅本轮') : t('Removed from plan', '已从计划移除') })
 
-    if (linked && editor) {
+    if (linked && (editor || options.settlement)) {
       const editing = draft.editing.has(key)
       const note = iconButton(line, ['lucide-pencil', UI_ICONS.edit], t('Task note', '任务备注') + ' · ' + name, () => {
         if (input.hidden) draft.editing.add(key)
@@ -192,7 +213,20 @@ export function renderSessionPicker(parent: HTMLElement, draft: SessionTaskDraft
         note.click()
         note.focus()
       }
-      if (state && !task.parent && editor.planDay && !(task.standalone && all.some(child => child.path === path))) {
+      const current = live.get(key)
+      if (options.settlement && current && sameAssignment(current, task) && !task.standalone && !done.has(key)
+        && (task.parent || !tasks.some(item => item.id === task.id && item.subtasks?.length))) {
+        const label = entry.createEl('label', { cls: 'op-complete-choice' })
+        const check = label.createEl('input', { type: 'checkbox' })
+        check.checked = draft.complete.has(key)
+        check.onchange = () => {
+          if (check.checked) draft.complete.set(key, task)
+          else draft.complete.delete(key)
+        }
+        label.appendText(t('Mark complete on save', '保存时标记完成'))
+        check.setAttribute('aria-label', label.textContent + ' · ' + name)
+      }
+      if (state && !task.parent && editor?.planDay && !(task.standalone && all.some(child => child.path === path))) {
         const date = editor.planDay
         const promote = textButton(entry, '', () => {
           if (addToPlan.has(key)) addToPlan.delete(key)
@@ -211,7 +245,12 @@ export function renderSessionPicker(parent: HTMLElement, draft: SessionTaskDraft
         updatePlan()
       }
     }
-    const label = linked ? t('Remove from session', '从本轮移除') : t('Link to session', '关联到本轮')
+    if (!editor && lessons.length > 0 && linked) {
+      // Notes belong to the heading, before the checklist it owns.
+      entry.appendChild(entry.querySelector('.op-session-lessons')!)
+    }
+    const label = linked ? t('Remove from session', '从本轮移除')
+      : lessons.length ? t('Link parent only', '仅关联父任务') : t('Link to session', '关联到本轮')
     const action = iconButton(line, linked ? UI_ICONS.close : UI_ICONS.add, label + ' · ' + (task.parent ? task.parent.title + ' › ' : '') + name, () => {
       // Continue down the chapter when adding several lessons with the keyboard.
       const sibling = entry.nextElementSibling ?? entry.previousElementSibling
@@ -234,6 +273,24 @@ export function renderSessionPicker(parent: HTMLElement, draft: SessionTaskDraft
       const group = host.createDiv({ cls: 'op-session-lessons', attr: { role: 'group', 'aria-label': heading.title } })
       for (const lesson of lessons) row(group, lesson, linked)
     }
+  }
+  if (!editor) {
+    // Render each assignment in place. Keep snapshots of removed or renamed
+    // tasks even if the plan changes between starting and finishing a round.
+    const tree = parent.createDiv({ cls: 'op-round-tree' })
+    const items = all.map(item => selected.get(assignmentKey(item)) ?? item)
+    items.push(...detached)
+    const match = (item: TaskAssignment) => [item.title, ...pathsOf(item)].some(text => text.toLowerCase().includes(query))
+    for (const { heading, linked, lessons } of assignmentGroups(items)) {
+      const visible = match(heading) ? lessons : lessons.filter(match)
+      if (!match(heading) && !visible.length) continue
+      if (!linked) {
+        title(tree.createDiv({ cls: 'op-session-context' }), heading, heading.title)
+        for (const item of visible) row(tree, item, selected.has(assignmentKey(item)))
+      } else row(tree, heading, selected.has(assignmentKey(heading)), visible, lessons.length)
+    }
+    if (!tree.childElementCount) tree.createDiv({ cls: 'op-session-status', text: t('No matching tasks', '没有匹配的任务') })
+    return
   }
   renderGroups(parent, selected.values(), true)
   if (editor && draft.lastRemoval) {
