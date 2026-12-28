@@ -294,15 +294,21 @@ export class PlannerView extends ItemView implements HoverParent {
   getIcon() { return TOMATO_ICON }
   async onOpen() {
     this.register(registerAverageTooltipDismissal(this.contentEl))
+    const overlay = '.menu, .modal-container, .suggestion-container, .tooltip, .op-curve-tooltip'
+    const onFocus = (event: FocusEvent) => {
+      const target = event.target as Node | null
+      // A click on ordinary text can focus the pane itself. Let the press decide in that case.
+      if (target?.instanceOf(Element) && target !== this.contentEl && target !== this.contentEl.doc.body && !target.closest(overlay))
+        this.planList.dismissSubtasks?.(target)
+    }
     // A press anywhere outside an open part of the timeline closes it: record details fold (with their chevron's motion),
     // the record form closes, the gap's suggested labels collapse and the Later panel shuts. Menus, dialogs, pickers and
     // tooltips opened from them don't count, nor does the pane's own scrollbar.
-    this.registerDomEvent(this.contentEl.doc, 'pointerdown', event => {
-      const target = event.target instanceof Element ? event.target : null
-      if (!target || target.closest('.menu, .modal-container, .suggestion-container, .tooltip, .op-curve-tooltip')) return
+    const onPress = (event: PointerEvent) => {
+      const target = event.target as Node | null
+      if (!target?.instanceOf(Element) || target.closest(overlay)) return
       // The pane's empty margins count as outside; only its scrollbar doesn't.
-      if (target instanceof HTMLElement && event instanceof MouseEvent
-        && /auto|scroll/.test(target.win.getComputedStyle(target).overflow)) {
+      if (target.instanceOf(HTMLElement) && /auto|scroll/.test(target.win.getComputedStyle(target).overflow)) {
         const box = target.getBoundingClientRect()
         if (event.clientX >= box.left + target.clientLeft + target.clientWidth
           || event.clientY >= box.top + target.clientTop + target.clientHeight) return
@@ -312,6 +318,7 @@ export class PlannerView extends ItemView implements HoverParent {
       // would otherwise move the pressed button away before the click arrives. A press inside the open form leaves
       // the rows around it alone.
       const doc = this.contentEl.doc
+      this.planList.dismissSubtasks?.(target, () => afterClick(doc))
       if (!this.contentEl.contains(target.closest('.op-child-add'))) this.planList.dismissTaskEntry?.(afterClick(doc))
       const inForm = !!target.closest('.op-record-form') || !!this.editor?.element.contains(target)
       const folding = inForm ? [] : Array.from(this.contentEl.querySelectorAll<HTMLDetailsElement>('.op-record-disclosure[open]:not(.op-disclosure-closing)'))
@@ -333,7 +340,20 @@ export class PlannerView extends ItemView implements HoverParent {
         if (!open || !open.contains(target)) this.collapseGap(afterClick(this.contentEl.doc))
       }
       if (this.later && !target.closest('.op-later, .op-later-toggle')) this.closeLater()
-    })
+    }
+    // Keep dismissal local to this planner's window when a leaf moves to a popout.
+    const bind = (doc: Document) => {
+      const controller = new AbortController()
+      doc.addEventListener('focusin', onFocus, { signal: controller.signal })
+      doc.addEventListener('pointerdown', onPress, { signal: controller.signal })
+      return controller
+    }
+    let listeners = bind(this.contentEl.doc)
+    this.register(this.contentEl.onWindowMigrated(win => {
+      listeners.abort()
+      listeners = bind(win.document)
+    }))
+    this.register(() => listeners.abort())
     this.render()
   }
   onResize() { this.resizeCurve?.() }

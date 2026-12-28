@@ -93,7 +93,8 @@ function moduleTimeDisplay(amount: HTMLElement, row: Task, today: boolean) {
 
 export class DailyPlanList {
   private expanded = new Set<string>()
-  private openSubtasks = new Set<string>()
+  private openSubtasks?: string
+  dismissSubtasks?: (target: Element, afterPress?: () => Promise<void>) => void
   private showEarlier = new Set<string>()
   private subtaskEditor?: Modal
   private undoMove?: UndoMove
@@ -123,6 +124,7 @@ export class DailyPlanList {
 
   reset() {
     this.updateRunning = undefined
+    this.dismissSubtasks = undefined
     this.dismissTaskEntry = undefined
     for (const cancel of this.cancelSort) cancel()
     this.cancelSort = []
@@ -342,7 +344,7 @@ export class DailyPlanList {
     this.expandOnly(day, row.id)
     this.editingTask = moduleKey
     this.entryParent = parent?.id
-    if (parent) this.openSubtasks.add(key)
+    if (parent) this.openSubtasks = key
     this.entryItem = edit?.id
     if (edit) {
       const baseline = compose(edit, this.plugin.app.vault)
@@ -440,7 +442,7 @@ export class DailyPlanList {
         const updated = withSubtasks(task, [...(task.subtasks ?? []), ...additions], Date.now())
         next = children.map(child => child === task ? updated : child)
         if (updated.done !== task.done) next = groupRows(next, child => child.done, child => child === updated)
-        this.openSubtasks.add(key)
+        this.openSubtasks = key
       } else {
         const additions = reuse ? reuse.map(reuseTask) : items.map(({ id, path, title, content, customTitle }) => {
           if (content) return { id, path: path ?? null, title, content, ...(customTitle && { customTitle }), done: false }
@@ -582,7 +584,7 @@ export class DailyPlanList {
     currentDay: boolean, editable: boolean, module: Task, task: PlanTask, update: (task: PlanTask) => Promise<boolean>) {
     const items = task.subtasks ?? []
     const key = JSON.stringify([day, module.id, task.id])
-    const expanded = this.openSubtasks.has(key)
+    const expanded = this.openSubtasks === key
     const name = task.title.replace(/\.md$/i, '')
     const save = (next: Subtask[]) => update(withSubtasks(task, next, Date.now()))
     const entering = this.editingTask === day + '/' + module.id && this.entryParent === task.id
@@ -590,7 +592,7 @@ export class DailyPlanList {
     const paste = () => {
       this.subtaskEditor = openSubtaskEditor(this.plugin.app, day, name, async additions => {
         const next = [...items, ...additions]
-        this.openSubtasks.add(key)
+        this.openSubtasks = key
         const ok = await save(next)
         if (ok) this.root.win.requestAnimationFrame(() => this.focus('subtask-' + additions[0].id, false))
         return ok
@@ -600,11 +602,11 @@ export class DailyPlanList {
       const count = items.filter(item => item.completed).length
       const progress = count + '/' + items.length
       const toggle = textButton(line, progress, () => {
-        if (expanded) {
-          this.openSubtasks.delete(key)
+        if (this.openSubtasks === key) {
+          this.openSubtasks = undefined
           if (entering) this.editingTask = undefined
         }
-        else this.openSubtasks.add(key)
+        else this.openSubtasks = key
         this.redraw()
         this.focus('subtasks-' + task.id, false)
       }, 'op-subtask-progress')
@@ -639,6 +641,20 @@ export class DailyPlanList {
     }
     if ((!items.length && !entering) || !expanded) return
     const body = branch.createDiv({ cls: 'op-subtasks' })
+    // Forget the expansion before an outside action can redraw the plan. Leave the
+    // pressed target in place until its click lands, then fold only this branch.
+    this.dismissSubtasks = async (target, afterPress) => {
+      if (branch.contains(target)) return
+      this.dismissSubtasks = undefined
+      this.openSubtasks = undefined
+      // Leaving a lesson composer already dismisses it and redraws the branch.
+      if (entering) return
+      if (afterPress) await afterPress()
+      if (!body.isConnected) return
+      line.querySelector('.op-subtask-progress')?.setAttribute('aria-expanded', 'false')
+      body.inert = true
+      void closeMotion(body, () => body.remove())
+    }
     const earlier = items.filter(item => item.completed && item.completed.day !== day)
     const hidden = new Set(this.showEarlier.has(key) ? [] : earlier)
     const visible = items.filter(item => !hidden.has(item))
