@@ -63,3 +63,32 @@ export function recordLookup(state: Plan) {
       record.items.some(item => item.parent && item.id === lessonId)).sort((a, b) => b.source.end - a.source.end)
   }
 }
+
+/** Choose a current, unfinished row. Never transfer a finished or removed lesson's note to a sibling. */
+export function resumePoint(day: string, task: PlanTask, records: RelatedRecord[]) {
+  if (!task.carry || task.done) return
+  const open = task.subtasks?.filter(lesson => !lesson.completed) ?? []
+  const history = records.filter(record => record.day <= day)
+  // Choose by recency, breaking ties within one round by current plan order.
+  let lesson: typeof open[number] | undefined
+  if (open.length) {
+    const openIds = new Set(open.map(item => item.id))
+    for (const { items } of history) {
+      const matches = new Set(items.filter(item => item.parent && openIds.has(item.id)).map(item => item.id))
+      if (!matches.size) continue
+      lesson = open.find(entry => matches.has(entry.id))
+      break
+    }
+    if (!lesson) return { lesson: open[0], note: undefined }
+  }
+  // A more recent round with an empty note should not hide the last useful one.
+  let linked = false
+  for (const { items, source } of history) {
+    const match = items.find(item => lesson ? item.parent && item.id === lesson.id : !item.parent)
+    if (!match) continue
+    linked = true
+    const note = match.comment?.trim() || source.comment?.trim()
+    if (note) return { lesson, note }
+  }
+  if (linked) return { lesson, note: undefined }
+}

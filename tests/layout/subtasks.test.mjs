@@ -848,3 +848,40 @@ test('narrow lessons keep distinguishing words, keyboard titles and menu actions
   await page.keyboard.press('Escape')
   await page.waitForSelector('.op-lesson-more:focus')
 })
+
+test('carried chapter resumes the last open lesson with its note without touching yesterday', async t => {
+  const { page, vault } = await fixture(t)
+  await add(page, '01 Requirements\n02 Data\n03 Evaluation')
+  await page.click('.op-subtask input')
+  await page.waitForFunction(() => document.querySelector('.op-subtask-progress').textContent === '1/3')
+  await page.evaluate(async day => {
+    const plugin = app.plugins.plugins['open-pomodoro']
+    const module = plugin.store.state.days[day][0], chapter = module.children[0]
+    const parent = { id: chapter.id, title: chapter.title, path: chapter.path }
+    const end = window.plannerTestTime
+    await plugin.run({ type: 'add-record', id: 'review', record: { id: 'review', kind: 'focus', type: null, planDay: day, taskId: module.id, folder: module.folder,
+      title: module.folder, start: end - 17 * 60000, end, planned: null, comment: 'General',
+      tasks: [{ ...chapter.subtasks[2], parent, comment: 'Compare recall at K' }] } })
+  }, day)
+  const before = await state(page)
+  await openPlanner(page, vault, 'en', at(next))
+  await click(page, 'expand-study')
+  await page.waitForSelector('.op-resume-task')
+  await page.mouse.move(10, 10)
+  assert.match(await page.$eval('.op-resume-task', el => el.title), /Resume focus.*03 Evaluation.*Compare recall at K/)
+  assert.equal(await page.$eval('.op-subtask-progress', el => el.textContent), '1/3')
+  await page.$eval('.op-view', el => { el.style.width = '360px' })
+  assert.ok(await page.$eval('.op-task-viewport', el => el.scrollWidth <= el.clientWidth))
+  await page.waitForFunction(() => !document.querySelector('.op-tasks').getAnimations({ subtree: true })
+    .some(anim => anim.playState === 'running' && anim.effect.getTiming().iterations !== Infinity))
+  if (process.env.OP_REVIEW_DIR)
+    await (await page.$('.op-tasks')).screenshot({ path: join(process.env.OP_REVIEW_DIR, 'resume-lesson.png') })
+  await page.focus('.op-resume-task')
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('[data-face="focus"]')
+  const result = await state(page)
+  assert.equal(result.timer.tasks[0].id, before.records[0].tasks[0].id)
+  assert.equal(result.timer.tasks[0].parent.id, result.days[next][0].children[0].id)
+  assert.deepEqual(result.days[day], before.days[day])
+  assert.deepEqual(result.records, before.records)
+})
