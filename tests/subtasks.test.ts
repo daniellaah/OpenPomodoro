@@ -73,3 +73,15 @@ test('invalid or inconsistent subtask snapshots cannot be saved or loaded', () =
     assert.throws(() => save(fixture(), first, task))
   }
 })
+
+test('opting back into carry on a revisited day brings the chapter forward once', () => {
+  const now = Date.parse(second + 'T03:30Z')
+  const skipped = advance(fixture({ ...partial, skipCarry: true }), now)
+  assert.equal(skipped.days[second], undefined)
+  const west = reduce(skipped, { type: 'settings', value: { timeZone: 'America/Los_Angeles' } }, now)
+  const enabled = reduce(west, { type: 'save-plan', day: first, basis: planBasis(west, first),
+    rows: [{ ...row, children: [partial] }] }, now)
+  const returned = advance(reload(enabled), at(second))
+  assert.deepEqual(dailyPlan(returned, second)[0].children?.map(task => task.subtasks), [lessons])
+  assert.equal(advance(returned, at(second)), returned)
+})

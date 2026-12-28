@@ -1125,7 +1125,7 @@ function trackRevisitedDay(previous: Plan, next: Plan, day: string) {
   if (!next.settings.carryDay || day >= next.settings.carryDay || next.carryBaseline?.[day]
     || next.days[day] === previous.days[day]) return next
   const ids = (previous.days[day] ?? []).flatMap(row =>
-    row.children?.filter(task => !task.done).map(task => JSON.stringify([row.id, task.id])) ?? [])
+    row.children?.filter(task => !task.done && !task.skipCarry).map(task => JSON.stringify([row.id, task.id])) ?? [])
   return { ...next, carryBaseline: { ...next.carryBaseline, [day]: [...new Set(ids)] } }
 }
 

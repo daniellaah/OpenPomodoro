@@ -1783,6 +1783,9 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 @container op-modules (width < 300px) {
   .op-child-list { --op-tree-x: 38px; --op-tree-indent: 52px; padding-inline-end: 6px; }
   .op-view .op-plan-task-entry input[type=text] { padding-inline: 2px; }
+  /* A wrapped checklist can add a scrollbar next to both picker buttons. */
+  .op-child-add { padding-inline-end: 0; }
+  .op-plan-task-entry { padding-inline: 2px; }
 }
 
 .op-plan-no-tasks { padding: 6px 0; }
@@ -2355,7 +2358,7 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
 }
 @container op-modules (width < 430px) {
   .op-child-line:not(.op-child-add), .op-subtask { gap: 3px; padding-inline-end: 0; flex-wrap: wrap; }
-  .op-child-line .op-plan-label, .op-subtask label { min-width: min(7em, 100%); }
+  .op-child-line .op-plan-label { min-width: min(5em, 100%); }
   .op-subtasks { padding-inline-start: 5px; }
   /* Keep the progress control stationary as the pointer moves onto the row. */
   .op-task-branch > .op-child-line {
