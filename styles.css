@@ -2611,3 +2611,20 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
   margin-bottom: 6px; font-size: var(--font-ui-small); overflow-wrap: anywhere;
 }
 .op-round-recovery textarea { display: block; width: 100%; margin-block: 5px; }
+
+.op-view .op-tasks button.op-lesson-more, .op-batch-status:empty { display: none; }
+.op-batch-status { min-width: 0; flex: 1 1 8em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--op-muted); }
+.op-record-form .op-record-details > :is(.op-record-task-field, .op-record-references) {
+  border-block-start: 1px solid var(--background-modifier-border); padding-top: 12px;
+}
+.op-record-link-count[data-unit]::after { content: attr(data-unit); }
+.op-original-title { pointer-events: none; }
+.op-full-title { white-space: pre-wrap; overflow-wrap: anywhere; }
+@container op-modules (width < 430px) {
+  .op-view .op-tasks :is(.op-child-line, .op-subtask) button:is(.op-plan-remove, .op-add-lesson, [data-op-focus^="edit-subtask-"]) { display: none; }
+  .op-view .op-tasks button.op-lesson-more { display: inline-flex; opacity: 1; }
+  .op-view .op-tasks .op-original-title { display: none; }
+  .op-rich-label[data-compact]::before, .op-rich-label button[data-compact]::after {
+    content: attr(data-compact); font-size: var(--font-ui-small); line-height: 1.65;
+  }
+}

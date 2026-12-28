@@ -233,7 +233,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   memo.value = record && record.kind !== 'focus' ? record.title : ''
 
   const linked = new Setting(parent).setName(t('Linked items', '关联项目'))
-  taskChoice.settingEl.after(linked.settingEl)
+  linked.setClass('op-record-references')
   const chips = linked.controlEl.createDiv({ cls: 'op-record-links' })
   function taskPaths() {
     return kind === 'focus' ? [...draft.selected.values()].flatMap(task => task.path ? [task.path] : []) : []

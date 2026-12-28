@@ -128,6 +128,7 @@ export function folderBatch(panel: HTMLElement, app: App, target: EntryTarget, r
   const more = textButton(footer, t('Browse folders…', '浏览目录…'), () => target.browse('folder'))
   more.dataset.opFocus = 'more-folder-' + target.id
   const clear = textButton(footer, t('Clear', '清空'), () => { picks.clear(); sync() }, 'op-dir-clear')
+  const status = footer.createSpan({ cls: 'op-batch-status', attr: { role: 'status' } })
   const commit = textButton(footer, '', () => {
     const files = chosen()
     if (files.some(file => !inScope(file) || (file instanceof TFile && file.extension.toLowerCase() !== 'md')
@@ -151,7 +152,12 @@ export function folderBatch(panel: HTMLElement, app: App, target: EntryTarget, r
     all.setText(full() ? t('Deselect all', '取消全选') : t('Select all', '全选'))
     clear.hidden = !picks.size
     commit.disabled = !picks.size
-    commit.setText(t('Add', '添加') + ' (' + picks.size + ')')
+    const n = picks.size
+    const what = target.parent ? t(n === 1 ? 'subtask' : 'subtasks', '个子任务') : t(n === 1 ? 'task' : 'tasks', '个任务')
+    commit.setText(t('Add ' + n + ' ' + what, '添加 ' + n + ' ' + what))
+    const destination = target.parent?.title || target.folder
+    status.setText(n ? t(n + ' selected → ', '已选 ' + n + ' 项 → ') + destination : '')
+    status.title = destination
     commit.title = [...picks.keys()].map(file => file.path).join('\n')
   }
   sync()
