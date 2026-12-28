@@ -166,6 +166,7 @@ export type RecordInput = Pick<TimeRecord, 'tasks' | 'kind' | 'type' | 'addition
   /** One-save opt-in by assignment ID. Never persisted on TimeRecord. */
   addToPlan?: string[]
   complete?: TaskAssignment[]
+  verifyTaskSnapshots?: true
 }
 
 type SelectedGap = { day: string; start: number; end: number }
@@ -1289,7 +1290,7 @@ export function focusRecordDay(state: Plan, start: number, known?: TimeRecord): 
   return known?.kind === 'focus' && start === known.start ? recordDay(state, known) : activePlanDay(state, start)
 }
 
-function sessionTasks(selected: TaskAssignment[], children: PlanTask[], previous: TaskAssignment[]) {
+function sessionTasks(selected: TaskAssignment[], children: PlanTask[], previous: TaskAssignment[], verify = true) {
   const saved = new Map<string, TaskAssignment>()
   const planned = new Map(planAssignments(children).map(task => [assignmentKey(task), task]))
   for (const input of selected) {
@@ -1302,6 +1303,10 @@ function sessionTasks(selected: TaskAssignment[], children: PlanTask[], previous
     // Unlinking and deliberately reselecting an edited lesson supplies the current
     // plan snapshot. A draft note or an undo still carries the old snapshot.
     const relink = prior && child && !input.standalone && !sameAssignment(input, prior) && sameAssignment(input, child)
+    // IDs survive edits. Only unchanged historical bindings may differ from the live plan.
+    const legacy = !verify && (prior ? legacyPath(prior, input) : legacyPath(input, child))
+    if (!input.standalone && !legacy && child && !sameAssignment(child, input) && (!prior || !sameAssignment(prior, input)))
+      throw new Error('The selected task changed. Remove it and select it again.')
     let task = prior && !recover && !relink ? prior : child
     // A standalone file can outlive a rename that leaves its old file-derived ID in use.
     if (input.standalone && input.path && task?.path !== input.path) {
@@ -1335,7 +1340,7 @@ function recordInput(state: Plan, id: string, value: RecordInput, now: number, g
   const selected = focus && !prior ? dailyPlan(state, day).find(row => row.id === taskId) : undefined
   if (focus && !prior && !selected) throw new Error('Choose a task from the plan for this date.')
   const module = selected ?? (prior && planModuleForFocus(dailyPlan(state, day), prior))
-  const tasks = focus ? sessionTasks(value.tasks ?? prior?.tasks ?? [], module?.children ?? [], prior?.tasks ?? []) : []
+  const tasks = focus ? sessionTasks(value.tasks ?? prior?.tasks ?? [], module?.children ?? [], prior?.tasks ?? [], !!value.verifyTaskSnapshots) : []
   // A queued settlement must not transfer a new note to a rewritten assignment.
   if (value.complete && value.tasks) {
     const resolved = new Map(tasks.map(item => [assignmentKey(item), item]))

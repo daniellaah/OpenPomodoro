@@ -18,6 +18,7 @@ const errors: Record<string, string> = {
   'This gap has changed. Select it again on the timeline.': '空档已变更，请在时间线上重新选择。',
   'Select a record adjacent to this gap.': '请选择与空档相邻的记录。',
   'Keep the entry within the selected gap.': '请将起止时间设在所选空档内。',
+  'The selected task changed. Remove it and select it again.': '所选任务已变更，请移除后重新选择。',
   'The plan changed. Reload the draft.': '计划已变化，请重新载入草稿。',
   'Folder rename conflicts with an existing plan module. Saved paths were kept.': '目录重命名与已有计划模块冲突，已保留原路径。',
   'Choose unique modules and valid minute targets.': '请检查重复的模块目录和目标时长。',

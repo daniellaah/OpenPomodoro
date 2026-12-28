@@ -965,9 +965,18 @@ export class PlannerView extends ItemView implements HoverParent {
         const names = assigned.map(item => (item.parent ? item.parent.title + ' › ' : '') + item.title)
         const label = t('Change focus tasks', '更改本轮任务')
         const change = iconButton(first ? heading : header, 'list-checks', label + (first ? ' · ' + names.join(' · ') : ''),
-          () => promptFocusTasks(this.app, planned, assigned, tasks => this.plugin.run({
-            type: 'set-focus-tasks', id: timer.id, expected: assigned, tasks,
-          })), 'op-focus-items')
+          () => {
+            const picker = promptFocusTasks(this.app, planned, assigned, async tasks => {
+              try {
+                await this.plugin.run({ type: 'set-focus-tasks', id: timer.id, expected: assigned, tasks })
+              } catch (error) {
+                const latest = this.plugin.store!.state
+                const rows = dailyPlan(latest, timerDay(latest, timer))
+                picker.refresh(planModuleForFocus(rows, timer)?.children ?? [])
+                throw error
+              }
+            })
+          }, 'op-focus-items')
         change.dataset.opFocus = 'focus-items'
         if (first) {
           if (first.parent) change.createSpan({ cls: 'op-focus-parent', text: first.parent.title })
