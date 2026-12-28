@@ -2965,7 +2965,7 @@ test('task link searches show a narrowing hint only above 100 file or folder mat
     if (kind === 'folder') {
       await page.waitForSelector('.op-path-use', { visible: true })
       assert.equal(await page.$eval('.op-path-limit', el => el.textContent), '')
-      await page.click('.op-path-use')
+      await page.locator('.op-path-use').click()
     }
     await page.waitForSelector('.op-path-picker', { hidden: true })
     assert.ok((await chips()).includes(paths[0]))

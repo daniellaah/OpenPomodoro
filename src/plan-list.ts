@@ -1,4 +1,4 @@
-import type { Part } from './task-content.ts'
+import { pathsOf, type Part } from './task-content.ts'
 export function specificTask(task: { title: string; note: string | null }): string {
   return task.title || task.note?.split('/').at(-1)?.replace(/\.md$/i, '') || ''
 }
@@ -149,12 +149,20 @@ export function assignmentGroups(tasks: Iterable<TaskAssignment>) {
   return [...groups.values()]
 }
 
+export function assignmentsForPath(path: string, children: PlanTask[]) {
+  return planAssignments(children).filter(task => pathsOf(task).includes(path))
+}
+
 export function taskForPath(path: string, children: PlanTask[], selected: Iterable<TaskAssignment>, removed: TaskAssignment[] = []): TaskAssignment {
   const assigned = [...selected]
   const existing = assigned.find(task => task.path === path)
   if (existing) return existing
   const matches = planAssignments(children).filter(task => task.path === path)
   if (matches.length === 1) return matches[0]
+  return sessionFile(path, children, assigned, removed)
+}
+
+export function sessionFile(path: string, children: PlanTask[], assigned: TaskAssignment[], removed: TaskAssignment[] = []): TaskAssignment {
   // A renamed file keeps its original ID. Reserve it even if the old path is reused.
   const prior = removed.find(task => task.standalone && task.path === path)
   if (prior) return prior

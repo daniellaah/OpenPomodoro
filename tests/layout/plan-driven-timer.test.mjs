@@ -761,3 +761,42 @@ test('day and record changes protect edited notes and wait for a successful save
   assert.equal(records.find(r => r.id === 'first-note').comment, 'Continue tomorrow')
   assert.ok(!records.find(r => r.id === 'second-note').comment)
 })
+
+test('file choices disambiguate multi-reference lessons, standalone work and references', async t => {
+  const a = 'Writing/' + outline, b = 'Writing/Examples.md'
+  const lesson = { id: 'compare', title: 'Compare A and B', content: [
+    { type: 'text', text: 'Compare ' }, { type: 'file', path: a, alias: 'A' },
+    { type: 'text', text: ' and ' }, { type: 'file', path: b, alias: 'B' },
+  ] }
+  const module = writing()
+  module.children.push({ ...task('Chapter', 25), subtasks: [lesson] })
+  const { page } = await fixture(t, [module], '09:00', page => page.evaluate(async path => { await app.vault.create(path, '') }, b))
+  await manual(page, 'compare-files', 'Writing', 15)
+  const form = '.op-record-form'
+  const pick = async path => {
+    await page.locator(form + ' .op-add-task-file').click()
+    await page.locator('.op-path-result[data-path="' + path + '"]').click()
+    await page.waitForSelector('.op-path-choices', { visible: true })
+    assert.match(await page.$eval('.op-path-choices', el => el.textContent), /Writing › Chapter › Compare A and B/)
+  }
+  await press(page, 'record-compare-files')
+  await pick(a)
+  if (process.env.OP_REVIEW_DIR)
+    await (await page.$('.modal:has(.op-path-choices)')).screenshot({ path: join(process.env.OP_REVIEW_DIR, 'record-path.png') })
+  await page.locator('.op-path-choices button ::-p-text(Compare A and B)').click()
+  await pick(b)
+  assert.ok(await page.$('.op-path-choices button:disabled'))
+  await page.locator('.op-path-choices ::-p-text(Add as reference)').click()
+  await pick(a)
+  await page.locator('.op-path-choices ::-p-text(Session only)').click()
+  await page.$eval(form + ' .mod-cta', el => el.click())
+  await page.waitForSelector(form, { hidden: true })
+  const saved = await read(page)
+  const [item, file] = saved.records[0].tasks
+  assert.equal(item.parent.id, 'Chapter')
+  assert.equal(item.id, lesson.id)
+  assert.equal(file.standalone, true)
+  assert.equal(file.path, a)
+  assert.deepEqual(saved.records[0].links, [{ path: b }])
+  assert.deepEqual(saved.days[day][0].children, module.children)
+})

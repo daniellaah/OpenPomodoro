@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { emptyPlan, MINUTE, moduleDone, moduleStats, planBasis, readPlan, recordsOn, reduce } from '../src/model.ts'
-import { assignmentGroups, planAssignments, taskForPath } from '../src/plan-list.ts'
+import { assignmentGroups, assignmentsForPath, planAssignments, sessionFile, taskForPath } from '../src/plan-list.ts'
 import { repairFocusTasks } from '../scripts/repair-focus-tasks.mjs'
 
 const day = '2026-12-01', now = Date.parse(day + 'T10:00Z')
@@ -271,4 +271,23 @@ test('an edited chapter keeps previous links separate until the user reselects a
   const result = edit(mixed, [relink, second, heading])
   assert.deepEqual(result.records[0].tasks[0], { ...current, comment: 'Preserve' })
   assert.equal(assignmentGroups(result.records[0].tasks).length, 1)
+})
+
+test('both paths find a multi-reference lesson without turning a session-only choice into a plan assignment', () => {
+  const state = fixture()
+  const lesson = { id: 'compare', title: 'Compare A vs B', content: [
+    { type: 'text', text: 'Compare ' }, { type: 'file', path }, { type: 'text', text: ' vs ' },
+    { type: 'file', path: namesake, alias: 'B' },
+  ] }
+  const children = state.tasks[0].children
+  children.push({ id: 'c', title: 'Chapter', path: null, done: false, subtasks: [lesson] })
+  const choices = assignmentsForPath(path, children)
+  assert.deepEqual(choices.map(item => item.id), [planned.id, lesson.id])
+  assert.deepEqual(assignmentsForPath(namesake, children), [choices[1]])
+  const tasks = [choices[1], sessionFile(path, children, [])]
+  const result = reduce(state, { type: 'add-record', id: 'manual', record: {
+    kind: 'focus', taskId: 'm', title: '', type: null, start: now - MINUTE, end: now, tasks,
+  } }, now)
+  assert.deepEqual(readPlan(result).records[0].tasks, tasks)
+  assert.deepEqual(result.days[day][0].children, children)
 })

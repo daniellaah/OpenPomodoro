@@ -1,10 +1,10 @@
-import { type App, Setting } from 'obsidian'
+import { type App, Modal, Setting } from 'obsidian'
 import { TaskPathPicker } from './task-path-picker.ts'
 import { t } from './locale.ts'
 import { NOTES_LIMIT, webAddress, dailyPlan, gapLabelDefaults, planModuleForFocus, recordDay, recordLinkValue, type Plan, type RecordInput, type RecordLink, type RecordKind, type Task, type TimeRecord } from './model.ts'
 import { CATEGORIES, UI_ICONS, recordIcons, typeName } from './catalog.ts'
 import { displayCategory, planTaskLabel, drawIcon, textButton } from './ui.ts'
-import { taskForPath } from './plan-list.ts'
+import { assignmentKey, assignmentsForPath, sessionFile, taskForPath, type TaskAssignment } from './plan-list.ts'
 import { SessionTaskDraft, renderSessionPicker } from './session-task-picker.ts'
 
 type Subject = Omit<RecordInput, 'start' | 'end'>
@@ -185,12 +185,45 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   const addFile = textButton(taskChoice.controlEl, '', () => {
     const root = selected?.folder ?? '/'
     new TaskPathPicker(app, root, path => {
-      const height = parent.offsetHeight
-      const task = taskForPath(path, selectedModule()?.children ?? [], draft.selected.values(), [...draft.removed.values()])
-      draft.link(task)
-      renderTasks(); renderLinks(); announce()
-      addFile.focus({ preventScroll: true })
-      revealGrowth(height, taskChoice.settingEl)
+      const children = selectedModule()?.children ?? []
+      const matches = assignmentsForPath(path, children)
+      const active = draft
+      const link = (task: TaskAssignment) => {
+        if (active !== draft || !parent.isConnected) return
+        const height = parent.offsetHeight
+        if (!draft.selected.has(assignmentKey(task))) draft.link(task)
+        renderTasks(); renderLinks(); announce()
+        addFile.focus({ preventScroll: true })
+        revealGrowth(height, taskChoice.settingEl)
+      }
+      if (!matches.length || matches.length === 1 && matches[0].path === path) {
+        link(taskForPath(path, children, draft.selected.values(), [...draft.removed.values()]))
+        return
+      }
+      const modal = new Modal(app)
+      modal.setTitle(t('How should this item be linked?', '如何关联此项目？'))
+      const list = modal.contentEl
+      list.addClass('op-path-choices')
+      list.createEl('small', { text: path })
+      const option = (text: string, detail: string, run: () => void) => {
+        const button = textButton(list, text, () => { modal.close(); run() })
+        button.createEl('small', { text: detail })
+        return button
+      }
+      const counts = new Map<string, number>()
+      for (const item of matches) {
+        const label = [selected?.label, item.parent?.title, item.title].filter(Boolean).join(' › ')
+        const occurrence = (counts.get(label) ?? 0) + 1
+        counts.set(label, occurrence)
+        const linked = draft.selected.has(assignmentKey(item))
+        option(linked ? t('Already linked', '已关联') : t('Link planned task', '关联已有任务'),
+          label + (occurrence > 1 ? ' · #' + occurrence : ''), () => link(item)).disabled = linked
+      }
+      option(t('Session only', '仅本轮关联'), label(path), () =>
+        link(sessionFile(path, children, [...draft.selected.values()], [...draft.removed.values()])))
+      option(t('Add as reference', '作为参考资料'), t('No task linked', '不关联任务'), () => add({ path }))
+        .disabled = links.some(item => recordLinkValue(item) === path)
+      modal.open()
     }, { excluded: taskPaths() }).open()
   }, 'op-add-task-file')
   addFile.setAttribute('aria-haspopup', 'dialog')
