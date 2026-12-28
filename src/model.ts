@@ -188,6 +188,7 @@ export type Action =
   | { type: 'refresh-module-availability' }
   | { type: 'rename-note'; from: string; to: string }
   | { type: 'start-focus'; manualDay?: string; tasks?: TaskAssignment[]; links?: RecordLink[]; id: string; taskId: string | null; activityName?: string; title?: string; note?: string | null; minutes: number }
+  | { type: 'set-focus-tasks'; id: string; expected: TaskAssignment[]; tasks: TaskAssignment[] }
   | { type: 'stop-focus' | 'add-overtime'; id: string; breakId: string }
   | { type: 'discard-focus' | 'end-break'; id: string }
   | { type: 'start-break'; id: string; minutes?: number; focusId?: string }
@@ -1617,6 +1618,15 @@ function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-modul
           ...(references.length ? { links: references } : {}),
           title, startedAt: now, planned: action.minutes },
       }
+    }
+    case 'set-focus-tasks': {
+      if (timer?.kind !== 'focus' || timer.id !== action.id ||
+        JSON.stringify(timer.tasks ?? []) !== JSON.stringify(action.expected)) throw new Error('This record changed. Reopen the editor.')
+      const day = timerDay(state, timer)
+      requireOpenDay(state, day, now)
+      const module = planModuleForFocus(dailyPlan(state, day), timer)
+      const tasks = sessionTasks(action.tasks, module?.children ?? [], timer.tasks ?? [])
+      return { ...state, timer: { ...timer, tasks } }
     }
     case 'stop-focus': {
       if (timer?.kind !== 'focus' || timer.id !== action.id) return state

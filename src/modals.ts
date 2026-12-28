@@ -85,6 +85,22 @@ function footer(modal: Pick<Modal, 'contentEl' | 'close'>, main: string, save: (
   })
 }
 
+export function promptFocusTasks(app: App, candidates: PlanTask[], assigned: TaskAssignment[], save: (items: TaskAssignment[]) => Promise<void>) {
+  const modal = new Modal(app)
+  modal.setTitle(t('Focus tasks', '本轮任务'))
+  modal.contentEl.addClass('op-round-tasks')
+  const draft = new SessionTaskDraft(assigned, candidates)
+  draft.expanded = true
+  const choices = modal.contentEl.createDiv({ cls: 'op-record-plan-choice' })
+  const changed = () => renderSessionPicker(choices, draft, candidates, { app, changed })
+  changed()
+  footer(modal, t('Apply', '应用'), async () => {
+    await save([...draft.selected.values()])
+    modal.close()
+  })
+  modal.open()
+}
+
 export function promptRecordTasks(app: App, candidates: PlanTask[], record: TimeRecord, save: (tasks: TaskAssignment[]) => Promise<void>) {
   const assigned = record.tasks ?? []
   if (!candidates.length && !assigned.length) return

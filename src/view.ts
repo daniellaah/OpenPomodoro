@@ -15,7 +15,7 @@ import { recordedPeriod } from './chart-range.ts'
 import { focusAverages, type FocusAverages, dayShape } from './day-shape.ts'
 import { registerAverageTooltipDismissal, renderHistoryHeadline, renderTodaySummary } from './focus-summary.ts'
 import { renderFocusCurve } from './focus-curve.ts'
-import { addSleep, confirm, renderRecordForm } from './modals.ts'
+import { addSleep, confirm, renderRecordForm, promptFocusTasks } from './modals.ts'
 import {
   accountedSpans, availableFocusMinutes, BREAK_OPTIONS, EARLY_FINISH_MS, MAX_RECORD_MS, MINUTE, suggestRecordRange, dayLocked, floorMinute, dayDeadline, focusOpensAt, dayGaps, gapLabelDefaults, phase,
   LATER_TEXT_LIMIT, isManualRecord, recordsOn, shiftDay, sleepOn, dailyPlan, hasFocusBudget, suggestedModule, moduleCompletion, totals, wallClock, activePlanDay, nearestRecordedDay, timerDay,
@@ -271,7 +271,8 @@ export class PlannerView extends ItemView implements HoverParent {
     this.planList = new DailyPlanList(plugin, this.contentEl, () => this.render(), () => {
       this.later = false
       this.render()
-    }, (path, event) => openTaskReference(this.app, path, event))
+    }, (path, event) => openTaskReference(this.app, path, event),
+    (day, module, item) => void this.startFocus({ day, id: module.id, item }))
     this.scope = new Scope(this.app.scope)
     // Cmd/Ctrl+Z undoes the latest removal from the plan while its prompt shows; text fields keep their own undo.
     this.scope.register(['Mod'], 'z', event => {
@@ -513,7 +514,7 @@ export class PlannerView extends ItemView implements HoverParent {
     return Array.from(controls).reverse().find(control => Number(control.dataset.opStart) <= time) ?? controls[0]
   }
 
-  async startFocus() {
+  async startFocus(target?: { day: string; id: string; item: TaskAssignment }) {
     const store = this.plugin.store
     if (!store) return
     const state = store.state
@@ -530,7 +531,7 @@ export class PlannerView extends ItemView implements HoverParent {
       new Notice(t('Too little time before today’s focus cutoff.', '距离今日专注截止时间不足一个番茄。'))
       return
     }
-    const manual = this.nextModule
+    const manual = target ?? this.nextModule
     const taskId = manual?.id ?? this.chosen(state, today)?.id
     if (!taskId) {
       if (dailyPlan(state, today).some(this.plugin.moduleAvailable)) new Notice(queueEnded())
@@ -539,7 +540,7 @@ export class PlannerView extends ItemView implements HoverParent {
     }
     const saved = await this.plugin.act({
       type: 'start-focus', id: crypto.randomUUID(), taskId, manualDay: manual?.day,
-      // Tasks are chosen when the round ends, from the module's planned tasks.
+      tasks: target ? [target.item] : undefined,
       note: null,
       minutes,
     })
@@ -920,7 +921,26 @@ export class PlannerView extends ItemView implements HoverParent {
     } else if (running || (phaseName === 'ready' && nextLabel)) {
       title.createSpan({ cls: 'op-now-label', text: titleText, attr: { title: titleText } })
     } else title.createSpan({ text: titleText })
-    // The card carries no detail lines: the title, the pill, the dial and the buttons say everything.
+    if (running) {
+      const timer = current.timer
+      const planned = planModuleForFocus(dailyPlan(state, timerDay(state, timer)), timer)?.children ?? []
+      const assigned = timer.tasks ?? []
+      const first = assigned[0]
+      if (first || planned.length) {
+        const names = assigned.map(item => (item.parent ? item.parent.title + ' › ' : '') + item.title)
+        const label = t('Change focus tasks', '更改本轮任务')
+        const change = iconButton(first ? heading : header, 'list-checks', label + (first ? ' · ' + names.join(' · ') : ''),
+          () => promptFocusTasks(this.app, planned, assigned, tasks => this.plugin.run({
+            type: 'set-focus-tasks', id: timer.id, expected: assigned, tasks,
+          })), 'op-focus-items')
+        change.dataset.opFocus = 'focus-items'
+        if (first) {
+          if (first.parent) change.createSpan({ cls: 'op-focus-parent', text: first.parent.title })
+          change.createSpan({ cls: 'op-focus-name', text: (first.parent ? '› ' : '') + first.title })
+          if (names.length > 1) change.createSpan({ text: '+' + (names.length - 1) })
+        }
+      }
+    }
 
     // Every state keeps the rows below the dial at the same height, so the dial and buttons never move when a phase changes:
     // the thought input appears mid-focus in a slot kept empty otherwise, and states with nothing to press keep an empty button row.

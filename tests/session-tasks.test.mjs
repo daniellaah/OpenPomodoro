@@ -291,3 +291,13 @@ test('both paths find a multi-reference lesson without turning a session-only ch
   assert.deepEqual(readPlan(result).records[0].tasks, tasks)
   assert.deepEqual(result.days[day][0].children, children)
 })
+
+test('reassigning an active timer preserves timing, rejects stale edits and never checks off a task', () => {
+  const state = reduce(fixture(), { type: 'start-focus', id: 'timer', taskId: 'm', minutes: 25 }, now)
+  const action = { type: 'set-focus-tasks', id: 'timer', expected: [], tasks: planAssignments([planned]) }
+  const changed = readPlan(reduce(state, action, now + MINUTE))
+  assert.deepEqual(changed.timer, { ...state.timer, tasks: action.tasks })
+  assert.throws(() => reduce(changed, action, now + MINUTE), /changed/)
+  assert.throws(() => reduce(state, { ...action, tasks: [{ id: 'missing', title: 'Unknown' }] }, now), /plan/)
+  assert.equal(changed.days[day][0].children[0].done, false)
+})
