@@ -55,15 +55,23 @@ At the vault root, the picker also offers **History** suggestions and **Other**.
 
 To change the minutes later, choose **Edit plan** at the bottom of the plan, type the new minutes and choose **Done**. In edit mode, the trash button at the end of a module removes it from the day. After you remove a module or task, a prompt at the bottom of the pane offers **Undo** for six seconds, or press Cmd+Z on macOS or Ctrl+Z on Windows and Linux. It pauses while the pointer is over it, and puts the row back where it was. A zero-minute module stays in the plan and becomes eligible for focus when it has time budgeted and work left.
 
-Hover over a module and click **+** between the tomato count and the minutes, or Tab to **Add task** and press Enter. The module opens with a task field above its checklist. Type a task name and press Enter to save it and keep typing. Leaving the row or folding the module closes the input. Choose **Add task** again in the same view to resume an unfinished draft. Press Esc to discard it. Text tasks do not create or link vault files.
+Hover over a module and click **+** between the tomato count and the minutes, or Tab to **Add task** and press Enter. The module opens with a task field above its checklist. Type a task name and press Enter to save it and keep typing. Leaving the row or folding the module closes the input. Choose **Add task** again in the same view to resume an unfinished draft. Esc closes suggestions first. Press Esc with the list closed to discard the draft. Plain text stays unlinked.
 
-In a folder module, choose **From folder** to browse instead. Press Enter on a note to select it. To add a folder as one task, open it and choose **Use this folder as task** beside its path. You can select the folder and individual notes together. Press Cmd+Enter on macOS or Ctrl+Enter on Windows and Linux to add the selection. Choose **Single selection** before selecting anything to add one file or folder immediately.
+Tasks and subtasks use the same input. Type `[[` and part of a note name or path to search the vault. Use ↑ and ↓ to choose between matches. Press Enter to bind the note, edit the title if needed, then press Enter again to save. The path below the field stays linked as you edit. Click **×** to unlink it. The list prioritizes notes referenced by the chapter, recently opened notes and nearby files.
+
+![The chapter references one of two notes named Lesson 03. The paths distinguish them.](docs/images/inline-lesson-links.png)
+
+Choose **From folder** to see the notes beside the parent note, in the module folder, or at the vault root for a named module. Check several notes or choose **Select all**, then click **Add**. The list skips the parent and notes already on this checklist. For subfolders and more search options, choose **Browse folders…**.
+
+![Select all adds only the two remaining lessons.](docs/images/inline-lesson-batch.png)
+
+In the full picker, press Enter on a note to select it. To add a folder as one task, open it and choose **Use this folder as task** beside its path. You can select the folder and individual notes together. Press Cmd+Enter on macOS or Ctrl+Enter on Windows and Linux to add the selection. Choose **Single selection** before selecting anything to add one file or folder immediately.
 
 Check a task to move it to the bottom of the checklist. Completed tasks stay visible. Uncheck one to put it after the other unfinished tasks. Click a note or folder task to open it; Cmd-click or Ctrl-click opens it in a new tab. Drag its handle or use the arrow keys to reorder it. The trash button removes the task from the plan. To move a **Later** note into the checklist, drag it onto the module or choose **Move to module…**.
 
 ![The plus button on Writing opens a task field and From folder above its checklist.](docs/images/daily-plan-tasks.png)
 
-Choose **… → Add subtasks** on a task to split it into lessons or steps. Enter one title per line or paste a Markdown checklist. Checked lines count as completed now. Choose **Add** or press Cmd+Enter (Ctrl+Enter on Windows and Linux). Click the **2/4** count to expand or collapse the list. Check each lesson as you finish it. The parent completes automatically when all its subtasks are checked. Reopening one reopens the parent.
+Click **+** on a task or choose **… → Add subtasks** to enter lessons or steps below it. Press Enter to save, or Shift+Enter for another line. You can paste a Markdown checklist directly or open **… → Paste checklist** for a larger editor. Checked lines count as completed now. Click the **2/4** count to expand or collapse the list. Check each lesson as you finish it. The parent completes automatically when all its subtasks are checked. Reopening one reopens the parent.
 
 Use the pencil to rename a subtask, drag its handle or use the arrow keys to reorder it, and use the trash button to remove it. Removing the last subtask leaves an ordinary task with its current completion state. Subtasks stay in course order and have no independent time budget. Link the parent task when recording focus.
 
@@ -81,7 +89,7 @@ For a chapter with subtasks, the next plan keeps the cumulative count and hides 
 
 Carried tasks use today's module budgets. A module outside the default plan returns with zero minutes. Give it a budget to make it runnable. Saving a default keeps today’s plan intact, including automatically carried tasks and their current budgets.
 
-To repeat a task you finished yesterday, click **+** on the module. If it has past tasks, choose **From history**. Select several tasks or a whole day's results and click **Add to today** (Cmd+Enter or Ctrl+Enter). The list shows the last seven days. Search all dates by title or path, or choose **Show older tasks**. Repeated titles and file paths appear once with their latest date. Today's tasks and unavailable paths are disabled. Each selection creates a fresh unchecked task and retains its file or folder link. Repeated subtasks start unchecked, even if the original lesson was completed.
+To repeat a task you finished yesterday, click **+** on the module. If it has past tasks, choose **From history**. Check items and choose **Add**. On a task, **From history** shows only lessons from the same chapter. Choose **Search history…** for the full picker. Select several tasks or a whole day's results and click **Add to today** (Cmd+Enter or Ctrl+Enter). The list shows the last seven days. Search all dates by title or path, or choose **Show older tasks**. Repeated titles and file paths appear once with their latest date. Today's tasks and unavailable paths are disabled. Each selection creates a fresh unchecked task and retains its file or folder link. Repeated subtasks start unchecked, even if the original lesson was completed.
 
 ![Two tasks selected in the Writing module's history](docs/images/task-history.png)
 

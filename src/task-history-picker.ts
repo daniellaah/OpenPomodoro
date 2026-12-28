@@ -2,9 +2,9 @@ import { Modal, type App } from 'obsidian'
 import { dayText, t } from './locale.ts'
 import { shiftDay } from './model.ts'
 import { type HistoryItem, searchHistory } from './task-history.ts'
-import { drawIcon, textButton } from './ui.ts'
+import { textButton } from './ui.ts'
 
-function dateLabel(day: string, today: string) {
+export function dateLabel(day: string, today: string) {
   if (day === shiftDay(today, -1)) return t('Yesterday', '昨天')
   if (day === shiftDay(today, -2)) return t('Two days ago', '前天')
   return day.slice(0, 4) === today.slice(0, 4) ? dayText(day) : day
@@ -110,53 +110,4 @@ export function historyPicker(app: App, name: string, day: string, items: Histor
   modal.open()
   search.focus()
   return modal
-}
-
-export function suggestTasks(line: HTMLElement, input: HTMLInputElement, day: string, items: HistoryItem[],
-  select: (item: HistoryItem) => void) {
-  const id = 'op-recent-' + crypto.randomUUID()
-  const menu = line.createDiv({ cls: 'op-recent-tasks', attr: { id, role: 'listbox', 'aria-label': t('Recent tasks', '最近使用') } })
-  input.setAttrs({ role: 'combobox', 'aria-controls': id, 'aria-autocomplete': 'list' })
-  let active = -1
-  let options: HistoryItem[] = []
-  const show = (open: boolean) => {
-    menu.hidden = !open
-    input.setAttribute('aria-expanded', String(open))
-    input.removeAttribute('aria-activedescendant')
-    active = -1
-  }
-  const refresh = () => {
-    menu.empty()
-    options = searchHistory(items, input.value).filter(item => !item.status).slice(0, 4)
-    show(!!options.length)
-    for (const [index, item] of options.entries()) {
-      const option = menu.createDiv({ attr: { role: 'option', id: id + '-' + index, 'aria-selected': 'false' } })
-      drawIcon(option.createSpan({ attr: { 'aria-hidden': 'true' } }), 'history')
-      title(option, item)
-      option.createEl('small', { text: dateLabel(item.day, day) })
-      option.onmousedown = event => event.preventDefault()
-      option.onclick = () => select(item)
-    }
-  }
-  input.addEventListener('input', refresh)
-  input.onkeydown = event => {
-    if (event.isComposing || !options.length) return
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault()
-      if (menu.hidden) show(true)
-      const step = event.key === 'ArrowDown' ? 1 : -1
-      active = active < 0 ? (step > 0 ? 0 : options.length - 1) : (active + step + options.length) % options.length
-      Array.from(menu.children).forEach((el, i) => el.setAttribute('aria-selected', String(i === active)))
-      input.setAttribute('aria-activedescendant', id + '-' + active)
-      menu.children[active].scrollIntoView({ block: 'nearest' })
-    } else if (!menu.hidden && event.key === 'Escape') {
-      event.preventDefault()
-      event.stopPropagation()
-      show(false)
-    } else if (!menu.hidden && active >= 0 && event.key === 'Enter') {
-      event.preventDefault()
-      select(options[active])
-    }
-  }
-  refresh()
 }

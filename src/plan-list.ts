@@ -31,6 +31,7 @@ export function restoreRow<T>(rows: T[], row: T, indexInGroup: number, done: (it
 export type Subtask = {
   id: string
   title: string
+  path?: string
   completed?: { day: string; at: number }
 }
 
@@ -39,6 +40,7 @@ export type PlanTask = {
   title: string
   path: string | null
   done: boolean
+  customTitle?: true
   subtasks?: Subtask[]
   skipCarry?: true
   carry?: { origin: string; first: string; from: string }

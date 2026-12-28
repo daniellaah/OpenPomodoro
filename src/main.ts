@@ -2,6 +2,7 @@ import { CATEGORIES, sessionTitle } from './catalog.ts'
 import { errorText, t } from './locale.ts'
 import { addIcon, debounce, type Modal, Notice, Plugin, type TAbstractFile, TFolder } from 'obsidian'
 import { TOMATO_ICON, TOMATO_ICON_SVG } from './tomato-icon.ts'
+import { NoteIndex } from './note-index.ts'
 import { DeviceTimerStorage } from './device-timer.ts'
 import { promptRecordTasks } from './modals.ts'
 import { PlanStore } from './store.ts'
@@ -11,6 +12,7 @@ import { clockText, drawIcon, overText } from './ui.ts'
 import { PlannerView, VIEW_TYPE } from './view.ts'
 
 export default class OpenPomodoro extends Plugin {
+  readonly notes = new NoteIndex(() => this.app.vault.getMarkdownFiles())
   store?: PlanStore
   loadError = ''
   private settingsTab?: SettingsTab
@@ -141,6 +143,7 @@ export default class OpenPomodoro extends Plugin {
     }
     this.app.workspace.onLayoutReady(refreshAvailability)
     const refreshPath = (file: TAbstractFile) => {
+      this.notes.invalidate()
       const state = this.store?.state
       if (!state) return
       if (file instanceof TFolder) {
@@ -153,6 +156,7 @@ export default class OpenPomodoro extends Plugin {
     this.registerEvent(this.app.vault.on('delete', refreshPath))
     this.registerEvent(this.app.vault.on('create', refreshPath))
     this.registerEvent(this.app.vault.on('rename', (file, from) => {
+      this.notes.invalidate()
       if (this.store) void this.act({ type: 'rename-note', from, to: file.path }).then(saved => {
         if (saved) refreshPath(file)
         else refreshAvailability()
@@ -277,12 +281,17 @@ export default class OpenPomodoro extends Plugin {
         // An existing or undone row can still own a checklist after its folder disappears.
         if (row.folder && row !== action.restoredModule && (!prior || prior.note !== row.note)) verify(row.folder, row.note)
         if (row.id === action.addedTaskModule) {
-          const existing = new Set(prior?.children?.map(task => task.id))
+          // Explicit wiki links may point outside this module. Validate just the new bindings.
+          const existing = new Map(prior?.children?.map(task => [task.id, task]))
+          const requireTarget = (path: string) => {
+            if (!this.app.vault.getAbstractFileByPath(path)) throw new Error(t('File not found.', '未找到文件。'))
+          }
           for (const task of row.children ?? []) {
-            if (!task.path || existing.has(task.id)) continue
-            // Named modules can promote a task from anywhere in the vault via a focus record.
-            if (row.folder) verify(row.folder, task.path)
-            else if (!this.app.vault.getAbstractFileByPath(task.path)) throw new Error(t('File not found.', '未找到文件。'))
+            const old = existing.get(task.id)
+            if (task.path && task.path !== old?.path) requireTarget(task.path)
+            if (task.subtasks === old?.subtasks) continue
+            const links = new Map(old?.subtasks?.map(item => [item.id, item.path]))
+            for (const item of task.subtasks ?? []) if (item.path && item.path !== links.get(item.id)) requireTarget(item.path)
           }
         }
       }

@@ -503,7 +503,8 @@ function isAssignment(value: unknown): value is TaskAssignment {
 function validSubtasks(value: unknown, done: unknown) {
   if (value === undefined) return true
   if (!Array.isArray(value) || !value.length) return false
-  return value.every(item => isObject(item) && isText(item.id) && isText(item.title) && item.title.length <= TITLE_LIMIT
+  return value.every(item => isObject(item) && isText(item.id) && isText(item.title) && (item.title.length <= TITLE_LIMIT || (isText(item.path) && item.title === item.path.split('/').at(-1)?.replace(/\.md$/i, '')))
+    && (item.path === undefined || isText(item.path))
     && item.subtasks === undefined
     && (item.completed === undefined || (isObject(item.completed) && isDay(item.completed.day) && isTime(item.completed.at))))
     && new Set(value.map(item => item.id)).size === value.length
@@ -512,6 +513,7 @@ function validSubtasks(value: unknown, done: unknown) {
 
 function isPlanTask(value: unknown): value is PlanTask {
   return isObject(value) && isText(value.id) && isText(value.title) && (value.path === null || isText(value.path))
+    && (value.customTitle === undefined || (value.customTitle === true && isText(value.path)))
     && (value.skipCarry === undefined || value.skipCarry === true) && validSubtasks(value.subtasks, value.done)
     && (value.estimate === undefined || isWhole(value.estimate, 0, 1440))
     && (value.carry === undefined || (isObject(value.carry) && isText(value.carry.origin)
@@ -1163,7 +1165,16 @@ function renameNote(state: Plan, from: string, to: string): Plan {
     const folder = renamed(task.folder), note = renamed(task.note)
     const children = task.children?.map(child => {
       const path = renamed(child.path)
-      return path === child.path ? child : { ...child, path, title: path!.split('/').at(-1)! }
+      const subtasks = child.subtasks?.map(item => {
+        if (!item.path) return item
+        const updated = renamed(item.path)!
+        if (updated === item.path) return item
+        const base = (name: string) => name.split('/').at(-1)!.replace(/\.md$/i, '')
+        return { ...item, path: updated, title: item.title === base(item.path) ? base(updated) : item.title }
+      })
+      if (path === child.path && !subtasks?.some((item, i) => item !== child.subtasks![i])) return child
+      const title = path && path !== child.path && !child.customTitle ? path.split('/').at(-1)! : child.title
+      return { ...child, path, title, ...(subtasks && { subtasks }) }
     })
     return folder === task.folder && note === task.note && children?.every((child, i) => child === task.children![i]) !== false
       ? task : { ...task, folder, note, ...(children ? { children } : {}) }
@@ -1190,7 +1201,7 @@ function renameNote(state: Plan, from: string, to: string): Plan {
       const oldPath = task.path ?? child?.path
       const path = oldPath && renamed(oldPath)
       if (!path || path === oldPath) return task
-      const title = child || task.title === oldPath.split('/').at(-1) ? path.split('/').at(-1)! : task.title
+      const title = (child ? !child.customTitle : task.title === oldPath.split('/').at(-1)) ? path.split('/').at(-1)! : task.title
       return { ...task, title, path }
     }
     if (entry.tasks) {

@@ -1756,7 +1756,7 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
   border: 1px solid var(--op-border); border-radius: 8px; background: var(--background-primary);
 }
 .op-plan-task-entry:focus-within { border-color: var(--op-coral); }
-.op-view .op-plan-task-entry input[type=text] {
+.op-view .op-plan-task-entry :is(input[type=text], textarea) {
   flex: 1; min-width: 0; height: 30px; padding: 0 6px; font-size: var(--font-ui-medium);
   border: 0; box-shadow: none; outline: none; background: transparent; caret-color: var(--interactive-accent);
 }
@@ -1782,7 +1782,7 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 }
 @container op-modules (width < 300px) {
   .op-child-list { --op-tree-x: 38px; --op-tree-indent: 52px; padding-inline-end: 6px; }
-  .op-view .op-plan-task-entry input[type=text] { padding-inline: 2px; }
+  .op-view .op-plan-task-entry :is(input[type=text], textarea) { padding-inline: 2px; }
   /* A wrapped checklist can add a scrollbar next to both picker buttons. */
   .op-child-add { padding-inline-end: 0; }
   .op-plan-task-entry { padding-inline: 2px; }
@@ -2354,7 +2354,8 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
 }
 :is(.op-task-branch, .op-subtask).op-lifted { position: relative; z-index: 1; background: var(--op-surface); box-shadow: var(--op-lip); }
 @media (hover: hover) {
-  .op-child-line:not(:hover, :focus-within) .op-task-options, .op-subtask:not(:hover, :focus-within) button { opacity: 0; }
+  .op-child-line:not(:hover, :focus-within) .op-task-options, .op-child-line:not(:hover, :focus-within) .op-add-lesson,
+  .op-subtask:not(:hover, :focus-within) button.clickable-icon { opacity: 0; }
 }
 @container op-modules (width < 430px) {
   .op-child-line:not(.op-child-add), .op-subtask { gap: 3px; padding-inline-end: 0; flex-wrap: wrap; }
@@ -2385,3 +2386,44 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
 .op-subtask-editor .modal-button-container { margin-top: 4px; }
 .op-subtask-error { color: var(--text-error); }
 .op-subtask-error:empty { display: none; }
+
+/* Inline note binding and batch selection at either checklist level. */
+.op-view .op-plan-task-entry textarea {
+  resize: none; field-sizing: content; height: auto; min-height: 30px; max-height: 5em; padding-block: 5px;
+  line-height: 20px; font-family: inherit;
+}
+.op-view .op-tasks button.op-task-browse[aria-pressed=true], .op-view .op-tasks button.op-add-lesson {
+  color: var(--text-accent);
+}
+.op-subtasks .op-child-add::before, .op-subtasks .op-child-add::after,
+.op-entry-link:empty, .op-entry-panel:empty { display: none; }
+.op-task-viewport:has(.op-entry-panel:not(:empty)) { max-block-size: min(60vh, 24rem); }
+.op-task-viewport > .op-child-add:has(.op-entry-panel:not(:empty)) { position: relative; }
+.op-entry-panel, .op-entry-link {
+  grid-column: 1 / -1; min-width: 0; margin-top: 5px; border-radius: 8px; font-size: var(--font-ui-small);
+}
+.op-entry-panel { background: var(--background-primary); border: 1px solid var(--op-border); }
+.op-entry-link, .op-entry-actions, .op-entry-choices label { display: flex; gap: 8px; align-items: center; }
+.op-entry-link { padding-inline: 8px; background: var(--background-secondary); color: var(--text-accent); }
+.op-entry-link svg, .op-subtask .op-plan-task-link svg { vertical-align: middle; width: 14px; height: 14px; }
+.op-entry-link span:last-of-type, .op-entry-location, .op-entry-choices span, .op-entry-choices span small {
+  display: block; min-width: 0; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.op-entry-actions { justify-content: space-between; padding: 5px 8px; flex-wrap: wrap; }
+.op-view .op-tasks .op-entry-actions button { height: 26px; padding-inline: 8px; font-size: var(--font-ui-small); }
+.op-entry-choices { max-height: min(20vh, 9rem); overflow-y: auto; border-block: 1px solid var(--op-border); }
+.op-entry-choices label { min-height: 30px; cursor: pointer; padding: 4px 9px; }
+.op-entry-choices label:hover { background: var(--op-row-hover); }
+.op-entry-choices label:has(input:disabled) { opacity: .65; cursor: default; }
+.op-entry-choices input { flex: none; }
+.op-entry-choices small, .op-entry-location, .op-entry-empty { color: var(--text-muted); }
+.op-entry-empty { padding: 8px; font-size: var(--font-ui-small); }
+.op-subtask label:has(+ .op-plan-task-link) { flex: none; }
+.op-view .op-tasks .op-subtask button.op-plan-task-link { flex: 1; min-width: 0; font-size: var(--font-ui-small); }
+.op-subtask .op-plan-task-link svg { margin-inline-start: 5px; color: var(--text-muted); }
+.op-view .op-tasks .op-subtask:has(input:checked) button.op-plan-task-link { color: var(--op-muted); }
+@container op-modules (width < 430px) {
+  .op-task-branch > .op-child-line { grid-template-columns: 16px auto minmax(0, 1fr) repeat(4, auto); }
+  .op-task-branch .op-add-lesson { grid-column: 4; }
+  .op-task-branch .op-task-options { grid-column: 5; }
+}

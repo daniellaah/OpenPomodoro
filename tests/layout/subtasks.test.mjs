@@ -45,7 +45,7 @@ async function fixture(t) {
 }
 
 async function add(page, text) {
-  await menu(page, 'chapter', 'Add subtasks…')
+  await menu(page, 'chapter', 'Paste checklist…')
   await page.waitForSelector('.op-subtask-editor textarea', { visible: true })
   await page.focus('.op-subtask-editor textarea')
   await page.keyboard.sendCharacter(text)
@@ -140,4 +140,99 @@ test('editing lessons leaves the focus timer intact and respects the day cutoff'
   await page.waitForSelector('.op-subtask input:disabled')
   assert.equal(await page.$('.op-task-options, .op-subtask button'), null)
   assert.equal((await state(page)).records.filter(record => record.kind === 'focus').length, 1)
+})
+
+const folder = 'Machine Learning System Design'
+const lesson = name => folder + '/' + name + '.md'
+const tasks = async page => (await state(page)).days[day][0].children
+const waitSaved = page => page.waitForFunction(() => document.querySelector('.op-tasks')?.inert === false)
+async function seedNotes(page) {
+  await page.evaluate(async folder => {
+    await app.vault.createFolder('Elsewhere')
+    await app.vault.create('Elsewhere/Lesson 03.md', '')
+    for (const name of ['Lesson 10', 'Lesson 03', 'Lesson 2']) await app.vault.create(folder + '/' + name + '.md', '')
+    await app.vault.modify(app.vault.getFileByPath(folder + '/Ch07 · Video Recommendation System.md'), '[[Elsewhere/Lesson 03]]')
+  }, folder)
+  await page.waitForFunction(() => Object.values(app.metadataCache.resolvedLinks).some(links => links['Elsewhere/Lesson 03.md']))
+}
+
+test('inline lesson links prioritize chapter references, preserve a custom title, and batch only remaining notes', async t => {
+  const { page, vault } = await fixture(t)
+  await seedNotes(page)
+  await page.setViewport({ width: 1320, height: 950 })
+  await click(page, 'add-subtasks-chapter')
+  assert.ok(await page.$eval('.op-subtasks textarea', el => document.activeElement === el))
+  await page.keyboard.type('Review [[03')
+  const options = '.op-recent-tasks [role=option]'
+  assert.deepEqual(await page.$$eval(options + ' .op-history-task-title small', els => els.map(el => el.textContent)),
+    ['Elsewhere/Lesson 03.md', lesson('Lesson 03')])
+  if (process.env.OP_SUGGEST_SCREENSHOT) await (await page.$('.op-tasks')).screenshot({ path: process.env.OP_SUGGEST_SCREENSHOT })
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  assert.equal(await page.$eval('.op-entry-link', el => el.textContent), lesson('Lesson 03'))
+  assert.equal((await tasks(page))[0].subtasks, undefined)
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('.op-subtask .op-plan-task-link')
+  await waitSaved(page)
+  const [first] = (await tasks(page))[0].subtasks
+  assert.equal(first.title, 'Review Lesson 03')
+  assert.ok(await page.$eval('.op-subtasks textarea', el => document.activeElement === el))
+  await click(page, 'browse-sub-chapter')
+  assert.equal((await page.$$('.op-entry-choices input:disabled')).length, 2)
+  await page.click('.op-entry-actions button')
+  assert.equal((await page.$$('.op-entry-choices input:checked')).length, 2)
+  if (process.env.OP_LINKS_SCREENSHOT) await (await page.$('.op-tasks')).screenshot({ path: process.env.OP_LINKS_SCREENSHOT })
+  await page.$eval('.op-view', el => { el.style.width = '340px' })
+  assert.ok(await page.$eval('.op-task-viewport', el => el.scrollWidth <= el.clientWidth))
+  await page.click('.op-entry-actions .mod-cta')
+  await waitSaved(page)
+  assert.deepEqual((await tasks(page))[0].subtasks.map(item => item.title), ['Review Lesson 03', 'Lesson 2', 'Lesson 10'])
+  await page.evaluate(async path => app.vault.rename(app.vault.getFileByPath(path), 'Elsewhere/Revised.md'), first.path)
+  await page.waitForSelector('.op-subtask button[title="Elsewhere/Revised.md"]')
+  await openPlanner(page, vault, 'zh', at(next))
+  const chapter = (await state(page)).days[next][0].children[0]
+  assert.deepEqual(chapter.subtasks[0], { ...first, path: 'Elsewhere/Revised.md' })
+  await click(page, 'expand-study')
+  await click(page, 'subtasks-' + chapter.id)
+  await click(page, 'remove-subtask-' + first.id)
+  await click(page, 'add-subtasks-' + chapter.id)
+  await click(page, 'history-sub-' + chapter.id)
+  await page.click('.op-entry-choices input:enabled')
+  await page.click('.op-entry-actions .mod-cta')
+  await waitSaved(page)
+  const repeated = (await state(page)).days[next][0].children[0].subtasks.at(-1)
+  assert.equal(repeated.path, 'Elsewhere/Revised.md')
+  assert.notEqual(repeated.id, first.id)
+  assert.equal(repeated.completed, undefined)
+  await page.click(key('open-subtask-' + repeated.id))
+  await page.waitForFunction(() => app.workspace.getActiveFile()?.path === 'Elsewhere/Revised.md')
+})
+
+test('task input links across folders, allows unlinking and keeps custom names on rename', async t => {
+  const { page } = await fixture(t)
+  await seedNotes(page)
+  await page.setViewport({ width: 1320, height: 950 })
+  await click(page, 'add-task-study')
+  await page.keyboard.type('Read [[Elsewhere')
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('.op-entry-link button')
+  await page.click('.op-entry-link button')
+  assert.equal(await page.$('.op-entry-link button'), null)
+  await page.focus('.op-plan-task-entry input')
+  await page.$eval('.op-plan-task-entry input', el => el.setSelectionRange(5,el.value.length))
+  await page.keyboard.type('[[Elsewhere')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  await waitSaved(page)
+  const task = (await tasks(page))[1]
+  assert.equal(task.title, 'Read Lesson 03')
+  assert.equal(task.path, 'Elsewhere/Lesson 03.md')
+  await page.evaluate(async path => app.vault.rename(app.vault.getFileByPath(path), 'Elsewhere/Revised.md'), task.path)
+  await page.waitForSelector('.op-plan-task-link[title="Elsewhere/Revised.md"]')
+  assert.equal((await tasks(page))[1].title, task.title)
+  await click(page, 'browse-study')
+  await page.click('.op-entry-actions button')
+  await page.click('.op-entry-actions .mod-cta')
+  await waitSaved(page)
+  assert.deepEqual((await tasks(page)).slice(2).map(item => item.title), ['Lesson 2.md', 'Lesson 03.md', 'Lesson 10.md'])
 })
