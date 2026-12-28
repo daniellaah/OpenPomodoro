@@ -31,6 +31,7 @@ export function taskSuggestions(line: HTMLElement, field: HTMLElement, id: strin
     const above = top - Math.max(0, chrome) - edge, below = innerHeight - bottom - edge
     const needed = menu.scrollHeight + hints.offsetHeight + 2
     const up = below < needed && above > below
+    popup.toggleClass('is-above', up)
     popup.setCssProps({
       '--op-left': left + 'px', '--op-width': Math.max(0, right - left) + 'px',
       '--op-top': up ? 'auto' : bottom + 'px',
