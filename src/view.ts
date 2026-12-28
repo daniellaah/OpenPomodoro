@@ -420,6 +420,12 @@ export class PlannerView extends ItemView implements HoverParent {
     if (!editor || this.leaving || editor.element.inert) return false
     this.leaving = true
     try {
+      // Adding a missing module may have temporarily put the plan in front of the draft.
+      if (!editor.element.isConnected) {
+        this.historyDetail = 'timeline'
+        this.render()
+        if (editor !== this.editor) return false
+      }
       if (!await editor.leave() || editor !== this.editor) return false
       this.editor = undefined
       return true
