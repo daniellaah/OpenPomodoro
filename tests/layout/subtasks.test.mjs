@@ -23,7 +23,7 @@ async function menu(page, id, title) {
   await page.waitForSelector('.menu-item', { hidden: true })
   await page.waitForFunction(() => !document.querySelector('.op-tasks').inert)
 }
-async function fixture(t) {
+async function fixture(t, empty = false) {
   const { page, vault } = await openTestVault(t)
   page.setDefaultTimeout(6000)
   const plan = emptyPlan()
@@ -33,7 +33,7 @@ async function fixture(t) {
   const path = folder + '/' + title
   const module = { id: 'study', title: '', folder, day, note: null, estimate: 120, completedAt: null }
   plan.defaults[day] = [module]
-  plan.days[day] = [{ ...module, children: [{ id: 'chapter', title, path, done: false }] }]
+  plan.days[day] = [{ ...module, children: empty ? [] : [{ id: 'chapter', title, path, done: false }] }]
   await page.evaluate(async (folder, path) => {
     await app.vault.createFolder(folder)
     await app.vault.create(path, '')
@@ -429,4 +429,157 @@ test('a parent source edit clears hidden selections and navigation from the form
   assert.equal(await page.$eval('.op-entry-location', el => el.textContent), 'Archive')
   assert.ok(await page.$('.op-entry-actions .mod-cta:disabled'))
   assert.equal((await page.$$('.op-directory-row input:checked')).length, 0)
+})
+
+test('batch format preview, vault-local recent formats and note renames work together', async t => {
+  const { page, vault } = await fixture(t)
+  await page.setViewport({ width: 1380, height: 1050 })
+  await seedNotes(page)
+  await click(page, 'add-subtasks-chapter')
+  await click(page, 'browse-sub-chapter')
+  await page.click('.op-dir-all')
+  await page.click('.op-format summary')
+  await page.type('.op-format-sentence input:first-child', '完成 ')
+  await page.type('.op-format-sentence input:last-child', ' 学习和初步的笔记')
+  const title = '完成 Lesson 2 学习和初步的笔记'
+  assert.equal(await page.$eval('.op-format-preview > div', el => el.textContent), title)
+  if (process.env.OP_FORMAT_SHOT) await (await page.$('.op-tasks')).screenshot({ path: process.env.OP_FORMAT_SHOT })
+  await page.click('.op-entry-actions .mod-cta')
+  await waitSaved(page)
+  const rows = (await tasks(page))[0].subtasks
+  assert.equal(rows.length, 3)
+  assert.equal(rows[0].title, title)
+  assert.equal(rows[0].content[1].path, lesson('Lesson 2'))
+  await page.evaluate(async path => app.vault.rename(app.vault.getFileByPath(path), 'New.md'), rows[0].path)
+  await page.waitForSelector('.op-subtask button[title="New.md"]')
+  await openPlanner(page, vault, 'zh', at(day))
+  assert.equal((await tasks(page))[0].subtasks[0].title, '完成 New 学习和初步的笔记')
+  await click(page, 'add-task-study')
+  await click(page, 'browse-study')
+  await page.click('.op-format summary')
+  await page.select('.op-format select', '1')
+  assert.equal(await page.$eval('.op-format-sentence input:last-child', el => el.value), ' 学习和初步的笔记')
+  await page.click('.op-format summary')
+  await page.click('.op-dir-all')
+  await page.click('.op-entry-actions .mod-cta')
+  await waitSaved(page)
+  assert.equal((await tasks(page))[1].title, 'Lesson 03.md')
+})
+
+test('rename a reference alias, then repair a deleted file without changing the other links', async t => {
+  const { page } = await fixture(t)
+  await page.setViewport({ width: 1380, height: 960 })
+  await seedNotes(page)
+  await click(page, 'add-task-study')
+  await page.keyboard.type('Read [[Lesson 2|Intro]]')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type(' and [[Lesson 10')
+  await page.keyboard.press('Enter')
+  await page.click('.op-atom:first-of-type')
+  await page.$eval('.op-inspection input[type=text]', el => el.select())
+  await page.keyboard.type('Overview')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  await waitSaved(page)
+  const original = (await tasks(page))[1]
+  assert.equal(original.title, 'Read Overview and Lesson 10')
+  await page.evaluate(async path => app.vault.delete(app.vault.getFileByPath(path)), lesson('Lesson 2'))
+  await page.waitForSelector('.op-plan-task-link.is-missing')
+  await page.click('.op-plan-task-link.is-missing')
+  await page.type('.op-inspection input[type=search]', 'Elsewhere/Lesson 03')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  await waitSaved(page)
+  const updated = (await tasks(page))[1]
+  assert.equal(updated.id, original.id)
+  assert.equal(updated.content[1].path, 'Elsewhere/Lesson 03.md')
+  assert.equal(updated.content[1].alias, 'Overview')
+  assert.deepEqual(updated.content[3], original.content[3])
+  assert.equal(updated.done, false)
+})
+
+test('Backspace removes the keyboard-focused reference independently of the old caret', async t => {
+  const { page } = await fixture(t)
+  await seedNotes(page)
+  await click(page, 'add-task-study')
+  await page.keyboard.type('[[Lesson 2')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type(' plus [[Lesson 10')
+  await page.keyboard.press('Enter')
+  await page.focus('.op-atom')
+  await page.keyboard.press('Backspace')
+  assert.deepEqual(await page.$$eval('.op-atom', els => els.map(el => el.title)), [lesson('Lesson 10')])
+})
+
+test('Chinese course workflow adds chapter folders and formatted Markdown lessons at both levels', async t => {
+  const { page, vault } = await fixture(t, true)
+  const root = 'educative mlsd'
+  const name = 'ch07-case-study-video-recommendation-system'
+  const lessons = ['01-video-recommendation-problem-framing-and-requirements', '02-video-recommendation-data-strategy-and-feature-engineering']
+  await page.setViewport({ width: 1600, height: 1080 })
+  await page.evaluate(async (root, name, lessons) => {
+    await app.vault.createFolder(root)
+    for (const chapter of ['ch01', 'ch02', 'ch03', name]) await app.vault.createFolder(root + '/' + chapter)
+    for (const note of lessons) await app.vault.create(root + '/' + name + '/' + note + '.md', '')
+  }, root, name, lessons)
+  await openPlanner(page, vault, 'zh', at(day))
+  const create = async (prefix, query, suffix) => {
+    await click(page, 'add-task-study')
+    await page.keyboard.type(prefix + '[[' + query)
+    await page.keyboard.press('Enter')
+    await page.keyboard.type(suffix)
+    await page.keyboard.press('Enter')
+    await waitSaved(page)
+    const entry = (await tasks(page)).at(-1)
+    await click(page, 'add-subtasks-' + entry.id)
+    return entry
+  }
+  const parent = await create('初步过一遍 ', 'educative mlsd', ' 课程的主要内容')
+  assert.equal(parent.title, '初步过一遍 educative mlsd 课程的主要内容')
+  for (const child of ['ch01', 'ch02', 'ch03']) await page.click('.op-directory-row input[data-path="' + root + '/' + child + '"]')
+  await page.click('.op-entry-actions .mod-cta')
+  await waitSaved(page)
+  assert.deepEqual((await tasks(page))[0].subtasks.map(x => x.title), ['ch01', 'ch02', 'ch03'])
+  const chapter = await create('完成 ', name, ' 的初步学习')
+  assert.equal(chapter.title, '完成 ' + name + ' 的初步学习')
+  await page.click('.op-dir-all')
+  await page.click('.op-format summary')
+  await page.select('.op-format select', '1')
+  const titles = lessons.map(lesson => '完成 ' + lesson + ' 学习和初步的笔记')
+  assert.deepEqual(await page.$$eval('.op-format-preview > div', els => els.map(el => el.textContent)), titles)
+  if (process.env.OP_COURSE_SHOT) await (await page.$('.op-tasks')).screenshot({ path: process.env.OP_COURSE_SHOT })
+  await page.click('.op-entry-actions .mod-cta')
+  await waitSaved(page)
+  const items = (await tasks(page))[1].subtasks
+  assert.deepEqual(items.map(item => item.title), titles)
+  assert.deepEqual(items.map(item => item.path), lessons.map(lesson => root + '/' + name + '/' + lesson + '.md'))
+  await page.click('.op-plan-heading')
+  await page.waitForSelector('.op-composer', { hidden: true })
+  await click(page, 'subtask-' + items[0].id)
+  await page.$eval('.op-subtask:last-child', el => el.scrollIntoView({ block: 'nearest' }))
+  await page.mouse.move(10, 10)
+  if (process.env.OP_RESULT_SHOT) await (await page.$('.op-tasks')).screenshot({ path: process.env.OP_RESULT_SHOT })
+  await page.$eval('.op-view', el => { el.style.width = '340px' })
+  assert.ok(await page.$eval('.op-task-viewport', el => el.scrollWidth <= el.clientWidth))
+})
+
+test('repairing a missing legacy filename adopts the replacement name without inventing an alias', async t => {
+  const { page } = await fixture(t)
+  await page.setViewport({ width: 1360, height: 940 })
+  const [old] = await tasks(page)
+  await page.evaluate(async path => {
+    await app.vault.create('New chapter.md', '')
+    await app.vault.delete(app.vault.getFileByPath(path))
+  }, old.path)
+  await page.waitForSelector('.op-plan-task-link.is-missing')
+  await page.click('.op-plan-task-link.is-missing')
+  assert.equal(await page.$eval('.op-inspection input[type=text]', el => el.value), '')
+  await page.type('.op-inspection input[type=search]', 'New chapter')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  await waitSaved(page)
+  const [updated] = await tasks(page)
+  assert.equal(updated.title, 'New chapter')
+  assert.equal(updated.customTitle, undefined)
+  assert.deepEqual(updated.content, [{ type: 'file', path: 'New chapter.md' }])
 })

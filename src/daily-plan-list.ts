@@ -336,7 +336,7 @@ export class DailyPlanList {
     openPlanPicker(picker, anchor)
   }
 
-  private beginEntry(day: string, row: Task, parent?: PlanTask, edit?: PlanTask | Subtask) {
+  private beginEntry(day: string, row: Task, parent?: PlanTask, edit?: PlanTask | Subtask, inspect?: number) {
     const moduleKey = day + '/' + row.id
     const key = parent ? JSON.stringify([day, row.id, parent.id]) : moduleKey
     this.expandOnly(day, row.id)
@@ -346,11 +346,12 @@ export class DailyPlanList {
     this.entryItem = edit?.id
     if (edit) {
       const baseline = compose(edit, this.plugin.app.vault)
-      this.taskDrafts.set(JSON.stringify([key, edit.id]), { ...baseline, atoms: baseline.atoms?.slice(), baseline })
+      const inspection = inspect === undefined ? undefined : { index: inspect, alias: baseline.atoms?.[inspect].ref.alias ?? '', search: '' }
+      this.taskDrafts.set(JSON.stringify([key, edit.id]), { ...baseline, atoms: baseline.atoms?.slice(), baseline, inspection })
     }
     else if (!this.taskDrafts.has(key)) this.taskDrafts.set(key, { text: '' })
     this.redraw()
-    const input = this.root.querySelector<HTMLElement>('.op-plan-task-entry .op-composer')
+    const input = this.root.querySelector<HTMLElement>(inspect === undefined ? '.op-plan-task-entry .op-composer' : '.op-inspection input[type=search]')
     input?.focus({ preventScroll: true })
     input?.closest('.op-child-add')?.scrollIntoView({ block: 'nearest' })
   }
@@ -549,20 +550,27 @@ export class DailyPlanList {
     }
   }
 
-  private taskLabel(host: HTMLElement, item: TaskLabel, key: string, edit?: () => void) {
+  private taskLabel(host: HTMLElement, item: TaskLabel, key: string, edit?: (index?: number) => void) {
     host.addClass('op-rich-label')
     const { vault } = this.plugin.app
     let index = 0
     for (const part of partsOf(item, vault)) {
       if (part.type === 'text') { host.appendText(part.text); continue }
       const name = partText(part)
-      const open = (event: MouseEvent) => { event.preventDefault(); this.openNote(part.path, event) }
+      const missing = !vault.getAbstractFileByPath(part.path)
+      const position = index
+      const open = (event: MouseEvent) => {
+        event.preventDefault()
+        if (missing && edit) edit(position)
+        else this.openNote(part.path, event)
+      }
       const button = textButton(host, '', open, 'op-plan-task-link')
       button.dataset.opFocus = key + (index ? '-' + index : '')
       index++
-      button.title = part.path
-      button.setAttribute('aria-label', t('Open ', '打开 ') + part.path)
-      drawIcon(button.createSpan(), part.type === 'folder' ? 'folder' : 'file-text')
+      button.toggleClass('is-missing', missing)
+      button.title = (missing ? t('Missing · ', '已失效 · ') : '') + part.path
+      button.setAttribute('aria-label', (missing && edit ? t('Repair ', '重新关联 ') : t('Open ', '打开 ')) + part.path)
+      drawIcon(button.createSpan(), missing ? 'alert-triangle' : part.type === 'folder' ? 'folder' : 'file-text')
       button.appendText(name)
       button.addEventListener('auxclick', event => { if (event.button === 1) open(event) })
     }
@@ -649,7 +657,7 @@ export class DailyPlanList {
       check.checked = !!item.completed
       check.disabled = !editable
       check.dataset.opFocus = 'subtask-' + item.id
-      const editItem = () => this.beginEntry(day, module, task, item)
+      const editItem = (index?: number) => this.beginEntry(day, module, task, item, index)
       this.taskLabel(row.createSpan(), item, 'open-subtask-' + item.id, editable ? editItem : undefined)
       check.onchange = () => {
         const changed: Subtask = { ...item }
@@ -666,7 +674,7 @@ export class DailyPlanList {
           attr: { datetime: new Date(at).toISOString(), title: marked + ' · ' + dayClock(at, marked, state.settings) } })
       }
       if (!editable) continue
-      iconButton(row, 'pencil', t('Edit subtask · ', '编辑子任务 · ') + item.title, editItem).dataset.opFocus = 'edit-subtask-' + item.id
+      iconButton(row, 'pencil', t('Edit subtask · ', '编辑子任务 · ') + item.title, () => editItem()).dataset.opFocus = 'edit-subtask-' + item.id
       const remove = async () => {
         if (!await save(items.filter(entry => entry !== item))) return
         this.offerUndo({ day, focus: { module: module.id, task: task.id },
@@ -946,7 +954,7 @@ export class DailyPlanList {
           })
         }
         this.taskLabel(line.createDiv({ cls: 'op-plan-label' }), child, 'open-' + child.id,
-          editable ? () => this.beginEntry(day, row, undefined, child) : undefined)
+          editable ? index => this.beginEntry(day, row, undefined, child, index) : undefined)
         this.renderSubtasks(branch, line, currentDay ? details : this.root, state, day, currentDay, editable, row, child, next => {
           const changed = children.map(item => item === child ? next : item)
           const ordered = next.done === child.done ? changed : groupRows(changed, childDone, item => item === next)

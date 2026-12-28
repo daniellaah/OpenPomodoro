@@ -16,7 +16,10 @@ export function partsOf(item: TaskLabel, vault: Vault): Part[] {
   if (!item.path) return [{ type: 'text', text: item.title }]
   const file = vault.getAbstractFileByPath(item.path)
   const ref: Reference = file ? reference(file) : { type: 'file', path: item.path }
-  return [{ ...ref, ...(item.customTitle && { alias: item.title }) }]
+  // Deleted legacy notes often stored the automatic filename including its extension.
+  const filename = item.path.split('/').at(-1)
+  const custom = item.customTitle || (item.title !== partText(ref) && item.title !== filename)
+  return [{ ...ref, ...(custom && { alias: item.title }) }]
 }
 
 export function compose(item: TaskLabel, vault: Vault): Composition {
@@ -40,7 +43,7 @@ export function contentOf(draft: Composition): Part[] {
 }
 
 /** Count each noneditable reference as one position. No HTML or vault objects are persisted. */
-export function composer(field: HTMLElement, draft: Composition, multiline: boolean, change: () => void) {
+export function composer(field: HTMLElement, draft: Composition, multiline: boolean, change: () => void, inspect: (index: number) => void) {
   const input = field.createDiv({ cls: 'op-composer', attr: { contenteditable: 'true', spellcheck: 'false' } })
   const doc = input.doc
   const atoms = new WeakMap<Node, Atom>()
@@ -85,12 +88,34 @@ export function composer(field: HTMLElement, draft: Composition, multiline: bool
       if (atom) {
         const token = input.createSpan({ cls: 'op-atom', attr: { contenteditable: 'false', title: atom.file?.path ?? atom.ref.path } })
         atoms.set(token, atom)
+        token.tabIndex = 0
+        token.setAttribute('role', 'button')
+        token.toggleClass('is-missing', !atom.file)
+        const edit = (event: Event) => {
+          event.preventDefault()
+          event.stopPropagation()
+          const index = draft.atoms?.indexOf(atom) ?? -1
+          if (index >= 0) inspect(index)
+        }
+        token.onmousedown = e => e.preventDefault()
+        token.onclick = edit
+        token.onkeydown = e => {
+          if (e.key === 'Enter' || e.key === ' ') edit(e)
+          if (e.key === 'Backspace' || e.key === 'Delete') {
+            e.preventDefault()
+            e.stopPropagation()
+            const index = draft.atoms?.indexOf(atom) ?? -1
+            if (index < 0) return
+            const at = draft.text.split(marker).slice(0, index + 1).join(marker).length
+            replace(at, at + 1, '')
+          }
+        }
         drawIcon(token.createSpan(), atom.ref.type === 'folder' ? 'folder' : 'file-text')
         token.appendText(partText({ ...atom.ref, path: atom.file?.path ?? atom.ref.path }))
         const unlink = token.createSpan({ cls: 'op-unlink', attr: { title: t('Unlink', '解除关联') } })
         drawIcon(unlink, 'x')
         unlink.onmousedown = e => e.preventDefault()
-        unlink.onclick = () => { token.replaceWith(doc.createTextNode(partText(atom.ref))); input.focus(); sync(); place(draft.text.length) }
+        unlink.onclick = e => { e.stopPropagation(); token.replaceWith(doc.createTextNode(partText(atom.ref))); input.focus(); sync(); place(draft.text.length) }
       }
       if (text) input.appendText(text)
     })
@@ -136,7 +161,7 @@ export function composer(field: HTMLElement, draft: Composition, multiline: bool
     }
   }
   input.onkeydown = event => {
-    if (event.isComposing || !doc.getSelection()?.isCollapsed) return
+    if (event.target !== input || event.isComposing || !doc.getSelection()?.isCollapsed) return
     const pos = caret()
     const start = event.key === 'Backspace' ? pos - 1 : pos
     if ((event.key === 'Backspace' || event.key === 'Delete') && draft.text[start] === marker) {
@@ -148,6 +173,14 @@ export function composer(field: HTMLElement, draft: Composition, multiline: bool
   return {
     input, caret,
     insert: () => replace(caret(), caret(), '[['),
-    link: (from: number, to: number, file: TAbstractFile) => replace(from, to, marker, { ref: reference(file), file }),
+    link: (from: number, to: number, file: TAbstractFile, alias?: string) =>
+      replace(from, to, marker, { ref: { ...reference(file), ...(alias && { alias }) }, file }),
+    update: (index: number, atom: Atom) => {
+      if (!draft.atoms?.[index]) return
+      draft.atoms[index] = atom
+      render()
+      input.focus()
+      change()
+    },
   }
 }
