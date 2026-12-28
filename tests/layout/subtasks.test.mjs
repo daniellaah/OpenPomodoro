@@ -799,3 +799,25 @@ test('a fluid planner gives extra width to the checklist and keeps linked titles
   await page.waitForFunction(note => app.workspace.getActiveFile()?.path === note, {}, note)
   assert.deepEqual((await tasks(page)), children)
 })
+
+test('blur restores an existing lesson draft while explicit discard resets it', async t => {
+  const { page } = await fixture(t)
+  await add(page, 'Lesson one')
+  const edit = async () => {
+    await click(page, 'edit-subtask-' + await page.$eval('.op-subtask', el => el.dataset.sortId))
+    await page.waitForSelector('.op-composer', { visible: true })
+  }
+  await edit()
+  await page.keyboard.type(' draft')
+  const text = () => page.$eval('.op-composer', el => el.textContent)
+  const changed = await text()
+  assert.match(changed, /draft/)
+  await page.click('.op-plan-heading')
+  await page.waitForSelector('.op-composer', { hidden: true })
+  await click(page, 'subtasks-chapter')
+  await edit()
+  assert.equal(await text(), changed)
+  await page.locator('.op-draft-restored button').click()
+  assert.equal(await text(), 'Lesson one')
+  assert.equal(await page.$('.op-draft-restored'), null)
+})

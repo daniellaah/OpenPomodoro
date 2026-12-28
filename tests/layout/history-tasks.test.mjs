@@ -212,3 +212,17 @@ test('locked history opens a read-only plan and a recorded date without a plan o
   assert.equal(await page.$('.op-tasks, .op-history-tasks[open]'), null)
   assert.equal(await read(), original)
 })
+
+test('a dirty history edit can be saved before switching to plan and tasks', async t => {
+  const task = child('Review', 30)
+  const { page, read } = await fixture(t, [module([task])], [record('draft', stamp('11:00'), stamp('11:15'), task)])
+  await show(page, day)
+  await page.locator(key('record-draft')).click()
+  await page.locator('.op-record-form .op-task-comment-input').fill('Retain this note')
+  await page.locator(key('history-plan')).click()
+  await page.locator('.op-leave-record .mod-cta').click()
+  await page.waitForSelector(key('history-plan') + '[aria-pressed=true]')
+  assert.equal(JSON.parse(await read()).records[0].comment, 'Retain this note')
+  await page.locator(key('today')).click()
+  await page.waitForSelector('.op-now')
+})

@@ -346,7 +346,11 @@ export class DailyPlanList {
     this.entryParent = parent?.id
     if (parent) this.openSubtasks = key
     this.entryItem = edit?.id
-    if (edit) {
+    if (edit && this.taskDrafts.has(JSON.stringify([key, edit.id]))) {
+      const saved = this.taskDrafts.get(JSON.stringify([key, edit.id]))!
+      saved.restored = true
+      inspect = saved.inspection?.index
+    } else if (edit) {
       const baseline = compose(edit, this.plugin.app.vault)
       const inspection = inspect === undefined ? undefined : { index: inspect, alias: baseline.atoms?.[inspect].ref.alias ?? '', search: '' }
       this.taskDrafts.set(JSON.stringify([key, edit.id]), { ...baseline, atoms: baseline.atoms?.slice(), baseline, inspection })
@@ -363,6 +367,14 @@ export class DailyPlanList {
     const draft = this.taskDrafts.get(key)
     if (!draft) return
     const line = details.createDiv({ cls: 'op-child-line op-child-add', attr: { role: 'listitem' } })
+    if (edit && draft.restored) {
+      const notice = line.createDiv({ cls: 'op-draft-restored', attr: { role: 'status' } })
+      notice.createSpan({ text: t('Draft restored', '已恢复草稿') })
+      textButton(notice, t('Discard draft', '放弃草稿'), () => {
+        this.taskDrafts.delete(key)
+        this.beginEntry(day, row, parent, edit)
+      })
+    }
     const id = parent ? 'sub-' + parent.id : row.id
     const trigger = edit ? (parent ? 'edit-subtask-' : 'task-options-') + edit.id : parent ? 'add-subtasks-' + parent.id : 'add-task-' + row.id
     const app = this.plugin.app
@@ -403,7 +415,7 @@ export class DailyPlanList {
         // Compare the original sentence with live file names, independently of completion and timer changes.
         if (!latest || !draft.baseline ||
           JSON.stringify(contentOf(draft.baseline)) !== JSON.stringify(contentOf(compose(latest, app.vault)))) {
-          new Notice(t('Task changed elsewhere. Copy your draft and reopen the editor.', '任务已在其他位置更改，请复制草稿并重新编辑。'))
+          new Notice(t('Task changed elsewhere. Copy your changes before discarding this draft.', '任务已在其他位置更改，请先复制修改内容，再放弃草稿。'))
           return false
         }
         const updated = (old: PlanTask | Subtask) => {
@@ -505,7 +517,11 @@ export class DailyPlanList {
       this.editingTask = undefined
       this.dismissTaskEntry = undefined
       line.removeEventListener('focusout', leave)
-      if (edit || (!draft.text.trim() && !draft.selected?.size && !draft.directory?.picks.size && !this.pending)) this.taskDrafts.delete(key)
+      const unchanged = draft.baseline
+        ? (!draft.inspection || draft.inspection.alias === (draft.atoms?.[draft.inspection.index]?.ref.alias ?? ''))
+          && JSON.stringify(contentOf(draft)) === JSON.stringify(contentOf(draft.baseline))
+        : !draft.text.trim() && !draft.selected?.size && !draft.directory?.picks.size && !this.pending
+      if (unchanged) this.taskDrafts.delete(key)
       if (after) await after
       if (!line.isConnected || line.closest('[inert]')) return
       if (parent || edit) this.redraw()
