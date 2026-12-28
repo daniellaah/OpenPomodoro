@@ -795,8 +795,11 @@ export class PlannerView extends ItemView implements HoverParent {
     if (!leaf) { unavailable(); return }
     // File explorer is optional. Reveal the leaf before querying its lazily loaded view.
     void workspace.revealLeaf(leaf).then(async () => {
-      const explorer = leaf.view as typeof leaf.view & { revealInFolder?: (folder: TFolder) => void }
+      const explorer = leaf.view as typeof leaf.view & { revealInFolder?: (entry: TFolder | TFile) => void }
       if (!explorer.revealInFolder) { unavailable(); return }
+      // Revealing a folder alone expands its ancestors. Reveal a child first to open the folder itself.
+      const child = folder.children[0]
+      if (child instanceof TFile || child instanceof TFolder) await explorer.revealInFolder(child)
       await explorer.revealInFolder(folder)
     }).catch(unavailable)
   }

@@ -11,6 +11,7 @@ import { drawIcon, iconButton, textButton } from './ui.ts'
 
 export type Source = 'history' | 'folder'
 export type EntryDraft = Composition & {
+  baseline?: Composition
   panel?: Source
   selected?: Set<HistoryItem | TFile>
 }

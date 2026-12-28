@@ -1281,7 +1281,10 @@ function sessionTasks(selected: TaskAssignment[], children: PlanTask[], previous
   for (const input of selected) {
     const prior = previous.find(task => task.id === input.id && (!input.standalone || task.path === input.path))
     const child = children.find(task => task.id === input.id)
-    let task = child ? taskSnapshot(child) : prior
+    // Editing a comment must not replace a recorded sentence with today's edited task.
+    // Legacy assignments without paths can still recover an explicitly reselected file.
+    const recover = prior && !prior.path && !prior.content && input.path && input.path === child?.path
+    let task = prior && !recover ? prior : child && taskSnapshot(child)
     // A standalone file can outlive a rename that leaves its old file-derived ID in use.
     if (input.standalone && input.path && task?.path !== input.path) {
       task = taskForPath(input.path, children, [...previous.filter(item => item !== prior), ...saved.values()])

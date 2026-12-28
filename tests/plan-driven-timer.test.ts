@@ -545,3 +545,19 @@ test('a saved v10 turn restores missing folders behind its holder on the origina
   assert.deepEqual(restored.days[day].map(row => row.id), ['A', 'B'])
   assert.equal(restored.turn?.elapsed, 25 * MINUTE)
 })
+
+test('comment-only record edits preserve the original multi-reference assignment after a plan edit', () => {
+  const content = [{ type: 'file' as const, path: 'Study/Part.md' }, { type: 'text' as const, text: ' and ' },
+    { type: 'file' as const, path: 'Study/Review.md' }]
+  const initial = { ...task, title: 'Part and Review', content }
+  const module = { ...row('A'), children: [initial] }
+  const end = now + 25 * MINUTE
+  let state = reduce(focus(save(plan(), [module])), { type: 'stop-focus', id: 'timer', breakId: 'rest' }, end)
+  const assignment = { id: initial.id, title: initial.title, content }
+  state = reduce(state, { type: 'edit-record', id: 'timer', record: { ...state.records[0], tasks: [assignment] } }, end)
+  state = save(state, [{ ...module, children: [task] }], end)
+  const record = state.records[0]
+  assert.deepEqual(record.tasks, [assignment])
+  state = reduce(state, { type: 'edit-record', id: record.id, record: { ...record, comment: 'Reviewed' } }, end)
+  assert.deepEqual(readPlan(state).records[0].tasks, [assignment])
+})

@@ -1,4 +1,4 @@
-import { compose, partsOf } from './task-composer.ts'
+import { compose, contentOf, partsOf } from './task-composer.ts'
 import { partText, pathsOf, type TaskLabel } from './task-content.ts'
 import { DefaultPlanEditor } from './default-plan-editor.ts'
 import { Menu, Modal, Notice } from 'obsidian'
@@ -344,7 +344,10 @@ export class DailyPlanList {
     this.entryParent = parent?.id
     if (parent) this.openSubtasks.add(key)
     this.entryItem = edit?.id
-    if (edit) this.taskDrafts.set(JSON.stringify([key, edit.id]), compose(edit, this.plugin.app.vault))
+    if (edit) {
+      const baseline = compose(edit, this.plugin.app.vault)
+      this.taskDrafts.set(JSON.stringify([key, edit.id]), { ...baseline, atoms: baseline.atoms?.slice(), baseline })
+    }
     else if (!this.taskDrafts.has(key)) this.taskDrafts.set(key, { text: '' })
     this.redraw()
     const input = this.root.querySelector<HTMLElement>('.op-plan-task-entry .op-composer')
@@ -393,6 +396,13 @@ export class DailyPlanList {
       }
       const children = module.children ?? []
       if (edit) {
+        const latest = (task ? task.subtasks : children)?.find(item => item.id === edit.id)
+        // Compare the original sentence with live file names, independently of completion and timer changes.
+        if (!latest || !draft.baseline ||
+          JSON.stringify(contentOf(draft.baseline)) !== JSON.stringify(contentOf(compose(latest, app.vault)))) {
+          new Notice(t('Task changed elsewhere. Copy your draft and reopen the editor.', '任务已在其他位置更改，请复制草稿并重新编辑。'))
+          return false
+        }
         const updated = (old: PlanTask | Subtask) => {
           const { path, content, customTitle, ...kept } = old
           const { id, ...label } = items[0]

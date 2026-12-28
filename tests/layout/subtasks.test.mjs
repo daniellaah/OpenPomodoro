@@ -295,6 +295,7 @@ test('mixed references stay inline through editing, folder reveal, rename and ro
   await page.click(key('open-' + task.id))
   await page.waitForSelector('.nav-folder-title[data-path="Courses/educative mlsd"]', { visible: true })
   assert.equal((await tasks(page))[1].done, false)
+  await page.waitForSelector('.nav-folder-title[data-path="Courses/educative mlsd/ch01"]', { visible: true })
   await page.evaluate(() => app.workspace.leftSplit.collapse())
   await menu(page, task.id, 'Edit task')
   await page.focus('.op-composer')
@@ -314,4 +315,21 @@ test('mixed references stay inline through editing, folder reveal, rename and ro
   const carried = (await state(page)).days[next][0].children.find(item => item.carry.origin === task.id)
   assert.equal(carried.title, 'Review educative mlsd and Overview today!')
   assert.equal(carried.subtasks[0].title, 'Read Overview together with Lesson 10')
+})
+
+test('editing a task never overwrites a newer synced sentence', async t => {
+  const { page } = await fixture(t)
+  await menu(page, 'chapter', 'Edit task')
+  await page.focus('.op-composer')
+  await page.keyboard.type(' local draft')
+  await page.evaluate(async day => {
+    const store = app.plugins.plugins['open-pomodoro'].store
+    const copy = JSON.parse(JSON.stringify(store.state))
+    Object.assign(copy.days[day][0].children[0], { title: 'From another window', path: null })
+    await store.replace(copy)
+  }, day)
+  await page.$eval('.op-plan-task-entry .mod-cta', el => el.click())
+  await waitSaved(page)
+  assert.equal((await tasks(page))[0].title, 'From another window')
+  assert.match(await page.$eval('.op-composer', el => el.textContent), /local draft/)
 })

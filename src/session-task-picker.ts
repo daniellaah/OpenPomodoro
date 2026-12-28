@@ -17,7 +17,7 @@ export class SessionTaskDraft {
   constructor(assigned: TaskAssignment[] = [], planned: PlanTask[] = []) {
     for (const task of assigned) {
       // Older records captured only the plan ID and title. Resolve their file within this day and module.
-      const path = !task.path && !task.standalone && planned.find(child => child.id === task.id)?.path
+      const path = !task.content && !task.path && !task.standalone && planned.find(child => child.id === task.id)?.path
       this.selected.set(task.id, path ? { ...task, path } : task)
     }
   }
@@ -94,7 +94,7 @@ export function renderSessionPicker(parent: HTMLElement, draft: SessionTaskDraft
   const { editor } = options
   const planned = new Map(tasks.map(task => [task.id, task]))
   const detached = [...selected.values(), ...removed.values()].filter(task => !planned.has(task.id))
-  const labels = taskLabels([...tasks.map(taskSnapshot), ...detached])
+  const labels = taskLabels([...tasks.map(task => selected.get(task.id) ?? taskSnapshot(task)), ...detached])
   const available = tasks.filter(task => !selected.has(task.id))
   parent.empty()
 
