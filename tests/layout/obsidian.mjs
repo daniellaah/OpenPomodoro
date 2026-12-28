@@ -85,8 +85,10 @@ export async function openPlanner(page, vault, language, now) {
     workspace.rightSplit.collapse()
     // The host animates the sidebars on first open. Sample the plan after that transition.
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-    const transitions = document.getAnimations().filter(animation => animation instanceof CSSTransition)
-    await Promise.allSettled(transitions.map(animation => animation.finished))
+    // Obsidian can also collapse a dock via the Web Animations API.
+    const animations = document.getAnimations().filter(animation => animation instanceof CSSTransition
+      || (animation.effect?.target?.matches('.mod-sidedock') && animation.effect.getTiming().iterations !== Infinity))
+    await Promise.allSettled(animations.map(animation => animation.finished))
   }, vault, language, now)
   await page.waitForSelector('.op-view .op-now', { visible: true })
 }

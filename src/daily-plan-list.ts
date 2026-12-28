@@ -553,10 +553,8 @@ export class DailyPlanList {
   private taskLabel(host: HTMLElement, item: TaskLabel, key: string, edit?: (index?: number) => void) {
     host.addClass('op-rich-label')
     const { vault } = this.plugin.app
-    const parts = partsOf(item, vault)
-    host.toggleClass('op-mixed-label', parts.length > 1)
     let index = 0
-    for (const part of parts) {
+    for (const part of partsOf(item, vault)) {
       if (part.type === 'text') { host.appendText(part.text); continue }
       const name = partText(part)
       const missing = !vault.getAbstractFileByPath(part.path)

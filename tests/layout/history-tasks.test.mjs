@@ -56,6 +56,8 @@ async function mark(page, id, done) {
 async function openModule(page) {
   const expand = key('expand-Writing')
   if (await page.$eval(expand, el => el.ariaExpanded === 'false')) await page.locator(expand).click()
+  // The buttons already have their final positions while the opening list still clips them.
+  await page.waitForFunction(() => document.querySelector('.op-child-list')?.getAnimations().length === 0)
 }
 
 test('Writing history reconciles task and module focus, preserves the vault and exposes both keyboard actions', async t => {

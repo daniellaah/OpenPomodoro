@@ -1675,8 +1675,8 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 
 /* Vault tasks read as links to their notes. */
 .op-view .op-tasks button.op-plan-task-link {
-  display: inline; height: auto; max-width: 100%; margin: 0; padding: 1px 0; border: 0; border-radius: 0;
-  background: none; box-shadow: none; color: var(--op-ink); font: inherit; text-align: start;
+  display: inline-block; height: auto; max-width: none; margin: 0; padding: 0; border: 0; border-radius: 0;
+  background: none; box-shadow: none; color: var(--text-accent); font: inherit; text-align: start;
   white-space: nowrap; cursor: pointer; vertical-align: bottom;
   text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px;
   transition: color 120ms ease, text-decoration-color 120ms ease;
@@ -2444,19 +2444,14 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
   display: block; flex: 1; min-width: 0; line-height: 1.65; font-size: var(--font-ui-small);
   white-space: nowrap; overflow: auto hidden; scrollbar-width: none; text-overflow: ellipsis;
 }
-/* Ellipsizing the parent of an inline button can hide the whole link after a short prefix. */
-.op-view .op-tasks .op-rich-label:is(.op-mixed-label, :focus-within) { text-overflow: clip; }
-.op-view .op-tasks .op-rich-label button.op-plan-task-link {
-  color: var(--text-accent); display: inline-block; font: inherit; padding: 0;
-  overflow: hidden; text-overflow: ellipsis;
-}
-.op-view .op-tasks .op-mixed-label button.op-plan-task-link { max-width: none; }
+/* Ellipsizing inline buttons can hide an entire link. Keep each link at its natural width. */
+.op-view .op-tasks .op-rich-label:has(button) { text-overflow: clip; }
 .op-view .op-tasks .op-rich-label button.op-plan-task-link:focus-visible { outline-offset: -2px; }
 .op-child-line time, .op-subtask time { white-space: nowrap; }
 @container op-modules (width < 360px) {
   /* Long counts and overnight timestamps share the remaining space with the title. */
-  .op-view .op-tasks .op-child-line .op-rich-label { flex-basis: 2em; }
-  .op-child-line time { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .op-view .op-tasks .op-rich-label { flex-basis: 2em; }
+  :is(.op-child-line, .op-subtask) time { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 }
 .op-view .op-tasks .op-task-done .op-rich-label button, .op-view .op-tasks .op-subtask:has(:checked) .op-rich-label button { color: var(--op-muted); }
 .op-view .op-tasks .op-rich-label button svg, .op-view .op-atom svg {

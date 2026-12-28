@@ -77,6 +77,11 @@ test('lesson progress survives restart, rolls forward once, and keeps the origin
   assert.deepEqual(await page.$$eval('.op-subtask .op-rich-label', els => els.map(el => el.textContent)), [three.title, four.title])
   await click(page, 'earlier-' + task.id)
   assert.equal((await page.$$('.op-subtask')).length, 4)
+  await page.$eval('.op-view', el => { el.style.width = '260px' })
+  assert.ok(await page.$$eval('.op-subtask:has(time)', (rows, day) => rows.length === 2 && rows.every(row => {
+    const label = row.querySelector('.op-rich-label')
+    return label.clientWidth > 0 && row.scrollWidth <= row.clientWidth && row.querySelector('time').title.includes(day)
+  }), day))
   await click(page, 'earlier-' + task.id)
   await page.setViewport({ width: 530, height: 900 })
   await page.$eval('.op-view', el => { el.style.width = '360px' })
@@ -606,7 +611,8 @@ test('a fluid planner gives extra width to the checklist and keeps linked titles
       content: [{ type: 'text', text: '复习 ' }, { type: 'folder', path }, { type: 'text', text: ' 并整理 ' }, { type: 'file', path: note, alias: '需求笔记' }] },
   ]
   const children = [
-    { id: 'course', title: course, path: course, done: false, subtasks: lessons },
+    { id: 'course', title: '课程 · ' + course, path: course, done: false, subtasks: lessons, customTitle: true,
+      content: [{ type: 'folder', path: course, alias: '课程 · ' + course }] },
     { id: 'plain', title: '整理学习笔记和复习清单', path: null, done: false },
     { id: 'done', title: '已完成的课程', path: null, done: true, completedAt: at(day),
       carry: { first: '2026-12-26', from: '2026-12-26', origin: 'intro' }, subtasks: [lessons[1]] },
@@ -658,6 +664,11 @@ test('a fluid planner gives extra width to the checklist and keeps linked titles
   assert.equal(layouts[1].timer, 426)
   assert.ok(layouts[1].labels.every(label => !label.overflow))
   assert.ok(layouts[4].labels[1].overflow)
+  assert.ok(await page.$eval(key('open-course'), link => {
+    const label = link.parentElement
+    label.scrollLeft = label.scrollWidth
+    return label.scrollLeft > 0 && link.getBoundingClientRect().right <= label.getBoundingClientRect().right + 1
+  }))
   await page.focus(key('open-subtask-notes'))
   await page.keyboard.press('Tab')
   assert.ok(await page.$eval(key('open-subtask-notes-1'), link => {
