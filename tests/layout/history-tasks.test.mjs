@@ -227,3 +227,60 @@ test('a dirty history edit can be saved before switching to plan and tasks', asy
   await page.locator(key('today')).click()
   await page.waitForSelector('.op-now')
 })
+
+test('history separates parent and lesson totals and opens the exact locked record with its task notes', async t => {
+  const parent = { id: 'chapter', title: 'Ch07 · Recommendations' }
+  const lessons = [{ id: 'a', title: '01 Requirements', path: 'Writing/01 Requirements.md' },
+    { id: 'b', title: '02 Data strategy' }, { id: 'c', title: '03 Features' }]
+  const chapter = { ...child(parent.id, 60, parent.title), subtasks: [
+    { ...lessons[0], completed: { day, at: stamp('09:15') } }, ...lessons.slice(1),
+  ] }
+  const session = { ...record('review', stamp('09:00'), stamp('09:17')), comment: 'Check assumptions',
+    tasks: [{ ...lessons[1], parent, comment: 'Review samples' }, { ...lessons[0], parent },
+      { id: 'removed', title: 'Archived exercise' }] }
+  const { page, read } = await fixture(t, [module([chapter, child('Quiz', 30)])], [session], stamp('12:00', next), true)
+  await page.evaluate(() => app.vault.create('Writing/01 Requirements.md', '').then(() => {}))
+  await show(page, day)
+  const before = await read()
+  assert.equal(await text(page, summary), 'Parent tasks 0/2 · Subtasks 1/3')
+  await page.locator('.op-module-link').click()
+  const list = '.op-module-records'
+  await page.waitForSelector(list)
+  assert.deepEqual(await page.$$eval(list + ' .op-review-title', rows => rows.map(el => el.innerText)),
+    [parent.title, lessons[0].title, lessons[1].title, 'Archived exercise'])
+  assert.equal(await text(page, list + ' .op-review-comment'), 'Review samples')
+  assert.match(await text(page, list + ' .op-review-note'), /Check assumptions/)
+  assert.equal(await page.$eval(list + ' .op-review-link', el => el.title), lessons[0].path)
+  if (process.env.OP_REVIEW_DIR)
+    await (await page.$('.modal:has(.op-module-records)')).screenshot({ path: join(process.env.OP_REVIEW_DIR, 'history-review.png') })
+  await page.locator(list + ' .op-review-open').click()
+  const body = key('timeline-record-review') + ' details[open]'
+  await page.waitForSelector(body + ' summary:focus')
+  assert.equal(await page.$(key('record-review')), null)
+  await page.locator(body + ' .op-file-link').click()
+  await page.waitForFunction(path => app.workspace.getActiveFile()?.path === path, {}, lessons[0].path)
+  assert.equal(await read(), before)
+})
+
+test('a module-only history entry focuses its original row even without a disclosure', async t => {
+  const { page } = await fixture(t, [module([child('Draft', 30)])], [record('plain', stamp('09:00'), stamp('09:17'))])
+  await show(page, day)
+  await page.locator('.op-module-link').click()
+  await page.locator('.op-review-open').click()
+  await page.waitForSelector(key('timeline-record-plain') + ':focus')
+})
+
+test('a history task reference dismisses the dialog and opens the saved note', async t => {
+  const path = 'Writing/Summary.md'
+  const session = { ...record('linked', stamp('10:00'), stamp('10:18')),
+    tasks: [{ id: 'archived', title: 'Read summary', path, customTitle: true, content: [
+      { type: 'text', text: 'Read ' }, { type: 'file', path, alias: 'summary' },
+    ] }] }
+  const { page } = await fixture(t, [module([child('Draft', 30)])], [session])
+  await page.evaluate(path => app.vault.create(path, '').then(() => {}), path)
+  await show(page, day)
+  await page.locator('.op-module-link').click()
+  await page.locator('.op-module-records .op-review-link').click()
+  await page.waitForSelector('.op-module-records', { hidden: true })
+  await page.waitForFunction(path => app.workspace.getActiveFile()?.path === path, {}, path)
+})

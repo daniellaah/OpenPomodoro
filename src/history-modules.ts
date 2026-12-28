@@ -1,10 +1,11 @@
-import { focusTime } from './record-review.ts'
+import { inPlanOrder } from './plan-list.ts'
+import { focusTime, reviewEntry } from './record-review.ts'
 import { type App, Modal } from 'obsidian'
-import { sessionTitle, typeName } from './catalog.ts'
+import { typeName } from './catalog.ts'
 import { t } from './locale.ts'
 import {
   accountedSpans, dailyPlan, focusModuleKey, focusTypePrefix, MINUTE, moduleStats, namedFocusLabel,
-  otherTaskPrefix, planModuleKey, planProgress, specificTask, moduleCompletion, type DailyRecord, type Plan, type Task, type Totals,
+  otherTaskPrefix, planModuleKey, planProgress, specificTask, moduleCompletion, type DailyRecord, type Plan, type Task, type TimeRecord, type Totals,
 } from './model.ts'
 import { dayClock, displayCategory, textButton } from './ui.ts'
 
@@ -20,8 +21,13 @@ export function renderHistoryTasks(parent: HTMLElement, state: Plan, day: string
   const key = JSON.stringify([day, module.id])
   details.dataset.historyDisclosure = key
   const done = tasks.filter(task => task.done).length
-  const caption = t('Show ' + tasks.length + (tasks.length === 1 ? ' task' : ' tasks') + ' (' + done + ' done)',
-    '显示 ' + tasks.length + ' 项任务（已完成 ' + done + ' 项）')
+  const lessons = tasks.flatMap(task => task.subtasks ?? [])
+  const lessonDone = lessons.filter(item => item.completed).length
+  const caption = lessons.length ? t(
+    'Parent tasks ' + done + '/' + tasks.length + ' · Subtasks ' + lessonDone + '/' + lessons.length,
+    '父任务 ' + done + '/' + tasks.length + ' · 子任务 ' + lessonDone + '/' + lessons.length)
+    : t('Show ' + tasks.length + (tasks.length === 1 ? ' task' : ' tasks') + ' (' + done + ' done)',
+      '显示 ' + tasks.length + ' 项任务（已完成 ' + done + ' 项）')
   const summary = details.createEl('summary', { text: caption, attr: { 'aria-label': label + ' · ' + caption } })
   summary.dataset.opFocus = 'history-tasks-' + key
   const list = details.createEl('ul')
@@ -35,7 +41,7 @@ export function renderHistoryTasks(parent: HTMLElement, state: Plan, day: string
     }
     if (task.subtasks) {
       const count = task.subtasks.filter(item => item.completed).length
-      status += ' · ' + count + '/' + task.subtasks.length
+      status += t(' · Subtasks ', ' · 子任务 ') + count + '/' + task.subtasks.length
     }
     row.createSpan({ cls: 'op-history-task-status', text: status })
   }
@@ -50,18 +56,13 @@ function moduleLabel(app: App, key: string | null, task: Task | undefined, recor
   return namedFocusLabel(key) ?? displayCategory(app, { folder: key })
 }
 
-function openRecords(app: App, label: string, records: DailyRecord[], day: string, state: Plan, onClose: () => void) {
+function openRecords(app: App, label: string, records: DailyRecord[], day: string, state: Plan, onClose: () => void, locate: (record: TimeRecord) => void, module?: Task) {
   const modal = new Modal(app)
   modal.setTitle(label + ' · ' + t('Focus records', '专注记录'))
-  const list = modal.contentEl.createEl('ul', { cls: 'op-module-records' })
+  const list = modal.contentEl.createEl('ul', { cls: 'op-module-records op-review-list' })
   for (const { source, start, end } of records) {
-    const item = list.createEl('li')
-    const precise = source.start % MINUTE !== 0 || source.end % MINUTE !== 0
-    const clock = (stamp: number) => dayClock(stamp, day, state.settings, precise)
-    item.createSpan({ text: clock(source.start) + '–' + clock(source.end) })
-    item.createEl('strong', { text: focusTime(end - start) })
-    const title = source.tasks?.map(task => task.title).join(' · ') || sessionTitle(app, source) || source.note
-    if (title) item.createDiv({ text: title })
+    const tasks = inPlanOrder(source.tasks ?? [], module?.children ?? [])
+    const item = reviewEntry(modal, list, state, day, source, tasks, focusTime(end - start), () => locate(source))
     if (start !== source.start) item.createDiv({ text: t('Overlapping time excluded', '已扣除重叠用时') })
   }
   const back = textButton(modal.contentEl, t('Back to module', '返回模块'), () => modal.close())
@@ -70,7 +71,7 @@ function openRecords(app: App, label: string, records: DailyRecord[], day: strin
   back.focus()
 }
 
-export function renderHistoryModules(app: App, page: HTMLElement, state: Plan, day: string, records: DailyRecord[], totals: Totals) {
+export function renderHistoryModules(app: App, page: HTMLElement, state: Plan, day: string, records: DailyRecord[], totals: Totals, locate: (record: TimeRecord) => void) {
   const saved = state.days[day] && dailyPlan(state, day)
   const planned = new Map<string | null, Task>(saved?.map(task => [planModuleKey(task), task]))
   const stats = moduleStats(records)
@@ -111,7 +112,7 @@ export function renderHistoryModules(app: App, page: HTMLElement, state: Plan, d
         const contributing = accountedSpans(records).filter(r => r.kind === 'focus' && focusModuleKey(r.source) === key)
         openRecords(app, label, contributing, day, state, () => {
           root.querySelector<HTMLElement>('[data-op-focus="' + CSS.escape(focusKey) + '"]')?.focus()
-        })
+        }, locate, task)
       }, 'op-module-link')
       button.dataset.opFocus = focusKey
       button.setAttribute('aria-haspopup', 'dialog')

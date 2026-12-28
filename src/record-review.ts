@@ -1,3 +1,4 @@
+import { sessionTitle } from './catalog.ts'
 import { type App, Modal } from 'obsidian'
 import { t } from './locale.ts'
 import { MINUTE, type Plan, type TimeRecord } from './model.ts'
@@ -16,19 +17,27 @@ export function focusTime(ms: number) {
   return (minutes ? whole + ' ' : '') + seconds + t(' s', ' 秒')
 }
 
-export function reviewEntry(app: App, list: HTMLElement, state: Plan, day: string, source: TimeRecord,
+export function reviewEntry(modal: Modal, list: HTMLElement, state: Plan, day: string, source: TimeRecord,
   tasks: TaskAssignment[], duration: string, open: () => void) {
+  const { app } = modal
   const item = list.createEl('li', { cls: 'op-review-entry' })
   const head = item.createDiv({ cls: 'op-review-heading' })
   const clock = (time: number) => dayClock(time, day, state.settings, !!(source.start % MINUTE || source.end % MINUTE))
-  head.createSpan({ text: day + ' · ' + clock(source.start) + '–' + clock(source.end) })
+  head.createSpan({ text: day })
+  head.createSpan({ cls: 'op-review-clock', text: clock(source.start) + '–' + clock(source.end) })
   head.createEl('strong', { text: duration })
-  textButton(head, t('View record', '查看原记录'), open, 'op-review-open')
+  textButton(head, t('View record', '查看原记录'), () => {
+    modal.close()
+    open()
+  }, 'op-review-open')
   function show(parent: HTMLElement, task: TaskAssignment) {
     const line = parent.createDiv({ cls: 'op-review-title' })
     const link = (label: string, path?: string) => {
       if (!path || !app.vault.getAbstractFileByPath(path)) return line.appendText(label)
-      textButton(line, label, event => openTaskReference(app, path, event), 'op-review-link').title = path
+      textButton(line, label, event => {
+        modal.close()
+        openTaskReference(app, path, event)
+      }, 'op-review-link').title = path
     }
     if (task.content) {
       for (const part of task.content) link(partText(part), part.type === 'text' ? undefined : part.path)
@@ -39,6 +48,10 @@ export function reviewEntry(app: App, list: HTMLElement, state: Plan, day: strin
     show(item, heading)
     if (lessons.length && linked) item.createSpan({ cls: 'op-review-comment', text: t('Also linked', '已关联父任务') })
     for (const lesson of lessons) show(item.createDiv({ cls: 'op-review-child' }), lesson)
+  }
+  if (!tasks.length) {
+    const title = sessionTitle(app, source) || source.note
+    if (title) item.createDiv({ cls: 'op-review-title', text: title })
   }
   if (source.comment) item.createDiv({ cls: 'op-review-note', text: t('Round · ', '本轮 · ') + source.comment })
   return item
@@ -57,10 +70,7 @@ export function showRelated(app: App, state: Plan, name: string, records: Relate
     : t('No focus records linked yet.', '还没有关联的专注记录。') })
   const list = root.createEl('ul', { cls: 'op-review-list' })
   for (const { source, duration, day, items } of records) {
-    const row = reviewEntry(app, list, state, day, source, items, focusTime(duration), () => {
-      modal.close()
-      locate(source)
-    })
+    const row = reviewEntry(modal, list, state, day, source, items, focusTime(duration), () => locate(source))
     if (duration < source.end - source.start) row.createDiv({ cls: 'op-review-comment', text: t('Overlapping time excluded', '已扣除重叠用时') })
   }
   if (resume) textButton(root, t('Continue focus', '继续专注'), () => { modal.close(); resume() }, 'mod-cta')

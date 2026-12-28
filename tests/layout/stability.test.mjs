@@ -789,7 +789,8 @@ test('history module records reconcile with the saved plan in wide and narrow pa
   await show(saved)
   await openHistoryTimeline(page)
   const trigger = '.op-history-modules tbody tr:first-child button'
-  const details = () => page.$$eval('.op-module-records li', items => items.map(li => [...li.children].map(el => el.innerText)))
+  const details = () => page.$$eval('.op-module-records li', items => items.map(li =>
+    [...li.querySelectorAll('.op-review-clock, strong, :scope > div:not(.op-review-heading)')].map(el => el.innerText)))
   await page.setViewport({ width: 1400, height: 1000 })
   for (const width of [1024, 360]) {
     await page.$eval('.op-view', (view, width) => { view.style.width = width + 'px' }, width)

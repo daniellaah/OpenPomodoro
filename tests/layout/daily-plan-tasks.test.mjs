@@ -246,7 +246,7 @@ test('the root module shows the vault name but keeps / through planning, focus a
   await openHistoryTimeline(page)
   assert.equal(await text('.op-module-link'), name)
   await page.locator('.op-module-link').click()
-  assert.equal(await text('.op-module-records li div'), name)
+  assert.equal(await text('.op-module-records li .op-review-title'), name)
   assert.deepEqual((await read(page)).records.find(row => row.id === saved.id), saved)
 })
 
