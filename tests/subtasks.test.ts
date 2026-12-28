@@ -54,10 +54,19 @@ test('partial chapter carries across skipped days once, keeps daily history and 
   assert.deepEqual(withSubtasks(partial, [], at(first)), chapter)
 })
 
-test('task opt-out affects only rollover, and repeating from history starts a fresh checklist', () => {
-  const plan = fixture({ ...partial, skipCarry: true })
-  assert.equal(advance(reload(plan), at(second)).days[second], undefined)
+test('only the global carry setting applies to unfinished tasks with a legacy opt-out', () => {
+  const legacy = { ...partial, skipCarry: true }
+  const plan = reload(fixture(legacy))
+  const next = advance(plan, at(second))
+  assert.deepEqual(child(next, first), legacy)
+  assert.deepEqual(child(next, second).subtasks, lessons)
+  assert.equal('skipCarry' in child(next, second), false)
+  const off = reduce(plan, { type: 'settings', value: { carryDay: undefined } }, at(first))
+  assert.equal(advance(reload(off), at(second)).days[second], undefined)
   assert.deepEqual(mergeChecklists(plan, [row], plan.days[first], first, first), plan.days[first])
+})
+
+test('repeating from history starts a fresh checklist', () => {
   const fresh = reuseTask({ task: partial, day: first, key: 'chapter', uses: 1 })
   assert.deepEqual(fresh.subtasks?.map(item => item.title), ['L1', 'L2', 'L3'])
   assert.notEqual(fresh.subtasks![0].id, lessons[0].id)
@@ -75,15 +84,17 @@ test('invalid or inconsistent subtask snapshots cannot be saved or loaded', () =
   }
 })
 
-test('opting back into carry on a revisited day brings the chapter forward once', () => {
+test('revisiting an old plan cannot replay a deleted chapter with a legacy opt-out', () => {
   const now = Date.parse(second + 'T03:30Z')
-  const skipped = advance(fixture({ ...partial, skipCarry: true }), now)
-  assert.equal(skipped.days[second], undefined)
-  const west = reduce(skipped, { type: 'settings', value: { timeZone: 'America/Los_Angeles' } }, now)
-  const enabled = reduce(west, { type: 'save-plan', day: first, basis: planBasis(west, first),
-    rows: [{ ...row, children: [partial] }] }, now)
-  const returned = advance(reload(enabled), at(second))
-  assert.deepEqual(dailyPlan(returned, second)[0].children?.map(task => task.subtasks), [lessons])
+  const legacy = { ...partial, skipCarry: true }
+  const carried = advance(reload(fixture(legacy)), now)
+  const removed = reduce(carried, { type: 'save-plan', day: second, basis: planBasis(carried, second),
+    rows: [{ ...row, day: second }] }, now)
+  const west = reduce(removed, { type: 'settings', value: { timeZone: 'America/Los_Angeles' } }, now)
+  const edited = reduce(west, { type: 'save-plan', day: first, basis: planBasis(west, first),
+    rows: [{ ...row, children: [partial, { ...chapter, id: 'new', path: null, title: 'New' }] }] }, now)
+  const returned = advance(reload(edited), at(second))
+  assert.deepEqual(dailyPlan(returned, second)[0].children?.map(task => task.title), ['New'])
   assert.equal(advance(returned, at(second)), returned)
 })
 
