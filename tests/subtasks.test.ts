@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { advance, dailyPlan, emptyPlan, planBasis, readPlan, reduce, type Plan, type Task } from '../src/model.ts'
-import { addRecordTasksToPlan, parseSubtasks, taskSnapshot, withSubtaskTitle, withSubtasks, type PlanTask } from '../src/plan-list.ts'
+import { addRecordTasksToPlan, planAssignments, parseSubtasks, taskSnapshot, withSubtaskTitle, withSubtasks, type PlanTask } from '../src/plan-list.ts'
 import { mergeChecklists, reuseTask, sameHistoryItem, taskHistory } from '../src/task-history.ts'
 
 const first = '2026-12-27', second = '2026-12-28', third = '2026-12-31'
@@ -148,4 +148,23 @@ test('multi-reference labels stay one assignment across rename, history, focus r
   assert.deepEqual(reuseTask(history[0]).content, carried.content)
   assert.equal(taskHistory(saved.days, third, row, [row], path => !path.endsWith('.md'))[0].status, 'missing')
   assert.throws(() => reload(fixture({ ...task, title: 'inconsistent' })))
+})
+
+test('a lesson keeps its recorded chapter across carry and later edits to either day', () => {
+  const initial = reload(fixture())
+  const [, , lesson] = planAssignments([partial])
+  const now = at(first)
+  const before = reduce(initial, { type: 'add-record', id: 'round', record: {
+    kind: 'focus', type: null, taskId: row.id, title: '', start: now - 1500000, end: now, tasks: [lesson],
+  } }, now)
+  const next = advance(reload(before), at(second))
+  const carried = child(next, second)
+  const [, , copy] = planAssignments([carried])
+  assert.equal(copy.id, lesson.id)
+  assert.notEqual(copy.parent?.id, lesson.parent?.id)
+  const changed = save(next, second, { ...carried, title: 'Practice', subtasks: [{ id: copy.id, title: 'Redo' }] })
+  const loaded = reload(changed)
+  assert.deepEqual(loaded.records[0].tasks, [lesson])
+  assert.equal(loaded.records[0].planDay, first)
+  assert.equal(child(loaded, first).subtasks![1].completed, undefined)
 })

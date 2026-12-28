@@ -1,7 +1,9 @@
 import type { App } from 'obsidian'
+import { openTaskReference } from './open-reference.ts'
+import { partText } from './task-content.ts'
 import { t } from './locale.ts'
 import { NOTES_LIMIT } from './model.ts'
-import { legacyPath, bindSessionTask, taskSnapshot, type PlanTask, type TaskAssignment } from './plan-list.ts'
+import { legacyPath, bindSessionTask, assignmentKey, assignmentGroups, sameAssignment, planAssignments, type PlanTask, type TaskAssignment } from './plan-list.ts'
 import { UI_ICONS } from './catalog.ts'
 import { iconButton, textButton } from './ui.ts'
 
@@ -12,54 +14,58 @@ export class SessionTaskDraft {
   addToPlan = new Set<string>()
   editing = new Set<string>()
   expanded = false
+  branches = new Map<string, boolean>()
   lastRemoval?: { id: string; index: number; promote: boolean; editing: boolean }
 
   constructor(assigned: TaskAssignment[] = [], planned: PlanTask[] = []) {
     for (const task of assigned) {
       // Older records captured only the plan ID and title. Resolve their file within this day and module.
       const path = legacyPath(task, planned.find(child => child.id === task.id))
-      this.selected.set(task.id, path ? { ...task, path } : task)
+      this.selected.set(assignmentKey(task), path ? { ...task, path } : task)
     }
   }
 
   link(task: TaskAssignment) {
     this.lastRemoval = undefined
-    const prior = this.removed.get(task.id)
+    const id = assignmentKey(task)
+    const prior = this.removed.get(id)
     const restore = prior && (!prior.standalone && !task.standalone || prior.path === task.path)
     bindSessionTask(this.selected, restore && prior.comment !== undefined ? { ...task, comment: prior.comment } : task)
-    this.removed.delete(task.id)
+    this.removed.delete(id)
     for (const id of this.addToPlan) if (!this.selected.has(id)) this.addToPlan.delete(id)
   }
 
   unlink(task: TaskAssignment) {
-    this.lastRemoval = { id: task.id, index: [...this.selected.keys()].indexOf(task.id),
-      promote: this.addToPlan.has(task.id), editing: this.editing.has(task.id) }
-    this.removed.set(task.id, this.selected.get(task.id)!)
-    this.selected.delete(task.id)
-    this.addToPlan.delete(task.id)
-    this.editing.delete(task.id)
+    const id = assignmentKey(task)
+    this.lastRemoval = { id, index: [...this.selected.keys()].indexOf(id),
+      promote: this.addToPlan.has(id), editing: this.editing.has(id) }
+    this.removed.set(id, this.selected.get(id)!)
+    this.selected.delete(id)
+    this.addToPlan.delete(id)
+    this.editing.delete(id)
   }
 
   undoRemoval() {
     const undo = this.lastRemoval
     if (!undo) return
-    const task = this.removed.get(undo.id)
+    const { id } = undo
+    const task = this.removed.get(id)
     if (!task) return
     // Reinsert just this row so that edits to the other notes survive.
     const rows = [...this.selected.entries()]
-    rows.splice(undo.index, 0, [task.id, task])
+    rows.splice(undo.index, 0, [id, task])
     this.selected = new Map(rows)
-    if (undo.promote) this.addToPlan.add(task.id)
-    if (undo.editing) this.editing.add(task.id)
-    this.removed.delete(task.id)
+    if (undo.promote) this.addToPlan.add(id)
+    if (undo.editing) this.editing.add(id)
+    this.removed.delete(id)
     this.lastRemoval = undefined
   }
 }
 
 type Options = {
   changed: () => void
+  app: App
   editor?: {
-    app: App
     planDay?: string
     openNote: (path: string, event: MouseEvent) => void
   }
@@ -85,40 +91,81 @@ function taskLabels(tasks: TaskAssignment[]) {
     return context ? name + ' · ' + context : name
   })
   const ambiguous = duplicates(labels)
-  return new Map(tasks.map((task, i) => [task.id, labels[i] + (ambiguous.has(labels[i]) ? ' · #' + (i + 1) : '')]))
+  return new Map(tasks.map((task, i) => [assignmentKey(task), labels[i] + (ambiguous.has(labels[i]) ? ' · #' + (i + 1) : '')]))
 }
 
 /** Settlement and timeline editing show the same list in plan order. */
 export function renderSessionPicker(parent: HTMLElement, draft: SessionTaskDraft, tasks: PlanTask[], options: Options) {
   const { selected, removed, addToPlan } = draft
-  const { editor } = options
-  const planned = new Map(tasks.map(task => [task.id, task]))
-  const detached = [...selected.values(), ...removed.values()].filter(task => !planned.has(task.id))
-  const labels = taskLabels([...tasks.map(task => selected.get(task.id) ?? taskSnapshot(task)), ...detached])
-  const available = tasks.filter(task => !selected.has(task.id))
+  const { app, editor } = options
+  const all = planAssignments(tasks)
+  const planned = new Set(all.map(assignmentKey))
+  const detached = [...selected.values(), ...removed.values()].filter(task => !planned.has(assignmentKey(task)))
+  const labels = taskLabels([...all.map(task => selected.get(assignmentKey(task)) ?? task), ...detached])
   parent.empty()
 
-  function row(container: HTMLElement, task: TaskAssignment, linked: boolean) {
-    const name = labels.get(task.id)!
-    const plan = planned.get(task.id)
+  function title(info: HTMLElement, task: TaskAssignment, name: string) {
+    const reference = (host: HTMLElement, path: string, text: string) => {
+      const link = textButton(host, text, event => {
+        if (editor && task.standalone) editor.openNote(path, event)
+        else openTaskReference(app, path, event)
+      }, 'op-session-title')
+      link.setAttribute('aria-label', t('Open ', '打开 ') + path)
+      link.title = path
+    }
+    if (task.content) {
+      const sentence = info.createSpan({ cls: 'op-session-sentence' })
+      for (const part of task.content) {
+        if (part.type === 'text' || !app.vault.getAbstractFileByPath(part.path)) sentence.appendText(partText(part))
+        else reference(sentence, part.path, partText(part))
+      }
+      if (name.startsWith(task.title)) sentence.appendText(name.slice(task.title.length))
+    } else if (task.path && app.vault.getAbstractFileByPath(task.path)) reference(info, task.path, name)
+    else info.createSpan({ cls: 'op-session-title', text: name, attr: task.path ? { title: task.path } : {} })
+  }
+
+  function row(container: HTMLElement, task: TaskAssignment, linked: boolean, lessons: TaskAssignment[] = [], total = lessons.length) {
+    const key = assignmentKey(task)
+    const saved = selected.get(key)
+    const revised = !linked && saved && !sameAssignment(task, saved)
+    const name = revised ? task.title : labels.get(key)!
+    const plan = planned.has(key)
     const entry = container.createDiv({ cls: linked ? 'op-task-entry' : 'op-task-candidate' })
     entry.dataset.taskId = task.id
+    entry.dataset.assignment = key
     const line = entry.createDiv({ cls: 'op-session-task-line' })
     const info = line.createDiv({ cls: 'op-session-task-info' })
     const path = task.path
-    if (linked && path && editor?.app.vault.getAbstractFileByPath(path)) {
-      const link = textButton(info, name, event => editor.openNote(path, event), 'op-session-title')
-      link.setAttribute('aria-label', t('Open ', '打开 ') + path)
-      link.title = path
-    } else info.createSpan({ cls: 'op-session-title', text: name, attr: path ? { title: path } : {} })
+    title(info, task, name)
+    if (lessons.length) {
+      const nested = entry.createDiv({ cls: 'op-session-lessons', attr: { role: 'group', 'aria-label': name } })
+      const count = lessons.length
+      const toggle = iconButton(line, UI_ICONS.next, t('Subtasks · ', '子任务 · ') + name, () => {
+        draft.branches.set(key, nested.hidden)
+        display()
+      }, 'op-session-toggle')
+      line.prepend(toggle)
+      const display = () => {
+        nested.hidden = !(draft.branches.get(key) ?? (tasks.length === 1 || selected.has(key) || count < total))
+        toggle.setAttribute('aria-expanded', String(!nested.hidden))
+        if (!nested.hidden && !nested.childElementCount) for (const lesson of lessons) row(nested, lesson, false)
+      }
+      display()
+      const amount = count < total ? t(count + ' more', '另有 ' + count + ' 个子任务') : t(count + (count === 1 ? ' subtask' : ' subtasks'), count + ' 个子任务')
+      info.createSpan({ cls: 'op-session-status', text: amount })
+      if (selected.has(key)) {
+        if (!revised) line.createSpan({ cls: 'op-session-status', text: t('Linked', '已关联') })
+        return
+      }
+    }
     const state = !plan && info.createSpan({ cls: 'op-session-status',
       text: task.standalone ? t('Session only', '仅本轮') : t('Removed from plan', '已从计划移除') })
 
     if (linked && editor) {
-      const editing = draft.editing.has(task.id)
+      const editing = draft.editing.has(key)
       const note = iconButton(line, ['lucide-pencil', UI_ICONS.edit], t('Task note', '任务备注') + ' · ' + name, () => {
-        if (input.hidden) draft.editing.add(task.id)
-        else draft.editing.delete(task.id)
+        if (input.hidden) draft.editing.add(key)
+        else draft.editing.delete(key)
         input.hidden = !input.hidden
         updateLabel()
         if (!input.hidden) input.focus()
@@ -135,7 +182,7 @@ export function renderSessionPicker(parent: HTMLElement, draft: SessionTaskDraft
       }
       updateLabel()
       input.oninput = () => {
-        selected.set(task.id, { ...task, comment: input.value })
+        selected.set(key, { ...task, comment: input.value })
         updateLabel()
       }
       input.onkeydown = event => {
@@ -145,15 +192,15 @@ export function renderSessionPicker(parent: HTMLElement, draft: SessionTaskDraft
         note.click()
         note.focus()
       }
-      if (state && editor.planDay && !(task.standalone && tasks.some(child => child.path === path))) {
+      if (state && !task.parent && editor.planDay && !(task.standalone && all.some(child => child.path === path))) {
         const date = editor.planDay
         const promote = textButton(entry, '', () => {
-          if (addToPlan.has(task.id)) addToPlan.delete(task.id)
-          else addToPlan.add(task.id)
+          if (addToPlan.has(key)) addToPlan.delete(key)
+          else addToPlan.add(key)
           updatePlan()
         }, 'op-promote-task')
         const updatePlan = () => {
-          const pending = addToPlan.has(task.id)
+          const pending = addToPlan.has(key)
           state.hidden = pending
           const label = pending ? t('Will add to ' + date + ' plan · Undo', '保存时加入 ' + date + ' 计划 · 撤销')
             : t('Also add to ' + date + ' plan', '同时加入 ' + date + ' 计划')
@@ -165,18 +212,30 @@ export function renderSessionPicker(parent: HTMLElement, draft: SessionTaskDraft
       }
     }
     const label = linked ? t('Remove from session', '从本轮移除') : t('Link to session', '关联到本轮')
-    const action = iconButton(line, linked ? UI_ICONS.close : UI_ICONS.add, label + ' · ' + name, () => {
+    const action = iconButton(line, linked ? UI_ICONS.close : UI_ICONS.add, label + ' · ' + (task.parent ? task.parent.title + ' › ' : '') + name, () => {
+      // Continue down the chapter when adding several lessons with the keyboard.
+      const sibling = entry.nextElementSibling ?? entry.previousElementSibling
+      const focus = !linked && task.parent ? sibling?.getAttribute('data-assignment') : undefined
       if (linked) draft.unlink(task)
       else draft.link(task)
       options.changed()
-      const next = parent.querySelector<HTMLElement>('[data-task-id="' + CSS.escape(task.id) + '"] .op-task-action')
-      if (next && !next.closest('details:not([open])')) next.focus()
+      const next = parent.querySelector<HTMLElement>('[data-assignment="' + CSS.escape(focus ?? key) + '"] > .op-session-task-line .op-task-action')
+      if (next && !next.closest('details:not([open]), [hidden]')) next.focus()
       else parent.querySelector<HTMLElement>('.op-undo-unlink, .op-plan-candidates > summary')?.focus()
     }, 'op-task-action')
     action.value = task.id
   }
 
-  for (const task of selected.values()) row(parent, task, true)
+  function renderGroups(host: HTMLElement, items: Iterable<TaskAssignment>, linked: boolean) {
+    for (const { heading, linked: includeParent, lessons } of assignmentGroups(items)) {
+      if (includeParent) row(host, heading, linked)
+      if (!lessons.length) continue
+      if (!includeParent) title(host.createDiv({ cls: 'op-session-context' }), heading, heading.title)
+      const group = host.createDiv({ cls: 'op-session-lessons', attr: { role: 'group', 'aria-label': heading.title } })
+      for (const lesson of lessons) row(group, lesson, linked)
+    }
+  }
+  renderGroups(parent, selected.values(), true)
   if (editor && draft.lastRemoval) {
     const { id } = draft.lastRemoval
     const notice = parent.createDiv({ cls: 'op-unlink-notice', attr: { role: 'status' } })
@@ -184,21 +243,24 @@ export function renderSessionPicker(parent: HTMLElement, draft: SessionTaskDraft
     const undo = textButton(notice, t('Undo', '撤销'), () => {
       draft.undoRemoval()
       options.changed()
-      parent.querySelector<HTMLElement>('[data-task-id="' + CSS.escape(id) + '"] .op-task-action')?.focus()
+      parent.querySelector<HTMLElement>('[data-assignment="' + CSS.escape(id) + '"] .op-task-action')?.focus()
     }, 'op-undo-unlink')
     undo.setAttribute('aria-label', t('Undo removal', '撤销移除') + ' · ' + labels.get(id))
   }
   if (!selected.size && editor) parent.createDiv({ cls: 'op-session-status', text: t('Module only', '仅记录模块') })
-  const unlinked = detached.filter(task => removed.has(task.id))
+  const unlinked = detached.filter(task => removed.has(assignmentKey(task)))
   if (!tasks.length && !unlinked.length) return
   const picker = parent.createEl('details', { cls: 'op-plan-candidates' })
   picker.open = draft.expanded
   picker.createEl('summary', { text: tasks.length ? t('Link from daily plan', '从当天计划关联') : t('Restore unlinked tasks', '恢复本轮已移除的任务') })
   picker.ontoggle = () => { if (picker.isConnected) draft.expanded = picker.open }
-  for (const task of available) row(picker, taskSnapshot(task), false)
-  if (tasks.length && !available.length) picker.createDiv({ cls: 'op-session-status', text: t('No more planned tasks', '没有其他计划任务') })
+  for (const { heading, lessons } of assignmentGroups(all)) {
+    const remaining = lessons.filter(item => !selected.has(assignmentKey(item)))
+    if (remaining.length || !selected.has(assignmentKey(heading))) row(picker, heading, false, remaining, lessons.length)
+  }
+  if (tasks.length && !picker.querySelector('.op-task-candidate')) picker.createDiv({ cls: 'op-session-status', text: t('No more planned tasks', '没有其他计划任务') })
   if (unlinked.length) {
     if (tasks.length) picker.createDiv({ cls: 'op-session-status', text: t('Removed from this draft', '本次编辑已移除') })
-    for (const task of unlinked) row(picker, task, false)
+    renderGroups(picker, unlinked, false)
   }
 }

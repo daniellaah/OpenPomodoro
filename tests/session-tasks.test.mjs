@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { emptyPlan, MINUTE, moduleDone, moduleStats, planBasis, readPlan, recordsOn, reduce } from '../src/model.ts'
-import { taskForPath } from '../src/plan-list.ts'
+import { assignmentGroups, planAssignments, taskForPath } from '../src/plan-list.ts'
 import { repairFocusTasks } from '../scripts/repair-focus-tasks.mjs'
 
 const day = '2026-12-01', now = Date.parse(day + 'T10:00Z')
@@ -191,4 +191,84 @@ test('offline repair consolidates identified files and retains titles, remarks, 
   assert.deepEqual(readPlan(next).records, next.records)
   assert.equal(repairFocusTasks(next), next)
   assert.throws(() => repairFocusTasks({ ...old, records: [{ ...record, planTasks: [assignment, assignment] }] }), /Invalid task assignment/)
+})
+
+test('chapter-scoped lesson links survive reload and never double-count or mark a task done', () => {
+  const state = fixture()
+  const lesson = { id: planned.id, title: 'Review', path }
+  const chapters = state.tasks[0].children = ['exercise', 'other'].map(id => ({
+    id, title: id, path: null, done: false, subtasks: [lesson],
+  }))
+  const [first, a, , b] = planAssignments(chapters)
+  const input = { kind: 'focus', type: null, taskId: 'm', title: '', start: now - 25 * MINUTE, end: now,
+    tasks: [a, first, { ...b, comment: 'Revisit' }, a] }
+  const result = reduce(state, { type: 'add-record', id: 'round', record: input }, now)
+  const loaded = readPlan(JSON.parse(JSON.stringify(result)))
+  const record = loaded.records[0]
+  assert.deepEqual(record.tasks, [a, first, { ...b, comment: 'Revisit' }])
+  assert.deepEqual(loaded.tasks[0].children, chapters)
+  assert.deepEqual([...moduleStats(recordsOn(loaded, day)).values()], [{ time: 25 * MINUTE, pomodoros: 1 }])
+  assert.deepEqual(assignmentGroups(record.tasks).map(g => [g.heading.id, g.linked, g.lessons.length]),
+    [['exercise', true, 1], ['other', false, 1]])
+  const edit = tasks => reduce(loaded, { type: 'edit-record', id: record.id, record: { ...record, tasks } }, now)
+  assert.deepEqual(edit([b]).records[0].tasks, [{ ...b, comment: 'Revisit' }])
+  assert.throws(() => edit([{ ...a, parent: { id: 'gone', title: 'Wrong chapter' } }]), /Choose a task/)
+  for (const invalid of [[a, a], [{ ...a, parent: { id: 'broken' } }], [{ ...a, parent: a }], [{ ...a, standalone: true }]]) {
+    assert.throws(() => readPlan({ ...loaded, records: [{ ...record, tasks: invalid }] }))
+  }
+})
+
+test('a file resolves only an unambiguous lesson and preserves the recorded chapter after removal and folder moves', () => {
+  const state = fixture()
+  const chapter = { id: 'ch07', title: 'Week 1', path: 'Coding/Week 1', content: [{ type: 'folder', path: 'Coding/Week 1' }],
+    done: false, subtasks: [{ id: 'lesson', title: 'Read A', path, customTitle: true,
+      content: [{ type: 'text', text: 'Read ' }, { type: 'file', path }] }] }
+  state.tasks[0].children = [chapter]
+  const item = taskForPath(path, [chapter], [])
+  assert.deepEqual(item, planAssignments([chapter])[1])
+  assert.equal(taskForPath(path, [chapter, planned], []).standalone, true)
+  const started = reduce(state, { type: 'start-focus', id: 'round', taskId: 'm', minutes: 25, tasks: [item] }, now)
+  const end = now + 25 * MINUTE
+  const settled = reduce(readPlan(started), { type: 'stop-focus', id: 'round', breakId: 'rest' }, end)
+  const removed = reduce(settled, { type: 'save-plan', day, basis: planBasis(settled, day),
+    rows: [{ ...state.tasks[0], children: [] }] }, end)
+  const moved = readPlan(reduce(removed, { type: 'rename-note', from: chapter.path, to: 'Coding/Week 2' }, end))
+  const record = moved.records[0]
+  const edit = extra => reduce(moved, { type: 'edit-record', id: record.id, record: { ...record, ...extra } }, end)
+  const edited = edit({ tasks: [{ ...item, comment: 'Revised' }] })
+  const [saved] = edited.records[0].tasks
+  assert.equal(saved.path, namesake)
+  assert.equal(saved.parent.title, 'Week 2')
+  assert.equal(saved.parent.content[0].path, 'Coding/Week 2')
+  assert.equal(saved.comment, 'Revised')
+  assert.deepEqual(edited.days[day][0].children, [])
+  assert.throws(() => edit({ addToPlan: [saved.id] }), /plan changed/)
+})
+
+test('an edited chapter keeps previous links separate until the user reselects a lesson', () => {
+  const state = fixture()
+  const chapter = folder => ({
+    id: 'chapter', title: 'ML', path: folder, customTitle: true, done: false,
+    content: [{ type: 'folder', path: folder, alias: 'ML' }],
+    subtasks: ['A', 'B'].map(id => ({ id, title: id, path: folder + '/' + id + '.md' })),
+  })
+  const original = chapter('Coding/Week 1')
+  state.tasks[0].children = [original]
+  const [, previous] = planAssignments([original])
+  const input = { kind: 'focus', type: null, taskId: 'm', title: '', start: now - 25 * MINUTE, end: now, tasks: [previous] }
+  const saved = reduce(state, { type: 'add-record', id: 'round', record: input }, now)
+  const updated = chapter('Coding/Week 2')
+  const changed = reduce(saved, { type: 'save-plan', day, basis: planBasis(saved, day),
+    rows: [{ ...state.tasks[0], children: [updated] }] }, now)
+  const [heading, current, second] = planAssignments([updated])
+  const edit = (plan, tasks) => readPlan(reduce(plan, { type: 'edit-record', id: 'round',
+    record: { ...plan.records[0], tasks } }, now))
+  const mixed = edit(changed, [{ ...previous, comment: 'Preserve' }, second, { ...heading, comment: 'Chapter note' }])
+  const [oldGroup, newGroup] = assignmentGroups(mixed.records[0].tasks)
+  assert.deepEqual([oldGroup.linked, oldGroup.heading.path, oldGroup.lessons[0].path], [false, original.path, path])
+  assert.deepEqual([newGroup.linked, newGroup.heading.path, newGroup.lessons[0].id], [true, updated.path, 'B'])
+  const relink = taskForPath(namesake, [updated], [])
+  const result = edit(mixed, [relink, second, heading])
+  assert.deepEqual(result.records[0].tasks[0], { ...current, comment: 'Preserve' })
+  assert.equal(assignmentGroups(result.records[0].tasks).length, 1)
 })

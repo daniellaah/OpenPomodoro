@@ -6,7 +6,7 @@ import {
 } from './model.ts'
 import { recordFields, type OpenModuleMenu } from './record-fields.ts'
 import { renderSessionPicker, SessionTaskDraft } from './session-task-picker.ts'
-import type { PlanTask, TaskAssignment } from './plan-list.ts'
+import { assignmentKey, planAssignments, type PlanTask, type TaskAssignment } from './plan-list.ts'
 import { CATEGORIES, UI_ICONS } from './catalog.ts'
 import { drawIcon, inFlight, intervalText, textButton } from './ui.ts'
 
@@ -94,17 +94,18 @@ export function promptRecordTasks(app: App, candidates: PlanTask[], record: Time
   const draft = new SessionTaskDraft(assigned, candidates)
   draft.expanded = true
   const choices = modal.contentEl.createDiv({ cls: 'op-record-plan-choice' })
-  const render = () => renderSessionPicker(choices, draft, candidates, { changed: render })
+  const render = () => renderSessionPicker(choices, draft, candidates, { app, changed: render })
   render()
   const refresh = (tasks: PlanTask[]) => {
     if (tasks.length === candidates.length && tasks.every((task, i) => task === candidates[i])) return
     candidates = tasks
+    const valid = new Set([...planAssignments(tasks), ...assigned].map(assignmentKey))
     for (const map of [draft.selected, draft.removed]) {
-      for (const id of map.keys()) if (!tasks.some(task => task.id === id) && !assigned.some(task => task.id === id)) map.delete(id)
+      for (const id of map.keys()) if (!valid.has(id)) map.delete(id)
     }
-    const focused = choices.doc.activeElement?.closest<HTMLElement>('[data-task-id]')?.dataset.taskId
+    const focused = choices.doc.activeElement?.closest<HTMLElement>('[data-assignment]')?.dataset.assignment
     render()
-    if (focused) choices.querySelector<HTMLElement>('[data-task-id="' + CSS.escape(focused) + '"] .op-task-action')?.focus()
+    if (focused) choices.querySelector<HTMLElement>('[data-assignment="' + CSS.escape(focused) + '"] .op-task-action')?.focus()
   }
   footer(modal, t('Save selection', '保存选择'), async () => {
     await save([...draft.selected.values()])

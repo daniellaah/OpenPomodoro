@@ -155,7 +155,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
     const count = draft.selected.size
     taskChoice.setName(t('Session tasks', '本轮任务') + (count ? ' · ' + count : ''))
     renderSessionPicker(childSelect, draft, module?.children ?? [], {
-      editor: { app, openNote, planDay: module && selectionDay },
+      app, editor: { openNote, planDay: module && selectionDay },
       changed: () => { renderTasks(); renderLinks(); announce() },
     })
   }
@@ -294,7 +294,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
         return
       }
       return { kind, links, type: keepOriginal ? previous.type : null, title: selected?.label ?? '', taskId: taskId ?? null,
-        tasks: [...draft.selected.values()], comment: sessionComment, addToPlan: [...draft.addToPlan] }
+        tasks: [...draft.selected.values()], comment: sessionComment, addToPlan: [...draft.addToPlan].map(key => draft.selected.get(key)!.id) }
     },
   }
 }
