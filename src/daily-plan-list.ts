@@ -1,4 +1,4 @@
-import { recordLookup, resumePoint } from './related-records.ts'
+import { createRecordLookupCache, resumePoint } from './related-records.ts'
 import { showRelated } from './record-review.ts'
 import { compose, contentOf, partsOf } from './task-composer.ts'
 import { partText, pathsOf, type TaskLabel } from './task-content.ts'
@@ -111,12 +111,7 @@ function moduleTimeDisplay(amount: HTMLElement, row: Task, today: boolean) {
 
 export class DailyPlanList {
   private expanded = new Set<string>()
-  private historyIndex?: { state: Plan; lookup: ReturnType<typeof recordLookup> }
-
-  private linked(state: Plan) {
-    if (this.historyIndex?.state !== state) this.historyIndex = { state, lookup: recordLookup(state) }
-    return this.historyIndex.lookup
-  }
+  private linked = createRecordLookupCache()
 
   private openSubtasks?: string
   dismissSubtasks?: (target: Element, afterPress?: () => Promise<void>) => void
