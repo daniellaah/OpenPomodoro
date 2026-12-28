@@ -25,7 +25,8 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   let selected = recordedDayChoice
   const original = new SessionTaskDraft(previous?.tasks, previous && selectedModule()?.children)
   const scope = () => JSON.stringify([selectionDay, selected?.id])
-  const drafts = new Map([[scope(), original]])
+  const snapshot = (item: SessionTaskDraft) => JSON.stringify([[...item.selected.values()], [...item.addToPlan]])
+  const drafts = new Map([[scope(), { draft: original, initial: snapshot(original) }]])
   let draft = original
   let sessionComment = previous?.comment
   let links = [...(record?.links ?? [])]
@@ -34,15 +35,15 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
     selected = choice
     const cached = drafts.get(scope())
     if (cached) {
-      draft = cached
+      draft = cached.draft
       return
     }
     draft = new SessionTaskDraft()
-    drafts.set(scope(), draft)
     if (choice?.note) {
       const task = taskForPath(choice.note, selectedModule()?.children ?? [], draft.selected.values())
       draft.link(task)
     }
+    drafts.set(scope(), { draft, initial: snapshot(draft) })
   }
   let otherType = record?.kind === 'other' && !record.additionalTypes ? record.type : 'other'
   const activities = record?.kind === 'other' && record.type && record.additionalTypes
@@ -163,6 +164,15 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
     warning.setText(warning.hidden ? '' : t(
       'Saving will replace the original task links and their notes. Return to the original date and module to restore them.',
       '保存将替换原有任务关联和任务备注。切回原日期和模块即可恢复草稿。'))
+    if (!warning.hidden && previous && selectionDay === recordDay(currentState(), previous)
+      && !dailyPlan(currentState(), selectionDay).some(row => row.id === previous.taskId)) {
+      textButton(warning, t('Restore original module', '恢复原模块'), () => {
+        selectTask(selectionDay, recordedDayChoice)
+        refresh()
+        announce()
+        pickFolder.focus()
+      })
+    }
     const module = selectedModule()
     renderedModule = module
     const count = draft.selected.size
@@ -278,9 +288,10 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
       renderTypes()
       renderActivities()
     },
-    /** Everything the form would save, read without validating, so a caller can tell whether anything changed. */
+    // Keep the editor open if another module still has unsaved work.
     snapshot() {
-      return JSON.stringify([kind, links, activities, otherType, memo.value, selected?.id, sessionComment, [...draft.selected.values()], [...draft.addToPlan]])
+      const pending = [...drafts.values()].some(entry => entry.draft !== draft && snapshot(entry.draft) !== entry.initial)
+      return JSON.stringify([kind, links, activities, otherType, memo.value, selected?.id, sessionComment, snapshot(draft), pending])
     },
     dateChanged() {
       const day = planDay()
