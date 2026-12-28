@@ -4,7 +4,7 @@ import { specificTask, groupRows, type PlanTask } from './plan-list.ts'
 
 // Re-adding a named module through History gives it a new ID. Prefer exact
 // identity, and only fall back to a name when it is unambiguous.
-function matchingModule(rows: Task[], module: Task, peers: Task[]) {
+export function matchingModule(rows: Task[], module: Task, peers: Task[]) {
   if (module.folder) return rows.find(row => row.folder === module.folder)
   const same = rows.find(row => !row.folder && row.id === module.id)
   if (same) return same

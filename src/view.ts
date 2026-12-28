@@ -1,3 +1,4 @@
+import { hasPlanItem } from './related-records.ts'
 import { openTaskReference, openNote } from './open-reference.ts'
 import { assignmentGroups, assignmentKey, inPlanOrder, type TaskAssignment } from './plan-list.ts'
 import { partText, pathsOf } from './task-content.ts'
@@ -272,7 +273,7 @@ export class PlannerView extends ItemView implements HoverParent {
       this.later = false
       this.render()
     }, (path, event) => openTaskReference(this.app, path, event),
-    (day, module, item) => void this.startFocus({ day, id: module.id, item }))
+    (day, module, item) => void this.startFocus({ day, id: module.id, item }), record => void this.locateRecord(record))
     this.scope = new Scope(this.app.scope)
     // Cmd/Ctrl+Z undoes the latest removal from the plan while its prompt shows; text fields keep their own undo.
     this.scope.register(['Mod'], 'z', event => {
@@ -576,11 +577,42 @@ export class PlannerView extends ItemView implements HoverParent {
     return suggestedModule(state, today, this.plugin.moduleAvailable)
   }
 
-  private async show(day: string | null) {
+  private async locateRecord(record: TimeRecord) {
+    const state = this.plugin.store!.state
+    const current = state.records.find(item => item.id === record.id)
+    if (!current) {
+      new Notice(t('Record no longer available.', '这条记录已被移除。'))
+      return
+    }
+    if (!await this.show(recordDay(state, current), 'timeline', current.id)) return
+    const target = this.focusControl('record-summary-' + current.id) ?? this.focusControl('timeline-record-' + current.id)
+    target?.focus({ preventScroll: true })
+    target?.scrollIntoView({ block: 'center' })
+  }
+
+  private async locateTask(day: string, module: Task, task: TaskAssignment) {
+    if (!this.day && this.planList.defaultEditor) {
+      new Notice(t('Finish editing the default plan first.', '请先结束默认计划编辑。'))
+      return
+    }
+    if (this.editor?.dirty() && !await this.releaseEditor()) return
+    const state = this.plugin.store!.state
+    const current = state.days[day]?.find(row => planModuleKey(row) === planModuleKey(module))
+    if (!current || !hasPlanItem(current, task)) {
+      new Notice(t('Task no longer in the plan.', '任务已从计划中移除。'))
+      return
+    }
+    this.historyDetail = 'plan'
+    this.planList.reveal(day, current, task)
+  }
+
+  private async show(day: string | null, detail?: 'timeline' | 'plan', recordId?: string) {
     if (this.editor?.dirty() && !await this.releaseEditor()) return false
     if (!day || !this.day) this.historyDetail = undefined
     this.addingHistoryModule = false
     this.expandedRecords.clear()
+    if (detail) this.historyDetail = detail
+    if (recordId) this.expandedRecords.add(recordId)
     this.expandedGap = undefined
     this.editor = undefined
     this.day = day
@@ -1660,11 +1692,9 @@ export class PlannerView extends ItemView implements HoverParent {
 
   private renderSessionTasks(parent: HTMLElement, state: Plan, record: TimeRecord, category: string) {
     const tasks = record.tasks ?? []
-    let ordered = tasks
-    if (tasks.length > 1) {
-      const module = planModuleForFocus(dailyPlan(state, recordDay(state, record)), record)
-      ordered = inPlanOrder(tasks, module?.children ?? [])
-    }
+    const day = recordDay(state, record)
+    const module = tasks.length ? planModuleForFocus(state.days[day] ?? [], record) : undefined
+    const ordered = tasks.length > 1 ? inPlanOrder(tasks, module?.children ?? []) : tasks
     if (!tasks.length && !record.comment && !record.links?.length) {
       recordCaption(parent, 'focus', category)
       return
@@ -1691,6 +1721,10 @@ export class PlannerView extends ItemView implements HoverParent {
           this.noteLink(row, task.path, key, false, task.title, !task.standalone)
         } else row.createSpan({ text: task.title })
         if (task.comment) row.createDiv({ cls: 'op-record-comment', text: task.comment })
+        if (module && hasPlanItem(module, task)) {
+          iconButton(row, 'locate', t('Locate in daily plan', '定位当天任务') + ' · ' + task.title,
+            () => void this.locateTask(day, module, task), 'op-locate-task')
+        }
         labels.push(task.title)
       }
       for (const { heading, linked, lessons } of assignmentGroups(ordered)) {

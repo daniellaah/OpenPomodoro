@@ -199,7 +199,7 @@ test('editing lessons leaves the focus timer intact and respects the day cutoff'
     plugin.tick()
   })
   await page.waitForSelector('.op-subtask input:disabled')
-  assert.equal(await page.$('.op-task-options, .op-subtask button'), null)
+  assert.equal(await page.$('.op-task-options, .op-subtask button:not(.op-review-task)'), null)
   assert.equal((await state(page)).records.filter(record => record.kind === 'focus').length, 1)
 })
 

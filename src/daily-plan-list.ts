@@ -1,3 +1,5 @@
+import { recordLookup } from './related-records.ts'
+import { showRelated } from './record-review.ts'
 import { compose, contentOf, partsOf } from './task-composer.ts'
 import { partText, pathsOf, type TaskLabel } from './task-content.ts'
 import { DefaultPlanEditor } from './default-plan-editor.ts'
@@ -17,7 +19,7 @@ import { t } from './locale.ts'
 import {
   activePlanDay, hasFocusBudget, dailyPlan, dayDeadline, dayLocked, focusModuleKey, MINUTE, moduleDone,
   moduleStats, planBasis, planModuleKey, planProgress, recentOtherModuleNames, recordsOn, runningModuleId, timerDay, TITLE_LIMIT,
-  type Action, type DailyRecord, type LaterNote, type LaterTransfer, type Plan, type Task,
+  type Action, type DailyRecord, type LaterNote, type LaterTransfer, type Plan, type Task, type TimeRecord,
 } from './model.ts'
 import { assignmentKey, taskSnapshot, type TaskAssignment, groupRows, markPlanTask, moveRow, restoreRow, withSubtasks, withTasks, type PlanTask, type Subtask } from './plan-list.ts'
 import { openSubtaskEditor } from './subtask-editor.ts'
@@ -135,7 +137,8 @@ export class DailyPlanList {
 
   constructor(private plugin: OpenPomodoro, private root: HTMLElement, private redraw: () => void, private movedLater: () => void,
     private openNote: (path: string, event: MouseEvent) => void,
-    private startItem: (day: string, module: Task, item: TaskAssignment) => void) {}
+    private startItem: (day: string, module: Task, item: TaskAssignment) => void,
+    private locateRecord: (record: TimeRecord) => void) {}
 
   updateRunning?: (stamp: number) => void
 
@@ -201,6 +204,26 @@ export class DailyPlanList {
   private expandOnly(day: string, id: string) {
     for (const key of this.expanded) if (key.startsWith(day + '/')) this.expanded.delete(key)
     this.expanded.add(day + '/' + id)
+  }
+
+  reveal(day: string, module: Task, item: TaskAssignment) {
+    this.expandOnly(day, module.id)
+    const id = item.parent?.id ?? item.id
+    if (item.parent) {
+      const key = JSON.stringify([day, module.id, id])
+      this.openSubtasks = key
+      if (module.children?.find(task => task.id === id)?.subtasks?.find(lesson => lesson.id === item.id)?.completed)
+        this.showEarlier.add(key)
+    }
+    this.redraw()
+    const row = (id: string) => '[data-sort-id="' + CSS.escape(id) + '"]'
+    const selector = '.op-plan-module' + row(module.id) + ' :is(.op-task-branch,.op-child-line)' + row(id)
+      + (item.parent ? ' .op-subtask' + row(item.id) : '')
+    const target = this.root.querySelector<HTMLElement>(selector)
+    if (!target) return
+    target.tabIndex = -1
+    target.focus({ preventScroll: true })
+    target.scrollIntoView({ block: 'center' })
   }
 
   private focus(key: string, preventScroll = true) {
@@ -662,6 +685,15 @@ export class DailyPlanList {
     const name = task.title.replace(/\.md$/i, '')
     const save = (next: Subtask[]) => update(withSubtasks(task, next, Date.now()))
     const entering = this.editingTask === day + '/' + module.id && this.entryParent === task.id
+    const review = (lesson?: Subtask) => {
+      const item = lesson ? { ...taskSnapshot(lesson), parent: taskSnapshot(task) } : taskSnapshot(task)
+      const title = lesson ? task.title + ' › ' + lesson.title : task.title
+      const resume = currentDay && editable && !state.timer && !(lesson ? lesson.completed : task.done)
+        && hasFocusBudget(module) && this.plugin.moduleAvailable(module)
+        ? () => this.startItem(day, module, item) : undefined
+      showRelated(this.plugin.app, state, title, recordLookup(state)(day, module, task, lesson?.id), this.locateRecord, resume)
+    }
+    const related = t('Related records', '相关记录')
     const begin = () => this.beginEntry(day, module, task)
     const paste = () => {
       this.subtaskEditor = openSubtaskEditor(this.plugin.app, day, name, async additions => {
@@ -696,6 +728,7 @@ export class DailyPlanList {
         menu.addItem(entry => entry.setTitle(t('Edit task', '编辑任务')).setIcon('pencil')
           .onClick(() => this.beginEntry(day, module, undefined, task)))
         menu.addItem(entry => entry.setTitle(t('Add subtasks…', '添加子任务…')).setIcon('list-plus').onClick(begin))
+        menu.addItem(entry => entry.setTitle(related).setIcon('history').onClick(() => review()))
         menu.addItem(entry => entry.setTitle(t('Paste checklist…', '粘贴清单…')).setIcon('clipboard-list').onClick(paste))
         if (line.querySelector<HTMLElement>('.op-plan-remove')?.offsetWidth === 0) {
           menu.addItem(entry => entry.setTitle(t('Remove task', '移除任务')).setIcon('trash-2')
@@ -716,7 +749,7 @@ export class DailyPlanList {
       }), 'op-task-options')
       options.dataset.opFocus = 'task-options-' + task.id
       options.setAttribute('aria-haspopup', 'menu')
-    }
+    } else iconButton(line, 'history', related + ' · ' + name, () => review(), 'op-review-task')
     if ((!items.length && !entering) || !expanded) return
     const body = branch.createDiv({ cls: 'op-subtasks' })
     // Forget the expansion before an outside action can redraw the plan. Leave the
@@ -770,6 +803,7 @@ export class DailyPlanList {
           attr: { datetime: new Date(at).toISOString(), title: marked + ' · ' + dayClock(at, marked, state.settings) } })
       }
       if (currentDay && editable) this.focusItem(row, state, day, module, task, item)
+      iconButton(row, 'history', related + ' · ' + item.title, () => review(item), editable ? 'op-review-task op-review-wide' : 'op-review-task')
       if (!editable) continue
       iconButton(row, 'pencil', t('Edit subtask · ', '编辑子任务 · ') + item.title, () => editItem()).dataset.opFocus = 'edit-subtask-' + item.id
       const remove = async () => {
@@ -785,6 +819,7 @@ export class DailyPlanList {
       }
       const more = iconButton(row, 'ellipsis', t('Subtask options · ', '子任务选项 · ') + item.title, () => menuAt(more, menu => {
         menu.addItem(entry => entry.setTitle(t('Edit subtask', '编辑子任务')).setIcon('pencil').onClick(() => editItem()))
+        menu.addItem(entry => entry.setTitle(related).setIcon('history').onClick(() => review(item)))
         menu.addItem(entry => entry.setTitle(t('Remove subtask', '移除子任务')).setIcon('trash-2').onClick(() => void remove()))
       }), 'op-lesson-more')
       more.setAttribute('aria-haspopup', 'menu')
