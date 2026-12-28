@@ -302,6 +302,29 @@ test('reassigning an active timer preserves timing, rejects stale edits and neve
   assert.equal(changed.days[day][0].children[0].done, false)
 })
 
+test('overnight settlement preserves independent changes and earlier completions on a carried chapter', () => {
+  const state = fixture()
+  const tomorrow = '2026-12-02', end = Date.parse(tomorrow + 'T00:02Z')
+  const chapter = { ...planned, subtasks: ['edited', 'finished', 'same'].map(id => ({ id, title: id })) }
+  state.days[day][0].children = [chapter]
+  const tasks = planAssignments([chapter]).slice(1)
+  const record = { id: 'r', planDay: day, kind: 'focus', taskId: 'm', folder: 'Coding', type: null,
+    title: 'Coding', start: end - 22 * MINUTE, end, tasks }
+  state.records = [record]
+  const copy = structuredClone(chapter)
+  copy.id = 'new'
+  copy.carry = { first: day, from: day, origin: chapter.id }
+  copy.subtasks[0].title = 'Revised'
+  copy.subtasks[1].completed = { day: tomorrow, at: end }
+  state.days[tomorrow] = [{ ...state.tasks[0], day: tomorrow, children: [copy] }]
+  const updated = reduce(state, { type: 'edit-record', id: 'r', record: { ...record, complete: tasks } }, end + MINUTE)
+  const result = updated.days[tomorrow][0].children[0]
+  assert.deepEqual(result.subtasks.slice(0, 2), copy.subtasks.slice(0, 2))
+  assert.deepEqual(result.subtasks[2].completed, { day, at: end + MINUTE })
+  assert.equal(result.done, false)
+  assert.equal(updated.days[day][0].children[0].done, true)
+})
+
 test('settlement completes only explicit linked leaves and saves both levels of notes atomically', () => {
   const state = fixture()
   const chapter = { id: 'c', title: 'Course', path: null, done: false, subtasks: [{ id: 'one', title: 'Lesson' }] }
