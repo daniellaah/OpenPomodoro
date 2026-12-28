@@ -68,10 +68,29 @@ function sameModules(before: Task[] = [], after: Task[] = []) {
 // In a small split preserve the chapter number and the first word that
 // distinguishes siblings with an otherwise identical long prefix.
 function compactTitles(items: TaskLabel[]) {
+  // Adjacent distinct titles in sorted order share the longest prefixes.
+  // Compare code points so shortening continuous text never splits a character.
+  const similar = new Map<string, number>()
+  const titles = [...new Set(items.map(item => item.title).filter(title => /\p{Script=Han}/u.test(title)))].sort()
+  for (let i = 1; i < titles.length; i++) {
+    const left = Array.from(titles[i - 1]), right = Array.from(titles[i])
+    let offset = 0
+    while (offset < left.length && left[offset] === right[offset]) offset++
+    if (offset < 8) continue
+    for (const title of [titles[i - 1], titles[i]]) similar.set(title, Math.max(offset, similar.get(title) ?? 0))
+  }
   const words = items.map(item => item.title.split(/[\s_–-]+/u))
   const counts = new Map<string, number>()
   for (const parts of words) for (const token of new Set(parts)) counts.set(token, (counts.get(token) ?? 0) + 1)
   return new Map(items.map((item, i) => {
+    const split = similar.get(item.title)
+    if (split) {
+      const chars = Array.from(item.title)
+      const number = item.title.match(/^(?:第[零一二三四五六七八九十百\d]+[章节课]|(?:ch)?\d+)/i)?.[0]
+      const prefix = number?.replace(/^第(.+)[章节课]$/, '$1') ?? chars.slice(0, 2).join('')
+      const start = Math.min(split, chars.length - 2)
+      return [item, prefix + '…' + chars.slice(start, start + 5).join('')] as const
+    }
     const parts = words[i]
     const unique = parts.findIndex((token, j) => j > 0 && token.length > 1 && counts.get(token) === 1)
     const chapter = parts.find(token => /^(?:ch)?\d+/i.test(token))
@@ -661,7 +680,12 @@ export class DailyPlanList {
     })
     host.addEventListener('focusin', event => {
       const target = event.target as HTMLElement
-      if (target.matches(':focus-visible')) show(target)
+      if (!target.matches(':focus-visible')) return
+      // Tab can leave a link clipped after resizing a previously scrolled row.
+      const box = target.getBoundingClientRect(), viewport = host.getBoundingClientRect()
+      if (box.left < viewport.left || box.width > viewport.width) host.scrollLeft += box.left - viewport.left
+      else if (box.right > viewport.right) host.scrollLeft += box.right - viewport.right
+      show(target)
     })
     const check = host.parentElement?.querySelector('input')
     if (check) check.addEventListener('focus', () => {

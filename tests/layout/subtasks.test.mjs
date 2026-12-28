@@ -789,12 +789,17 @@ test('a fluid planner gives extra width to the checklist and keeps linked titles
     label.scrollLeft = label.scrollWidth
     return label.scrollLeft > 0 && link.getBoundingClientRect().right <= label.getBoundingClientRect().right + 1
   }))
-  await page.focus(key('open-subtask-notes'))
-  await page.keyboard.press('Tab')
-  assert.ok(await page.$eval(key('open-subtask-notes-1'), link => {
-    const box = link.getBoundingClientRect(), label = link.parentElement.getBoundingClientRect()
-    return document.activeElement === link && box.right <= label.right + 1 && box.left >= label.left - 1
-  }))
+  for (const width of [360, 260]) {
+    await measure(width)
+    await page.focus(key('open-subtask-notes'))
+    await page.keyboard.press('Tab')
+    await page.waitForFunction(path => [...document.querySelectorAll('.op-full-title')].some(el => el.textContent.includes(path)), {}, note)
+    assert.equal(await page.$eval(key('open-subtask-notes-1'), el => el.title), note)
+    assert.ok(await page.$eval(key('open-subtask-notes-1'), link => {
+      const box = link.getBoundingClientRect(), label = link.parentElement.getBoundingClientRect()
+      return document.activeElement === link && box.right <= label.right + 1 && box.left >= label.left - 1
+    }))
+  }
   await page.keyboard.press('Enter')
   await page.waitForFunction(note => app.workspace.getActiveFile()?.path === note, {}, note)
   assert.deepEqual((await tasks(page)), children)
@@ -820,6 +825,27 @@ test('blur restores an existing lesson draft while explicit discard resets it', 
   await page.locator('.op-draft-restored button').click()
   assert.equal(await text(), 'Lesson one')
   assert.equal(await page.$('.op-draft-restored'), null)
+})
+
+test('narrow Chinese lesson titles retain chapter and distinct suffixes', async t => {
+  const { page } = await fixture(t)
+  const names = ['召回', '排序'].map(end => '第07章视频推荐系统设计课程学习笔记' + end)
+  await add(page, names.join('\n'))
+  for (const width of [360, 260]) {
+    await page.$eval('.op-view', (el, width) => { el.style.width = width + 'px' }, width)
+    const labels = await page.$$eval('.op-subtask .op-rich-label', els => els.map(el => ({
+      short: el.dataset.compact, full: el.title, fits: el.scrollWidth <= el.clientWidth + 1,
+    })))
+    assert.deepEqual(labels.map(el => el.short), ['07…召回', '07…排序'])
+    assert.deepEqual(labels.map(el => el.full), names)
+    assert.ok(labels.every(el => el.fits), JSON.stringify(labels))
+    await page.focus('.op-subtask input')
+    await page.keyboard.press('Tab')
+    await page.keyboard.down('Shift')
+    await page.keyboard.press('Tab')
+    await page.keyboard.up('Shift')
+    await page.waitForFunction(title => [...document.querySelectorAll('.op-full-title')].some(el => el.textContent === title), {}, names[0])
+  }
 })
 
 test('narrow lessons keep distinguishing words, keyboard titles and menu actions', async t => {
