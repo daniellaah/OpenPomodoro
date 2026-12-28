@@ -57,9 +57,9 @@ To change the minutes later, choose **Edit plan** at the bottom of the plan, typ
 
 Hover over a module and click **+** between the tomato count and the minutes, or Tab to **Add task** and press Enter. The module opens with a task field above its checklist. Type a task name and press Enter to save it and keep typing. Leaving the row or folding the module closes the input. Choose **Add task** again in the same view to resume an unfinished draft. Esc closes suggestions first. Press Esc with the list closed to discard the draft. Plain text stays unlinked.
 
-Tasks and subtasks use the same input. Type `[[` and part of a note name or path to search the vault. Use ↑ and ↓ to choose between matches. Press Enter to bind the note, edit the title if needed, then press Enter again to save. The path below the field stays linked as you edit. Click **×** to unlink it. The list prioritizes notes referenced by the chapter, recently opened notes and nearby files.
+Tasks and subtasks share one editor. Type `[[` or use the link icon to search notes and folders. Pick a path with ↑/↓ and Enter. Keep typing after the reference and insert as many as needed, then press Enter to save. Backspace removes a reference as a unit. The × turns it back into text. Double-click plain text, choose **… → Edit task** or use a lesson’s pencil to edit in place.
 
-![The chapter references one of two notes named Lesson 03. The paths distinguish them.](docs/images/inline-lesson-links.png)
+![A task with a course folder and a note above a lesson with two references.](docs/images/task-references.png)
 
 Choose **From folder** to see the notes beside the parent note, in the module folder, or at the vault root for a named module. Check several notes or choose **Select all**, then click **Add**. The list skips the parent and notes already on this checklist. For subfolders and more search options, choose **Browse folders…**.
 
@@ -67,7 +67,7 @@ Choose **From folder** to see the notes beside the parent note, in the module fo
 
 In the full picker, press Enter on a note to select it. To add a folder as one task, open it and choose **Use this folder as task** beside its path. You can select the folder and individual notes together. Press Cmd+Enter on macOS or Ctrl+Enter on Windows and Linux to add the selection. Choose **Single selection** before selecting anything to add one file or folder immediately.
 
-Check a task to move it to the bottom of the checklist. Completed tasks stay visible. Uncheck one to put it after the other unfinished tasks. Click a note or folder task to open it; Cmd-click or Ctrl-click opens it in a new tab. Drag its handle or use the arrow keys to reorder it. The trash button removes the task from the plan. To move a **Later** note into the checklist, drag it onto the module or choose **Move to module…**.
+Check a task to move it to the bottom of the checklist. Completed tasks stay visible. Uncheck one to put it after the other unfinished tasks. Click a folder reference to reveal it in File explorer. Click a note to open it, or Cmd-click or Ctrl-click for a new tab. Drag its handle or use the arrow keys to reorder it. The trash button removes the task from the plan. To move a **Later** note into the checklist, drag it onto the module or choose **Move to module…**.
 
 ![The plus button on Writing opens a task field and From folder above its checklist.](docs/images/daily-plan-tasks.png)
 

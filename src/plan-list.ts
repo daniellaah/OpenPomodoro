@@ -1,3 +1,4 @@
+import type { Part } from './task-content.ts'
 export function specificTask(task: { title: string; note: string | null }): string {
   return task.title || task.note?.split('/').at(-1)?.replace(/\.md$/i, '') || ''
 }
@@ -32,6 +33,7 @@ export type Subtask = {
   id: string
   title: string
   path?: string
+  content?: Part[]
   customTitle?: true
   completed?: { day: string; at: number }
 }
@@ -52,6 +54,7 @@ export type PlanTask = {
   title: string
   path: string | null
   done: boolean
+  content?: Part[]
   customTitle?: true
   subtasks?: Subtask[]
   skipCarry?: true
@@ -93,10 +96,16 @@ export function markPlanTask(task: PlanTask, done: boolean, now: number): PlanTa
 }
 
 /** A task worked on during a focus, captured independently of the editable daily plan. */
-export type TaskAssignment = Pick<PlanTask, 'id' | 'title' | 'customTitle'> & { path?: string; comment?: string; standalone?: true }
+export type TaskAssignment = Pick<PlanTask, 'id' | 'title' | 'customTitle' | 'content'> & { path?: string; comment?: string; standalone?: true }
+
+/** Only backfill a legacy snapshot from a matching legacy label. Today's task may have been rewritten. */
+export function legacyPath(task: TaskAssignment, child?: PlanTask) {
+  return !task.path && !task.content && !task.standalone && child && !child.content && task.title === child.title
+    ? child.path : undefined
+}
 
 export function taskSnapshot(task: PlanTask): TaskAssignment {
-  return { id: task.id, title: task.title, ...(task.path && { path: task.path }), ...(task.customTitle && { customTitle: true }) }
+  return { id: task.id, title: task.title, ...(task.content && { content: task.content }), ...(task.path && { path: task.path }), ...(task.customTitle && { customTitle: true }) }
 }
 
 export function taskForPath(path: string, children: PlanTask[], selected: Iterable<TaskAssignment>, removed: TaskAssignment[] = []): TaskAssignment {
@@ -154,7 +163,7 @@ export function addRecordTasksToPlan(children: PlanTask[], selected: TaskAssignm
     if (!child) {
       // A standalone ID is local to its record and its path can be reused after a rename.
       const id = binding.standalone ? crypto.randomUUID() : binding.id
-      child = { id, title: binding.title, path: binding.path ?? null, done: false, ...(binding.customTitle && { customTitle: true }) }
+      child = { id, title: binding.title, path: binding.path ?? null, done: false, ...(binding.content && { content: binding.content }), ...(binding.customTitle && { customTitle: true }) }
       additions.push(child)
     }
     bindSessionTask(bindings, { ...taskSnapshot(child), ...(binding.comment !== undefined && { comment: binding.comment }) })

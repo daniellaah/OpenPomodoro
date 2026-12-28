@@ -1,3 +1,4 @@
+import { pathsOf } from './task-content.ts'
 import { CATEGORIES, sessionTitle } from './catalog.ts'
 import { errorText, t } from './locale.ts'
 import { addIcon, debounce, type Modal, Notice, Plugin, type TAbstractFile, TFolder } from 'obsidian'
@@ -12,7 +13,7 @@ import { clockText, drawIcon, overText } from './ui.ts'
 import { PlannerView, VIEW_TYPE } from './view.ts'
 
 export default class OpenPomodoro extends Plugin {
-  readonly notes = new NoteIndex(() => this.app.vault.getMarkdownFiles())
+  readonly notes = new NoteIndex(() => [...this.app.vault.getAllFolders(), ...this.app.vault.getMarkdownFiles()])
   store?: PlanStore
   loadError = ''
   private settingsTab?: SettingsTab
@@ -279,10 +280,11 @@ export default class OpenPomodoro extends Plugin {
     const remember = (path: string) => bindings.set(path, this.app.vault.getAbstractFileByPath(path))
     for (const task of row.children ?? []) {
       const old = existing.get(task.id)
-      if (task.path && task.path !== old?.path) remember(task.path)
+      const priorPaths = new Set(old && pathsOf(old))
+      for (const path of pathsOf(task)) if (!priorPaths.has(path)) remember(path)
       if (task.subtasks === old?.subtasks) continue
-      const links = new Map(old?.subtasks?.map(item => [item.id, item.path]))
-      for (const item of task.subtasks ?? []) if (item.path && item.path !== links.get(item.id)) remember(item.path)
+      const links = new Map(old?.subtasks?.map(item => [item.id, new Set(pathsOf(item))]))
+      for (const item of task.subtasks ?? []) for (const path of pathsOf(item)) if (!links.get(item.id)?.has(path)) remember(path)
     }
     return bindings
   }

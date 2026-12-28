@@ -126,3 +126,26 @@ test('lesson history is scoped to its parent path and disables planned and missi
   const history = taskHistory(plan.days, second, row, [row], path => path !== 'Lost.md', parent)
   assert.deepEqual(history.map(item => [item.task.title, item.status]), [['L1', 'planned'], ['L2', 'missing']])
 })
+
+test('multi-reference labels stay one assignment across rename, history, focus restoration and carry', () => {
+  const content = [
+    { type: 'text' as const, text: 'Review ' }, { type: 'folder' as const, path: 'Courses/Study' },
+    { type: 'text' as const, text: ' and ' }, { type: 'file' as const, path: 'Courses/Study/Intro.md' },
+  ]
+  const task = { ...partial, path: null, title: 'Review Study and Intro', content }
+  const original = fixture(task)
+  const moved = reduce(original, { type: 'rename-note', from: 'Courses/Study', to: 'Courses/ML' }, at(first))
+  const saved = reload(advance(moved, at(second)))
+  const carried = child(saved, second)
+  assert.equal(carried.title, 'Review ML and Intro')
+  assert.equal(carried.content![3].type, 'file')
+  assert.equal(task.content[1].path, 'Courses/Study')
+  const assignment = taskSnapshot(carried)
+  const restored = addRecordTasksToPlan([], [assignment], new Set([assignment.id]))
+  assert.deepEqual(restored.children[0].content, carried.content)
+  assert.equal(restored.bindings.length, 1)
+  const history = taskHistory(saved.days, third, row, [row], path => path)
+  assert.deepEqual(reuseTask(history[0]).content, carried.content)
+  assert.equal(taskHistory(saved.days, third, row, [row], path => !path.endsWith('.md'))[0].status, 'missing')
+  assert.throws(() => reload(fixture({ ...task, title: 'inconsistent' })))
+})
