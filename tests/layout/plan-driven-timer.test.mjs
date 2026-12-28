@@ -873,3 +873,29 @@ test('settlement filters a single chapter tree, annotates and completes only the
   assert.equal(saved.done, false)
   assert.deepEqual(saved.subtasks.map(item => !!item.completed), [true, true, false])
 })
+
+test('settlement keeps orphaned notes available and drops hidden completion after a concurrent change', async t => {
+  const { page } = await fixture(t, [writing()])
+  await start(page)
+  await record(page)
+  await select(page, round, draft)
+  await page.locator(round + ' .op-complete-choice input').click()
+  await select(page, round, outline)
+  await page.locator(round + ' [data-task-id="' + outline + '"] .op-edit-task-note').click()
+  await page.locator(round + ' .op-assignment-comment:not([hidden])').fill('Recover me')
+  await page.evaluate(async day => {
+    const store = app.plugins.plugins['open-pomodoro'].store
+    const copy = JSON.parse(JSON.stringify(store.state))
+    const module = copy.days[day][0]
+    module.children.shift()
+    module.children[0].subtasks = [{ id: 'new', title: 'New lesson' }]
+    await store.replace(copy)
+  }, day)
+  await page.waitForSelector('.op-round-recovery textarea')
+  assert.equal(await page.$eval('.op-round-recovery textarea', el => el.value), 'Recover me')
+  assert.equal(await page.$('.op-complete-choice'), null)
+  await page.locator('.op-round-recovery button').click()
+  await page.locator(round + ' .mod-cta').click()
+  await page.waitForSelector(round, { hidden: true })
+  assert.deepEqual(focusRecords(await read(page))[0].tasks.map(item => item.id), [draft])
+})

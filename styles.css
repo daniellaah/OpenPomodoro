@@ -2605,3 +2605,9 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
 .op-round-tree .op-complete-choice { display: flex; align-items: center; gap: 5px; margin: 3px 6px 8px; }
 .op-round-tree .op-task-entry .op-complete-choice input[type=checkbox] { width: 16px; height: 16px; }
 .op-round-tasks [hidden] { display: none; }
+
+.op-round-recovery > div {
+  padding: 8px; background: var(--background-secondary); border-inline-start: 2px solid var(--text-warning);
+  margin-bottom: 6px; font-size: var(--font-ui-small); overflow-wrap: anywhere;
+}
+.op-round-recovery textarea { display: block; width: 100%; margin-block: 5px; }

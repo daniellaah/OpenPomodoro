@@ -107,6 +107,7 @@ function promptTasks(app: App, candidates: PlanTask[], assigned: TaskAssignment[
   const hint = t('Search tasks, aliases or paths', '搜索任务、别名或路径')
   const search = toolbar.createEl('input', { type: 'search', placeholder: hint, attr: { 'aria-label': hint } })
   const count = toolbar.createSpan({ attr: { role: 'status' } })
+  const recovery = root.createDiv({ cls: 'op-round-recovery' })
   const choices = root.createDiv({ cls: 'op-record-plan-choice' })
   const notes = record && root.createEl('label', { cls: 'op-round-note', text: t('Session note', '本轮备注') })
   const note = notes?.createEl('input', { type: 'text', value: record?.comment ?? '',
@@ -140,19 +141,39 @@ function promptTasks(app: App, candidates: PlanTask[], assigned: TaskAssignment[
     if (tasks.length === candidates.length && tasks.every((task, i) => task === candidates[i])) return
     candidates = tasks
     const live = new Map(planAssignments(tasks).map(item => [assignmentKey(item), item]))
-    const valid = new Set([...live.keys(), ...assigned.map(assignmentKey)])
+    const original = new Set(assigned.map(assignmentKey))
+    const eligible = new Set<string>()
+    for (const task of tasks) {
+      if (!task.done && !task.subtasks) eligible.add(assignmentKey(task))
+      for (const item of task.subtasks ?? []) if (!item.completed) eligible.add(assignmentKey({ ...item, parent: task }))
+    }
     for (const map of [draft.selected, draft.removed]) {
-      for (const id of map.keys()) if (!valid.has(id)) map.delete(id)
+      for (const [key, item] of map) {
+        const current = live.get(key)
+        if (original.has(key) || current && sameAssignment(current, item)) continue
+        map.delete(key)
+        if (map !== draft.selected || !item.comment && !current) continue
+        const alert = recovery.createDiv({ attr: { role: 'alert' } })
+        alert.createSpan({ text: t('Task changed. Review before saving', '任务已变更，请核对后保存') + ' · ' + item.title })
+        if (item.comment) alert.createEl('textarea', { attr: {
+          readonly: '', 'aria-label': t('Copy unsaved note', '复制未保存的备注'),
+        } }).value = item.comment
+        textButton(alert, t('Dismiss', '知道了'), () => { alert.remove(); search.focus() })
+      }
     }
     for (const [key, item] of draft.complete) {
       const current = live.get(key)
-      if (!current || !sameAssignment(current, item)) draft.complete.delete(key)
+      if (!current || !eligible.has(key) || !sameAssignment(current, item)) draft.complete.delete(key)
     }
     const focused = choices.doc.activeElement?.closest<HTMLElement>('[data-assignment]')?.dataset.assignment
     render()
     if (focused) choices.querySelector<HTMLElement>('[data-assignment="' + CSS.escape(focused) + '"] .op-task-action')?.focus()
   }
   footer(modal, t('Apply', '应用'), async () => {
+    if (recovery.childElementCount) {
+      recovery.querySelector<HTMLElement>('textarea, button')?.focus()
+      return
+    }
     await save([...draft.selected.values()], note?.value || undefined,
       [...draft.complete].filter(([key]) => draft.selected.has(key)).map(([, item]) => item))
     modal.close()

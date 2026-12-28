@@ -1336,6 +1336,14 @@ function recordInput(state: Plan, id: string, value: RecordInput, now: number, g
   if (focus && !prior && !selected) throw new Error('Choose a task from the plan for this date.')
   const module = selected ?? (prior && planModuleForFocus(dailyPlan(state, day), prior))
   const tasks = focus ? sessionTasks(value.tasks ?? prior?.tasks ?? [], module?.children ?? [], prior?.tasks ?? []) : []
+  // A queued settlement must not transfer a new note to a rewritten assignment.
+  if (value.complete && value.tasks) {
+    const resolved = new Map(tasks.map(item => [assignmentKey(item), item]))
+    for (const item of value.tasks) {
+      const current = resolved.get(assignmentKey(item))
+      if (!current || !sameAssignment(item, current)) throw new Error('The plan changed. Reload the draft.')
+    }
+  }
   const folder = focus ? prior?.folder ?? selected?.folder ?? null : undefined
   const note = prior?.note ?? null
   const moduleTitle = selected?.folder ? categoryName(selected) : selected && taskName(selected)
