@@ -217,6 +217,49 @@ async function seedNotes(page) {
   await page.waitForFunction(() => Object.values(app.metadataCache.resolvedLinks).some(links => links['Elsewhere/Lesson 03.md']))
 }
 
+test('Add task keeps suggestions aligned as the pane settles and the tooltip clear of the input', async t => {
+  const { page } = await fixture(t, true, 'zh')
+  await page.setViewport({ width: 1640, height: 1200 })
+  await page.evaluate(async day => {
+    const { store } = app.plugins.plugins['open-pomodoro']
+    const { days } = store.state
+    const prior = { ...days[day][0], day: '2026-12-25', children: [
+      { id: 'past', title: 'Review chapter', path: null, done: true },
+    ] }
+    await store.replace({ ...store.state, days: { ...days, [prior.day]: [prior] } })
+  }, day)
+  const add = key('add-task-study')
+  await page.hover('.op-module-line')
+  // Transforms change the screen coordinates without notifying ResizeObserver.
+  const moving = await page.addStyleTag({ content: `
+    .op-tasks:has(.op-child-add) { transform-origin: left top; transform: translateY(80px) scaleX(.02); }
+  ` })
+  await page.click(add)
+  const popup = '.op-suggestion-popup:popover-open'
+  await page.waitForSelector(popup, { visible: true })
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  await moving.evaluate(el => el.remove())
+  await page.waitForFunction(selector => {
+    const box = document.querySelector(selector)?.getBoundingClientRect()
+    const input = document.querySelector('.op-plan-task-entry').getBoundingClientRect()
+    const end = document.querySelector('[data-op-focus="browse-study"]').getBoundingClientRect()
+    return box && Math.abs(box.left - input.left) < 1 && Math.abs(box.right - end.right) < 1
+      && Math.abs(box.top - input.bottom - 4) < 1
+  }, {}, popup)
+  assert.ok(await page.$('.op-composer:focus'))
+  await page.hover('.op-module-line')
+  await page.hover(add)
+  await page.waitForFunction(selector => {
+    const button = document.querySelector(selector)
+    const tip = [...document.querySelectorAll('.tooltip')].find(el => el.textContent === button.ariaLabel)
+    return tip && tip.getBoundingClientRect().bottom <= button.getBoundingClientRect().top
+  }, {}, add)
+  if (process.env.OP_SUGGESTIONS_DIR) await page.screenshot({ path: join(process.env.OP_SUGGESTIONS_DIR, 'task-add.png') })
+  await page.click(popup + ' [role=option]')
+  await waitSaved(page)
+  assert.equal((await tasks(page))[0].title, 'Review chapter')
+})
+
 test('task suggestions float past the plan, flip on resize and keep the last result reachable', async t => {
   const { page } = await fixture(t, false, 'zh')
   const names = ['Problem formulation', 'Clarifying questions', 'Identifying the ML task type', 'Defining success metrics',

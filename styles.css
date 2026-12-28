@@ -2178,6 +2178,21 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
   border: 1px solid var(--op-border); border-radius: 12px; background: var(--op-surface); color: var(--op-ink);
   box-shadow: 0 8px 24px rgb(0 0 0 / .14), 0 2px 5px rgb(0 0 0 / .06); overflow: hidden;
 }
+/* Follow the controls even when a pane moves without a resize or scroll.
+   Older desktop builds use the measured bounds above. */
+@supports (anchor-scope: --op-field) {
+  .op-child-add { anchor-scope: --op-field, --op-end; }
+  .op-plan-task-entry { anchor-name: --op-field, --op-end; }
+  .op-task-browse:not([hidden]) { anchor-name: --op-end; }
+  .op-suggestion-popup {
+    position-anchor: --op-field;
+    left: max(10px, min(anchor(--op-field left), anchor(--op-end left)));
+    right: max(10px, min(anchor(--op-field right), anchor(--op-end right)));
+    width: auto;
+    top: calc(max(anchor(--op-field bottom), anchor(--op-end bottom)) + 4px);
+  }
+  .op-suggestion-popup.is-above { top: auto; bottom: calc(anchor(--op-field top) + 4px); }
+}
 .op-suggestion-popup:popover-open { display: flex; flex-direction: column; }
 .op-recent-tasks { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px; }
 .op-suggestion-keys:not([hidden]) {

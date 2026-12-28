@@ -1,6 +1,6 @@
 import { UI_ICONS } from './catalog.ts'
 import { errorText, t } from './locale.ts'
-import { type App, getIcon, type Modal, Notice, Scope, setTooltip } from 'obsidian'
+import { type App, getIcon, type Modal, Notice, Scope, setTooltip, type TooltipOptions } from 'obsidian'
 import { MINUTE, localDateTime, shiftDay, wallClock, type Settings, floorMinute, categoryName, specificTask, type Task } from './model.ts'
 
 export function displayCategory(app: App, task: Pick<Task, 'folder'>) {
@@ -105,10 +105,10 @@ export function textButton(parent: HTMLElement, label: string, click: (event: Mo
 }
 
 /** Obsidian's own icon button, with its name as tooltip and accessible label. */
-export function iconButton(parent: HTMLElement, icons: string | string[], label: string, click: (event: MouseEvent) => void, cls?: string) {
+export function iconButton(parent: HTMLElement, icons: string | string[], label: string, click: (event: MouseEvent) => void, cls?: string, tooltip?: TooltipOptions) {
   const control = parent.createEl('button', { cls: 'clickable-icon' + (cls ? ' ' + cls : ''), attr: { type: 'button', 'aria-label': label } })
   drawIcon(control, ...(typeof icons === 'string' ? [icons] : icons))
-  setTooltip(control, label)
+  setTooltip(control, label, tooltip)
   control.addEventListener('click', click)
   return control
 }

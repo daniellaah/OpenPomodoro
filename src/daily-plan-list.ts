@@ -743,7 +743,7 @@ export class DailyPlanList {
       drawIcon(toggle.createSpan(), 'chevron-right')
     }
     if (editable) {
-      const add = iconButton(line, 'plus', t('Add subtasks · ', '添加子任务 · ') + name, begin, 'op-add-lesson')
+      const add = iconButton(line, 'plus', t('Add subtasks · ', '添加子任务 · ') + name, begin, 'op-add-lesson', { placement: 'top' })
       add.dataset.opFocus = 'add-subtasks-' + task.id
       const options = iconButton(line, 'ellipsis', t('Task options · ', '任务选项 · ') + name, () => menuAt(options, menu => {
         menu.addItem(entry => entry.setTitle(t('Edit task', '编辑任务')).setIcon('pencil')
@@ -1016,7 +1016,7 @@ export class DailyPlanList {
       if (editable) {
         const add = iconButton(line, 'plus', t('Add task · ', '添加任务 · ') + name, () => {
           this.beginEntry(day, row)
-        }, 'op-plan-add-task')
+        }, 'op-plan-add-task', { placement: 'top' })
         add.dataset.opFocus = 'add-task-' + row.id
       }
       const amount = line.createDiv({ cls: 'op-plan-amount' })
