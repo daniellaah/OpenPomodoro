@@ -24,13 +24,21 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   const moduleChoice = (row: Task) => ({ id: row.id, folder: row.folder, label: planTaskLabel(app, row), note: row.note })
   let selected = recordedDayChoice
   const original = new SessionTaskDraft(previous?.tasks, previous && selectedModule()?.children)
+  const scope = () => JSON.stringify([selectionDay, selected?.id])
+  const drafts = new Map([[scope(), original]])
   let draft = original
   let sessionComment = previous?.comment
   let links = [...(record?.links ?? [])]
   function selectTask(day: string, choice: typeof recordedDayChoice) {
     selectionDay = day
     selected = choice
-    draft = choice && choice === recordedDayChoice ? original : new SessionTaskDraft()
+    const cached = drafts.get(scope())
+    if (cached) {
+      draft = cached
+      return
+    }
+    draft = new SessionTaskDraft()
+    drafts.set(scope(), draft)
     if (choice?.note) {
       const task = taskForPath(choice.note, selectedModule()?.children ?? [], draft.selected.values())
       draft.link(task)
@@ -90,6 +98,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   renderTypes()
   types.onchange = () => { otherType = types.value; refresh() }
   const taskChoice = new Setting(parent).setClass('op-record-task-field')
+  const warning = taskChoice.controlEl.createDiv({ cls: 'op-module-change', attr: { role: 'status' } })
   const childSelect = taskChoice.controlEl.createDiv({ cls: 'op-record-plan-choice', attr: { role: 'group', 'aria-label': t('Session tasks', '本轮任务') } })
   function selectedModule() {
     const rows = dailyPlan(currentState(), selectionDay)
@@ -150,6 +159,10 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   function renderTasks() {
     taskChoice.settingEl.hidden = kind !== 'focus' || !selected
     if (taskChoice.settingEl.hidden) return
+    warning.hidden = draft === original || !previous?.tasks?.length
+    warning.setText(warning.hidden ? '' : t(
+      'Saving will replace the original task links and their notes. Return to the original date and module to restore them.',
+      '保存将替换原有任务关联和任务备注。切回原日期和模块即可恢复草稿。'))
     const module = selectedModule()
     renderedModule = module
     const count = draft.selected.size

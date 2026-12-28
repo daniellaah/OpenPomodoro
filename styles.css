@@ -2532,3 +2532,13 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
   .op-format-sentence span { justify-self: center; }
 }
 .op-format-preview.is-invalid { color: var(--text-error); }
+
+.op-record-form .op-module-change {
+  width: 100%;
+  padding: 6px 10px;
+  border-inline-start: 2px solid var(--text-warning);
+  background: var(--background-secondary);
+  color: var(--text-normal);
+  font-size: var(--font-ui-small);
+  text-align: start;
+}
