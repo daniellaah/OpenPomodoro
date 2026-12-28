@@ -453,7 +453,7 @@ export class DailyPlanList {
       this.expandOnly(day, row.id)
       const original = { ...draft }
       if (typed) { draft.text = ''; draft.atoms = undefined; draft.caret = 0 }
-      draft.panel = draft.selected = undefined
+      draft.panel = draft.selected = draft.directory = undefined
       const ok = await this.save(state, day, rows.map(item => item === module ? withTasks(module, next) : item), {
         historical: !today, addedTaskModule: module.id,
       })
@@ -502,7 +502,7 @@ export class DailyPlanList {
       this.editingTask = undefined
       this.dismissTaskEntry = undefined
       line.removeEventListener('focusout', leave)
-      if (edit || (!draft.text.trim() && !draft.selected?.size && !this.pending)) this.taskDrafts.delete(key)
+      if (edit || (!draft.text.trim() && !draft.selected?.size && !draft.directory?.picks.size && !this.pending)) this.taskDrafts.delete(key)
       if (after) await after
       if (!line.isConnected || line.closest('[inert]')) return
       if (parent || edit) this.redraw()
