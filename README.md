@@ -57,6 +57,10 @@ To change the minutes later, choose **Edit plan** at the bottom of the plan, typ
 
 Hover over a module and click **+** between the tomato count and the minutes, or Tab to **Add task** and press Enter. The module opens with a task field above its checklist. Type a task name and press Enter to save it and keep typing. Leaving the row or folding the module closes the input. Choose **Add task** again in the same view to resume an unfinished draft. Esc closes suggestions first. Press Esc with the list closed to discard the draft. Plain text stays unlinked.
 
+Daily Plan uses the width of its Obsidian pane. Widen the pane to give the checklist more room beside the timer. Saved tasks and subtasks stay on one line. Hover over text to see the title or over a link to see its path. Scroll sideways within a long title or use Tab to reach later links.
+
+![Wide Daily Plan with a course folder and two single-line lessons beside the timer.](docs/images/fluid-planner.png)
+
 Tasks and subtasks share one editor. Type `[[` or use the link icon to search notes and folders. Pick a path with ↑/↓ and Enter. Keep typing after the reference and insert as many as needed, then press Enter to save. Backspace removes a reference as a unit. The × turns it back into text. Double-click plain text, choose **… → Edit task** or use a lesson’s pencil to edit in place.
 
 ![A task with a course folder and a note above a lesson with two references.](docs/images/task-references.png)

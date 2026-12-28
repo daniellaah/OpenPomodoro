@@ -90,7 +90,6 @@
 .op-button-icon svg, .op-leading-icon svg, .op-add-category svg { width: 16px; height: 16px; }
 .op-page {
   grid-template-columns: minmax(0, 1fr);
-  max-width: 1240px;
   margin: 0 auto;
   padding: 0 24px 24px;
   display: grid;
@@ -98,7 +97,8 @@
 }
 .op-columns {
   display: grid;
-  grid-template-columns: minmax(0, 7fr) minmax(0, 4fr);
+  /* Keep the dial at its usual desktop size and give extra pane width to the plan. */
+  grid-template-columns: minmax(0, 1fr) min(36%, 426px);
   gap: 20px;
 }
 .op-panel {
@@ -937,7 +937,7 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-path-group:not(:first-child) { margin-top: 4px; border-top: 1px solid var(--background-modifier-border); padding-top: 10px; }
 
 @container op-planner (width > 1000px) {
-  /* Shared rows keep the headings aligned even when a module name wraps. */
+  /* Shared rows keep the headings aligned. */
   .op-columns:has(> .op-now) { grid-template-rows: auto 1fr auto; row-gap: 0; }
   .op-columns:has(> .op-now) > :is(.op-now, .op-tasks) {
     display: grid;
@@ -1615,9 +1615,6 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
   min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
   font-size: var(--font-ui-medium); line-height: 1.35;
 }
-.op-module-line:has(:focus-visible) .op-task-title, .op-module-line.op-expanded .op-task-title {
-  white-space: normal; overflow-wrap: anywhere;
-}
 .op-plan-spent { white-space: nowrap; justify-self: end; }
 .op-plan-spent-number { color: var(--op-ink); font-size: var(--font-ui-medium); }
 .op-view .op-tasks button.op-plan-expand { color: var(--op-muted); }
@@ -1678,9 +1675,9 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 
 /* Vault tasks read as links to their notes. */
 .op-view .op-tasks button.op-plan-task-link {
-  display: inline; height: auto; max-width: 100%; margin: 0; padding: 1px 0; border: 0; border-radius: 0;
-  background: none; box-shadow: none; color: var(--op-ink); font: inherit; text-align: start;
-  white-space: normal; overflow-wrap: anywhere; cursor: pointer;
+  display: inline-block; height: auto; max-width: none; margin: 0; padding: 0; border: 0; border-radius: 0;
+  background: none; box-shadow: none; color: var(--text-accent); font: inherit; text-align: start;
+  white-space: nowrap; cursor: pointer; vertical-align: bottom;
   text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px;
   transition: color 120ms ease, text-decoration-color 120ms ease;
 }
@@ -1812,8 +1809,7 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
   .op-task-browse::before { display: none; }
 }
 @container op-modules (width < 300px) {
-  .op-child-list { --op-tree-x: 38px; --op-tree-indent: 52px; padding-inline-end: 6px; }
-  /* A wrapped checklist can add a scrollbar next to both picker buttons. */
+  /* Leave room for both picker buttons beside the checklist scrollbar. */
   .op-child-add { padding-inline-end: 0; }
   .op-plan-task-entry { padding-inline: 2px; }
 }
@@ -2384,25 +2380,16 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
   .op-subtask:not(:hover, :focus-within) button.clickable-icon { opacity: 0; }
 }
 @container op-modules (width < 430px) {
-  .op-child-line:not(.op-child-add), .op-subtask { gap: 3px; padding-inline-end: 0; flex-wrap: wrap; }
-  .op-child-line .op-plan-label { min-width: min(5em, 100%); }
-  .op-subtasks { padding-inline-start: 5px; }
-  /* Keep the progress control stationary as the pointer moves onto the row. */
-  .op-task-branch > .op-child-line {
-    display: grid; grid-template-columns: 16px auto minmax(0, 1fr) repeat(3, auto);
-    gap: 2px 4px; padding-block: 4px;
-  }
-  .op-task-branch > .op-child-line .op-plan-label { grid-column: 2 / -1; min-width: 0; }
-  .op-task-branch > .op-child-line::after { top: 16px; }
-  .op-task-branch:last-child > .op-child-line::before { bottom: calc(100% - 16px); }
-  .op-task-branch > .op-child-line input[type=checkbox] { align-self: start; margin-top: 2px; }
-  .op-subtask-progress { grid-column: 2; }
-  .op-task-branch .op-task-options { grid-column: 4; }
-  .op-task-branch .op-task-carry { grid-row: 2; grid-column: 1; }
+  .op-child-list { --op-tree-x: 38px; --op-tree-indent: 52px; padding-inline-end: 6px; }
+  .op-child-line:not(.op-child-add), .op-subtask { gap: 2px; padding-inline-end: 0; }
+  .op-subtasks { margin-inline-start: 10px; padding-inline-start: 4px; }
+  .op-view .op-tasks :is(.op-subtask, .op-child-line) button.clickable-icon { width: 21px; min-width: 21px; }
+  .op-view .op-tasks button.op-subtask-progress { padding-inline: 3px; }
   .op-view .op-tasks .op-task-branch > .op-child-line .op-task-options { opacity: 1; }
-  .op-subtask { gap: 2px; }
-  .op-view .op-tasks .op-subtask button.clickable-icon { width: 21px; min-width: 21px; }
-  .op-subtask time { max-width: 5em; overflow-wrap: anywhere; }
+}
+@container op-modules (width < 300px) {
+  .op-child-list { --op-tree-x: 10px; --op-tree-indent: 22px; padding-inline-end: 3px; }
+  .op-view .op-tasks button.op-subtask-progress svg { display: none; }
 }
 .op-subtask-editor { display: grid; gap: 10px; }
 .op-subtask-parent { overflow-wrap: anywhere; font-weight: var(--font-medium); }
@@ -2439,11 +2426,6 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
 .op-entry-choices small, .op-entry-location, .op-entry-empty { color: var(--text-muted); }
 .op-entry-empty { padding: 8px; font-size: var(--font-ui-small); }
 .op-view .op-tasks .op-subtask:has(input:checked) button.op-plan-task-link { color: var(--op-muted); }
-@container op-modules (width < 430px) {
-  .op-task-branch > .op-child-line { grid-template-columns: 16px auto minmax(0, 1fr) repeat(4, auto); }
-  .op-task-branch .op-add-lesson { grid-column: 4; }
-  .op-task-branch .op-task-options { grid-column: 5; }
-}
 
 /* References flow with prose, including long chapter names in a narrow pane. */
 .op-view .op-composer {
@@ -2457,8 +2439,20 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
   color: var(--text-accent); background: var(--background-modifier-active-hover);
   padding: 2px 4px; border-radius: 4px; -webkit-box-decoration-break: clone;
 }
-.op-view .op-tasks .op-rich-label { display: block; flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.65; font-size: var(--font-ui-small); }
-.op-view .op-tasks .op-rich-label button.op-plan-task-link { color: var(--text-accent); display: inline; font: inherit; }
+/* Only the saved title scrolls. Tab can reveal each reference without moving the checkbox or actions. */
+.op-view .op-tasks .op-rich-label {
+  display: block; flex: 1; min-width: 0; line-height: 1.65; font-size: var(--font-ui-small);
+  white-space: nowrap; overflow: auto hidden; scrollbar-width: none; text-overflow: ellipsis;
+}
+/* Ellipsizing inline buttons can hide an entire link. Keep each link at its natural width. */
+.op-view .op-tasks .op-rich-label:has(button) { text-overflow: clip; }
+.op-view .op-tasks .op-rich-label button.op-plan-task-link:focus-visible { outline-offset: -2px; }
+.op-child-line time, .op-subtask time { white-space: nowrap; }
+@container op-modules (width < 360px) {
+  /* Long counts and overnight timestamps share the remaining space with the title. */
+  .op-view .op-tasks .op-rich-label { flex-basis: 2em; }
+  :is(.op-child-line, .op-subtask) time { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+}
 .op-view .op-tasks .op-task-done .op-rich-label button, .op-view .op-tasks .op-subtask:has(:checked) .op-rich-label button { color: var(--op-muted); }
 .op-view .op-tasks .op-rich-label button svg, .op-view .op-atom svg {
   display: inline-block; width: 14px; height: 14px; vertical-align: -2px; margin: 0 3px 0 0;
