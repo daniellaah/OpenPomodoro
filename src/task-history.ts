@@ -32,9 +32,9 @@ export function mergeChecklists(state: Plan, base: Task[], source: Task[], day: 
   // A removed checklist entry can still own session notes under its ID.
   const assigned = new Set<string>()
   for (const record of state.records) {
-    if (record.planDay === day) for (const task of record.tasks ?? []) assigned.add(task.id)
+    if (record.planDay === day) for (const task of record.tasks ?? []) assigned.add(task.parent?.id ?? task.id)
   }
-  if (state.timer?.kind === 'focus') for (const task of state.timer.tasks ?? []) assigned.add(task.id)
+  if (state.timer?.kind === 'focus') for (const task of state.timer.tasks ?? []) assigned.add(task.parent?.id ?? task.id)
   const reserved = new Set([...blocked, ...catalog.keys(), ...source.map(row => row.id)])
   for (const module of source) {
     const open = module.children?.filter(task => !task.done && (from === day || !task.skipCarry)

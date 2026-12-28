@@ -611,3 +611,66 @@ test('early and overtime saves through the timer card both open a picker and pre
     await endBreak(page)
   }
 })
+
+test('link lessons independently at settlement, reopen, annotate, undo and link their parent', async t => {
+  const chapter = 'ch07-video-recommendation-system'
+  const folder = 'Writing/' + chapter
+  const files = ['01-problem-framing-and-requirements', '02-data-strategy-and-feature-engineering', '03-model-evaluation']
+  const lessons = files.map((name, i) => ({
+    id: 'lesson-' + i, title: 'Review ' + name + ' and take notes', path: folder + '/' + name + '.md', customTitle: true,
+    content: [{ type: 'text', text: 'Review ' }, { type: 'file', path: folder + '/' + name + '.md' }, { type: 'text', text: ' and take notes' }],
+    ...(i === 0 && { completed: { day, at: at('08:55') } }),
+  }))
+  const course = { ...task(chapter, 90, folder), content: [{ type: 'folder', path: folder }], subtasks: lessons }
+  const desktop = await fixture(t, [row('Writing', 120, [course, task('Summarize the chapter', 10)], 'Writing')], '09:00',
+    async page => page.evaluate(async ({ folder, lessons }) => {
+      await app.vault.createFolder(folder)
+      for (const lesson of lessons) await app.vault.create(lesson.path, '')
+    }, { folder, lessons }))
+  const { page } = desktop
+  const timer = await start(page)
+  await record(page)
+  await page.waitForSelector(round)
+  const toggle = round + ' .op-session-toggle'
+  await page.focus(toggle)
+  await page.keyboard.press('Space')
+  await page.waitForSelector(toggle + '[aria-expanded=true]')
+  await select(page, round, 'lesson-1')
+  assert.equal(await page.$$eval(round + ' .op-task-entry', els => els.length), 1)
+  assert.equal(await page.$eval(round + ' .op-session-context button', el => el.title), folder)
+  if (process.env.OPENPOMODORO_LESSONS_DIR)
+    await (await page.$('.modal:has(.op-round-tasks)')).screenshot({ path: join(process.env.OPENPOMODORO_LESSONS_DIR, 'record-lessons.png') })
+  await select(page, round, 'lesson-0')
+  await page.click(round + ' .mod-cta')
+  await page.waitForSelector(round, { hidden: true })
+  const next = await restartAtCurrentTime(desktop)
+  const [saved] = focusRecords(await read(next))
+  assert.deepEqual(saved.tasks.map(item => [item.id, item.parent.id]), [['lesson-1', chapter], ['lesson-0', chapter]])
+  assert.equal(saved.end - saved.start, 25 * MINUTE)
+  await press(next, 'record-summary-' + timer.id)
+  const detail = key('timeline-record-' + timer.id) + ' .op-record-expanded'
+  assert.equal(await next.$eval(detail + ' .op-session-context button', el => el.ariaLabel), 'Open ' + folder)
+  assert.deepEqual(await next.$$eval(detail + ' .op-session-lessons a', els => els.map(el => el.textContent)), files.slice(0, 2))
+  if (process.env.OPENPOMODORO_LESSONS_DIR)
+    await (await next.$(key('timeline-record-' + timer.id))).screenshot({ path: join(process.env.OPENPOMODORO_LESSONS_DIR, 'record-lesson-timeline.png') })
+  await next.setViewport({ width: 360, height: 940 })
+  await press(next, 'record-' + timer.id)
+  const form = '.op-record-form'
+  await next.waitForSelector(form + ':not([inert])', { visible: true })
+  const lesson = form + ' .op-task-entry[data-task-id="lesson-1"]'
+  await next.locator(lesson + ' .op-edit-task-note').click()
+  await next.type(lesson + ' input', 'Compare features')
+  await next.locator(lesson + ' .op-task-action').click()
+  await next.locator(form + ' .op-undo-unlink').click()
+  assert.equal(await next.$eval(lesson + ' input', el => el.value), 'Compare features')
+  await select(next, form, chapter)
+  await select(next, form, 'lesson-2')
+  assert.ok(await next.$eval(form + ' .op-record-plan-choice', el => el.scrollWidth <= el.clientWidth + 1))
+  await next.$eval(form + ' .mod-cta', el => el.click())
+  await next.waitForSelector(form, { hidden: true })
+  const after = await read(next)
+  const [edited] = focusRecords(after)
+  assert.equal(edited.tasks.length, 4)
+  assert.equal(edited.tasks[0].comment, 'Compare features')
+  assert.deepEqual(after.days[day][0].children[0], course)
+})

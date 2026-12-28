@@ -1488,7 +1488,7 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
   background: var(--background-secondary); border-radius: 6px; padding: 2px 8px; color: var(--text-muted);
 }
-.op-record-plan-choice .op-session-task-line button.op-session-title,
+.op-record-plan-choice button.op-session-title,
 .op-record-plan-choice .op-unlink-notice button,
 .op-record-plan-choice .op-task-entry .op-promote-task {
   width: auto; flex: none; height: auto; padding: 4px 6px; border: 0; background: transparent; box-shadow: none;
@@ -1496,12 +1496,12 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 }
 .op-record-plan-choice .op-unlink-notice button.op-undo-unlink,
 .op-record-plan-choice .op-task-entry .op-promote-task[aria-pressed="true"] { color: var(--text-accent); }
-.op-record-plan-choice .op-task-entry button.op-session-title {
+.op-record-plan-choice button.op-session-title {
   display: inline; padding: 0; text-align: start; white-space: normal; overflow-wrap: anywhere;
   color: var(--text-accent); font: inherit; line-height: 1.45;
 }
 .op-record-plan-choice .op-task-entry button.op-promote-task { white-space: normal; text-align: start; }
-.op-record-plan-choice .op-session-task-line button.op-session-title:hover,
+.op-record-plan-choice button.op-session-title:hover,
 .op-record-plan-choice .op-task-entry .op-promote-task:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
 .op-record-plan-choice :is(summary, button):focus-visible { outline: 2px solid var(--interactive-accent); }
 .op-record-plan-choice .op-session-task-line button.clickable-icon {
@@ -1510,6 +1510,26 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
   border: 1px solid var(--background-modifier-border); background: var(--background-primary);
   color: var(--text-muted); box-shadow: 0 1px 1px rgb(0 0 0 / .04);
 }
+.op-session-context { color: var(--text-muted); line-height: 1.5; overflow-wrap: anywhere; }
+.op-record-plan-choice .op-session-context { margin-block-start: 4px; font-weight: 500; }
+.op-record-plan-choice .op-session-lessons, .op-record-expanded ul.op-session-lessons {
+  border-inline-start: 1px solid var(--background-modifier-border);
+  margin-inline-start: 15px; padding-inline-start: 12px;
+}
+.op-record-plan-choice .op-session-lessons { margin-block: 2px 6px; }
+.op-session-lessons .op-session-task-line { padding-block: 2px; }
+.op-record-plan-choice .op-session-task-line button.op-session-toggle {
+  background: transparent; border-color: transparent; box-shadow: none;
+}
+.op-record-plan-choice .op-session-task-line button.op-session-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+.op-session-sentence, .op-session-task-info { line-height: 1.5; }
+.op-record-plan-choice .op-session-sentence button.op-session-title {
+  display: inline; min-height: 0; text-decoration: var(--link-decoration, underline); vertical-align: baseline;
+}
+.op-record-plan-choice .op-task-candidate + .op-task-candidate { margin-block-start: 4px; }
+.op-record-expanded .op-record-plan-task > span { min-width: 0; max-width: 100%; }
+.op-view .op-record-expanded .op-session-context button.op-note-link,
+.op-view .op-record-expanded .op-record-plan-task button.op-note-link { white-space: normal; max-width: 100%; }
 .op-session-task-line button.clickable-icon svg { width: 17px; height: 17px; }
 .op-record-plan-choice .op-session-task-line button.op-edit-task-note.op-has-note { color: var(--text-accent); }
 .op-session-task-line .op-has-note::after {

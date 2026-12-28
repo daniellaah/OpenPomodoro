@@ -81,7 +81,7 @@ Check a task to move it to the bottom of the checklist. Completed tasks stay vis
 
 Click **+** on a task or choose **… → Add subtasks** to enter lessons or steps below it. Press Enter to save, or Shift+Enter for another line. You can paste a Markdown checklist directly or open **… → Paste checklist** for a larger editor. Checked lines count as completed now. Click the **2/4** count to expand or collapse the list. Check each lesson as you finish it. The parent completes automatically when all its subtasks are checked. Reopening one reopens the parent.
 
-Use the pencil to rename a subtask, drag its handle or use the arrow keys to reorder it, and use the trash button to remove it. Removing the last subtask leaves an ordinary task with its current completion state. Subtasks stay in course order and have no independent time budget. Link the parent task when recording focus.
+Use the pencil to rename a subtask, drag its handle or use the arrow keys to reorder it, and use the trash button to remove it. Removing the last subtask leaves an ordinary task with its current completion state. Subtasks stay in course order and have no independent time budget. You can link individual lessons, their parent or both to a focus session.
 
 ![A course with three chapters and a second task with two linked lessons.](docs/images/course-plan.png)
 
@@ -112,7 +112,9 @@ The timer shows the next module and session length. Tasks are linked when you re
 
 ![The timer offers a 25-minute focus for Writing, with 4 hours and 10 minutes left in its budget.](docs/images/plan-driven-timer.png)
 
-When you record a focus, the timer saves the interval to its module and starts the break. Choose **+** beside the tasks you worked on. The picker shows all tasks in plan order, including completed tasks, in one list. Close the prompt to keep just the module. You can change the selection later on an editable record. Only the plan checklist changes completion status.
+When you record a focus, the timer saves the interval to its module and starts the break. Choose **+** beside the tasks you worked on. Expand a chapter with the chevron to link individual subtasks, including completed ones. The **+** on the chapter links only the chapter. You can also click a file or folder reference to open it. Close the prompt to keep just the module. You can change the selection later on an editable record. Only the plan checklist changes completion status.
+
+![A lesson linked to the session, with the remaining lessons available below its chapter.](docs/images/record-lessons.png)
 
 Once you have focused for 15 minutes, you can finish early and keep the elapsed time. At the bell, you can record overtime or take a break. By default, three consecutive Pomodoros earn a 15-minute break. A rest shorter than 10 minutes keeps the long break due.
 
@@ -139,9 +141,11 @@ Use the **pencil** to write or view a task note. A dot marks a task with a note.
 
 ![Session tasks with a pencil and a remove button on each row. The first pencil has a dot indicating a note.](docs/images/session-tasks.png)
 
-Choose **From folder** (or **From vault** for a module without a folder) to link a task file. A unique matching task in this module is reused. A new file stays with this session unless you choose **Also add to** the dated plan and save. This adds an unchecked task to that day. You can also explicitly restore a removed task this way. Use **References** for supporting files, folders or URLs that should not count as tasks.
+Choose **From folder** (or **From vault** for a module without a folder) to link a task file. A unique matching task or subtask in this module is reused. A new file stays with this session unless you choose **Also add to** the dated plan and save. This adds an unchecked task to that day. You can also explicitly restore a removed task this way. Use **References** for supporting files, folders or URLs that should not count as tasks.
 
-The module receives the full session time once, even if you link multiple tasks or none. The number beside a focus heading counts its tasks. Expand the record to see tasks in plan order, followed by unplanned or removed tasks under their saved titles. References and remarks also appear in the expanded record. **Break** accepts a remark. **Other** covers activities such as sleep and wash-up.
+The module receives the full session time once, even if you link multiple tasks or none. The number beside a focus heading counts only explicit links. Lessons appear under their saved parent title, even if the chapter was later removed. A parent heading counts only when separately linked. Expand the record to see tasks in plan order, followed by unplanned or removed tasks under their saved titles. References and remarks also appear in the expanded record. **Break** accepts a remark. **Other** covers activities such as sleep and wash-up.
+
+![A 25-minute focus record with two linked lessons under one chapter.](docs/images/record-lesson-timeline.png)
 
 In History, the seven bars show the daily focus totals. Select a day to compare its focus with its saved plan budget and the previous day's recorded focus. **0m** means the day has activity with no focus, and **—** means it has no records. Use the arrows beside the date range to browse another seven days.
 

@@ -2,7 +2,7 @@ import { moveContent, validContent } from './task-content.ts'
 /** The planner's rules, with no Obsidian in them: what a day is, what a timer means at a moment, and every change
  *  a user can make. `reduce` answers with the next state or throws the sentence the user is shown. */
 
-import { legacyPath, noteBase, specificTask, groupRows, markPlanTask, restoreRow, bindSessionTask, addRecordTasksToPlan, taskSnapshot, taskForPath, type PlanTask, type TaskAssignment } from './plan-list.ts'
+import { legacyPath, noteBase, specificTask, groupRows, markPlanTask, restoreRow, bindSessionTask, addRecordTasksToPlan, assignmentKey, planAssignments, taskForPath, type PlanTask, type TaskAssignment } from './plan-list.ts'
 import { mergeChecklists } from './task-history.ts'
 import { isGapLabel } from './activity-types.ts'
 
@@ -495,10 +495,16 @@ function isLaterNote(value: unknown): value is LaterNote {
     && (value.state === 'open' || value.state === 'done' || value.state === 'dropped')
 }
 
-function isAssignment(value: unknown): value is TaskAssignment {
+function validSnapshot(value: unknown): value is TaskAssignment {
   return isObject(value) && isText(value.id) && isText(value.title) && (value.path === undefined || isText(value.path))
     && validContent(value)
     && (value.customTitle === undefined || (value.customTitle === true && isText(value.path)))
+}
+
+function isAssignment(value: unknown): value is TaskAssignment {
+  return validSnapshot(value)
+    && (value.parent === undefined || (!value.standalone && validSnapshot(value.parent)
+      && value.parent.parent === undefined && value.parent.standalone === undefined && value.parent.comment === undefined))
     && (value.comment === undefined || typeof value.comment === 'string')
     && (value.standalone === undefined || value.standalone === true)
 }
@@ -561,7 +567,7 @@ function isRecord(value: unknown): value is TimeRecord {
   return isObject(value) && isText(value.id) && (value.planDay === undefined || isDay(value.planDay)) && isKind(value.kind) && isType(value.type) && typeof value.title === 'string'
     && (value.planTask === undefined || (value.kind === 'focus' && value.tasks === undefined && isAssignment(value.planTask)))
     && (value.tasks === undefined || (value.kind === 'focus' && Array.isArray(value.tasks) && value.tasks.every(isAssignment)
-      && new Set(value.tasks.map(task => task.id)).size === value.tasks.length))
+      && new Set(value.tasks.map(assignmentKey)).size === value.tasks.length))
     && (value.additionalTypes === undefined || validAdditionalTypes(value.kind, value.type, value.additionalTypes))
     && (value.activityName === undefined || (isText(value.activityName) && value.activityName.length <= NOTES_LIMIT))
     && (value.note == null || isText(value.note)) && (value.taskId === null || isText(value.taskId)) && isTime(value.start) && isTime(value.end) && value.end > value.start
@@ -579,7 +585,7 @@ export function isTimer(value: unknown): value is Timer {
   if (value.kind === 'break') return true
   return value.kind === 'focus' && (value.turnId === undefined || isText(value.turnId))
     && (value.links === undefined || (Array.isArray(value.links) && value.links.every(isRecordLink)))
-    && (value.tasks === undefined || (Array.isArray(value.tasks) && value.tasks.every(isAssignment) && new Set(value.tasks.map(task => task.id)).size === value.tasks.length))
+    && (value.tasks === undefined || (Array.isArray(value.tasks) && value.tasks.every(isAssignment) && new Set(value.tasks.map(assignmentKey)).size === value.tasks.length))
     && (value.planTask === undefined || isAssignment(value.planTask)) && (value.activityName === undefined || (isText(value.activityName) && value.activityName.length <= NOTES_LIMIT))
     && (value.folder == null || isText(value.folder)) && (value.note == null || isText(value.note)) && typeof value.title === 'string' && (value.taskId === null || isText(value.taskId))
 }
@@ -1207,16 +1213,21 @@ function renameNote(state: Plan, from: string, to: string): Plan {
     const module = planModuleForFocus(state.days[day] ?? [], entry)
     const renameTask = (task: TaskAssignment) => {
       if (task.content) return moveContent(task, path => renamed(path)!)
-      const child = module?.children?.find(child => child.id === task.id)
+      const child = !task.parent ? module?.children?.find(child => child.id === task.id) : undefined
       const oldPath = task.path ?? legacyPath(task, child)
       const path = oldPath && renamed(oldPath)
       if (!path || path === oldPath) return task
+      if (task.parent) return { ...task, path, title: task.customTitle ? task.title : noteBase(path) }
       const automatic = !task.customTitle && (child?.path === oldPath && child.title === task.title ? !child.customTitle : task.title === oldPath.split('/').at(-1))
       const title = automatic ? path.split('/').at(-1)! : task.title
       return { ...task, title, path }
     }
     if (entry.tasks) {
-      const tasks = entry.tasks.map(renameTask)
+      const tasks = entry.tasks.map(task => {
+        const moved = renameTask(task)
+        const parent = task.parent && renameTask(task.parent)
+        return parent === task.parent ? moved : { ...moved, parent }
+      })
       if (tasks.some((task, index) => task !== entry.tasks![index])) return { ...next, tasks: tasks }
     }
     return next
@@ -1278,13 +1289,15 @@ export function focusRecordDay(state: Plan, start: number, known?: TimeRecord): 
 
 function sessionTasks(selected: TaskAssignment[], children: PlanTask[], previous: TaskAssignment[]) {
   const saved = new Map<string, TaskAssignment>()
+  const planned = new Map(planAssignments(children).map(task => [assignmentKey(task), task]))
   for (const input of selected) {
-    const prior = previous.find(task => task.id === input.id && (!input.standalone || task.path === input.path))
-    const child = children.find(task => task.id === input.id)
+    const key = assignmentKey(input)
+    const prior = previous.find(task => assignmentKey(task) === key && (!input.standalone || task.path === input.path))
+    const child = planned.get(key)
     // Editing a comment must not replace a recorded sentence with today's edited task.
     // Legacy assignments without paths can still recover an explicitly reselected file.
     const recover = prior && input.path && input.path === legacyPath(prior, child)
-    let task = prior && !recover ? prior : child && taskSnapshot(child)
+    let task = prior && !recover ? prior : child
     // A standalone file can outlive a rename that leaves its old file-derived ID in use.
     if (input.standalone && input.path && task?.path !== input.path) {
       task = taskForPath(input.path, children, [...previous.filter(item => item !== prior), ...saved.values()])
@@ -1347,9 +1360,9 @@ function saveTimelineRecord(state: Plan, record: TimeRecord & { planDay: string 
       if (!module || !record.tasks?.length) throw new Error('The plan changed. Reload the draft.')
       // Normalizing a standalone file can change its local ID if a renamed file still uses it.
       const requested = new Set(input.addToPlan.map(id => {
-        const task = input.tasks?.find(item => item.id === id)
-        const binding = task?.standalone ? record.tasks?.find(item => item.path === task.path) : record.tasks?.find(item => item.id === id)
-        if (!task || !binding) throw new Error('The plan changed. Reload the draft.')
+        const task = input.tasks?.find(item => !item.parent && item.id === id)
+        const binding = task?.standalone ? record.tasks?.find(item => item.path === task.path) : record.tasks?.find(item => !item.parent && item.id === id)
+        if (!task || !binding || binding.parent) throw new Error('The plan changed. Reload the draft.')
         return binding.id
       }))
       const synced = addRecordTasksToPlan(module.children ?? [], record.tasks, requested)

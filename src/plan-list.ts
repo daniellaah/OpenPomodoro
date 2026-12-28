@@ -96,24 +96,53 @@ export function markPlanTask(task: PlanTask, done: boolean, now: number): PlanTa
 }
 
 /** A task worked on during a focus, captured independently of the editable daily plan. */
-export type TaskAssignment = Pick<PlanTask, 'id' | 'title' | 'customTitle' | 'content'> & { path?: string; comment?: string; standalone?: true }
+export type TaskSnapshot = Pick<Subtask, 'id' | 'title' | 'customTitle' | 'content' | 'path'>
+export type TaskAssignment = TaskSnapshot & { parent?: TaskSnapshot; comment?: string; standalone?: true }
+
+// Lesson IDs are only unique within a chapter. A context snapshot isn't a second link.
+export function assignmentKey(task: TaskAssignment) {
+  return JSON.stringify([task.parent?.id, task.id])
+}
 
 /** Only backfill a legacy snapshot from a matching legacy label. Today's task may have been rewritten. */
-export function legacyPath(task: TaskAssignment, child?: PlanTask) {
-  return !task.path && !task.content && !task.standalone && child && !child.content && task.title === child.title
+export function legacyPath(task: TaskAssignment, child?: PlanTask | TaskSnapshot) {
+  return !task.parent && !task.path && !task.content && !task.standalone && child && !child.content && task.title === child.title
     ? child.path : undefined
 }
 
-export function taskSnapshot(task: PlanTask): TaskAssignment {
+export function taskSnapshot(task: PlanTask | Subtask): TaskSnapshot {
   return { id: task.id, title: task.title, ...(task.content && { content: task.content }), ...(task.path && { path: task.path }), ...(task.customTitle && { customTitle: true }) }
+}
+
+export function planAssignments(children: PlanTask[]): TaskAssignment[] {
+  return children.flatMap(task => {
+    const parent = taskSnapshot(task)
+    return [parent, ...(task.subtasks ?? []).map(item => ({ ...taskSnapshot(item), parent }))]
+  })
+}
+
+export function assignmentGroups(tasks: Iterable<TaskAssignment>) {
+  type Group = { heading: TaskAssignment; linked: boolean; lessons: TaskAssignment[] }
+  const groups = new Map<string, Group>()
+  for (const task of tasks) {
+    const heading = task.parent ?? task
+    const group: Group = groups.get(heading.id) ?? { heading, linked: false, lessons: [] }
+    if (task.parent) group.lessons.push(task)
+    else {
+      group.heading = task
+      group.linked = true
+    }
+    groups.set(heading.id, group)
+  }
+  return [...groups.values()]
 }
 
 export function taskForPath(path: string, children: PlanTask[], selected: Iterable<TaskAssignment>, removed: TaskAssignment[] = []): TaskAssignment {
   const assigned = [...selected]
   const existing = assigned.find(task => task.path === path)
   if (existing) return existing
-  const matches = children.filter(task => task.path === path)
-  if (matches.length === 1) return taskSnapshot(matches[0])
+  const matches = planAssignments(children).filter(task => task.path === path)
+  if (matches.length === 1) return matches[0]
   // A renamed file keeps its original ID. Reserve it even if the old path is reused.
   const prior = removed.find(task => task.standalone && task.path === path)
   if (prior) return prior
@@ -126,9 +155,10 @@ export function taskForPath(path: string, children: PlanTask[], selected: Iterab
 
 // A file-only binding can acquire a plan ID later. Explicit plan IDs still distinguish tasks sharing a file.
 export function bindSessionTask(selected: Map<string, TaskAssignment>, task: TaskAssignment) {
+  const key = assignmentKey(task)
   if (task.path) {
     for (const [id, existing] of selected) {
-      if (id === task.id || existing.path !== task.path) continue
+      if (id === key || existing.path !== task.path) continue
       if (task.standalone && !existing.standalone) {
         if (task.comment && !existing.comment) selected.set(id, { ...existing, comment: task.comment })
         return
@@ -139,7 +169,7 @@ export function bindSessionTask(selected: Map<string, TaskAssignment>, task: Tas
       }
     }
   }
-  selected.set(task.id, task)
+  selected.set(key, task)
 }
 
 /** Promote only explicitly requested bindings. All other snapshots belong to the record alone. */
@@ -147,18 +177,18 @@ export function addRecordTasksToPlan(children: PlanTask[], selected: TaskAssignm
   const additions: PlanTask[] = []
   const bindings = new Map<string, TaskAssignment>()
   for (const binding of selected) {
-    if (!requested.has(binding.id)) {
+    if (binding.parent || !requested.has(binding.id)) {
       bindSessionTask(bindings, binding)
       continue
     }
     let child = children.find(task => task.id === binding.id)
     if (!child && binding.standalone && binding.path) {
-      const matches = children.filter(task => task.path === binding.path)
-      if (matches.length > 1) {
+      const matches = planAssignments(children).filter(task => task.path === binding.path)
+      if (matches.length > 1 || matches[0]?.parent) {
         // A file-only selection cannot identify which of several planned tasks owns that path.
         throw new Error('Choose a task from the plan for this date.')
       }
-      child = matches[0]
+      child = children.find(task => task.path === binding.path)
     }
     if (!child) {
       // A standalone ID is local to its record and its path can be reused after a rename.
