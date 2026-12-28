@@ -244,3 +244,31 @@ test('a file resolves only an unambiguous lesson and preserves the recorded chap
   assert.deepEqual(edited.days[day][0].children, [])
   assert.throws(() => edit({ addToPlan: [saved.id] }), /plan changed/)
 })
+
+test('an edited chapter keeps previous links separate until the user reselects a lesson', () => {
+  const state = fixture()
+  const chapter = folder => ({
+    id: 'chapter', title: 'ML', path: folder, customTitle: true, done: false,
+    content: [{ type: 'folder', path: folder, alias: 'ML' }],
+    subtasks: ['A', 'B'].map(id => ({ id, title: id, path: folder + '/' + id + '.md' })),
+  })
+  const original = chapter('Coding/Week 1')
+  state.tasks[0].children = [original]
+  const [, previous] = planAssignments([original])
+  const input = { kind: 'focus', type: null, taskId: 'm', title: '', start: now - 25 * MINUTE, end: now, tasks: [previous] }
+  const saved = reduce(state, { type: 'add-record', id: 'round', record: input }, now)
+  const updated = chapter('Coding/Week 2')
+  const changed = reduce(saved, { type: 'save-plan', day, basis: planBasis(saved, day),
+    rows: [{ ...state.tasks[0], children: [updated] }] }, now)
+  const [heading, current, second] = planAssignments([updated])
+  const edit = (plan, tasks) => readPlan(reduce(plan, { type: 'edit-record', id: 'round',
+    record: { ...plan.records[0], tasks } }, now))
+  const mixed = edit(changed, [{ ...previous, comment: 'Preserve' }, second, { ...heading, comment: 'Chapter note' }])
+  const [oldGroup, newGroup] = assignmentGroups(mixed.records[0].tasks)
+  assert.deepEqual([oldGroup.linked, oldGroup.heading.path, oldGroup.lessons[0].path], [false, original.path, path])
+  assert.deepEqual([newGroup.linked, newGroup.heading.path, newGroup.lessons[0].id], [true, updated.path, 'B'])
+  const relink = taskForPath(namesake, [updated], [])
+  const result = edit(mixed, [relink, second, heading])
+  assert.deepEqual(result.records[0].tasks[0], { ...current, comment: 'Preserve' })
+  assert.equal(assignmentGroups(result.records[0].tasks).length, 1)
+})

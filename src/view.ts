@@ -1597,8 +1597,8 @@ export class PlannerView extends ItemView implements HoverParent {
       caption.after(count)
       summary.setAttribute('aria-label', caption.textContent + ' · ' + unit)
       const list = body.createEl('ul', { attr: { 'aria-label': t('Tasks', '任务') } })
-      const show = (row: HTMLElement, task: TaskAssignment) => {
-        const key = 'task-' + record.id + '-' + assignmentKey(task)
+      const show = (row: HTMLElement, task: TaskAssignment, context?: string) => {
+        const key = 'task-' + record.id + '-' + (context ?? assignmentKey(task))
         if (task.content) {
           const label = row.createSpan()
           task.content.forEach((part, i) => {
@@ -1606,7 +1606,7 @@ export class PlannerView extends ItemView implements HoverParent {
             else this.noteLink(label, part.path, key + '-' + i, false, partText(part), true)
           })
         } else if (task.path && this.app.vault.getAbstractFileByPath(task.path)) {
-          this.noteLink(row, task.path, key, false, task.title, !!task.parent)
+          this.noteLink(row, task.path, key, false, task.title, !task.standalone)
         } else row.createSpan({ text: task.title })
         if (task.comment) row.createDiv({ cls: 'op-record-comment', text: task.comment })
         labels.push(task.title)
@@ -1619,7 +1619,7 @@ export class PlannerView extends ItemView implements HoverParent {
           continue
         }
         const title = item.createDiv({ cls: linked ? 'op-record-plan-task' : 'op-session-context' })
-        show(title, heading)
+        show(title, heading, linked ? undefined : 'parent-' + assignmentKey(lessons[0]))
         if (linked) title.createSpan({ cls: 'op-session-status', text: t('Also linked', '已关联父任务') })
         const nested = item.createEl('ul', { cls: 'op-session-lessons', attr: { 'aria-label': heading.title } })
         for (const lesson of lessons) show(nested.createEl('li', { cls: 'op-record-plan-task' }), lesson)

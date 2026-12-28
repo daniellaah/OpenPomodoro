@@ -2,7 +2,7 @@ import { moveContent, validContent } from './task-content.ts'
 /** The planner's rules, with no Obsidian in them: what a day is, what a timer means at a moment, and every change
  *  a user can make. `reduce` answers with the next state or throws the sentence the user is shown. */
 
-import { legacyPath, noteBase, specificTask, groupRows, markPlanTask, restoreRow, bindSessionTask, addRecordTasksToPlan, assignmentKey, planAssignments, taskForPath, type PlanTask, type TaskAssignment } from './plan-list.ts'
+import { legacyPath, noteBase, specificTask, groupRows, markPlanTask, restoreRow, bindSessionTask, addRecordTasksToPlan, assignmentKey, sameAssignment, planAssignments, taskForPath, type PlanTask, type TaskAssignment } from './plan-list.ts'
 import { mergeChecklists } from './task-history.ts'
 import { isGapLabel } from './activity-types.ts'
 
@@ -1297,7 +1297,10 @@ function sessionTasks(selected: TaskAssignment[], children: PlanTask[], previous
     // Editing a comment must not replace a recorded sentence with today's edited task.
     // Legacy assignments without paths can still recover an explicitly reselected file.
     const recover = prior && input.path && input.path === legacyPath(prior, child)
-    let task = prior && !recover ? prior : child
+    // Unlinking and deliberately reselecting an edited lesson supplies the current
+    // plan snapshot. A draft note or an undo still carries the old snapshot.
+    const relink = prior && child && !input.standalone && !sameAssignment(input, prior) && sameAssignment(input, child)
+    let task = prior && !recover && !relink ? prior : child
     // A standalone file can outlive a rename that leaves its old file-derived ID in use.
     if (input.standalone && input.path && task?.path !== input.path) {
       task = taskForPath(input.path, children, [...previous.filter(item => item !== prior), ...saved.values()])

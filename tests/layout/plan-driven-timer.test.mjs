@@ -621,7 +621,7 @@ test('link lessons independently at settlement, reopen, annotate, undo and link 
     content: [{ type: 'text', text: 'Review ' }, { type: 'file', path: folder + '/' + name + '.md' }, { type: 'text', text: ' and take notes' }],
     ...(i === 0 && { completed: { day, at: at('08:55') } }),
   }))
-  const course = { ...task(chapter, 90, folder), content: [{ type: 'folder', path: folder }], subtasks: lessons }
+  const course = { ...task(chapter, 90, folder), subtasks: lessons }
   const desktop = await fixture(t, [row('Writing', 120, [course, task('Summarize the chapter', 10)], 'Writing')], '09:00',
     async page => page.evaluate(async ({ folder, lessons }) => {
       await app.vault.createFolder(folder)
@@ -653,10 +653,19 @@ test('link lessons independently at settlement, reopen, annotate, undo and link 
   assert.deepEqual(await next.$$eval(detail + ' .op-session-lessons a', els => els.map(el => el.textContent)), files.slice(0, 2))
   if (process.env.OPENPOMODORO_LESSONS_DIR)
     await (await next.$(key('timeline-record-' + timer.id))).screenshot({ path: join(process.env.OPENPOMODORO_LESSONS_DIR, 'record-lesson-timeline.png') })
+  // A chapter added from a folder can have only a path and no README or rich label.
+  const reveal = async button => {
+    await next.locator(button).click()
+    await next.waitForSelector('.nav-folder-title[data-path="' + folder + '"]', { visible: true, timeout: 4000 })
+    await next.evaluate(() => app.workspace.leftSplit.collapse())
+    await painted(next)
+  }
+  await reveal(detail + ' .op-session-context button')
   await next.setViewport({ width: 360, height: 940 })
   await press(next, 'record-' + timer.id)
   const form = '.op-record-form'
   await next.waitForSelector(form + ':not([inert])', { visible: true })
+  await reveal(form + ' .op-session-context button')
   const lesson = form + ' .op-task-entry[data-task-id="lesson-1"]'
   await next.locator(lesson + ' .op-edit-task-note').click()
   await next.type(lesson + ' input', 'Compare features')

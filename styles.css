@@ -1547,6 +1547,21 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
   .op-record-plan-choice .op-session-task-line button.clickable-icon { width: 44px; height: 44px; }
 }
 @container op-planner (max-width: 440px) {
+  .op-record-plan-choice .op-session-lessons, .op-record-expanded ul.op-session-lessons {
+    margin-inline-start: 5px; padding-inline-start: 8px;
+  }
+  .op-record-plan-choice:has(.op-session-lessons) .op-task-entry .op-session-task-line {
+    flex-wrap: wrap; justify-content: flex-end;
+  }
+  .op-record-plan-choice:has(.op-session-lessons) .op-task-entry .op-session-task-info {
+    flex: 1 0 100%;
+  }
+  .op-record-plan-choice .op-task-candidate:has(> .op-session-lessons) > .op-session-task-line {
+    flex-wrap: wrap; justify-content: space-between;
+  }
+  .op-record-plan-choice .op-task-candidate:has(> .op-session-lessons) > .op-session-task-line .op-session-task-info {
+    order: -1; flex: 1 0 100%;
+  }
   .op-module-line, .op-child-line { padding-inline: 4px; gap: 2px; }
   .op-view .op-tasks button.clickable-icon { min-width: 22px; width: 22px; padding: 2px; }
   .op-child-list { margin-inline-start: 8px; }

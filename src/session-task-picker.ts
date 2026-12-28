@@ -3,7 +3,7 @@ import { openTaskReference } from './open-reference.ts'
 import { partText } from './task-content.ts'
 import { t } from './locale.ts'
 import { NOTES_LIMIT } from './model.ts'
-import { legacyPath, bindSessionTask, assignmentKey, assignmentGroups, planAssignments, type PlanTask, type TaskAssignment } from './plan-list.ts'
+import { legacyPath, bindSessionTask, assignmentKey, assignmentGroups, sameAssignment, planAssignments, type PlanTask, type TaskAssignment } from './plan-list.ts'
 import { UI_ICONS } from './catalog.ts'
 import { iconButton, textButton } from './ui.ts'
 
@@ -107,7 +107,7 @@ export function renderSessionPicker(parent: HTMLElement, draft: SessionTaskDraft
   function title(info: HTMLElement, task: TaskAssignment, name: string) {
     const reference = (host: HTMLElement, path: string, text: string) => {
       const link = textButton(host, text, event => {
-        if (editor && !task.content && !task.parent) editor.openNote(path, event)
+        if (editor && task.standalone) editor.openNote(path, event)
         else openTaskReference(app, path, event)
       }, 'op-session-title')
       link.setAttribute('aria-label', t('Open ', '打开 ') + path)
@@ -126,7 +126,9 @@ export function renderSessionPicker(parent: HTMLElement, draft: SessionTaskDraft
 
   function row(container: HTMLElement, task: TaskAssignment, linked: boolean, lessons: TaskAssignment[] = [], total = lessons.length) {
     const key = assignmentKey(task)
-    const name = labels.get(key)!
+    const saved = selected.get(key)
+    const revised = !linked && saved && !sameAssignment(task, saved)
+    const name = revised ? task.title : labels.get(key)!
     const plan = planned.has(key)
     const entry = container.createDiv({ cls: linked ? 'op-task-entry' : 'op-task-candidate' })
     entry.dataset.taskId = task.id
@@ -152,7 +154,7 @@ export function renderSessionPicker(parent: HTMLElement, draft: SessionTaskDraft
       const amount = count < total ? t(count + ' more', '另有 ' + count + ' 个子任务') : t(count + (count === 1 ? ' subtask' : ' subtasks'), count + ' 个子任务')
       info.createSpan({ cls: 'op-session-status', text: amount })
       if (selected.has(key)) {
-        line.createSpan({ cls: 'op-session-status', text: t('Linked', '已关联') })
+        if (!revised) line.createSpan({ cls: 'op-session-status', text: t('Linked', '已关联') })
         return
       }
     }

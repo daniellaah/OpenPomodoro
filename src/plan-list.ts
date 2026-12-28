@@ -104,6 +104,17 @@ export function assignmentKey(task: TaskAssignment) {
   return JSON.stringify([task.parent?.id, task.id])
 }
 
+// A chapter can be edited between two selections on the same record. Distinguish
+// its display and destinations, without letting a session comment split the group.
+export function snapshotKey(task: TaskSnapshot) {
+  const parts = task.content?.map(part => part.type === 'text' ? part.text : [part.type, part.path, part.alias])
+  return JSON.stringify([task.id, task.title, task.path, parts, task.customTitle])
+}
+
+export function sameAssignment(a: TaskAssignment, b: TaskAssignment) {
+  return snapshotKey(a) === snapshotKey(b) && (a.parent && snapshotKey(a.parent)) === (b.parent && snapshotKey(b.parent))
+}
+
 /** Only backfill a legacy snapshot from a matching legacy label. Today's task may have been rewritten. */
 export function legacyPath(task: TaskAssignment, child?: PlanTask | TaskSnapshot) {
   return !task.parent && !task.path && !task.content && !task.standalone && child && !child.content && task.title === child.title
@@ -126,13 +137,14 @@ export function assignmentGroups(tasks: Iterable<TaskAssignment>) {
   const groups = new Map<string, Group>()
   for (const task of tasks) {
     const heading = task.parent ?? task
-    const group: Group = groups.get(heading.id) ?? { heading, linked: false, lessons: [] }
+    const key = snapshotKey(heading)
+    const group: Group = groups.get(key) ?? { heading, linked: false, lessons: [] }
     if (task.parent) group.lessons.push(task)
     else {
       group.heading = task
       group.linked = true
     }
-    groups.set(heading.id, group)
+    groups.set(key, group)
   }
   return [...groups.values()]
 }
