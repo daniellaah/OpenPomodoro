@@ -3,7 +3,7 @@ import { openTaskReference } from './open-reference.ts'
 import { partText, pathsOf } from './task-content.ts'
 import { t } from './locale.ts'
 import { NOTES_LIMIT } from './model.ts'
-import { legacyPath, bindSessionTask, assignmentKey, assignmentGroups, sameAssignment, planAssignments, type PlanTask, type TaskAssignment } from './plan-list.ts'
+import { inPlanOrder, legacyPath, bindSessionTask, assignmentKey, assignmentGroups, sameAssignment, planAssignments, type PlanTask, type TaskAssignment } from './plan-list.ts'
 import { UI_ICONS } from './catalog.ts'
 import { iconButton, textButton } from './ui.ts'
 
@@ -292,7 +292,7 @@ export function renderSessionPicker(parent: HTMLElement, draft: SessionTaskDraft
     if (!tree.childElementCount) tree.createDiv({ cls: 'op-session-status', text: t('No matching tasks', '没有匹配的任务') })
     return
   }
-  renderGroups(parent, selected.values(), true)
+  renderGroups(parent, inPlanOrder(selected.values(), tasks), true)
   if (editor && draft.lastRemoval) {
     const { id } = draft.lastRemoval
     const notice = parent.createDiv({ cls: 'op-unlink-notice', attr: { role: 'status' } })

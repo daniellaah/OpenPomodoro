@@ -132,6 +132,12 @@ export function planAssignments(children: PlanTask[]): TaskAssignment[] {
   })
 }
 
+export function inPlanOrder(items: Iterable<TaskAssignment>, children: PlanTask[]) {
+  const order = new Map(planAssignments(children).map((item, index) => [assignmentKey(item), index]))
+  const rank = (item: TaskAssignment) => order.get(assignmentKey(item)) ?? order.size
+  return [...items].sort((a, b) => rank(a) - rank(b))
+}
+
 export function assignmentGroups(tasks: Iterable<TaskAssignment>) {
   type Group = { heading: TaskAssignment; linked: boolean; lessons: TaskAssignment[] }
   const groups = new Map<string, Group>()

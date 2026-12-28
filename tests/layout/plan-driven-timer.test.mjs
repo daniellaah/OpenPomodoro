@@ -666,6 +666,7 @@ test('link lessons independently at settlement, reopen, annotate, undo and link 
   const form = '.op-record-form'
   await next.waitForSelector(form + ':not([inert])', { visible: true })
   await reveal(form + ' .op-session-context button')
+  assert.deepEqual(await next.$$eval(form + ' .op-task-entry', rows => rows.map(row => row.dataset.taskId)), ['lesson-0', 'lesson-1'])
   const lesson = form + ' .op-task-entry[data-task-id="lesson-1"]'
   await next.locator(lesson + ' .op-edit-task-note').click()
   await next.type(lesson + ' input', 'Compare features')

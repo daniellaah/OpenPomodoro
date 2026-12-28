@@ -1,7 +1,7 @@
 import { compose, contentOf, partsOf } from './task-composer.ts'
 import { partText, pathsOf, type TaskLabel } from './task-content.ts'
 import { DefaultPlanEditor } from './default-plan-editor.ts'
-import { Menu, Modal, Notice } from 'obsidian'
+import { displayTooltip, Menu, Modal, Notice } from 'obsidian'
 import type OpenPomodoro from './main.ts'
 import { CategoryPicker } from './module-picker.ts'
 import { openPlanPicker } from './modals.ts'
@@ -61,6 +61,22 @@ function canUndoRemoval(undo: UndoRemoval, state: Plan, day: string) {
 function sameModules(before: Task[] = [], after: Task[] = []) {
   const saved = new Set(before)
   return before.length === after.length && after.every(row => saved.has(row))
+}
+
+// In a small split preserve the chapter number and the first word that
+// distinguishes siblings with an otherwise identical long prefix.
+function compactTitles(items: TaskLabel[]) {
+  const words = items.map(item => item.title.split(/[\s_–-]+/u))
+  const counts = new Map<string, number>()
+  for (const parts of words) for (const token of new Set(parts)) counts.set(token, (counts.get(token) ?? 0) + 1)
+  return new Map(items.map((item, i) => {
+    const parts = words[i]
+    const unique = parts.findIndex((token, j) => j > 0 && token.length > 1 && counts.get(token) === 1)
+    const chapter = parts.find(token => /^(?:ch)?\d+/i.test(token))
+    const short = item.title.length > 24 && unique > 1
+      ? (chapter || parts[0].slice(0, 6)) + '…' + parts.slice(unique, unique + 2).join(' ') : undefined
+    return [item, short] as const
+  }))
 }
 
 function menuAt(button: HTMLElement, fill: (menu: Menu) => void) {
@@ -569,7 +585,7 @@ export class DailyPlanList {
     }
   }
 
-  private taskLabel(host: HTMLElement, item: TaskLabel, key: string, edit?: (index?: number) => void) {
+  private taskLabel(host: HTMLElement, item: TaskLabel, key: string, edit?: (index?: number) => void, compact?: string) {
     host.addClass('op-rich-label')
     const { vault } = this.plugin.app
     let index = 0
@@ -594,6 +610,29 @@ export class DailyPlanList {
       button.addEventListener('auxclick', event => { if (event.button === 1) open(event) })
     }
     host.title = host.textContent ?? item.title
+    const path = pathsOf(item)
+    if (compact && path.length <= 1) {
+      const link = host.querySelector('button')
+      if (!link || host.textContent === link.textContent) {
+        const target = link ?? host
+        target.dataset.compact = compact
+        const full = target.createSpan({ cls: 'op-original-title' })
+        for (const node of Array.from(target.childNodes)) if (node.nodeType === 3) full.appendChild(node)
+      }
+    }
+    const hint = [host.title, ...path].join('\n')
+    const show = (target: HTMLElement) => displayTooltip(target, hint, { placement: 'top', classes: ['op-full-title'] })
+    host.addEventListener('mouseenter', () => {
+      if (host.scrollWidth > host.clientWidth || compact) show(host)
+    })
+    host.addEventListener('focusin', event => {
+      const target = event.target as HTMLElement
+      if (target.matches(':focus-visible')) show(target)
+    })
+    const check = host.parentElement?.querySelector('input')
+    if (check) check.addEventListener('focus', () => {
+      if (check.matches(':focus-visible') && (compact || host.scrollWidth > host.clientWidth)) show(check)
+    })
     if (edit) host.ondblclick = event => { if (event.target === host) edit() }
   }
 
@@ -654,6 +693,10 @@ export class DailyPlanList {
           .onClick(() => this.beginEntry(day, module, undefined, task)))
         menu.addItem(entry => entry.setTitle(t('Add subtasks…', '添加子任务…')).setIcon('list-plus').onClick(begin))
         menu.addItem(entry => entry.setTitle(t('Paste checklist…', '粘贴清单…')).setIcon('clipboard-list').onClick(paste))
+        if (line.querySelector<HTMLElement>('.op-plan-remove')?.offsetWidth === 0) {
+          menu.addItem(entry => entry.setTitle(t('Remove task', '移除任务')).setIcon('trash-2')
+            .onClick(() => line.querySelector<HTMLButtonElement>('.op-plan-remove')?.click()))
+        }
         if (!currentDay) return
         if (!state.settings.carryDay) {
           menu.addItem(entry => entry.setTitle(t('Enable carry over in Settings → Day', '请在设置 → 计划日开启自动继承')).setDisabled(true))
@@ -696,6 +739,7 @@ export class DailyPlanList {
       let index = 0
       return save(items.map(item => hidden.has(item) ? item : ordered[index++]))
     }, scroll)
+    const compact = compactTitles(visible)
     for (const item of visible) {
       if (editable && entering && this.entryItem === item.id) this.renderTaskEntry(list, module, day, key, task, item)
       const row = list.createDiv({ cls: 'op-subtask', attr: { role: 'listitem' } })
@@ -706,7 +750,7 @@ export class DailyPlanList {
       check.disabled = !editable
       check.dataset.opFocus = 'subtask-' + item.id
       const editItem = (index?: number) => this.beginEntry(day, module, task, item, index)
-      this.taskLabel(row.createSpan(), item, 'open-subtask-' + item.id, editable ? editItem : undefined)
+      this.taskLabel(row.createSpan(), item, 'open-subtask-' + item.id, editable ? editItem : undefined, compact.get(item))
       check.onchange = () => {
         const changed: Subtask = { ...item }
         delete changed.completed
@@ -735,6 +779,11 @@ export class DailyPlanList {
           }) }, item.title, item.title)
         this.focus(items.length === 1 ? 'task-options-' + task.id : 'subtasks-' + task.id)
       }
+      const more = iconButton(row, 'ellipsis', t('Subtask options · ', '子任务选项 · ') + item.title, () => menuAt(more, menu => {
+        menu.addItem(entry => entry.setTitle(t('Edit subtask', '编辑子任务')).setIcon('pencil').onClick(() => editItem()))
+        menu.addItem(entry => entry.setTitle(t('Remove subtask', '移除子任务')).setIcon('trash-2').onClick(() => void remove()))
+      }), 'op-lesson-more')
+      more.setAttribute('aria-haspopup', 'menu')
       iconButton(row, 'trash-2', t('Remove subtask · ', '移除子任务 · ') + item.title, () => void remove(), 'op-plan-remove')
         .dataset.opFocus = 'remove-subtask-' + item.id
     }
@@ -974,6 +1023,7 @@ export class DailyPlanList {
       if (this.editingTask === expandedKey && !this.entryParent && !this.entryItem) this.renderTaskEntry(details, row, day, expandedKey)
       const ordered = currentDay ? groupRows(children, childDone) : children
       const grip = editable && this.sortable(details, ordered, childDone, update, currentDay ? details : this.root)
+      const compact = compactTitles(ordered)
       for (const child of ordered) {
         if (this.editingTask === expandedKey && !this.entryParent && this.entryItem === child.id)
           this.renderTaskEntry(details, row, day, expandedKey, undefined, child)
@@ -1003,7 +1053,7 @@ export class DailyPlanList {
           })
         }
         this.taskLabel(line.createDiv({ cls: 'op-plan-label' }), child, 'open-' + child.id,
-          editable ? index => this.beginEntry(day, row, undefined, child, index) : undefined)
+          editable ? index => this.beginEntry(day, row, undefined, child, index) : undefined, compact.get(child))
         if (currentDay && editable) this.focusItem(line, state, day, row, child)
         this.renderSubtasks(branch, line, currentDay ? details : this.root, state, day, currentDay, editable, row, child, next => {
           const changed = children.map(item => item === child ? next : item)

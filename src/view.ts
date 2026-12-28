@@ -1,5 +1,5 @@
 import { openTaskReference, openNote } from './open-reference.ts'
-import { assignmentGroups, assignmentKey, planAssignments, type TaskAssignment } from './plan-list.ts'
+import { assignmentGroups, assignmentKey, inPlanOrder, type TaskAssignment } from './plan-list.ts'
 import { partText, pathsOf } from './task-content.ts'
 import type { OpenModuleMenu } from './record-fields.ts'
 import { DailyPlanList } from './daily-plan-list.ts'
@@ -1663,9 +1663,7 @@ export class PlannerView extends ItemView implements HoverParent {
     let ordered = tasks
     if (tasks.length > 1) {
       const module = planModuleForFocus(dailyPlan(state, recordDay(state, record)), record)
-      const order = new Map(planAssignments(module?.children ?? []).map((task, index) => [assignmentKey(task), index]))
-      const rank = (id: string) => order.get(id) ?? order.size
-      ordered = [...tasks].sort((a, b) => rank(assignmentKey(a)) - rank(assignmentKey(b)))
+      ordered = inPlanOrder(tasks, module?.children ?? [])
     }
     if (!tasks.length && !record.comment && !record.links?.length) {
       recordCaption(parent, 'focus', category)
@@ -1677,6 +1675,7 @@ export class PlannerView extends ItemView implements HoverParent {
       const length = tasks.length
       const unit = t(length + (length === 1 ? ' task' : ' tasks'), length + ' 个任务')
       const count = summary.createSpan({ cls: 'op-record-link-count', text: String(length), attr: { title: unit } })
+      count.dataset.unit = t(length === 1 ? ' link' : ' links', ' 项关联')
       caption.after(count)
       summary.setAttribute('aria-label', caption.textContent + ' · ' + unit)
       const list = body.createEl('ul', { attr: { 'aria-label': t('Tasks', '任务') } })

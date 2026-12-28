@@ -487,7 +487,7 @@ test('parent folders open inline with source tabs, natural ordering, drill-down 
   assert.equal((await paths()).length, 2)
   await page.click(boxes)
   await page.click('.op-folder-back')
-  assert.equal(await page.$eval('.op-entry-actions .mod-cta', el => el.textContent), 'Add (5)')
+  assert.equal(await page.$eval('.op-entry-actions .mod-cta', el => el.textContent), 'Add 5 subtasks')
   await page.$eval('.op-view', el => { el.style.width = '340px' })
   assert.ok(await page.$eval('.op-task-viewport', el => el.scrollWidth <= el.clientWidth))
   await page.$eval('.op-entry-actions .mod-cta', el => el.click())
@@ -820,4 +820,29 @@ test('blur restores an existing lesson draft while explicit discard resets it', 
   await page.locator('.op-draft-restored button').click()
   assert.equal(await text(), 'Lesson one')
   assert.equal(await page.$('.op-draft-restored'), null)
+})
+
+test('narrow lessons keep distinguishing words, keyboard titles and menu actions', async t => {
+  const { page } = await fixture(t)
+  await add(page, 'ch07-video-recommendation-problem-framing\nch07-video-recommendation-feature-engineering')
+  const label = '.op-subtask .op-rich-label'
+  for (const width of [360, 260]) {
+    await page.$eval('.op-view', (el, width) => { el.style.width = width + 'px' }, width)
+    const words = await page.$$eval(label, labels => labels.map(el => getComputedStyle(el, '::before').content))
+    assert.match(words[0], /ch07.*problem/)
+    assert.match(words[1], /ch07.*feature/)
+    assert.ok(await page.$$eval('.op-subtask', rows => rows.every(el => el.scrollWidth <= el.clientWidth + 1)))
+    if (width === 360 && process.env.OP_REVIEW_DIR)
+      await (await page.$('.op-tasks')).screenshot({ path: join(process.env.OP_REVIEW_DIR, 'compact-lessons.png') })
+  }
+  await page.focus('.op-subtask input')
+  await page.keyboard.press('Tab')
+  await page.keyboard.down('Shift')
+  await page.keyboard.press('Tab')
+  await page.keyboard.up('Shift')
+  await page.waitForSelector('.op-full-title')
+  assert.match(await page.$eval('.op-full-title', el => el.textContent), /problem-framing/)
+  await page.locator('.op-subtask .op-lesson-more').click()
+  await page.locator('.menu-item ::-p-text(Edit subtask)').click()
+  await page.waitForSelector('.op-composer', { visible: true })
 })
