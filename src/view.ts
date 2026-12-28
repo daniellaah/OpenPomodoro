@@ -578,6 +578,8 @@ export class PlannerView extends ItemView implements HoverParent {
   }
 
   private async locateRecord(record: TimeRecord) {
+    // Saving may change this record's owning day.
+    if (this.editor?.dirty() && !await this.releaseEditor()) return
     const state = this.plugin.store!.state
     const current = state.records.find(item => item.id === record.id)
     if (!current) {
@@ -697,7 +699,7 @@ export class PlannerView extends ItemView implements HoverParent {
     root.onkeydown = event => {
       if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
         || this.editor || this.later || day !== today
-        || (event.target as Element).closest('button,input,select,textarea,a,summary,[contenteditable=true],[role=dialog],.op-focus-curve,.op-record,.op-rich-label')) return
+        || (event.target as Element).closest('button,input,select,textarea,a,summary,[contenteditable=true],[role=dialog],.op-focus-curve,.op-record,.op-rich-label,.op-task-branch,.op-child-line,.op-subtask')) return
       const selector = event.code === 'Space' ? '.op-dial-press' : event.key === 'ArrowLeft' ? '.op-shorter' : event.key === 'ArrowRight' ? '.op-longer' : ''
       const button = selector && root.querySelector<HTMLButtonElement>(selector)
       if (button && !button.disabled) { event.preventDefault(); button.click() }

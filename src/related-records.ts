@@ -1,4 +1,4 @@
-import { focusModuleKey, isTimelineRecord, planModuleKey, recordDay, type Plan, type Task, type TimeRecord } from './model.ts'
+import { accountedSpans, focusModuleKey, planModuleKey, recordDay, type Plan, type Task, type TimeRecord } from './model.ts'
 import type { PlanTask, TaskAssignment } from './plan-list.ts'
 import { matchingModule } from './task-history.ts'
 
@@ -12,7 +12,7 @@ export function hasPlanItem(module: Task, item: TaskAssignment) {
   return !!task && (!item.parent || !!task.subtasks?.some(lesson => lesson.id === item.id))
 }
 
-export type RelatedRecord = { source: TimeRecord; day: string; items: TaskAssignment[] }
+export type RelatedRecord = { source: TimeRecord; duration: number; day: string; items: TaskAssignment[] }
 
 /** Follow actual carry edges in day order. A reused ID or file name alone is never provenance. */
 export function recordLookup(state: Plan) {
@@ -39,8 +39,11 @@ export function recordLookup(state: Plan) {
     }
   }
   const links = new Map<string, Map<string, RelatedRecord>>()
+  // Subtract overlaps before filtering, even when the earlier interval has no task links.
+  const durations = new Map(accountedSpans(state.records).map(span => [span.id, span.end - span.start]))
   for (const source of state.records) {
-    if (source.kind !== 'focus' || !source.tasks?.length || !isTimelineRecord(source)) continue
+    const duration = durations.get(source.id)
+    if (duration === undefined || source.kind !== 'focus' || !source.tasks?.length) continue
     const module = focusModuleKey(source)
     if (!module) continue
     const day = recordDay(state, source)
@@ -50,7 +53,7 @@ export function recordLookup(state: Plan) {
       let group = links.get(k)
       if (!group) links.set(k, group = new Map())
       let entry = group.get(source.id)
-      if (!entry) group.set(source.id, entry = { source, day, items: [] })
+      if (!entry) group.set(source.id, entry = { source, duration, day, items: [] })
       entry.items.push(item)
     }
   }

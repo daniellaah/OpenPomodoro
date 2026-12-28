@@ -50,17 +50,18 @@ export function showRelated(app: App, state: Plan, name: string, records: Relate
   modal.setTitle(t('Related records', '相关记录'))
   const root = modal.contentEl
   root.createDiv({ cls: 'op-review-subject', text: name })
-  const total = focusTime(records.reduce((sum, { source }) => sum + source.end - source.start, 0))
+  const total = focusTime(records.reduce((sum, { duration }) => sum + duration, 0))
   root.createDiv({ cls: 'op-review-caption', text: records.length
     ? t(records.length + (records.length === 1 ? ' record' : ' records') + ' · Linked time ' + total + ' · Each round counted once',
       records.length + ' 条记录 · 涉及 ' + total + ' · 每轮只计一次')
     : t('No focus records linked yet.', '还没有关联的专注记录。') })
   const list = root.createEl('ul', { cls: 'op-review-list' })
-  for (const { source, day, items } of records) {
-    reviewEntry(app, list, state, day, source, items, focusTime(source.end - source.start), () => {
+  for (const { source, duration, day, items } of records) {
+    const row = reviewEntry(app, list, state, day, source, items, focusTime(duration), () => {
       modal.close()
       locate(source)
     })
+    if (duration < source.end - source.start) row.createDiv({ cls: 'op-review-comment', text: t('Overlapping time excluded', '已扣除重叠用时') })
   }
   if (resume) textButton(root, t('Continue focus', '继续专注'), () => { modal.close(); resume() }, 'mod-cta')
   modal.open()

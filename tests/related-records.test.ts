@@ -44,3 +44,15 @@ test('related records count shared lessons once and follow only the carried chap
   assert.equal(hasPlanItem(module, { ...first, parent: { ...parent, id: other.id } }), false)
   assert.equal(hasPlanItem(module, { ...parent, standalone: true }), false)
 })
+
+test('related time subtracts overlaps across all sessions before selecting task links', () => {
+  const state = emptyPlan()
+  state.records = [
+    { ...session, id: 'late', start: 10 * MINUTE, end: 30 * MINUTE },
+    { ...session, id: 'early', start: 0, end: 20 * MINUTE },
+  ]
+  const linked = () => recordLookup(state)(from, module, chapter).map(record => record.duration / MINUTE)
+  assert.deepEqual(linked(), [10, 20])
+  state.records[1] = { ...state.records[1], tasks: [] }
+  assert.deepEqual(linked(), [10])
+})
