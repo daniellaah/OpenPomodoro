@@ -300,6 +300,9 @@ export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
     feedback[field].setText(errorText(message))
     input.setAttribute('aria-invalid', String(!!message))
   }
+  const ranges = new Map<string, { start: number; end: number }>()
+  const rememberRange = () => ranges.set(focusRecordDay(options.currentState(), start, record), { start, end })
+  rememberRange()
   const setTime = (field: TimeField, value: string) => {
     times[field] = value
     edited = field
@@ -319,6 +322,7 @@ export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
     try {
       validateGap()
       subject.dateChanged()
+      rememberRange()
     } catch (error) {
       showError(field, error instanceof Error ? error.message : String(error))
     }
@@ -380,6 +384,7 @@ export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
       resolveTimes()
       validateGap()
       subject.dateChanged()
+      rememberRange()
     } catch (error) {
       showError(edited, error instanceof Error ? error.message : String(error))
       fields[edited].focus()
@@ -399,7 +404,7 @@ export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
     return true
   }
   footer({ contentEl, close: options.close }, t('Save', '保存'), async () => {
-    if (await saveRecord()) options.close()
+    if (subject.draftReview().pending.length ? await leave(true) : await saveRecord()) options.close()
   }, options.remove && { label: t('Delete', '删除'), run: async () => {
     if (!record || !await confirm(app, {
       title: t('Delete this entire record?', '删除整条记录？'),
@@ -419,22 +424,49 @@ export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
     remove.setAttribute('aria-label', t('Delete record', '删除记录'))
     setTooltip(remove, t('Delete record', '删除记录'))
   }
-  const leave = async () => {
+  const leave = async (direct = false) => {
+    const { active, pending } = subject.draftReview()
+    let restore: typeof pending[number] | undefined
     const answer = await new Promise<'stay' | 'discard' | 'save'>(resolve => {
       const modal = new Modal(app)
       modal.setTitle(t('Save changes to this record?', '保存这条记录的修改？'))
       modal.contentEl.addClass('op-leave-record')
       modal.contentEl.createEl('p', { text: recordRange(initial.start, initial.end, settings) })
+      modal.contentEl.createEl('strong', { text: active })
+      if (pending.length) {
+        modal.contentEl.createEl('p', { text: t(
+          'Saving keeps only the current selection. The following drafts and their task notes will be discarded.',
+          '保存只保留当前选择，以下草稿中的任务关联和备注将被放弃。') })
+        for (const item of pending) textButton(modal.contentEl, t('Return to ', '返回 ') + item.name, () => {
+          restore = item
+          modal.close()
+        }, 'op-return-draft')
+      }
       const row = modal.contentEl.createDiv({ cls: 'modal-button-container' })
       let choice: 'stay' | 'discard' | 'save' = 'stay'
       const stay = textButton(row, t('Keep editing', '继续编辑'), () => modal.close(), 'op-keep-editing')
-      textButton(row, t('Discard', '放弃修改'), () => { choice = 'discard'; modal.close() }, 'mod-warning')
-      textButton(row, t('Save', '保存'), () => { choice = 'save'; modal.close() }, 'mod-cta')
+      if (!direct) textButton(row, pending.length ? t('Discard all', '放弃全部修改') : t('Discard', '放弃修改'), () => { choice = 'discard'; modal.close() }, 'mod-warning')
+      textButton(row, pending.length ? t('Save current and discard others', '保存当前并放弃其他草稿') : t('Save', '保存'), () => { choice = 'save'; modal.close() }, 'mod-cta')
       modal.onClose = () => resolve(choice)
       modal.open()
       stay.focus()
     })
-    if (!contentEl.isConnected || contentEl.inert || answer === 'stay') return false
+    if (!contentEl.isConnected || contentEl.inert) return false
+    if (restore) {
+      const saved = ranges.get(restore.day)
+      if (saved && restore.day !== focusRecordDay(options.currentState(), start, record)) {
+        start = saved.start
+        end = saved.end
+        edited = 'end'
+        fields.start.value = times.start = localDateTime(start, settings)
+        fields.end.value = times.end = localDateTime(end, settings)
+        fields.length.value = times.length = intervalText(start, end, true)
+        for (const field of ['start', 'end', 'length'] as const) showError(field, '')
+      }
+      restore.restore()
+      return false
+    }
+    if (answer === 'stay') return false
     if (answer === 'discard') return true
     try {
       return !!await saveRecord()

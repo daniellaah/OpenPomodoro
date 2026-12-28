@@ -26,7 +26,8 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   const original = new SessionTaskDraft(previous?.tasks, previous && selectedModule()?.children)
   const scope = () => JSON.stringify([selectionDay, selected?.id])
   const snapshot = (item: SessionTaskDraft) => JSON.stringify([[...item.selected.values()], [...item.addToPlan]])
-  const drafts = new Map([[scope(), { draft: original, initial: snapshot(original) }]])
+  const entry = (draft: SessionTaskDraft) => ({ draft, initial: snapshot(draft), day: selectionDay, choice: selected })
+  const drafts = new Map([[scope(), entry(original)]])
   let draft = original
   let sessionComment = previous?.comment
   let links = [...(record?.links ?? [])]
@@ -43,7 +44,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
       const task = taskForPath(choice.note, selectedModule()?.children ?? [], draft.selected.values())
       draft.link(task)
     }
-    drafts.set(scope(), { draft, initial: snapshot(draft) })
+    drafts.set(scope(), entry(draft))
   }
   let otherType = record?.kind === 'other' && !record.additionalTypes ? record.type : 'other'
   const activities = record?.kind === 'other' && record.type && record.additionalTypes
@@ -320,6 +321,23 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
       labels = next
       renderTypes()
       renderActivities()
+    },
+    draftReview() {
+      const active = kind === 'focus' ? selectionDay + ' · ' + (selected?.label || t('No module', '未选模块')) : CATEGORIES[kind].name
+      const pending = [...drafts.values()].filter(item => (item.draft !== draft || kind !== 'focus')
+        && snapshot(item.draft) !== item.initial).map(({ day, choice }) => ({
+        day, name: day + ' · ' + (choice?.label || t('No module', '未选模块')),
+        restore() {
+          kind = 'focus'
+          const radio = header.querySelector<HTMLInputElement>('input[value="focus"]')
+          if (radio) radio.checked = true
+          selectTask(day, choice)
+          refresh()
+          announce()
+          pickFolder.focus()
+        },
+      }))
+      return { active, pending }
     },
     // Keep the editor open if another module still has unsaved work.
     snapshot() {
