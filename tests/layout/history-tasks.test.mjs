@@ -228,12 +228,14 @@ test('a dirty history edit can be saved before switching to plan and tasks', asy
   await page.waitForSelector('.op-now')
 })
 
-test('history separates parent and lesson totals and opens the exact locked record with its task notes', async t => {
+test('history separates top-level and daily lesson totals and opens the exact locked record with its task notes', async t => {
   const parent = { id: 'chapter', title: 'Ch07 · Recommendations' }
   const lessons = [{ id: 'a', title: '01 Requirements', path: 'Writing/01 Requirements.md' },
     { id: 'b', title: '02 Data strategy' }, { id: 'c', title: '03 Features' }]
-  const chapter = { ...child(parent.id, 60, parent.title), subtasks: [
-    { ...lessons[0], completed: { day, at: stamp('09:15') } }, ...lessons.slice(1),
+  const prior = '2026-03-18'
+  const chapter = { ...child(parent.id, 60, parent.title), carry: { first: prior, from: prior, origin: 'course' }, subtasks: [
+    { ...lessons[0], completed: { day: prior, at: stamp('09:15', prior) } },
+    { ...lessons[1], completed: { day, at: stamp('09:15') } }, lessons[2],
   ] }
   const session = { ...record('review', stamp('09:00'), stamp('09:17')), comment: 'Check assumptions',
     tasks: [{ ...lessons[1], parent, comment: 'Review samples' }, { ...lessons[0], parent },
@@ -242,7 +244,10 @@ test('history separates parent and lesson totals and opens the exact locked reco
   await page.evaluate(() => app.vault.create('Writing/01 Requirements.md', '').then(() => {}))
   await show(page, day)
   const before = await read()
-  assert.equal(await text(page, summary), 'Parent tasks 0/2 · Subtasks 1/3')
+  const progress = 'Subtasks 2/3 total · 1 completed on ' + day
+  assert.equal(await text(page, summary), 'Top-level tasks 0/2 · ' + progress)
+  await page.locator(summary).click()
+  assert.deepEqual((await rows(page))[0], [parent.title, 'Unfinished · ' + progress])
   await page.locator('.op-module-link').click()
   const list = '.op-module-records'
   await page.waitForSelector(list)

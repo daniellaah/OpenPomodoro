@@ -22,10 +22,15 @@ export function renderHistoryTasks(parent: HTMLElement, state: Plan, day: string
   details.dataset.historyDisclosure = key
   const done = tasks.filter(task => task.done).length
   const lessons = tasks.flatMap(task => task.subtasks ?? [])
-  const lessonDone = lessons.filter(item => item.completed).length
+  const progress = (items: typeof lessons) => {
+    const total = items.filter(item => item.completed).length + '/' + items.length
+    const completed = items.filter(item => item.completed?.day === day).length
+    return t('Subtasks ' + total + ' total · ' + completed + ' completed on ' + day,
+      '子任务累计 ' + total + ' · ' + day + ' 完成 ' + completed + ' 项')
+  }
   const caption = lessons.length ? t(
-    'Parent tasks ' + done + '/' + tasks.length + ' · Subtasks ' + lessonDone + '/' + lessons.length,
-    '父任务 ' + done + '/' + tasks.length + ' · 子任务 ' + lessonDone + '/' + lessons.length)
+    'Top-level tasks ' + done + '/' + tasks.length + ' · ' + progress(lessons),
+    '顶层任务 ' + done + '/' + tasks.length + ' · ' + progress(lessons))
     : t('Show ' + tasks.length + (tasks.length === 1 ? ' task' : ' tasks') + ' (' + done + ' done)',
       '显示 ' + tasks.length + ' 项任务（已完成 ' + done + ' 项）')
   const summary = details.createEl('summary', { text: caption, attr: { 'aria-label': label + ' · ' + caption } })
@@ -39,10 +44,7 @@ export function renderHistoryTasks(parent: HTMLElement, state: Plan, day: string
       status = t('Done', '已完成') + ' · ' + (task.completedAt === undefined ? t('time unavailable', '无完成时间')
         : t('marked at ', '标记于 ') + dayClock(task.completedAt, day, state.settings))
     }
-    if (task.subtasks) {
-      const count = task.subtasks.filter(item => item.completed).length
-      status += t(' · Subtasks ', ' · 子任务 ') + count + '/' + task.subtasks.length
-    }
+    if (task.subtasks) status += ' · ' + progress(task.subtasks)
     row.createSpan({ cls: 'op-history-task-status', text: status })
   }
 }
