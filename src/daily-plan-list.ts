@@ -553,8 +553,10 @@ export class DailyPlanList {
   private taskLabel(host: HTMLElement, item: TaskLabel, key: string, edit?: (index?: number) => void) {
     host.addClass('op-rich-label')
     const { vault } = this.plugin.app
+    const parts = partsOf(item, vault)
+    host.toggleClass('op-mixed-label', parts.length > 1)
     let index = 0
-    for (const part of partsOf(item, vault)) {
+    for (const part of parts) {
       if (part.type === 'text') { host.appendText(part.text); continue }
       const name = partText(part)
       const missing = !vault.getAbstractFileByPath(part.path)
@@ -574,6 +576,7 @@ export class DailyPlanList {
       button.appendText(name)
       button.addEventListener('auxclick', event => { if (event.button === 1) open(event) })
     }
+    host.title = host.textContent ?? item.title
     if (edit) host.ondblclick = event => { if (event.target === host) edit() }
   }
 
@@ -965,9 +968,12 @@ export class DailyPlanList {
           const hint = t('Carried from ' + from + ' · Created ' + first, '继承自 ' + from + ' · 首次创建于 ' + first)
           drawIcon(line.createSpan({ cls: 'op-task-carry', attr: { title: hint, 'aria-label': hint } }), 'corner-down-right')
         }
-        if (child.done && child.completedAt !== undefined)
-          line.createEl('time', { cls: 'op-plan-reason', text: dayClock(child.completedAt, day, state.settings),
-            attr: { datetime: new Date(child.completedAt).toISOString(), 'aria-label': t('Completed at ', '完成于 ') + dayClock(child.completedAt, day, state.settings) } })
+        if (child.done && child.completedAt !== undefined) {
+          const time = dayClock(child.completedAt, day, state.settings)
+          line.createEl('time', { cls: 'op-plan-reason', text: time, attr: {
+            datetime: new Date(child.completedAt).toISOString(), title: time, 'aria-label': t('Completed at ', '完成于 ') + time,
+          } })
+        }
         if (editable) {
           const remove = iconButton(line, 'trash-2', t('Remove task · ', '移除任务 · ') + child.title, () => {
             const index = children.filter(item => childDone(item) === childDone(child)).indexOf(child)

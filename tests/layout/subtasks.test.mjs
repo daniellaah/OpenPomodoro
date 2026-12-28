@@ -583,3 +583,88 @@ test('repairing a missing legacy filename adopts the replacement name without in
   assert.equal(updated.customTitle, undefined)
   assert.deepEqual(updated.content, [{ type: 'file', path: 'New chapter.md' }])
 })
+
+test('a fluid planner gives extra width to the checklist and keeps linked titles on one line', async t => {
+  const { page, vault } = await openTestVault(t)
+  page.setDefaultTimeout(6000)
+  await page.setViewport({ width: 2000, height: 1120 })
+  const course = 'educative-grokking-the-machine-learning-system-design-interview'
+  const chapter = 'ch01-the-interview-framework-and-communication'
+  const path = course + '/' + chapter
+  const note = path + '/01-video-recommendation-problem-framing-and-requirements.md'
+  await page.evaluate(async (course, path, note) => {
+    await app.vault.createFolder(course)
+    await app.vault.createFolder(path)
+    await app.vault.create(note, '')
+  }, course, path, note)
+  const plan = emptyPlan()
+  Object.assign(plan.settings, { timeZone: 'UTC', carryDay: day })
+  const lessons = [
+    { id: 'chapter', title: '完成 ' + chapter + ' 的学习、笔记以及自检问题', path, customTitle: true,
+      content: [{ type: 'text', text: '完成 ' }, { type: 'folder', path }, { type: 'text', text: ' 的学习、笔记以及自检问题' }] },
+    { id: 'notes', title: '复习 ' + chapter + ' 并整理 需求笔记', completed: { day, at: at(day) },
+      content: [{ type: 'text', text: '复习 ' }, { type: 'folder', path }, { type: 'text', text: ' 并整理 ' }, { type: 'file', path: note, alias: '需求笔记' }] },
+  ]
+  const children = [
+    { id: 'course', title: course, path: course, done: false, subtasks: lessons },
+    { id: 'plain', title: '整理学习笔记和复习清单', path: null, done: false },
+    { id: 'done', title: '已完成的课程', path: null, done: true, completedAt: at(day),
+      carry: { first: '2026-12-26', from: '2026-12-26', origin: 'intro' }, subtasks: [lessons[1]] },
+  ]
+  plan.days[day] = [{ id: 'study', title: 'machine-learning-system-design', day, folder: null, note: null, estimate: 240, completedAt: null, children }]
+  await writeFile(join(vault, '.obsidian/plugins/open-pomodoro/data.json'), JSON.stringify(plan))
+  await openPlanner(page, vault, 'zh', at(day))
+  await click(page, 'expand-study')
+  await click(page, 'subtasks-course')
+  await page.evaluate(() => document.activeElement.blur())
+  await page.mouse.move(0, 0)
+  const measure = async width => {
+    const result = await page.$eval('.op-view', async (pane, width) => {
+      // Account for Obsidian's pane padding and scrollbar outside the query container.
+      pane.style.width = width + 'px'
+      pane.style.width = width * 2 - pane.querySelector('.op-page').getBoundingClientRect().width + 'px'
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      const box = selector => pane.querySelector(selector).getBoundingClientRect()
+      const tasks = box('.op-tasks'), timer = box('.op-now')
+      const labels = [...pane.querySelectorAll('.op-rich-label')].map(label => {
+        const row = label.parentElement
+        const mid = node => node.getBoundingClientRect().top + node.getBoundingClientRect().height / 2
+        return {
+          width: label.clientWidth, overflow: label.scrollWidth > label.clientWidth, tooltip: label.title === label.textContent,
+          single: label.clientHeight <= Math.ceil(parseFloat(getComputedStyle(label).lineHeight)),
+          aligned: [...row.children].every(el => !el.offsetWidth || Math.abs(mid(el) - mid(label)) <= 1),
+          fits: row.scrollWidth <= row.clientWidth + 1,
+        }
+      })
+      return { labels, tasks: tasks.width, timer: timer.width, stacked: timer.bottom <= tasks.top,
+        page: box('.op-page').width, fits: pane.scrollWidth <= pane.clientWidth + 1 }
+    }, width)
+    if (process.env.OP_FLUID_SHOTS) {
+      await (await page.$(width > 1000 ? '.op-columns' : '.op-tasks')).screenshot({ path: join(process.env.OP_FLUID_SHOTS, 'plan-' + width + '.png') })
+    }
+    return result
+  }
+  const sizes = [1240, 1900, 1001, 800, 360, 300, 260]
+  const layouts = []
+  for (const width of sizes) layouts.push(await measure(width))
+  for (const [i, layout] of layouts.entries()) {
+    const info = sizes[i] + 'px ' + JSON.stringify(layout)
+    assert.equal(layout.stacked, sizes[i] <= 1000, info)
+    assert.ok(layout.fits && layout.labels.length === 5, info)
+    assert.ok(layout.labels.every(label => label.width > 0 && label.tooltip && label.single && label.aligned && label.fits), info)
+  }
+  assert.equal(layouts[1].tasks - layouts[0].tasks, 660)
+  assert.equal(layouts[1].page, 1900)
+  assert.equal(layouts[1].timer, 426)
+  assert.ok(layouts[1].labels.every(label => !label.overflow))
+  assert.ok(layouts[4].labels[1].overflow)
+  await page.focus(key('open-subtask-notes'))
+  await page.keyboard.press('Tab')
+  assert.ok(await page.$eval(key('open-subtask-notes-1'), link => {
+    const box = link.getBoundingClientRect(), label = link.parentElement.getBoundingClientRect()
+    return document.activeElement === link && box.right <= label.right + 1 && box.left >= label.left - 1
+  }))
+  await page.keyboard.press('Enter')
+  await page.waitForFunction(note => app.workspace.getActiveFile()?.path === note, {}, note)
+  assert.deepEqual((await tasks(page)), children)
+})

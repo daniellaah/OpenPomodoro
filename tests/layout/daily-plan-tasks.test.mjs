@@ -1002,8 +1002,10 @@ test('inline targets, typed/file/folder tasks, persistent pointer and keyboard o
   assert.equal(await page.$eval('.op-view', el => el.getBoundingClientRect().width), 360)
   const fits = await page.$eval('.op-child-line[data-sort-id="' + long + '"]', line => {
     const pane = line.closest('.op-view').getBoundingClientRect()
+    const label = line.querySelector('.op-plan-label')
     return [...line.children].every(el => el.getBoundingClientRect().left >= pane.left && el.getBoundingClientRect().right <= pane.right)
-      && line.querySelector('.op-plan-label').offsetHeight > 32
+      && label.offsetHeight <= Math.ceil(parseFloat(getComputedStyle(label).lineHeight))
+      && label.scrollWidth > label.clientWidth && label.title === label.textContent
   })
   assert.equal(fits, true)
   if (process.env.OPENPOMODORO_PLAN_SCREENSHOT) await (await page.$('.op-tasks')).screenshot({ path: process.env.OPENPOMODORO_PLAN_SCREENSHOT })
@@ -1115,9 +1117,9 @@ test('plan rows keep long names and progress aligned as the card narrows', async
   await page.focus(key('grip-' + name))
   await page.keyboard.press('Tab')
   const focused = await page.$eval('.op-module-line:focus-within .op-task-title', el => ({
-    name: el.textContent, visible: el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight,
+    name: el.textContent, tooltip: el.title, wrapping: getComputedStyle(el).whiteSpace,
   }))
-  assert.deepEqual(focused, { name, visible: true })
+  assert.deepEqual(focused, { name, tooltip: name, wrapping: 'nowrap' })
 })
 
 test('a very narrow plan keeps the custom module name and edit controls usable', async t => {
