@@ -73,7 +73,7 @@ function compactTitles(items: TaskLabel[]) {
     const parts = words[i]
     const unique = parts.findIndex((token, j) => j > 0 && token.length > 1 && counts.get(token) === 1)
     const chapter = parts.find(token => /^(?:ch)?\d+/i.test(token))
-    const short = item.title.length > 24 && unique > 1
+    const short = (chapter || item.path || /[-_]/.test(item.title)) && item.title.length > 24 && unique > 1
       ? (chapter || parts[0].slice(0, 6)) + '…' + parts.slice(unique, unique + 2).join(' ') : undefined
     return [item, short] as const
   }))
@@ -204,7 +204,11 @@ export class DailyPlanList {
   }
 
   private focus(key: string, preventScroll = true) {
-    this.root.querySelector<HTMLElement>('[data-op-focus="' + CSS.escape(key) + '"]')?.focus({ preventScroll })
+    const control = this.root.querySelector<HTMLElement>('[data-op-focus="' + CSS.escape(key) + '"]')
+    if (!control) return
+    const visible = control.offsetWidth ? control
+      : control.parentElement?.querySelector<HTMLElement>('.op-lesson-more, .op-task-options')
+    visible?.focus({ preventScroll })
   }
 
   private async save(state: Plan, day: string, rows: Task[], options: Pick<Extract<Action, { type: 'save-plan' }>,

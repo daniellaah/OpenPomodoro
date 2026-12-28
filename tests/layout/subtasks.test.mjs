@@ -845,4 +845,6 @@ test('narrow lessons keep distinguishing words, keyboard titles and menu actions
   await page.locator('.op-subtask .op-lesson-more').click()
   await page.locator('.menu-item ::-p-text(Edit subtask)').click()
   await page.waitForSelector('.op-composer', { visible: true })
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('.op-lesson-more:focus')
 })

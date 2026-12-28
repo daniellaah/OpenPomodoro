@@ -469,7 +469,7 @@ test('folder batches keep selection order across searches, commit once, and leav
   const tasks = (await rows(page))[0].children
   assert.deepEqual(tasks.map(task => task.path), ordered)
   assert.equal(await page.$eval(key('remove-' + tasks[0].id), el => el.ariaLabel), 'Remove task · ' + tasks[0].title)
-  await click(page, 'remove-' + tasks.at(-1).id)
+  await menu(page, key('task-options-' + tasks.at(-1).id), 'Remove task')
   assert.equal(await page.$(key('plan-undo')), null)
   assert.deepEqual((await rows(page))[0].children.map(task => task.path), ordered.slice(0, -1))
   await addTasks(page, coding)
@@ -1003,7 +1003,7 @@ test('inline targets, typed/file/folder tasks, persistent pointer and keyboard o
   const fits = await page.$eval('.op-child-line[data-sort-id="' + long + '"]', line => {
     const pane = line.closest('.op-view').getBoundingClientRect()
     const label = line.querySelector('.op-plan-label')
-    return [...line.children].every(el => el.getBoundingClientRect().left >= pane.left && el.getBoundingClientRect().right <= pane.right)
+    return [...line.children].filter(el => el.getClientRects().length).every(el => el.getBoundingClientRect().left >= pane.left && el.getBoundingClientRect().right <= pane.right)
       && label.offsetHeight <= Math.ceil(parseFloat(getComputedStyle(label).lineHeight))
       && label.scrollWidth > label.clientWidth && label.title === label.textContent
   })
