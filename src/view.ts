@@ -1290,8 +1290,9 @@ export class PlannerView extends ItemView implements HoverParent {
       const controls = page.createDiv({ cls: 'op-history-switch', attr: { role: 'group', 'aria-label': t('Day details', '当日明细') } })
       for (const mode of ['plan', 'timeline'] as const) {
         const label = mode === 'plan' ? t('Plan & tasks', '计划与任务') : t('Timeline', '时间线')
-        const button = textButton(controls, label, () => {
+        const button = textButton(controls, label, async () => {
           if (mode === selected) return
+          if (mode === 'plan' && this.editor?.dirty() && !await this.releaseEditor()) return
           this.historyDetail = mode
           this.render()
         })
