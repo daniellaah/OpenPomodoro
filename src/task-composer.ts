@@ -16,7 +16,9 @@ export function partsOf(item: TaskLabel, vault: Vault): Part[] {
   if (!item.path) return [{ type: 'text', text: item.title }]
   const file = vault.getAbstractFileByPath(item.path)
   const ref: Reference = file ? reference(file) : { type: 'file', path: item.path }
-  const custom = item.customTitle || (item.title !== partText(ref) && item.title !== file?.name)
+  // Deleted legacy notes often stored the automatic filename including its extension.
+  const filename = item.path.split('/').at(-1)
+  const custom = item.customTitle || (item.title !== partText(ref) && item.title !== filename)
   return [{ ...ref, ...(custom && { alias: item.title }) }]
 }
 
