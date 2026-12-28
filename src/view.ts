@@ -588,6 +588,7 @@ export class PlannerView extends ItemView implements HoverParent {
     }
     if (!await this.show(recordDay(state, current), 'timeline', current.id)) return
     const target = this.focusControl('record-summary-' + current.id) ?? this.focusControl('timeline-record-' + current.id)
+    if (target?.hasClass('op-record')) target.tabIndex = -1
     target?.focus({ preventScroll: true })
     target?.scrollIntoView({ block: 'center' })
   }
@@ -1365,7 +1366,7 @@ export class PlannerView extends ItemView implements HoverParent {
       }
     }
     this.renderTimeline(page, state, day, today, now, planned, null, holes)
-    renderHistoryModules(this.app, page, state, day, records, sum)
+    renderHistoryModules(this.app, page, state, day, records, sum, record => void this.locateRecord(record))
   }
 
   // --- Later --------------------------------------------------------------------------------------------------------

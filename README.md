@@ -57,13 +57,13 @@ To change the minutes later, choose **Edit plan** at the bottom of the plan, typ
 
 Hover over a module and click **+** between the tomato count and the minutes, or Tab to **Add task** and press Enter. The module opens with a task field above its checklist. Type a task name and press Enter to save it and keep typing. Leaving the row or folding the module closes the input. Choose **Add task** again in the same view to resume an unfinished draft. Esc closes suggestions first. Press Esc with the list closed to discard the draft. Plain text stays unlinked.
 
-Daily Plan uses the width of its Obsidian pane. Widen the pane to give the checklist more room beside the timer. Saved tasks and subtasks stay on one line. Hover over text to see the title or over a link to see its path. Scroll sideways within a long title or use Tab to reach later links.
+Daily Plan uses the width of its Obsidian pane. Widen the pane to give the checklist more room beside the timer. Saved tasks and subtasks stay on one line. Hover over text to see the title or over a link to see its path. Scroll sideways within a long title or use Tab to reach later links. In narrow panes, similar filenames can show a chapter number and distinguishing words. Focus the checkbox or link to read the full title. Use **…** for edit and removal actions.
 
 ![Wide Daily Plan with a course folder and two single-line lessons beside the timer.](docs/images/fluid-planner.png)
 
 Tasks and subtasks share one editor. Type `[[` or use the link icon to search notes and folders. Type a name to match the file or folder itself. For example, `[[edu` finds `educative` without listing every lesson inside. Include a slash to search paths, as in `[[ch02/`. Exact names come first, followed by prefixes and then other matches. Pick a path with ↑/↓ and Enter. [See an example search for `edu`](docs/images/reference-search.png).
 
-Keep typing after the reference and insert as many as needed, then press Enter to save. Backspace removes a reference as a unit. The × turns it back into text. Double-click plain text, choose **… → Edit task** or use a lesson’s pencil to edit in place.
+Keep typing after the reference and insert as many as needed, then press Enter to save. Backspace removes a reference as a unit. The × turns it back into text. Double-click plain text, choose **… → Edit task** or use a lesson’s pencil to edit in place. Leaving an edit keeps a draft in this view. Reopen the editor to continue or choose **Discard draft**. Drafts are temporary and do not survive closing the view.
 
 ![A task with a course folder and a note above a lesson with two references.](docs/images/task-references.png)
 
@@ -101,6 +101,8 @@ To reuse module budgets and order on future days, open **Default plan** beside *
 
 Enable **Carry over unfinished tasks** under **Day** to bring open checklist items into the next plan day. This is on in new vaults and off when upgrading an existing vault. Enabling it starts with today's list. If you skip days, the next open plan gets the tasks once. A small arrow shows the source day and first planned date on hover. Checking or removing a task stops it from continuing. Earlier plans, focus time and session links stay on their original dates.
 
+A carried chapter offers **Resume focus** for the most recently linked unfinished lesson. The shortcut shows its last available note. When several lessons share that round, the first open one in plan order wins. With no matching round it offers the first unfinished lesson. If the timer is busy or the module lacks a budget, **Locate lesson** takes you to the row.
+
 For a chapter with subtasks, the next plan keeps the cumulative count and hides earlier completions. Expand the count and choose **Show … completed earlier** to see them. Each day keeps its own progress. To leave a task on today's list only, turn off **… → Carry over if unfinished** for that task. The setting under **Day** controls whether any tasks carry over.
 
 Carried tasks use today's module budgets. A module outside the default plan returns with zero minutes. Give it a budget to make it runnable. Saving a default keeps today’s plan intact, including automatically carried tasks and their current budgets.
@@ -116,13 +118,13 @@ For a single task, click a suggestion under the task field or use the arrow keys
 <details>
 <summary><strong>Focus sessions, breaks, and daily focus hours</strong></summary>
 
-The timer shows the next module and session length. Tasks are linked when you record the focus. During focus, enter a thought in **Later** under the dial and press Enter to save it.
+The timer shows the next module and session length. Use the play button on a task or lesson to start with it selected. Use **Change focus tasks** in the timer heading to revise the selection. During focus, enter a thought in **Later** under the dial and press Enter to save it.
 
 ![The timer offers a 25-minute focus for Writing, with 4 hours and 10 minutes left in its budget.](docs/images/plan-driven-timer.png)
 
-When you record a focus, the timer saves the interval to its module and starts the break. Choose **+** beside the tasks you worked on. Expand a chapter with the chevron to link individual subtasks, including completed ones. The **+** on the chapter links only the chapter. You can also click a file or folder reference to open it. Close the prompt to keep just the module. You can change the selection later on an editable record. Only the plan checklist changes completion status.
+When you record a focus, the timer saves the interval and starts the break. Search the checklist by name, alias or path. Expand a chapter to select lessons individually. Linking the parent alone leaves its lessons unselected. Add notes for individual tasks or the whole round. Check **Mark complete on save** for each item you finished. Linking alone leaves completion unchanged. Closing the prompt preserves the original record and its existing links.
 
-![A lesson linked to the session, with the remaining lessons available below its chapter.](docs/images/record-lessons.png)
+![Saving a lesson link, a completion choice and notes for the round.](docs/images/round-tree.png)
 
 Once you have focused for 15 minutes, you can finish early and keep the elapsed time. At the bell, you can record overtime or take a break. By default, three consecutive Pomodoros earn a 15-minute break. A rest shorter than 10 minutes keeps the long break due.
 
@@ -145,19 +147,23 @@ To log an activity that just ended, open **Add record** at the bottom of the tim
 
 Use the date control to browse earlier days. Choose the edit button on a record to change its time fields. For **Focus**, choose a module. Under **Session tasks**, expand **Link from daily plan** to find the same tasks offered when recording a timer. Select a task’s name to open its linked file or folder.
 
+Switching away from a module and back in the same editor restores its task selection and notes for that plan day. If you change dates or records with unsaved changes, choose whether to save, discard or keep editing.
+
 Use the **pencil** to write or view a task note. A dot marks a task with a note. Press Enter or Escape in the note field to collapse it and keep the draft. **Session note** applies to the whole interval. Choose **×** to unlink a task from this session. **Undo** restores the last removed task in its original position with its note.
 
 ![Session tasks with a pencil and a remove button on each row. The first pencil has a dot indicating a note.](docs/images/session-tasks.png)
 
-Choose **From folder** (or **From vault** for a module without a folder) to link a task file. A unique matching task or subtask in this module is reused. A new file stays with this session unless you choose **Also add to** the dated plan and save. This adds an unchecked task to that day. You can also explicitly restore a removed task this way. Use **References** for supporting files, folders or URLs that should not count as tasks.
+Choose **From folder** (or **From vault** for a module without a folder) to link a task file. A unique direct match in this module is reused. When a file appears in a mixed title or matches multiple tasks, choose a planned task, a session-only link or a supporting reference. A new file stays with this session unless you choose **Also add to** the dated plan and save. This adds an unchecked task to that day. You can also explicitly restore a removed task this way. Use **References** for supporting files, folders or URLs that should not count as tasks.
 
 The module receives the full session time once, even if you link multiple tasks or none. The number beside a focus heading counts only explicit links. Lessons appear under their saved parent title, even if the chapter was later removed. A parent heading counts only when separately linked. Expand the record to see tasks in plan order, followed by unplanned or removed tasks under their saved titles. References and remarks also appear in the expanded record. **Break** accepts a remark. **Other** covers activities such as sleep and wash-up.
 
 ![A 25-minute focus record with two linked lessons under one chapter.](docs/images/record-lesson-timeline.png)
 
+Choose **Related records** in a task menu or use the history icon on a lesson to see its rounds across carried plans. A round shared by two lessons contributes once to the chapter. **View record** takes you to the original timeline. Use **Locate in daily plan** beside a linked task to return to its saved plan when the task still exists.
+
 In History, the seven bars show the daily focus totals. Select a day to compare its focus with its saved plan budget and the previous day's recorded focus. **0m** means the day has activity with no focus, and **—** means it has no records. Use the arrows beside the date range to browse another seven days.
 
-**Plan & tasks** opens the saved daily plan. Switch to **Timeline** to inspect or correct a record and review the module breakdown. Dates without a saved plan open on their records. Locked dates remain available for review. In the breakdown, expand a module's task count to see when each task was marked done.
+**Plan & tasks** opens the saved daily plan. Switch to **Timeline** to inspect or correct a record and review the module breakdown. Dates without a saved plan open on their records. Locked dates remain available for review. In the breakdown, expand a module’s counts to see task completion times. Plans with lessons show separate parent and subtask totals. Select the module name to review the recorded chapters, lessons and notes, open a linked file or folder, or jump to the original record.
 
 ![Seven days of focus above the selected day's 1h 40m of focus, its 2h plan, and the time spent on writing, reading and development.](docs/images/history-trends.png)
 
