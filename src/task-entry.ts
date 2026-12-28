@@ -34,7 +34,7 @@ export type EntryTarget = {
   paths: Set<string>
   past: HistoryItem[]
   browse: (source: Source) => void
-  add: (items: Subtask[], history?: HistoryItem[], typed?: boolean) => Promise<boolean>
+  add: (items: Subtask[], history?: HistoryItem[], entry?: 'close' | 'continue') => Promise<boolean>
 }
 
 type Option = { file: TAbstractFile; detail: string } | { history: HistoryItem }
@@ -77,7 +77,7 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
   input.dataset.opFocus = 'task-name-' + id
   const insert = iconButton(field, 'link-2', t('Insert reference', '插入引用'), editor.insert, 'op-insert-ref')
   insert.onmousedown = event => event.preventDefault()
-  const save = textButton(field, target.editing ? t('Save', '保存') : t('Add', '添加'), () => void submit(), 'mod-cta')
+  const save = textButton(field, target.editing ? t('Save', '保存') : t('Add', '添加'), () => void submit('close'), 'mod-cta')
   drawIcon(save.createSpan({ attr: { 'aria-hidden': 'true' } }), 'corner-down-left')
   const sources = new Map<Source, HTMLButtonElement>()
   const source = (kind: Source, title: string, icon: string) => {
@@ -121,7 +121,7 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
     menu.children[active]?.scrollIntoView({ block: 'nearest' })
   }
   const choose = (item: Option) => {
-    if ('history' in item) { void target.add([], [item.history], true); return }
+    if ('history' in item) { void target.add([], [item.history], 'continue'); return }
     const file = item.file
     if (!live(file)) { stale(); refresh(); return }
     if (alias.length > TITLE_LIMIT) {
@@ -299,7 +299,7 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
     refresh()
   }
 
-  async function submit() {
+  async function submit(entry: 'close' | 'continue') {
     if (draft.inspection) return
     if (start >= 0 && !menu.hidden && active >= 0) { choose(options[active]); return }
     if (!draft.text.trim()) return
@@ -315,7 +315,7 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
       new Notice(t(`Enter 1–${TITLE_LIMIT} characters per title.`, `每项请输入 1 至 ${TITLE_LIMIT} 个字符。`))
       return
     }
-    await target.add(entries, undefined, true)
+    await target.add(entries, undefined, entry)
   }
 
   input.onclick = () => { if (!draft.panel) refresh() }
@@ -341,7 +341,7 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
       } else if (event.key === 'Enter' && !(parent && !target.editing && event.shiftKey)) {
         event.preventDefault()
         if (!menu.hidden && active >= 0) choose(options[active])
-        else void submit()
+        else void submit('continue')
       }
     }
   }

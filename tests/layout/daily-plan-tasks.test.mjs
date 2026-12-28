@@ -867,7 +867,7 @@ test('leaving inline entry closes it without swallowing the next click or losing
   assert.equal((await rows(page))[0].children.length, 1)
 })
 
-test('inline task entry keeps plain text separate from vault paths and stays ready for the next task', async t => {
+test('plain text stays unlinked, Enter continues entry and Add closes it', async t => {
   const { page, vault } = await fixture(t, [module('Writing', 60, [child('done', true)]), module('Email', 30)])
   await expand(page, 'Writing')
   const input = '.op-plan-task-entry .op-composer'
@@ -900,6 +900,9 @@ test('inline task entry keeps plain text separate from vault paths and stays rea
   await page.keyboard.type(outline)
   await page.click(submit)
   await settled(page)
+  assert.equal(await page.$('.op-child-add'), null)
+  assert.ok(await page.$(key('add-task-Writing') + ':focus'))
+  await click(page, 'add-task-Writing')
   assert.equal(await page.$eval(input + ':focus', el => el.textContent), '')
   for (const width of [320, 360, 740]) {
     assert.ok(await page.$eval(input, (el, width) => {
@@ -949,7 +952,7 @@ test('a failed inline save keeps the draft and retry reveals the new task below 
     const act = plugin.act
     plugin.act = async () => { plugin.act = act; return false }
   })
-  await page.keyboard.press('Enter')
+  await page.click('.op-plan-task-entry button.mod-cta')
   await settled(page)
   assert.equal(await page.$eval('.op-plan-task-entry .op-composer:focus', el => el.textContent), 'Next chapter')
   assert.equal((await rows(page))[0].children.length, tasks.length)

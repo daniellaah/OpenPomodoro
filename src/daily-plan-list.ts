@@ -7,9 +7,9 @@ import { displayTooltip, Menu, Modal, Notice } from 'obsidian'
 import type OpenPomodoro from './main.ts'
 import { CategoryPicker } from './module-picker.ts'
 import { openPlanPicker } from './modals.ts'
-import { renderEntry, type EntryDraft, type Source } from './task-entry.ts'
+import { renderEntry, type EntryDraft, type EntryTarget, type Source } from './task-entry.ts'
 import { historyPicker } from './task-history-picker.ts'
-import { taskHistory, reuseTask, sameHistoryItem, type HistoryItem } from './task-history.ts'
+import { taskHistory, reuseTask, sameHistoryItem } from './task-history.ts'
 import { TaskPathPicker } from './task-path-picker.ts'
 import { renderMinutes } from './timeline-duration.ts'
 import { tomatoCount } from './tomato-count.ts'
@@ -450,7 +450,7 @@ export class DailyPlanList {
     }
     const planned = (module?: Task, task?: PlanTask) => parent
       ? [...(task?.subtasks ?? []), ...(task ? [task] : [])] : module?.children ?? []
-    const add = async (items: Subtask[], reuse?: HistoryItem[], typed = false) => {
+    const add: EntryTarget['add'] = async (items, reuse, entry) => {
       const { state, rows, module, task } = current()
       if (!module || (parent && !task) || this.pending || (today && day !== activePlanDay(state, Date.now()))) return false
       if (reuse) {
@@ -494,7 +494,7 @@ export class DailyPlanList {
       }
       const used = new Set(planned(module, task).flatMap(pathsOf))
       const paths = reuse ? reuse.map(item => item.task.path) : items.map(item => item.path)
-      for (const path of typed || reuse ? [] : paths) {
+      for (const path of entry || reuse ? [] : paths) {
         // Single selection has always allowed independent tasks for the same folder.
         if (!path || (!parent && app.vault.getFolderByPath(path))) continue
         if (used.has(path)) return false
@@ -521,7 +521,7 @@ export class DailyPlanList {
       }
       this.expandOnly(day, row.id)
       const original = { ...draft }
-      if (typed) { draft.text = ''; draft.atoms = undefined; draft.caret = 0 }
+      if (entry) { draft.text = ''; draft.atoms = undefined; draft.caret = 0 }
       // Leave the new row uncovered until the next search.
       draft.suggestionsClosed = !draft.text
       draft.panel = draft.selected = draft.directory = undefined
@@ -530,9 +530,12 @@ export class DailyPlanList {
       })
       if (this.taskDrafts.get(key) !== draft) return ok
       if (!ok) { Object.assign(draft, original); this.redraw() }
+      if (this.editingTask !== day + '/' + row.id || this.entryParent !== parent?.id || this.entryItem || this.drawn?.day !== day) return ok
+      const close = ok && entry === 'close'
+      if (close) this.dismissTaskEntry?.()
       const doc = this.root.ownerDocument
-      if (this.editingTask !== day + '/' + row.id || this.entryParent !== parent?.id || doc.activeElement !== doc.body || this.drawn?.day !== day) return ok
-      this.focus('task-name-' + id)
+      if (doc.activeElement !== doc.body) return ok
+      this.focus(close ? trigger : 'task-name-' + id)
       if (ok && !task && items.length) this.root.querySelector('.op-task-viewport > [data-sort-id="' + CSS.escape(items[0].id) + '"]')?.scrollIntoView({ block: 'nearest' })
       return ok
     }
@@ -641,6 +644,8 @@ export class DailyPlanList {
         else this.openNote(part.path, event)
       }
       const button = textButton(host, '', open, 'op-plan-task-link')
+      const previous = button.previousSibling
+      if (previous && /\S$/.test(previous.textContent ?? '')) button.addClass('op-spaced-link')
       button.dataset.opFocus = key + (index ? '-' + index : '')
       index++
       button.toggleClass('is-missing', missing)
