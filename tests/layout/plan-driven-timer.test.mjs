@@ -836,6 +836,25 @@ test('focus a lesson directly, revise the running selection and retain it at set
   assert.deepEqual((await read(page)).days[day].find(row => row.id === 'Study').children[0], chapter)
 })
 
+for (const running of [true, false]) test('keyboard search links direct lesson in ' + (running ? 'timer' : 'settlement'), async t => {
+  const chapter = { ...task('Ch07', 60), subtasks: [
+    { id: 'one', title: '问题定义' }, { id: 'two', title: '训练样本' },
+  ] }
+  const { page } = await fixture(t, [row('Study', 90, [chapter])])
+  await start(page)
+  if (running) await press(page, 'focus-items')
+  else await record(page)
+  await page.locator(round + ' input[type=search]').fill('训练样本')
+  await page.keyboard.press(running ? 'ArrowDown' : 'Enter')
+  assert.equal(await page.evaluate(() => document.activeElement.value), 'two')
+  await page.keyboard.press('Enter')
+  assert.equal(await page.$eval(round + ' .op-round-toolbar span', el => el.innerText), '1 linked')
+  await page.locator(round + ' .mod-cta').click()
+  await page.waitForSelector(round, { hidden: true })
+  const state = await read(page)
+  assert.deepEqual((running ? state.timer : focusRecords(state)[0]).tasks.map(item => [item.parent?.id, item.id]), [['Ch07', 'two']])
+})
+
 test('settlement filters a single chapter tree, annotates and completes only the chosen leaf', async t => {
   const chapter = { ...task('Ch07', 60), subtasks: [
     { id: 'one', title: '01 Requirements', completed: { day, at: at('08:15') } },

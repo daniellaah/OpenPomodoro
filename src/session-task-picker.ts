@@ -108,6 +108,7 @@ export function renderSessionPicker(parent: HTMLElement, draft: SessionTaskDraft
   const detached = [...selected.values(), ...removed.values()].filter(task => !planned.has(assignmentKey(task)))
   const labels = taskLabels([...all.map(task => selected.get(assignmentKey(task)) ?? task), ...detached])
   const query = options.search?.trim().toLowerCase() ?? ''
+  const match = (item: TaskAssignment) => [item.title, ...pathsOf(item)].some(text => text.toLowerCase().includes(query))
   const live = new Map(all.map(item => [assignmentKey(item), item]))
   const done = new Set<string>()
   for (const task of tasks) {
@@ -263,6 +264,7 @@ export function renderSessionPicker(parent: HTMLElement, draft: SessionTaskDraft
       else parent.querySelector<HTMLElement>('.op-undo-unlink, .op-plan-candidates > summary')?.focus()
     }, 'op-task-action')
     action.value = task.id
+    if (!editor && match(task)) action.dataset.directMatch = 'true'
   }
 
   function renderGroups(host: HTMLElement, items: Iterable<TaskAssignment>, linked: boolean) {
@@ -280,7 +282,6 @@ export function renderSessionPicker(parent: HTMLElement, draft: SessionTaskDraft
     const tree = parent.createDiv({ cls: 'op-round-tree' })
     const items = all.map(item => selected.get(assignmentKey(item)) ?? item)
     items.push(...detached)
-    const match = (item: TaskAssignment) => [item.title, ...pathsOf(item)].some(text => text.toLowerCase().includes(query))
     for (const { heading, linked, lessons } of assignmentGroups(items)) {
       const visible = match(heading) ? lessons : lessons.filter(match)
       if (!match(heading) && !visible.length) continue

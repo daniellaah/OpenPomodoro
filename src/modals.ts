@@ -134,7 +134,8 @@ function promptTasks(app: App, candidates: PlanTask[], assigned: TaskAssignment[
     if (event.key === 'Enter' || event.key === 'ArrowDown') {
       event.preventDefault()
       event.stopPropagation()
-      choices.querySelector<HTMLElement>('.op-task-action')?.focus()
+      Array.from(choices.querySelectorAll<HTMLElement>('.op-task-action[data-direct-match]'))
+        .find(button => !button.closest('[hidden]'))?.focus()
     }
   }
   const refresh = (tasks: PlanTask[]) => {
