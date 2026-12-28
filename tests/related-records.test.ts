@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { emptyPlan, MINUTE, type Task, type TimeRecord } from '../src/model.ts'
-import { hasPlanItem, recordLookup } from '../src/related-records.ts'
+import { hasPlanItem, recordLookup, resumePoint } from '../src/related-records.ts'
 import { mergeChecklists } from '../src/task-history.ts'
 
 const from = '2026-12-26', day = '2026-12-27', next = '2026-12-28'
@@ -55,4 +55,16 @@ test('related time subtracts overlaps across all sessions before selecting task 
   assert.deepEqual(linked(), [10, 20])
   state.records[1] = { ...state.records[1], tasks: [] }
   assert.deepEqual(linked(), [10])
+})
+
+test('resume skips completed or deleted lessons, follows plan order, and uses only the relevant note', () => {
+  const carried = { ...chapter, carry: { first: from, from, origin: chapter.id } }
+  const record = { day: from, duration: 17 * MINUTE, source: { ...session, comment: 'Round' }, items: session.tasks! }
+  assert.deepEqual(resumePoint(day, carried, [record]), { lesson: first, note: 'Round' })
+  const partly = { ...carried, subtasks: [{ ...first, completed: { day: from, at: 1 } }, second] }
+  assert.deepEqual(resumePoint(day, partly, [record]), { lesson: second, note: 'Next page' })
+  const removed = { ...record, items: [{ ...first, parent, id: 'removed', comment: 'unrelated' }] }
+  assert.deepEqual(resumePoint(day, partly, [removed]), { lesson: second, note: undefined })
+  assert.equal(resumePoint(day, { ...carried, done: true }, [record]), undefined)
+  assert.equal(resumePoint(day, chapter, [record]), undefined)
 })

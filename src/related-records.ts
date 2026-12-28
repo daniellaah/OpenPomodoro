@@ -63,3 +63,23 @@ export function recordLookup(state: Plan) {
       record.items.some(item => item.parent && item.id === lessonId)).sort((a, b) => b.source.end - a.source.end)
   }
 }
+
+/** Choose a current, unfinished row. Never transfer a finished or removed lesson's note to a sibling. */
+export function resumePoint(day: string, task: PlanTask, records: RelatedRecord[]) {
+  if (!task.carry || task.done) return
+  const open = task.subtasks?.filter(lesson => !lesson.completed) ?? []
+  const openIds = new Set(open.map(lesson => lesson.id))
+  for (const { day: date, items, source } of records) {
+    if (date > day) continue
+    if (!open.length) {
+      const parent = items.find(item => !item.parent)
+      if (parent) return { lesson: undefined, note: parent.comment || source.comment }
+      continue
+    }
+    const matches = new Map(items.filter(item => item.parent && openIds.has(item.id)).map(item => [item.id, item]))
+    if (!matches.size) continue
+    const lesson = open.find(entry => matches.has(entry.id))!
+    return { lesson, note: matches.get(lesson.id)?.comment || source.comment }
+  }
+  if (open.length) return { lesson: open[0], note: undefined }
+}

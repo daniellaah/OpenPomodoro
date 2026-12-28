@@ -1,4 +1,4 @@
-import { recordLookup } from './related-records.ts'
+import { recordLookup, resumePoint } from './related-records.ts'
 import { showRelated } from './record-review.ts'
 import { compose, contentOf, partsOf } from './task-composer.ts'
 import { partText, pathsOf, type TaskLabel } from './task-content.ts'
@@ -111,6 +111,13 @@ function moduleTimeDisplay(amount: HTMLElement, row: Task, today: boolean) {
 
 export class DailyPlanList {
   private expanded = new Set<string>()
+  private historyIndex?: { state: Plan; lookup: ReturnType<typeof recordLookup> }
+
+  private linked(state: Plan) {
+    if (this.historyIndex?.state !== state) this.historyIndex = { state, lookup: recordLookup(state) }
+    return this.historyIndex.lookup
+  }
+
   private openSubtasks?: string
   dismissSubtasks?: (target: Element, afterPress?: () => Promise<void>) => void
   private showEarlier = new Set<string>()
@@ -691,7 +698,7 @@ export class DailyPlanList {
       const resume = currentDay && editable && !state.timer && !(lesson ? lesson.completed : task.done)
         && hasFocusBudget(module) && this.plugin.moduleAvailable(module)
         ? () => this.startItem(day, module, item) : undefined
-      showRelated(this.plugin.app, state, title, recordLookup(state)(day, module, task, lesson?.id), this.locateRecord, resume)
+      showRelated(this.plugin.app, state, title, this.linked(state)(day, module, task, lesson?.id), this.locateRecord, resume)
     }
     const related = t('Related records', '相关记录')
     const begin = () => this.beginEntry(day, module, task)
@@ -1066,7 +1073,9 @@ export class DailyPlanList {
       for (const child of ordered) {
         if (this.editingTask === expandedKey && !this.entryParent && this.entryItem === child.id)
           this.renderTaskEntry(details, row, day, expandedKey, undefined, child)
-        const nested = child.subtasks || (this.editingTask === expandedKey && this.entryParent === child.id)
+        const point = currentDay && editable && child.carry && !child.done
+          ? resumePoint(day, child, this.linked(state)(day, row, child)) : undefined
+        const nested = point || child.subtasks || (this.editingTask === expandedKey && this.entryParent === child.id)
         const branch = details.createDiv({ cls: nested ? 'op-task-branch' : 'op-child-line', attr: { role: 'listitem' } })
         branch.dataset.sortId = child.id
         branch.dataset.done = String(child.done)
@@ -1094,6 +1103,26 @@ export class DailyPlanList {
         this.taskLabel(line.createDiv({ cls: 'op-plan-label' }), child, 'open-' + child.id,
           editable ? index => this.beginEntry(day, row, undefined, child, index) : undefined, compact.get(child))
         if (currentDay && editable) this.focusItem(line, state, day, row, child)
+        if (point) {
+          const { lesson, note } = point
+          const item = lesson ? { ...taskSnapshot(lesson), parent: taskSnapshot(child) } : taskSnapshot(child)
+          const canStart = !state.timer && hasFocusBudget(row) && this.plugin.moduleAvailable(row)
+          const action = canStart ? t('Resume focus', '继续专注')
+            : lesson ? t('Locate lesson', '定位子任务') : t('Related records', '相关记录')
+          const label = action + (lesson ? ' · ' + lesson.title : '')
+          const hint = textButton(branch, '', () => {
+            if (canStart) this.startItem(day, row, item)
+            else if (lesson) this.reveal(day, row, item)
+            else showRelated(this.plugin.app, state, child.title, this.linked(state)(day, row, child), this.locateRecord)
+          }, 'op-resume-task')
+          hint.createSpan({ text: label })
+          if (note) hint.createSpan({ text: note })
+          hint.title = [label, note].filter(Boolean).join(' · ')
+          hint.setAttribute('aria-label', hint.title)
+          hint.onfocus = () => {
+            if (hint.matches(':focus-visible')) displayTooltip(hint, hint.title, { placement: 'top', classes: ['op-full-title'] })
+          }
+        }
         this.renderSubtasks(branch, line, currentDay ? details : this.root, state, day, currentDay, editable, row, child, next => {
           const changed = children.map(item => item === child ? next : item)
           const ordered = next.done === child.done ? changed : groupRows(changed, childDone, item => item === next)
