@@ -409,3 +409,24 @@ test('directory selection rejects replaced objects and never subscribes a plan t
   await page.evaluate(() => app.vault.create('Archive/extra.md', '').then(() => undefined))
   assert.deepEqual((await tasks(page))[1].subtasks.map(item => item.path), ['Archive/ch01'])
 })
+
+test('a parent source edit clears hidden selections and navigation from the former directory', async t => {
+  const { page } = await fixture(t)
+  await page.setViewport({ width: 1380, height: 940 })
+  const task = await course(page)
+  await page.click('.op-folder-sources button:nth-child(2)')
+  await page.click('.op-directory-row input')
+  await page.click('.op-plan-heading')
+  await page.waitForSelector('.op-composer', { hidden: true })
+  await page.evaluate(async day => {
+    const store = app.plugins.plugins['open-pomodoro'].store
+    const copy = JSON.parse(JSON.stringify(store.state))
+    const chapter = copy.days[day][0].children[1]
+    Object.assign(chapter, { title: 'Archive', path: 'Archive', content: [{ type: 'folder', path: 'Archive' }] })
+    await store.replace(copy)
+  }, day)
+  await click(page, 'add-subtasks-' + task.id)
+  assert.equal(await page.$eval('.op-entry-location', el => el.textContent), 'Archive')
+  assert.ok(await page.$('.op-entry-actions .mod-cta:disabled'))
+  assert.equal((await page.$$('.op-directory-row input:checked')).length, 0)
+})

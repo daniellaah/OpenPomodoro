@@ -6,6 +6,7 @@ import type { EntryTarget } from './task-entry.ts'
 
 type Filter = 'all' | 'folders' | 'files'
 export type DirectoryDraft = {
+  roots: TFolder[]
   stack: TFolder[][]
   filter: Filter
   picks: Map<TAbstractFile, TFolder>
@@ -43,6 +44,14 @@ export function directoryContext(vault: Vault, fallback: string, parent?: TaskLa
 export function folderBatch(panel: HTMLElement, vault: Vault, target: EntryTarget, roots: TFolder[],
   draft: DirectoryDraft, redraw: () => void) {
   const { stack, picks, filter } = draft
+  const inScope = (file: TAbstractFile) => {
+    for (let ancestor = file.parent; ancestor; ancestor = ancestor.parent) {
+      if (roots.includes(ancestor)) return true
+    }
+    return false
+  }
+  if (stack.some(level => level.some(folder => !roots.includes(folder) &&
+    (!inScope(folder) || vault.getFolderByPath(folder.path) !== folder)))) stack.length = 0
   const folders = stack.at(-1) ?? roots
   const render = () => {
     redraw()
@@ -115,7 +124,8 @@ export function folderBatch(panel: HTMLElement, vault: Vault, target: EntryTarge
   const clear = textButton(footer, t('Clear', '清空'), () => { picks.clear(); sync() }, 'op-dir-clear')
   const commit = textButton(footer, '', () => {
     const files = [...picks.keys()].sort(natural)
-    if (files.some(file => vault.getAbstractFileByPath(file.path) !== file || file.parent !== picks.get(file) || target.paths.has(file.path))) {
+    if (files.some(file => !inScope(file) || (file instanceof TFile && file.extension.toLowerCase() !== 'md')
+      || vault.getAbstractFileByPath(file.path) !== file || file.parent !== picks.get(file) || target.paths.has(file.path))) {
       new Notice(t('Selection changed. Clear and select again.', '所选文件有变动，请清空后重新选择。'))
       return
     }

@@ -143,6 +143,8 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
       if (linking) {
         for (const path of pathsOf(history.task)) offer(path, t('History', '历史'))
       } else {
+        const task = history.task
+        if (task.path && seen.has(task.path) && !task.customTitle && !task.subtasks && (!task.content || task.content.length === 1)) continue
         result.push({ history })
         for (const path of pathsOf(history.task)) seen.add(path)
       }
@@ -213,7 +215,9 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
     for (const [key, button] of sources) button.setAttribute('aria-pressed', String(key === draft.panel))
     if (draft.panel === 'history') { historyBatch(); return }
     if (draft.panel === 'folder') {
-      const directory = draft.directory ??= { stack: [], filter: 'all', picks: new Map() }
+      const prior = draft.directory?.roots
+      if (prior && (prior.length !== roots.length || roots.some(root => !prior.includes(root)))) draft.directory = undefined
+      const directory = draft.directory ??= { roots, stack: [], filter: 'all', picks: new Map() }
       folderBatch(panel, vault, target, roots, directory, refresh)
       return
     }
