@@ -24,17 +24,26 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   const moduleChoice = (row: Task) => ({ id: row.id, folder: row.folder, label: planTaskLabel(app, row), note: row.note })
   let selected = recordedDayChoice
   const original = new SessionTaskDraft(previous?.tasks, previous && selectedModule()?.children)
+  const scope = () => JSON.stringify([selectionDay, selected?.id])
+  const snapshot = (item: SessionTaskDraft) => JSON.stringify([[...item.selected.values()], [...item.addToPlan]])
+  const drafts = new Map([[scope(), { draft: original, initial: snapshot(original) }]])
   let draft = original
   let sessionComment = previous?.comment
   let links = [...(record?.links ?? [])]
   function selectTask(day: string, choice: typeof recordedDayChoice) {
     selectionDay = day
     selected = choice
-    draft = choice && choice === recordedDayChoice ? original : new SessionTaskDraft()
+    const cached = drafts.get(scope())
+    if (cached) {
+      draft = cached.draft
+      return
+    }
+    draft = new SessionTaskDraft()
     if (choice?.note) {
       const task = taskForPath(choice.note, selectedModule()?.children ?? [], draft.selected.values())
       draft.link(task)
     }
+    drafts.set(scope(), { draft, initial: snapshot(draft) })
   }
   let otherType = record?.kind === 'other' && !record.additionalTypes ? record.type : 'other'
   const activities = record?.kind === 'other' && record.type && record.additionalTypes
@@ -90,6 +99,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   renderTypes()
   types.onchange = () => { otherType = types.value; refresh() }
   const taskChoice = new Setting(parent).setClass('op-record-task-field')
+  const warning = taskChoice.controlEl.createDiv({ cls: 'op-module-change', attr: { role: 'status' } })
   const childSelect = taskChoice.controlEl.createDiv({ cls: 'op-record-plan-choice', attr: { role: 'group', 'aria-label': t('Session tasks', '本轮任务') } })
   function selectedModule() {
     const rows = dailyPlan(currentState(), selectionDay)
@@ -150,6 +160,19 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   function renderTasks() {
     taskChoice.settingEl.hidden = kind !== 'focus' || !selected
     if (taskChoice.settingEl.hidden) return
+    warning.hidden = draft === original || !previous?.tasks?.length
+    warning.setText(warning.hidden ? '' : t(
+      'Saving will replace the original task links and their notes. Return to the original date and module to restore them.',
+      '保存将替换原有任务关联和任务备注。切回原日期和模块即可恢复草稿。'))
+    if (!warning.hidden && previous && selectionDay === recordDay(currentState(), previous)
+      && !dailyPlan(currentState(), selectionDay).some(row => row.id === previous.taskId)) {
+      textButton(warning, t('Restore original module', '恢复原模块'), () => {
+        selectTask(selectionDay, recordedDayChoice)
+        refresh()
+        announce()
+        pickFolder.focus()
+      })
+    }
     const module = selectedModule()
     renderedModule = module
     const count = draft.selected.size
@@ -265,9 +288,10 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
       renderTypes()
       renderActivities()
     },
-    /** Everything the form would save, read without validating, so a caller can tell whether anything changed. */
+    // Keep the editor open if another module still has unsaved work.
     snapshot() {
-      return JSON.stringify([kind, links, activities, otherType, memo.value, selected?.id, sessionComment, [...draft.selected.values()], [...draft.addToPlan]])
+      const pending = [...drafts.values()].some(entry => entry.draft !== draft && snapshot(entry.draft) !== entry.initial)
+      return JSON.stringify([kind, links, activities, otherType, memo.value, selected?.id, sessionComment, snapshot(draft), pending])
     },
     dateChanged() {
       const day = planDay()
