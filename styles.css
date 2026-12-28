@@ -2557,3 +2557,17 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
   box-shadow: none;
   background: none;
 }
+
+.op-path-choices { display: grid; gap: 8px; }
+.op-path-choices small { color: var(--text-muted); overflow-wrap: anywhere; }
+.op-path-choices button {
+  display: grid;
+  height: auto;
+  text-align: start;
+  justify-content: stretch;
+  white-space: normal;
+  padding: 10px 12px;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.op-path-choices button:is(:hover, :focus-visible) { background: var(--background-modifier-hover); }
