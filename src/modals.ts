@@ -1,12 +1,12 @@
 import { errorText, t } from './locale.ts'
 import { type App, Modal, Setting, setTooltip } from 'obsidian'
 import {
-  MINUTE, focusRecordDay, isTimelineRecord, localDateTime, recordDay, parseLocalDateTime, shiftDay, wallClock,
+  MINUTE, NOTES_LIMIT, focusRecordDay, isTimelineRecord, localDateTime, recordDay, parseLocalDateTime, shiftDay, wallClock,
   type Plan, type RecordInput, type RecordKind, type Settings, type TimeRecord,
 } from './model.ts'
 import { recordFields, type OpenModuleMenu } from './record-fields.ts'
 import { renderSessionPicker, SessionTaskDraft } from './session-task-picker.ts'
-import { assignmentKey, planAssignments, type PlanTask, type TaskAssignment } from './plan-list.ts'
+import { assignmentKey, sameAssignment, planAssignments, type PlanTask, type TaskAssignment } from './plan-list.ts'
 import { CATEGORIES, UI_ICONS } from './catalog.ts'
 import { drawIcon, inFlight, intervalText, textButton } from './ui.ts'
 
@@ -86,47 +86,78 @@ function footer(modal: Pick<Modal, 'contentEl' | 'close'>, main: string, save: (
 }
 
 export function promptFocusTasks(app: App, candidates: PlanTask[], assigned: TaskAssignment[], save: (items: TaskAssignment[]) => Promise<void>) {
-  const modal = new Modal(app)
-  modal.setTitle(t('Focus tasks', '本轮任务'))
-  modal.contentEl.addClass('op-round-tasks')
-  const draft = new SessionTaskDraft(assigned, candidates)
-  draft.expanded = true
-  const choices = modal.contentEl.createDiv({ cls: 'op-record-plan-choice' })
-  const changed = () => renderSessionPicker(choices, draft, candidates, { app, changed })
-  changed()
-  footer(modal, t('Apply', '应用'), async () => {
-    await save([...draft.selected.values()])
-    modal.close()
-  })
-  modal.open()
+  return promptTasks(app, candidates, assigned, save)
 }
 
-export function promptRecordTasks(app: App, candidates: PlanTask[], record: TimeRecord, save: (tasks: TaskAssignment[]) => Promise<void>) {
+type SaveRound = (tasks: TaskAssignment[], comment: string | undefined, complete: TaskAssignment[]) => Promise<void>
+
+export function promptRecordTasks(app: App, candidates: PlanTask[], record: TimeRecord, worked: Set<string>, save: SaveRound) {
   const assigned = record.tasks ?? []
   if (!candidates.length && !assigned.length) return
+  return promptTasks(app, candidates, assigned, save, record, worked)
+}
+
+function promptTasks(app: App, candidates: PlanTask[], assigned: TaskAssignment[], save: SaveRound, record?: TimeRecord, worked?: Set<string>) {
   const modal = new Modal(app)
-  modal.setTitle(t('Which tasks did you work on this round?', '这一轮做了哪些任务？'))
-  modal.contentEl.addClass('op-round-tasks')
+  modal.setTitle(record ? t('Which tasks did you work on this round?', '这一轮做了哪些任务？') : t('Focus tasks', '本轮任务'))
+  const root = modal.contentEl
+  root.addClass('op-round-tasks')
   const draft = new SessionTaskDraft(assigned, candidates)
-  draft.expanded = true
-  const choices = modal.contentEl.createDiv({ cls: 'op-record-plan-choice' })
-  const render = () => renderSessionPicker(choices, draft, candidates, { app, changed: render })
-  render()
+  const toolbar = root.createDiv({ cls: 'op-round-toolbar' })
+  const hint = t('Search tasks, aliases or paths', '搜索任务、别名或路径')
+  const search = toolbar.createEl('input', { type: 'search', placeholder: hint, attr: { 'aria-label': hint } })
+  const count = toolbar.createSpan({ attr: { role: 'status' } })
+  const choices = root.createDiv({ cls: 'op-record-plan-choice' })
+  const notes = record && root.createEl('label', { cls: 'op-round-note', text: t('Session note', '本轮备注') })
+  const note = notes?.createEl('input', { type: 'text', value: record?.comment ?? '',
+    placeholder: t('Optional', '选填'), attr: { maxlength: NOTES_LIMIT, 'aria-label': t('Session note', '本轮备注') } })
+  const update = () => {
+    const n = draft.selected.size
+    count.setText(t(n + ' linked', '已关联 ' + n + ' 项'))
+    const submit = root.querySelector<HTMLButtonElement>('.modal-button-container .mod-cta')!
+    if (record) {
+      submit.hidden = !n && !assigned.length && !note?.value.trim()
+      submit.setText(n ? t('Save ' + n + (n === 1 ? ' link' : ' links'), '保存 ' + n + ' 项关联') : t('Save module only', '保存为仅模块记录'))
+      const secondary = root.querySelector<HTMLButtonElement>('.modal-button-container button')!
+      secondary.setText(submit.hidden ? t('Record module only', '仅记录模块') : t('Keep original record', '保留原记录'))
+    }
+  }
+  const render = () => {
+    renderSessionPicker(choices, draft, candidates, { app, changed: render, search: search.value, worked, settlement: !!record })
+    update()
+  }
+  if (note) note.oninput = update
+  search.oninput = () => { render(); choices.scrollTop = 0 }
+  search.onkeydown = event => {
+    if (event.isComposing) return
+    if (event.key === 'Enter' || event.key === 'ArrowDown') {
+      event.preventDefault()
+      event.stopPropagation()
+      choices.querySelector<HTMLElement>('.op-task-action')?.focus()
+    }
+  }
   const refresh = (tasks: PlanTask[]) => {
     if (tasks.length === candidates.length && tasks.every((task, i) => task === candidates[i])) return
     candidates = tasks
-    const valid = new Set([...planAssignments(tasks), ...assigned].map(assignmentKey))
+    const live = new Map(planAssignments(tasks).map(item => [assignmentKey(item), item]))
+    const valid = new Set([...live.keys(), ...assigned.map(assignmentKey)])
     for (const map of [draft.selected, draft.removed]) {
       for (const id of map.keys()) if (!valid.has(id)) map.delete(id)
+    }
+    for (const [key, item] of draft.complete) {
+      const current = live.get(key)
+      if (!current || !sameAssignment(current, item)) draft.complete.delete(key)
     }
     const focused = choices.doc.activeElement?.closest<HTMLElement>('[data-assignment]')?.dataset.assignment
     render()
     if (focused) choices.querySelector<HTMLElement>('[data-assignment="' + CSS.escape(focused) + '"] .op-task-action')?.focus()
   }
-  footer(modal, t('Save selection', '保存选择'), async () => {
-    await save([...draft.selected.values()])
+  footer(modal, t('Apply', '应用'), async () => {
+    await save([...draft.selected.values()], note?.value || undefined,
+      [...draft.complete].filter(([key]) => draft.selected.has(key)).map(([, item]) => item))
     modal.close()
-  }, undefined, { label: assigned.length ? t('Keep recorded tasks', '保留已记录的任务') : t('Record module only', '仅记录模块'), run: async () => modal.close() })
+  }, undefined, record ? { label: '', run: async () => modal.close() } : undefined)
+  render()
   modal.open()
   return { modal, refresh }
 }

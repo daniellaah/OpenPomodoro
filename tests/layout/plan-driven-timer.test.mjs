@@ -251,7 +251,7 @@ for (const width of [360, 1024]) test('record tasks once, edit after dismissal, 
   assert.deepEqual(focusRecords(before).map(r => [r.id, r.taskId, r.end - r.start, r.tasks ?? []]),
     [[timer.id, 'Writing', 25 * MINUTE, []]])
   assert.equal(await page.$$eval(round + ' .op-task-entry .op-task-action', els => els.length), 0)
-  assert.deepEqual(await page.$$eval(round + ' .op-plan-candidates[open] > .op-task-candidate .op-task-action', els => els.map(el => el.value)),
+  assert.deepEqual(await page.$$eval(round + ' .op-round-tree > .op-task-candidate .op-task-action', els => els.map(el => el.value)),
     before.days[day][0].children.map(task => task.id))
   assert.equal(await page.$(round + ' .op-session-status'), null)
   assert.ok(await page.$eval(round + ' .op-task-candidate .op-task-action', button =>
@@ -272,7 +272,7 @@ for (const width of [360, 1024]) test('record tasks once, edit after dismissal, 
   const second = await start(reopened)
   await record(reopened)
   await reopened.waitForSelector(round)
-  assert.ok(await reopened.$(round + ' .op-plan-candidates[open] > .op-task-candidate .op-task-action[value="' + outline + '"]'))
+  assert.ok(await reopened.$(round + ' .op-round-tree > .op-task-candidate .op-task-action[value="' + outline + '"]'))
   await reopened.keyboard.press('Escape')
   await reopened.waitForSelector(round, { hidden: true })
   await press(reopened, 'record-' + second.id)
@@ -492,7 +492,7 @@ test('choose a finished module from the timer for one extra Pomodoro', async t =
   assert.equal(await page.$(key('now-choose')), null)
   await record(page)
   // The completed task is available to link. Dismiss the picker before using the timer behind it.
-  await page.waitForSelector(round + ' .op-plan-candidates[open] > .op-task-candidate .op-task-action[value="Practice"]', { visible: true })
+  await page.waitForSelector(round + ' .op-round-tree > .op-task-candidate .op-task-action[value="Practice"]', { visible: true })
   await moduleOnly(page)
   await endBreak(page)
   assert.equal(await heading(page), project.id)
@@ -637,7 +637,7 @@ test('link lessons independently at settlement, reopen, annotate, undo and link 
   await page.waitForSelector(toggle + '[aria-expanded=true]')
   await select(page, round, 'lesson-1')
   assert.equal(await page.$$eval(round + ' .op-task-entry', els => els.length), 1)
-  assert.equal(await page.$eval(round + ' .op-session-context button', el => el.title), folder)
+  assert.equal(await page.$eval(round + ' .op-round-tree > .op-task-candidate > .op-session-task-line .op-session-title', el => el.title), folder)
   if (process.env.OPENPOMODORO_LESSONS_DIR)
     await (await page.$('.modal:has(.op-round-tasks)')).screenshot({ path: join(process.env.OPENPOMODORO_LESSONS_DIR, 'record-lessons.png') })
   await select(page, round, 'lesson-0')
@@ -833,4 +833,43 @@ test('focus a lesson directly, revise the running selection and retain it at set
   await page.waitForSelector(round + ' .op-task-entry[data-task-id=one]')
   assert.equal(focusRecords(await read(page))[0].tasks[0].id, 'one')
   assert.deepEqual((await read(page)).days[day].find(row => row.id === 'Study').children[0], chapter)
+})
+
+test('settlement filters a single chapter tree, annotates and completes only the chosen leaf', async t => {
+  const chapter = { ...task('Ch07', 60), subtasks: [
+    { id: 'one', title: '01 Requirements', completed: { day, at: at('08:15') } },
+    { id: 'two', title: '02 Features', path: 'Writing/' + outline, customTitle: true, content: [
+      { type: 'file', path: 'Writing/' + outline, alias: '02 Features' },
+    ] },
+    { id: 'three', title: '03 Model' },
+  ] }
+  const { page } = await fixture(t, [row('Study', 90, [chapter])])
+  await start(page)
+  await record(page)
+  await page.waitForSelector(round)
+  assert.ok(await page.$(round + ' .mod-cta[hidden]'))
+  const search = round + ' input[type=search]'
+  await page.locator(search).fill('Writing/Chapter')
+  assert.equal(await page.$(round + ' [data-task-id=three]'), null)
+  await select(page, round, 'two')
+  await page.$eval(search, el => { el.focus(); el.select() })
+  await page.keyboard.press('Backspace')
+  await page.waitForSelector(round + ' [data-task-id=one]')
+  assert.equal(await page.$$eval(round + ' [data-task-id=Ch07]', els => els.length), 1)
+  assert.match(await page.$eval(round + ' [data-task-id=one]', el => el.innerText), /Completed/)
+  assert.equal(await page.$eval(round + ' .op-round-toolbar span', el => el.innerText), '1 linked')
+  await page.locator(round + ' .op-edit-task-note').click()
+  await page.locator(round + ' .op-assignment-comment').fill('Check coverage')
+  await page.locator(round + ' .op-complete-choice input').click()
+  await page.locator(round + ' .op-round-note input').fill('Course notes')
+  if (process.env.OP_REVIEW_DIR)
+    await (await page.$('.modal:has(.op-round-tasks)')).screenshot({ path: join(process.env.OP_REVIEW_DIR, 'round-tree.png') })
+  await page.locator(round + ' .mod-cta').click()
+  await page.waitForSelector(round, { hidden: true })
+  const state = await read(page)
+  assert.deepEqual(state.records[0].tasks.map(item => [item.id, item.comment]), [['two', 'Check coverage']])
+  assert.equal(state.records[0].comment, 'Course notes')
+  const saved = state.days[day][0].children[0]
+  assert.equal(saved.done, false)
+  assert.deepEqual(saved.subtasks.map(item => !!item.completed), [true, true, false])
 })
