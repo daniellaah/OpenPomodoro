@@ -1,3 +1,4 @@
+import { partText, pathsOf } from './task-content.ts'
 import type { OpenModuleMenu } from './record-fields.ts'
 import { DailyPlanList } from './daily-plan-list.ts'
 import { dayText, longDay, locale, t } from './locale.ts'
@@ -268,7 +269,7 @@ export class PlannerView extends ItemView implements HoverParent {
     this.planList = new DailyPlanList(plugin, this.contentEl, () => this.render(), () => {
       this.later = false
       this.render()
-    }, (path, event) => this.openNote(path, event))
+    }, (path, event) => this.openTaskReference(path, event))
     this.scope = new Scope(this.app.scope)
     // Cmd/Ctrl+Z undoes the latest removal from the plan while its prompt shows; text fields keep their own undo.
     this.scope.register(['Mod'], 'z', event => {
@@ -529,8 +530,8 @@ export class PlannerView extends ItemView implements HoverParent {
     const day = this.day ?? activePlanDay(state, Date.now())
     const changed = (path?: string | null) => !!path && paths.has(path)
     if (this.planList.defaultEditor?.references(paths)
-      || dailyPlan(state, day).some(row => changed(row.folder) || changed(row.note) || row.children?.some(task => changed(task.path)))
-      || recordsOn(state, day).some(record => changed(record.folder) || record.tasks?.some(task => changed(task.path))
+      || dailyPlan(state, day).some(row => changed(row.folder) || changed(row.note) || row.children?.some(task => pathsOf(task).some(changed) || task.subtasks?.some(item => pathsOf(item).some(changed))))
+      || recordsOn(state, day).some(record => changed(record.folder) || record.tasks?.some(task => pathsOf(task).some(changed))
         || [...recordLinkedItems(record).keys()].some(changed))) this.render()
   }
 
@@ -757,7 +758,7 @@ export class PlannerView extends ItemView implements HoverParent {
     return this.planList.render(columns, state, day, today, selected ?? undefined)
   }
 
-  private noteLink(parent: HTMLElement, path: string, key: string, iconOnly = false, title?: string) {
+  private noteLink(parent: HTMLElement, path: string, key: string, iconOnly = false, title?: string, taskReference = false) {
     const folder = this.app.vault.getAbstractFileByPath(path) instanceof TFolder
     const name = title ?? linkedPathLabel(path, folder)
     const label = t('Open ', '打开 ') + path
@@ -774,7 +775,8 @@ export class PlannerView extends ItemView implements HoverParent {
     link.dataset.opFocus = key
     const open = (event: MouseEvent) => {
       event.preventDefault()
-      this.openNote(path, event)
+      if (taskReference) this.openTaskReference(path, event)
+      else this.openNote(path, event)
     }
     link.addEventListener('click', open)
     link.addEventListener('auxclick', event => { if (event.button === 1) open(event) })
@@ -782,6 +784,21 @@ export class PlannerView extends ItemView implements HoverParent {
       this.app.workspace.trigger('hover-link', { event, source: VIEW_TYPE, hoverParent: this, targetEl: link, linktext: path, sourcePath: '' })
     })
     return link
+  }
+
+  private openTaskReference(path: string, event: MouseEvent) {
+    const folder = this.app.vault.getFolderByPath(path)
+    if (!folder) return this.openNote(path, event)
+    const workspace = this.app.workspace
+    const leaf = workspace.getLeavesOfType('file-explorer')[0]
+    const unavailable = () => new Notice(t('Enable the File explorer to reveal this folder.', '请启用文件列表以定位此目录。'))
+    if (!leaf) { unavailable(); return }
+    // File explorer is optional. Reveal the leaf before querying its lazily loaded view.
+    void workspace.revealLeaf(leaf).then(async () => {
+      const explorer = leaf.view as typeof leaf.view & { revealInFolder?: (folder: TFolder) => void }
+      if (!explorer.revealInFolder) { unavailable(); return }
+      await explorer.revealInFolder(folder)
+    }).catch(unavailable)
   }
 
   /** Open a linked note beside the plan, or bring it forward when it is already open. A folder opens its README. */
@@ -1617,7 +1634,13 @@ export class PlannerView extends ItemView implements HoverParent {
       const list = body.createEl('ul', { attr: { 'aria-label': t('Tasks', '任务') } })
       for (const task of ordered) {
         const row = list.createEl('li', { cls: 'op-record-plan-task' })
-        if (task.path && this.app.vault.getAbstractFileByPath(task.path)) {
+        if (task.content) {
+          const label = row.createSpan()
+          task.content.forEach((part, i) => {
+            if (part.type === 'text' || !this.app.vault.getAbstractFileByPath(part.path)) label.appendText(partText(part))
+            else this.noteLink(label, part.path, 'task-' + record.id + '-' + task.id + '-' + i, false, partText(part), true)
+          })
+        } else if (task.path && this.app.vault.getAbstractFileByPath(task.path)) {
           this.noteLink(row, task.path, 'task-' + record.id + '-' + task.id, false, task.title)
         } else row.createSpan({ text: task.title })
         if (task.comment) row.createDiv({ cls: 'op-record-comment', text: task.comment })

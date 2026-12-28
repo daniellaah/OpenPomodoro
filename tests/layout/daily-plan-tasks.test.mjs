@@ -782,9 +782,9 @@ test('hover reveals the module add button without moving columns and opens entry
   await page.click(add)
   await settled(page)
   assert.ok(await page.$(key('expand-Writing') + '[aria-expanded=true]'))
-  assert.ok(await page.$('.op-task-viewport > .op-child-add:first-child input:focus'))
+  assert.ok(await page.$('.op-task-viewport > .op-child-add:first-child .op-composer:focus'))
   assert.ok(await page.$('.op-child-add + [data-sort-id="Chapter 3"] + [data-sort-id="Notes"][data-done="true"]'))
-  assert.equal(await page.$eval('.op-child-add', el => [...el.querySelectorAll('button')].map(b => b.innerText.trim()).join(' ')), 'Add From folder')
+  assert.equal(await page.$eval('.op-child-add', el => [...el.querySelectorAll('button')].map(b => b.innerText.trim()).filter(Boolean).join(' ')), 'Add From folder')
   assert.ok(await page.$('.op-child-add .op-task-browse'))
   assert.match(await page.$eval('.op-recent-tasks', el => el.innerText), /Chapter 3 outline/)
   if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
@@ -806,14 +806,14 @@ test('hover reveals the module add button without moving columns and opens entry
   await page.click(key('add-task-Email'))
   await settled(page)
   assert.ok(await page.$(key('browse-Email')))
-  assert.ok(await page.$('[data-sort-id="Email"] .op-child-add input:focus'))
+  assert.ok(await page.$('[data-sort-id="Email"] .op-child-add .op-composer:focus'))
   await click(page, 'add-task-Writing')
-  assert.equal(await page.$eval('.op-child-add input:focus', el => el.value), 'Draft')
+  assert.equal(await page.$eval('.op-child-add .op-composer:focus', el => el.textContent), 'Draft')
 })
 
 test('folding or switching modules hides inline entry until explicitly reopened', async t => {
   const { page } = await fixture(t, [module('Writing', 60, [child('done', true)]), module('Email', 30)])
-  const input = '.op-plan-task-entry input'
+  const input = '.op-plan-task-entry .op-composer'
   await expand(page, 'Writing')
   await click(page, 'add-task-Writing')
   await page.keyboard.type('First task')
@@ -831,23 +831,23 @@ test('folding or switching modules hides inline entry until explicitly reopened'
   await expand(page, 'Writing')
   assert.equal(await page.$(input), null)
   await click(page, 'add-task-Writing')
-  assert.equal(await page.$eval(input + ':focus', el => el.value), 'Unfinished')
+  assert.equal(await page.$eval(input + ':focus', el => el.textContent), 'Unfinished')
   await page.keyboard.press('Escape')
   await click(page, 'add-task-Writing')
-  assert.equal(await page.$eval(input, el => el.value), '')
+  assert.equal(await page.$eval(input, el => el.textContent), '')
   assert.deepEqual((await rows(page))[0].children.map(task => task.title), ['First task', 'done'])
 })
 
 test('leaving inline entry closes it without swallowing the next click or losing the draft', async t => {
   const { page } = await fixture(t, [module('Writing', 60, [child('done', true)])])
-  const input = '.op-plan-task-entry input'
+  const input = '.op-plan-task-entry .op-composer'
   const closed = () => page.waitForSelector(input, { hidden: true })
   await expand(page, 'Writing')
   await click(page, 'add-task-Writing')
   await page.keyboard.type('Draft')
   await page.evaluate(() => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.render())
   await settled(page)
-  assert.equal(await page.$eval(input + ':focus', el => el.value), 'Draft')
+  assert.equal(await page.$eval(input + ':focus', el => el.textContent), 'Draft')
   await page.keyboard.press('Tab')
   assert.ok(await page.$('.op-plan-task-entry button:focus'))
   // Hold past the old 500ms fallback. The checkbox must stay under the pointer until release.
@@ -863,15 +863,15 @@ test('leaving inline entry closes it without swallowing the next click or losing
   await page.click('.op-plan-heading')
   await closed()
   await click(page, 'add-task-Writing')
-  assert.equal(await page.$eval(input + ':focus', el => el.value), 'Draft')
+  assert.equal(await page.$eval(input + ':focus', el => el.textContent), 'Draft')
   assert.equal((await rows(page))[0].children.length, 1)
 })
 
 test('inline task entry keeps plain text separate from vault paths and stays ready for the next task', async t => {
   const { page, vault } = await fixture(t, [module('Writing', 60, [child('done', true)]), module('Email', 30)])
   await expand(page, 'Writing')
-  const input = '.op-plan-task-entry input'
-  const submit = '.op-plan-task-entry button'
+  const input = '.op-plan-task-entry .op-composer'
+  const submit = '.op-plan-task-entry button.mod-cta'
   await click(page, 'add-task-Writing')
   assert.equal(await page.$('.op-path-picker'), null)
   assert.ok(await page.$(input + ':focus'))
@@ -892,15 +892,15 @@ test('inline task entry keeps plain text separate from vault paths and stays rea
   await page.waitForSelector('button' + key('add-task-Writing') + ':focus')
   await page.keyboard.press('Enter')
   await settled(page)
-  assert.equal(await page.$eval(input, el => el.value.trim()), '整理读书笔记')
+  assert.equal(await page.$eval(input, el => el.textContent.trim()), '整理读书笔记')
   await page.focus(input)
   await page.keyboard.press('Enter')
   await settled(page)
-  assert.equal(await page.$eval(input + ':focus', el => el.value), '')
+  assert.equal(await page.$eval(input + ':focus', el => el.textContent), '')
   await page.keyboard.type(outline)
   await page.click(submit)
   await settled(page)
-  assert.equal(await page.$eval(input + ':focus', el => el.value), '')
+  assert.equal(await page.$eval(input + ':focus', el => el.textContent), '')
   for (const width of [320, 360, 740]) {
     assert.ok(await page.$eval(input, (el, width) => {
       el.closest('.op-view').style.width = width + 'px'
@@ -914,7 +914,7 @@ test('inline task entry keeps plain text separate from vault paths and stays rea
   await expand(page, 'Email')
   assert.equal(await page.$(key('browse-Email')), null)
   await click(page, 'add-task-Email')
-  assert.equal(await page.$eval(input, el => el.value), '')
+  assert.equal(await page.$eval(input, el => el.textContent), '')
   await openPlanner(page, vault, 'en', now)
   assert.deepEqual((await rows(page))[0].children.map(({ title, path, done }) => [title, path, done]),
     [['整理读书笔记', null, false], [outline, null, false], ['done', null, true]])
@@ -931,7 +931,7 @@ test('adding to a long editable historical plan keeps the focused editor in view
   await page.keyboard.press('Enter')
   await settled(page)
   assert.equal((await rows(page))[0].children.at(-1).title, 'Next chapter')
-  assert.ok(await page.$eval('.op-plan-task-entry input:focus', input => {
+  assert.ok(await page.$eval('.op-plan-task-entry .op-composer:focus', input => {
     const pane = input.closest('.op-view').getBoundingClientRect()
     const field = input.getBoundingClientRect()
     return field.top >= pane.top && field.bottom <= pane.bottom
@@ -951,7 +951,7 @@ test('a failed inline save keeps the draft and retry reveals the new task below 
   })
   await page.keyboard.press('Enter')
   await settled(page)
-  assert.equal(await page.$eval('.op-plan-task-entry input:focus', el => el.value), 'Next chapter')
+  assert.equal(await page.$eval('.op-plan-task-entry .op-composer:focus', el => el.textContent), 'Next chapter')
   assert.equal((await rows(page))[0].children.length, tasks.length)
   await page.keyboard.press('Enter')
   await settled(page)
@@ -1898,7 +1898,7 @@ test('rollover without a timer, inline recommendations and batch history reuse s
   assert.equal((await rows(page))[0].children.length, 1)
   await click(page, 'add-task-Writing')
   assert.ok(await page.$('.op-task-carry'))
-  const input = '.op-plan-task-entry input'
+  const input = '.op-plan-task-entry .op-composer'
   const option = '.op-recent-tasks [role=option]'
   assert.equal(await page.$$eval(option, els => els.length), 4)
   await page.keyboard.type('Revi')
