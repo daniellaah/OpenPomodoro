@@ -802,6 +802,41 @@ test('file choices disambiguate multi-reference lessons, standalone work and ref
   assert.deepEqual(saved.days[day][0].children, module.children)
 })
 
+for (const timer of [false, true]) test('stale link stays editable in ' + (timer ? 'focus' : 'records'), async t => {
+  const chapter = { ...task('Chapter', 60), subtasks: [{ id: 'two', title: 'Training' }] }
+  const { page } = await fixture(t, [row('Study', 90, [chapter])])
+  const form = timer ? round : '.op-record-form'
+  if (timer) await start(page)
+  else await manual(page, 'r', 'Study', 15)
+  await press(page, timer ? 'focus-items' : 'record-r')
+  await select(page, form, 'two')
+  if (!timer) {
+    await page.locator(form + ' .op-edit-task-note').click()
+    await page.locator(form + ' .op-assignment-comment').fill('Important')
+  }
+  await page.evaluate(async day => {
+    const store = app.plugins.plugins['open-pomodoro'].store
+    const copy = JSON.parse(JSON.stringify(store.state))
+    copy.days[day][0].children[0].subtasks[0].title = 'Replacement'
+    await store.replace(copy)
+  }, day)
+  await page.locator(form + ' .mod-cta').click()
+  await page.waitForSelector(form + ' .op-form-error:not([hidden])')
+  const state = await read(page)
+  assert.equal((state.timer ?? state.records[0]).tasks?.length ?? 0, 0)
+  if (!timer) {
+    assert.equal(await page.$eval(form + ' .op-assignment-comment', el => el.value), 'Important')
+    await page.locator(form + ' .op-task-entry .op-task-action').click()
+  } else await page.locator(form + ' .op-round-recovery button').click()
+  await select(page, form, 'two')
+  await page.locator(form + ' .mod-cta').click()
+  await page.waitForSelector(form, { hidden: true })
+  const after = await read(page)
+  const [saved] = (after.timer ?? after.records[0]).tasks
+  assert.equal(saved.title, 'Replacement')
+  if (!timer) assert.equal(saved.comment, 'Important')
+})
+
 test('focus a lesson directly, revise the running selection and retain it at settlement', async t => {
   const chapter = { ...task('Ch07', 60), subtasks: [{ id: 'one', title: '01 Problem framing' }, { id: 'two', title: '02 Feature strategy' }] }
   const { page } = await fixture(t, [email(), row('Study', 90, [chapter])])

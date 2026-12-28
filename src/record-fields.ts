@@ -351,7 +351,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
         return
       }
       return { kind, links, type: keepOriginal ? previous.type : null, title: selected?.label ?? '', taskId: taskId ?? null,
-        tasks: [...draft.selected.values()], comment: sessionComment, addToPlan: [...draft.addToPlan].map(key => draft.selected.get(key)!.id) }
+        verifyTaskSnapshots: true, tasks: [...draft.selected.values()], comment: sessionComment, addToPlan: [...draft.addToPlan].map(key => draft.selected.get(key)!.id) }
     },
   }
 }

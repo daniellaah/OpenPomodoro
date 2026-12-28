@@ -323,3 +323,30 @@ test('settlement completes only explicit linked leaves and saves both levels of 
   assert.equal(result.days[day][0].children[1].done, true)
   assert.deepEqual(result.days[day][0].children[1].subtasks[0].completed, { day, at: now })
 })
+
+for (const operation of ['edit-record', 'set-focus-tasks']) test(operation + ' rejects a rewritten lesson before applying new links', () => {
+  const state = fixture()
+  const lesson = { id: 'l', title: 'A and B', content: [
+    { type: 'file', path, alias: 'A' }, { type: 'text', text: ' and ' }, { type: 'file', path: namesake, alias: 'B' },
+  ] }
+  const chapter = { id: 'c', title: 'Study', done: false, path: null, subtasks: [lesson] }
+  state.tasks[0].children.push(chapter)
+  const [base, , choice] = planAssignments(state.tasks[0].children)
+  const record = { kind: 'focus', taskId: 'm', title: '', type: null, start: now - MINUTE, end: now, tasks: [base] }
+  const active = reduce(state, operation === 'edit-record' ? { type: 'add-record', id: 'r', record }
+    : { type: 'start-focus', id: 'r', taskId: 'm', minutes: 25, tasks: [base] }, now)
+  const save = item => {
+    const tasks = [base, { ...item, comment: 'Review A vs B' }]
+    return reduce(active, operation === 'edit-record' ? { type: operation, id: 'r', record: { ...record, tasks } }
+      : { type: operation, id: 'r', tasks, expected: [base] }, now)
+  }
+  const current = active.days[day][0].children[1]
+  current.subtasks[0] = { id: 'l', title: 'Different' }
+  assert.throws(() => save(choice), /changed/)
+  assert.deepEqual((active.timer ?? active.records[0]).tasks, [base])
+  const updated = planAssignments([current])[1]
+  assert.throws(() => save({ ...updated, parent: { ...updated.parent, title: 'Old' } }), /changed/)
+  const result = save(updated)
+  assert.equal((result.timer ?? result.records[0]).tasks[1].comment, 'Review A vs B')
+  assert.equal(result.timer?.startedAt, active.timer?.startedAt)
+})
