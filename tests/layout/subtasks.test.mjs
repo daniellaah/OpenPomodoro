@@ -217,6 +217,69 @@ async function seedNotes(page) {
   await page.waitForFunction(() => Object.values(app.metadataCache.resolvedLinks).some(links => links['Elsewhere/Lesson 03.md']))
 }
 
+test('task suggestions float past the plan, flip on resize and keep the last result reachable', async t => {
+  const { page } = await fixture(t, false, 'zh')
+  const names = ['Problem formulation', 'Clarifying questions', 'Identifying the ML task type', 'Defining success metrics',
+    'Designing the data pipeline', 'Feature engineering', 'Model selection', 'Offline evaluation', 'Online experiments',
+    'Model monitoring', 'Serving predictions']
+  await page.evaluate(async ({ day, folder, names }) => {
+    const plugin = app.plugins.plugins['open-pomodoro']
+    const state = plugin.store.state
+    const prior = { ...state.days[day][0], day: '2026-12-25', children: [] }
+    const directory = folder + '/Interview preparation'
+    await app.vault.createFolder(directory)
+    for (const [i, name] of names.entries()) {
+      const title = String(i + 1).padStart(2, '0') + ' · ' + name + '.md'
+      const file = await app.vault.create(directory + '/' + title, '')
+      prior.children.push({ id: 'past-' + i, title, path: file.path, done: true })
+    }
+    await plugin.store.replace({ ...state, days: { ...state.days, [prior.day]: [prior] } })
+  }, { day, folder, names })
+  await page.setViewport({ width: 1560, height: 1200 })
+  await click(page, 'add-task-study')
+  const popup = '.op-suggestion-popup:popover-open'
+  const options = popup + ' [role=option]'
+  await page.waitForSelector(popup, { visible: true })
+  await page.$eval('.op-view', el => { el.scrollTop = 0 })
+  await page.waitForFunction(selector => {
+    const anchor = document.querySelector('.op-plan-task-entry').getBoundingClientRect()
+    return document.querySelector(selector).getBoundingClientRect().top >= anchor.bottom
+  }, {}, popup)
+  assert.equal((await page.$$(options)).length, 10)
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('ArrowDown')
+  if (process.env.OP_SUGGESTIONS_DIR) await page.screenshot({ path: join(process.env.OP_SUGGESTIONS_DIR, 'task-suggestions.png') })
+  assert.ok(await page.$eval(popup, el => {
+    const rect = el.getBoundingClientRect()
+    const input = document.querySelector('.op-plan-task-entry').getBoundingClientRect()
+    const last = el.querySelector('[role=option]:last-child').getBoundingClientRect()
+    return rect.top >= input.bottom && rect.bottom < innerHeight && Math.abs(rect.left - input.left) < 1
+      && last.top > el.closest('.op-tasks').getBoundingClientRect().bottom
+      && !!document.elementFromPoint(last.left + 16, last.top + 12)?.closest('[role=option]:last-child')
+  }))
+  await page.setViewport({ width: 1560, height: 690 })
+  await page.waitForFunction(selector => {
+    const rect = document.querySelector(selector)?.getBoundingClientRect()
+    return rect?.top > 0 && rect.bottom <= document.querySelector('.op-plan-task-entry').getBoundingClientRect().top
+  }, {}, popup)
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('ArrowUp')
+  assert.ok(await page.$eval(options + '[aria-selected=true]', el => {
+    const box = el.getBoundingClientRect()
+    return el.matches(':last-child') && el.parentElement.scrollTop > 0
+      && document.elementFromPoint(box.left + 12, box.bottom - 6)?.closest('[role=option]') === el
+  }))
+  if (process.env.OP_SUGGESTIONS_DIR) await page.screenshot({ path: join(process.env.OP_SUGGESTIONS_DIR, 'task-suggestions-up.png') })
+  await page.keyboard.press('Escape')
+  assert.equal(await page.$(popup), null)
+  assert.ok(await page.$('.op-composer:focus'))
+  await page.setViewport({ width: 1560, height: 1200 })
+  await page.click('.op-composer')
+  await page.click(options + ':last-child')
+  await waitSaved(page)
+  assert.match((await tasks(page)).at(-1).title, /Model monitoring/)
+})
+
 test('inline reference search ranks names before history and only searches parent paths with a slash', async t => {
   const { page } = await fixture(t, false, 'zh')
   await page.setViewport({ width: 1640, height: 980 })

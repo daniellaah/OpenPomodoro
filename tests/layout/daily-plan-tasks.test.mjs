@@ -1902,7 +1902,8 @@ test('rollover without a timer, inline recommendations and batch history reuse s
   assert.ok(await page.$('.op-task-carry'))
   const input = '.op-plan-task-entry .op-composer'
   const option = '.op-recent-tasks [role=option]'
-  assert.equal(await page.$$eval(option, els => els.length), 4)
+  assert.deepEqual(await page.$$eval(option + ' .op-history-task-title', els => els.slice(0, 4).map(el => el.firstChild.textContent)),
+    ['Review examples', 'Outline', 'Check sources', 'Revise conclusion'])
   await page.keyboard.type('Revi')
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')
@@ -1913,6 +1914,9 @@ test('rollover without a timer, inline recommendations and batch history reuse s
   await page.keyboard.press('Enter')
   await settled(page)
   assert.equal((await rows(page))[0].children[2].title, 'Rev')
+  assert.equal(await page.$('.op-suggestion-popup:popover-open'), null)
+  await page.keyboard.press('ArrowDown')
+  assert.ok(await page.$('.op-suggestion-popup:popover-open [aria-selected=true]'))
   await page.keyboard.press('Escape')
   assert.ok(await page.$(input + ':focus'))
   assert.equal(await page.$('.op-recent-tasks:not([hidden])'), null)

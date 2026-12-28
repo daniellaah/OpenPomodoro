@@ -9,6 +9,7 @@ import { t } from './locale.ts'
 import { TITLE_LIMIT } from './model.ts'
 import { parseSubtasks, type PlanTask, type Subtask } from './plan-list.ts'
 import { sameHistoryItem, searchHistory, type HistoryItem } from './task-history.ts'
+import { taskSuggestions } from './task-suggestions.ts'
 import { dateLabel } from './task-history-picker.ts'
 import { drawIcon, iconButton, textButton } from './ui.ts'
 
@@ -21,6 +22,7 @@ export type EntryDraft = Composition & {
   selected?: Set<HistoryItem>
   directory?: DirectoryDraft
   initialized?: boolean
+  suggestionsClosed?: boolean
 }
 
 export type EntryTarget = {
@@ -97,7 +99,7 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
     source('folder', t('From folder', '从目录选'), 'folder-open').disabled = !roots.length
   }
   const menuId = 'op-suggest-' + crypto.randomUUID()
-  const menu = line.createDiv({ cls: 'op-recent-tasks', attr: { id: menuId, role: 'listbox', 'aria-label': t('Suggestions', '候选项') } })
+  const { menu, show, hide } = taskSuggestions(line, field, menuId, close)
   const panel = line.createDiv({ cls: 'op-entry-panel' })
   input.setAttrs({ role: 'combobox', 'aria-controls': menuId, 'aria-autocomplete': 'list' })
   let active = -1
@@ -106,8 +108,8 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
   let start = -1
   let end = -1
   const stale = () => new Notice(t('This note changed or is already listed. Choose again.', '笔记已变更或已添加，请重新选择。'))
-  const close = () => {
-    menu.hidden = true
+  function close() {
+    hide()
     input.setAttribute('aria-expanded', 'false')
     input.removeAttribute('aria-activedescendant')
     active = -1
@@ -133,7 +135,7 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
     // Preserve source priority within a match tier. Only the best tier can end the search early.
     const matches: Option[][] = [[], [], []]
     const [best] = matches
-    const limit = linking ? 8 : 4
+    const limit = linking ? 8 : 10
     const needle = query.trim().toLowerCase()
     const offer = (path: string, detail: string) => {
       if (seen.has(path)) return
@@ -234,7 +236,8 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
     sync()
   }
 
-  function refresh() {
+  function refresh(keepClosed = false) {
+    draft.suggestionsClosed = keepClosed
     close()
     panel.empty(); menu.empty()
     save.disabled = !draft.text.trim() || !!draft.inspection
@@ -255,6 +258,7 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
       folderBatch(panel, app, target, roots, directory, refresh)
       return
     }
+    if (keepClosed) return
     const caret = editor.caret()
     const beforeCaret = draft.text.slice(0, caret)
     const prefix = beforeCaret.endsWith(']]') ? beforeCaret.slice(0, -2) : beforeCaret
@@ -266,7 +270,6 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
     alias = start < 0 ? '' : custom.join('|').trim()
     options = suggest(start < 0 ? draft.text : query, start >= 0)
     if (!options.length && start < 0) return
-    menu.hidden = false
     input.setAttribute('aria-expanded', 'true')
     if (!options.length) menu.createDiv({ cls: 'op-entry-empty', text: t('No matching files or folders', '没有匹配的文件或目录') })
     const needle = start >= 0 ? query.trim().toLowerCase() : ''
@@ -279,13 +282,14 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
       const path = history ? item.history.task.path : item.file.path
       showMatch(name, title, needle)
       if (path) {
-        row.title = path
-        showMatch(name.createEl('small'), path, title.toLowerCase().includes(needle) ? '' : needle)
+        const location = history && path.endsWith('/' + title) ? path.slice(0, -title.length - 1).replaceAll('/', ' / ') : path
+        const detail = name.createEl('small')
+        showMatch(detail.createEl('bdi'), location, title.toLowerCase().includes(needle) ? '' : needle)
       }
       row.createEl('small', { text: history ? dateLabel(item.history.day, day) : item.detail })
-      row.onmousedown = event => event.preventDefault()
       row.onclick = () => choose(item)
     })
+    show(start >= 0, !options.length)
     if (start >= 0 && options.length) highlight(0)
   }
 
@@ -325,8 +329,11 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
       event.preventDefault()
       if (draft.panel) { draft.panel = undefined; draft.selected = undefined; draft.directory = undefined; refresh(); input.focus() }
       close()
+      draft.suggestionsClosed = true
     } else if (event.target === input) {
-      if (!menu.hidden && options.length && ['ArrowUp', 'ArrowDown'].includes(event.key)) {
+      const arrow = event.key === 'ArrowUp' || event.key === 'ArrowDown'
+      if (arrow && draft.suggestionsClosed) refresh()
+      if (!menu.hidden && options.length && arrow) {
         event.preventDefault()
         const delta = event.key === 'ArrowUp' ? -1 : 1
         highlight(active < 0 ? delta > 0 ? 0 : options.length - 1 : (active + delta + options.length) % options.length)
@@ -337,5 +344,6 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
       }
     }
   }
-  refresh()
+  refresh(draft.suggestionsClosed)
+  return close
 }
