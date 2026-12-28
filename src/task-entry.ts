@@ -1,3 +1,4 @@
+import { inspectReference, type Inspection } from './reference-editor.ts'
 import { contents, directoryContext, folderBatch, type DirectoryDraft } from './task-directory.ts'
 import { composer, contentOf, type Composition } from './task-composer.ts'
 import { labelOf, pathsOf } from './task-content.ts'
@@ -12,6 +13,7 @@ import { drawIcon, iconButton, textButton } from './ui.ts'
 
 export type Source = 'history' | 'folder'
 export type EntryDraft = Composition & {
+  inspection?: Inspection
   baseline?: Composition
   panel?: Source
   selected?: Set<HistoryItem>
@@ -50,7 +52,12 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
     draft.panel = undefined
     draft.selected = undefined
     draft.directory = undefined
+    draft.inspection = undefined
     refresh()
+  }, index => {
+    draft.inspection = { index, alias: draft.atoms?.[index].ref.alias ?? '', search: '' }
+    refresh()
+    panel.querySelector<HTMLInputElement>('.op-ref-path.is-missing ~ input, .op-ref-path:not(.is-missing) + label input')?.focus()
   })
   const { input } = editor
   input.setAttrs({ 'aria-label': label, 'data-placeholder': label + t(' or [[ to link', '，输入 [[ 引用文件或目录'),
@@ -85,6 +92,7 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
   input.setAttrs({ role: 'combobox', 'aria-controls': menuId, 'aria-autocomplete': 'list' })
   let active = -1
   let options: Option[] = []
+  let alias = ''
   let start = -1
   let end = -1
   const stale = () => new Notice(t('This note changed or is already listed. Choose again.', '笔记已变更或已添加，请重新选择。'))
@@ -104,7 +112,11 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
     if ('history' in item) { void target.add([], [item.history], true); return }
     const file = item.file
     if (!live(file)) { stale(); refresh(); return }
-    editor.link(start < 0 ? 0 : start, start < 0 ? draft.text.length : end, file)
+    if (alias.length > TITLE_LIMIT) {
+      new Notice(t('Shorten the display name to 160 characters.', '请将显示名称缩短至 160 个字符以内。'))
+      return
+    }
+    editor.link(start < 0 ? 0 : start, start < 0 ? draft.text.length : end, file, alias)
   }
   const suggest = (query: string, linking: boolean) => {
     const seen = new Set(linking ? [] : paths)
@@ -211,27 +223,38 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
   function refresh() {
     close()
     panel.empty(); menu.empty()
-    save.disabled = !draft.text.trim()
+    save.disabled = !draft.text.trim() || !!draft.inspection
+    insert.disabled = !!draft.inspection
+    for (const button of sources.values()) button.hidden = !!draft.inspection
+    const inspection = draft.inspection
+    const atom = inspection && draft.atoms?.[inspection.index]
+    if (inspection && atom) {
+      inspectReference(panel, plugin, atom, inspection, next => editor.update(inspection.index, next), closeInspection)
+      return
+    }
     for (const [key, button] of sources) button.setAttribute('aria-pressed', String(key === draft.panel))
     if (draft.panel === 'history') { historyBatch(); return }
     if (draft.panel === 'folder') {
       const prior = draft.directory?.roots
       if (prior && (prior.length !== roots.length || roots.some(root => !prior.includes(root)))) draft.directory = undefined
       const directory = draft.directory ??= { roots, stack: [], filter: 'all', picks: new Map() }
-      folderBatch(panel, vault, target, roots, directory, refresh)
+      folderBatch(panel, app, target, roots, directory, refresh)
       return
     }
     const caret = editor.caret()
-    const prefix = draft.text.slice(0, caret)
+    const beforeCaret = draft.text.slice(0, caret)
+    const prefix = beforeCaret.endsWith(']]') ? beforeCaret.slice(0, -2) : beforeCaret
     start = prefix.lastIndexOf('[[')
     if (start <= prefix.lastIndexOf(']]') || /[\n\uFFFC]/.test(prefix.slice(start))) start = -1
     end = draft.text.startsWith(']]', caret) ? caret + 2 : caret
     if (start < 0 && (target.editing || draft.atoms?.length)) return
-    options = suggest(start < 0 ? draft.text : prefix.slice(start + 2), start >= 0)
+    const [query, ...custom] = prefix.slice(start + 2).split('|')
+    alias = start < 0 ? '' : custom.join('|').trim()
+    options = suggest(start < 0 ? draft.text : query, start >= 0)
     if (!options.length && start < 0) return
     menu.hidden = false
     input.setAttribute('aria-expanded', 'true')
-    if (!options.length) menu.createDiv({ cls: 'op-entry-empty', text: t('No matching unplanned notes', '没有匹配的未添加笔记') })
+    if (!options.length) menu.createDiv({ cls: 'op-entry-empty', text: t('No matching files or folders', '没有匹配的文件或目录') })
     options.forEach((item, index) => {
       const row = menu.createDiv({ attr: { role: 'option', id: menuId + '-' + index, 'aria-selected': 'false' } })
       const history = 'history' in item
@@ -246,7 +269,14 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
     if (start >= 0 && options.length) highlight(0)
   }
 
+  function closeInspection() {
+    draft.inspection = undefined
+    input.focus()
+    refresh()
+  }
+
   async function submit() {
+    if (draft.inspection) return
     if (start >= 0 && !menu.hidden && active >= 0) { choose(options[active]); return }
     if (!draft.text.trim()) return
     if (draft.atoms?.some(atom => atom.file && !live(atom.file))) { stale(); return }
@@ -268,7 +298,10 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
   input.onkeyup = event => { if (['ArrowLeft', 'ArrowRight', 'End', 'Home'].includes(event.key)) refresh() }
   line.onkeydown = event => {
     if (event.isComposing || event.defaultPrevented) return
-    if (event.key === 'Escape' && (draft.panel || !menu.hidden)) {
+    if (event.key === 'Escape' && draft.inspection) {
+      event.preventDefault()
+      closeInspection()
+    } else if (event.key === 'Escape' && (draft.panel || !menu.hidden)) {
       event.preventDefault()
       if (draft.panel) { draft.panel = undefined; draft.selected = undefined; draft.directory = undefined; refresh(); input.focus() }
       close()

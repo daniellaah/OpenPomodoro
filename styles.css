@@ -2383,7 +2383,8 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
 }
 .op-subtasks .op-child-add::before, .op-subtasks .op-child-add::after,
 .op-entry-panel:empty { display: none; }
-.op-task-viewport:has(.op-entry-panel:not(:empty)) { max-block-size: min(60vh, 24rem); }
+.op-task-viewport:has(.op-subtasks) { max-block-size: min(50vh, 26rem); }
+.op-task-viewport:has(.op-entry-panel:not(:empty)) { max-block-size: min(60vh, 28rem); }
 .op-task-viewport > .op-child-add:has(.op-entry-panel:not(:empty)) { position: relative; }
 .op-entry-panel {
   grid-column: 1 / -1; min-width: 0; margin-top: 5px; border-radius: 8px; font-size: var(--font-ui-small);
@@ -2465,3 +2466,39 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
   .op-view .op-tasks .op-entry-actions:has(.op-dir-filters) { justify-content: flex-start; }
   .op-dir-all { margin-inline-start: auto; }
 }
+
+/* Inline reference inspector and reusable batch format. */
+.op-view .op-tasks .op-rich-label button.is-missing, .op-view .op-atom.is-missing, .op-ref-path.is-missing {
+  color: var(--text-error); text-decoration: underline dashed; text-underline-offset: 3px;
+}
+.op-atom { cursor: pointer; }
+.op-atom:focus-visible { outline: 2px solid var(--interactive-accent); }
+.op-view .op-tasks .op-task-browse[hidden] { display: none; }
+.op-inspection, .op-format-controls { display: grid; gap: 7px; padding: 9px; grid-template-columns: minmax(0, 1fr); }
+.op-ref-path { overflow-wrap: anywhere; color: var(--text-muted); }
+.op-inspection label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.op-inspection label input { flex: 1; }
+.op-view .op-tasks :is(.op-inspection, .op-format-controls) :is(input, select) {
+  width: 100%; min-width: 0; font-size: var(--font-ui-small);
+}
+.op-ref-matches, .op-format-preview { overflow: auto; max-height: 110px; }
+.op-ref-matches:empty { display: none; }
+.op-view .op-tasks .op-ref-matches button {
+  display: block; width: 100%; text-align: start; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; background: transparent; border: none; box-shadow: none; font-size: var(--font-ui-small);
+}
+.op-view .op-tasks .op-ref-matches button:is(.is-active, :hover, :focus) { background: var(--background-modifier-active-hover); }
+.op-inspection .op-entry-actions { padding: 0; }
+.op-format { border-bottom: 1px solid var(--op-border); }
+.op-format summary { cursor: pointer; padding: 7px 10px; color: var(--text-muted); }
+.op-format[open] summary { color: var(--text-accent); padding-bottom: 0; }
+.op-format-sentence { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 2fr); align-items: center; gap: 6px; }
+.op-format-sentence span { color: var(--text-accent); }
+.op-format-preview { display: grid; gap: 3px; color: var(--text-muted); overflow-wrap: anywhere; font-size: var(--font-ui-smaller); }
+.op-task-viewport:has(.op-format[open]) { max-block-size: min(72vh, 34rem); }
+.op-task-viewport:has(.op-format[open]) .op-entry-choices { max-height: 8rem; }
+@container op-modules (width < 420px) {
+  .op-format-sentence { grid-template-columns: minmax(0, 1fr); }
+  .op-format-sentence span { justify-self: center; }
+}
+.op-format-preview.is-invalid { color: var(--text-error); }

@@ -1,11 +1,14 @@
-import { Notice, TFile, TFolder, type TAbstractFile, type Vault } from 'obsidian'
+import { templateEditor, type TemplateDraft } from './template-editor.ts'
+import { formatTask, validFormat } from './task-template.ts'
+import { reference } from './task-composer.ts'
+import { Notice, TFile, TFolder, type TAbstractFile, type App, type Vault } from 'obsidian'
 import { t } from './locale.ts'
 import { pathsOf, type TaskLabel } from './task-content.ts'
 import { drawIcon, iconButton, textButton } from './ui.ts'
 import type { EntryTarget } from './task-entry.ts'
 
 type Filter = 'all' | 'folders' | 'files'
-export type DirectoryDraft = {
+export type DirectoryDraft = TemplateDraft & {
   roots: TFolder[]
   stack: TFolder[][]
   filter: Filter
@@ -41,8 +44,9 @@ export function directoryContext(vault: Vault, fallback: string, parent?: TaskLa
   return { linked: [...linked], nearby: [...nearby], notes, roots }
 }
 
-export function folderBatch(panel: HTMLElement, vault: Vault, target: EntryTarget, roots: TFolder[],
+export function folderBatch(panel: HTMLElement, app: App, target: EntryTarget, roots: TFolder[],
   draft: DirectoryDraft, redraw: () => void) {
+  const { vault } = app
   const { stack, picks, filter } = draft
   const inScope = (file: TAbstractFile) => {
     for (let ancestor = file.parent; ancestor; ancestor = ancestor.parent) {
@@ -118,20 +122,30 @@ export function folderBatch(panel: HTMLElement, vault: Vault, target: EntryTarge
       render()
     }, 'op-dir-open')
   }
+  const chosen = () => [...picks.keys()].sort(natural)
+  const template = templateEditor(panel, app, draft, chosen)
   const footer = panel.createDiv({ cls: 'op-entry-actions' })
   const more = textButton(footer, t('Browse folders…', '浏览目录…'), () => target.browse('folder'))
   more.dataset.opFocus = 'more-folder-' + target.id
   const clear = textButton(footer, t('Clear', '清空'), () => { picks.clear(); sync() }, 'op-dir-clear')
   const commit = textButton(footer, '', () => {
-    const files = [...picks.keys()].sort(natural)
+    const files = chosen()
     if (files.some(file => !inScope(file) || (file instanceof TFile && file.extension.toLowerCase() !== 'md')
       || vault.getAbstractFileByPath(file.path) !== file || file.parent !== picks.get(file) || target.paths.has(file.path))) {
       new Notice(t('Selection changed. Clear and select again.', '所选文件有变动，请清空后重新选择。'))
       return
     }
-    void target.add(files.map(file => ({ id: crypto.randomUUID(), path: file.path, title: name(file) })))
+    const applied = template.active()
+    if (applied && !validFormat(applied)) {
+      new Notice(t('Correct the template before adding.', '请先修正任务格式。'))
+      return
+    }
+    const items = files.map(file => ({ id: crypto.randomUUID(), ...(applied
+      ? formatTask(reference(file), applied) : { path: file.path, title: name(file) }) }))
+    void target.add(items).then(saved => { if (saved && applied) template.remember(applied) })
   }, 'mod-cta')
   const sync = () => {
+    template.update()
     for (const [file, box] of checks) box.checked = picks.has(file)
     all.disabled = !enabled.length
     all.setText(full() ? t('Deselect all', '取消全选') : t('Select all', '全选'))

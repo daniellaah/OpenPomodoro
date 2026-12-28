@@ -67,6 +67,12 @@ Check a folder to add it as a task. Use its arrow to browse inside, then go back
 
 ![Directory sources and batch selection in a course task.](docs/images/task-directory.png)
 
+To add a sentence around every selected item, expand **Customize task format**. Enter the text before and after the fixed reference, then check the preview. The last five used formats are available on this device for this vault. Closing the format section before adding keeps the original names.
+
+![Preview the same wording around selected lesson notes.](docs/images/task-formats.png)
+
+Use a short display name by typing a vertical bar after the search text (for example, `[[ch07|Chapter 7`) before selecting a result. You can also click the reference in the editor to change or clear its display name. If a file disappears, click the dashed reference in an editable task, search for the replacement, select it, then save. This updates that reference only. Earlier plans and other occurrences stay unchanged.
+
 In the full picker, press Enter on a note to select it. To add a folder as one task, open it and choose **Use this folder as task** beside its path. You can select the folder and individual notes together. Press Cmd+Enter on macOS or Ctrl+Enter on Windows and Linux to add the selection. Choose **Single selection** before selecting anything to add one file or folder immediately.
 
 Check a task to move it to the bottom of the checklist. Completed tasks stay visible. Uncheck one to put it after the other unfinished tasks. Click a folder reference to reveal it in File explorer. Click a note to open it, or Cmd-click or Ctrl-click for a new tab. Drag its handle or use the arrow keys to reorder it. The trash button removes the task from the plan. To move a **Later** note into the checklist, drag it onto the module or choose **Move to module…**.
@@ -77,7 +83,7 @@ Click **+** on a task or choose **… → Add subtasks** to enter lessons or ste
 
 Use the pencil to rename a subtask, drag its handle or use the arrow keys to reorder it, and use the trash button to remove it. Removing the last subtask leaves an ordinary task with its current completion state. Subtasks stay in course order and have no independent time budget. Link the parent task when recording focus.
 
-![A chapter with two of four lessons checked in the daily plan](docs/images/subtasks.png)
+![A course with three chapters and a second task with two linked lessons.](docs/images/course-plan.png)
 
 Today's plan progress counts focus up to each visible module’s target, including its running session. The ring and bar show the share of planned time completed. Each module shows its remaining or extra minutes. Actual focus below the bar includes all focus time, with one tomato per finished Pomodoro. Hover over or focus the chart icon beside actual focus to compare it with the past seven days’ average at the same clock time. A module with a focus target finishes when its recorded minutes reach the target and every task is checked. With an empty checklist, reaching the target is enough. A running focus stays with its module until settlement. Raising a finished module’s target above its recorded time or reopening a task returns the module to the back of the runnable queue if it has a positive budget.
 
