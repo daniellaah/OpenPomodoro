@@ -332,11 +332,12 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
       draft.suggestionsClosed = true
     } else if (event.target === input) {
       const arrow = event.key === 'ArrowUp' || event.key === 'ArrowDown'
-      if (arrow && draft.suggestionsClosed) refresh()
+      const reopening = arrow && draft.suggestionsClosed
+      if (reopening) refresh()
       if (!menu.hidden && options.length && arrow) {
         event.preventDefault()
         const delta = event.key === 'ArrowUp' ? -1 : 1
-        highlight(active < 0 ? delta > 0 ? 0 : options.length - 1 : (active + delta + options.length) % options.length)
+        highlight(reopening || active < 0 ? delta > 0 ? 0 : options.length - 1 : (active + delta + options.length) % options.length)
       } else if (event.key === 'Enter' && !(parent && !target.editing && event.shiftKey)) {
         event.preventDefault()
         if (!menu.hidden && active >= 0) choose(options[active])
