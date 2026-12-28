@@ -529,7 +529,9 @@ function isPlanTask(value: unknown): value is PlanTask {
   return isObject(value) && isText(value.id) && isText(value.title) && (value.path === null || isText(value.path))
     && validContent(value)
     && (value.customTitle === undefined || (value.customTitle === true && isText(value.path)))
-    && (value.skipCarry === undefined || value.skipCarry === true) && validSubtasks(value.subtasks, value.done)
+    // Validate legacy snapshots without rewriting them. Only the Day setting controls rollover.
+    && (value.skipCarry === undefined || value.skipCarry === true)
+    && validSubtasks(value.subtasks, value.done)
     && (value.estimate === undefined || isWhole(value.estimate, 0, 1440))
     && (value.carry === undefined || (isObject(value.carry) && isText(value.carry.origin)
       && isDay(value.carry.first) && isDay(value.carry.from)))
@@ -1142,7 +1144,7 @@ function trackRevisitedDay(previous: Plan, next: Plan, day: string) {
   if (!next.settings.carryDay || day >= next.settings.carryDay || next.carryBaseline?.[day]
     || next.days[day] === previous.days[day]) return next
   const ids = (previous.days[day] ?? []).flatMap(row =>
-    row.children?.filter(task => !task.done && !task.skipCarry).map(task => JSON.stringify([row.id, task.id])) ?? [])
+    row.children?.filter(task => !task.done).map(task => JSON.stringify([row.id, task.id])) ?? [])
   return { ...next, carryBaseline: { ...next.carryBaseline, [day]: [...new Set(ids)] } }
 }
 

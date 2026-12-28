@@ -14,15 +14,6 @@ async function click(page, id) {
   await page.$eval(key(id), element => element.click())
   await page.waitForFunction(() => document.querySelector('.op-tasks')?.inert === false)
 }
-async function menu(page, id, title) {
-  await click(page, 'task-options-' + id)
-  await page.waitForSelector('.menu-item')
-  await page.waitForFunction(() => !document.getAnimations().some(a => a.playState === 'running' && a.effect.getTiming().iterations !== Infinity))
-  const entry = await page.evaluateHandle(title => [...document.querySelectorAll('.menu-item')].find(el => el.textContent === title), title)
-  await entry.click()
-  await page.waitForSelector('.menu-item', { hidden: true })
-  await page.waitForFunction(() => !document.querySelector('.op-tasks').inert)
-}
 async function fixture(t, empty = false, language = 'en') {
   const { page, vault } = await openTestVault(t)
   page.setDefaultTimeout(6000)
@@ -45,7 +36,7 @@ async function fixture(t, empty = false, language = 'en') {
 }
 
 async function add(page, text) {
-  await menu(page, 'chapter', 'Paste checklist…')
+  await page.locator(key('paste-checklist-chapter')).click()
   await page.waitForSelector('.op-subtask-editor textarea', { visible: true })
   await page.focus('.op-subtask-editor textarea')
   await page.keyboard.sendCharacter(text)
@@ -67,11 +58,11 @@ test('subtasks fold on an outside click or Tab, preserving the module, progress 
   await page.click('.op-subtask input')
   await page.waitForFunction(() => document.querySelector('.op-subtask-progress').textContent === '1/2')
   await page.click('.op-subtask .op-rich-label')
-  await menu(page, 'chapter', 'Paste checklist…')
+  await page.locator(key('paste-checklist-chapter')).click()
   await page.click('.op-subtask-editor button:not(.mod-cta)')
   await page.waitForSelector('.op-subtask-editor', { hidden: true })
   assert.ok(await page.$(toggle + '[aria-expanded=true]'))
-  await page.focus(key('add-subtasks-footer-chapter'))
+  await page.focus('.op-subtask:last-child .op-plan-remove')
   await page.keyboard.press('Tab')
   const target = await page.evaluate(() => document.activeElement.dataset.opFocus)
   assert.equal(target, 'plan-edit')
@@ -79,7 +70,7 @@ test('subtasks fold on an outside click or Tab, preserving the module, progress 
   assert.equal(await page.evaluate(() => document.activeElement.dataset.opFocus), target)
 
   await page.click(toggle)
-  await page.click(key('add-subtasks-footer-chapter'))
+  await page.click(key('add-subtasks-chapter'))
   await page.keyboard.type('Third')
   await page.click('.op-plan-heading')
   await folded()
@@ -154,7 +145,7 @@ test('lesson progress survives restart, rolls forward once, and keeps the origin
   assert.equal((await page.$$('.op-subtask input:checked')).length, 2)
 })
 
-test('subtask edit, keyboard reorder, undo, completion and per-task carry preference', async t => {
+test('subtask edit, keyboard reorder, undo, completion and global carry', async t => {
   const { page, vault } = await fixture(t)
   await add(page, 'First\nSecond')
   const task = async () => (await state(page)).days[day][0].children[0]
@@ -174,10 +165,8 @@ test('subtask edit, keyboard reorder, undo, completion and per-task carry prefer
   await click(page, 'removal-undo')
   assert.equal((await task()).done, false)
   assert.equal((await task()).subtasks[1].title, 'Renamed')
-  await menu(page, 'chapter', 'Carry over if unfinished')
-  await page.waitForFunction(day => app.plugins.plugins['open-pomodoro'].store.state.days[day][0].children[0].skipCarry, {}, day)
   await openPlanner(page, vault, 'en', at(next))
-  assert.equal((await state(page)).days[next], undefined)
+  assert.deepEqual((await state(page)).days[next][0].children[0].subtasks.map(item => item.title), ['Second', 'Renamed'])
 })
 
 test('editing lessons leaves the focus timer intact and respects the day cutoff', async t => {
@@ -199,7 +188,7 @@ test('editing lessons leaves the focus timer intact and respects the day cutoff'
     plugin.tick()
   })
   await page.waitForSelector('.op-subtask input:disabled')
-  assert.equal(await page.$('.op-task-options, .op-subtask button:not(.op-review-task)'), null)
+  assert.equal(await page.$('.op-add-lesson, .op-item-actions button:not(.op-review-task)'), null)
   assert.equal((await state(page)).records.filter(record => record.kind === 'focus').length, 1)
 })
 
@@ -530,7 +519,7 @@ test('mixed references stay inline through editing, folder reveal, rename and ro
   assert.equal((await tasks(page))[1].done, false)
   await page.waitForSelector('.nav-folder-title[data-path="Courses/educative mlsd/ch01"]', { visible: true })
   await page.evaluate(() => app.workspace.leftSplit.collapse())
-  await menu(page, task.id, 'Edit task')
+  await click(page, 'edit-task-' + task.id)
   await page.focus('.op-composer')
   await page.keyboard.type('!')
   await page.keyboard.press('Enter')
@@ -552,7 +541,7 @@ test('mixed references stay inline through editing, folder reveal, rename and ro
 
 test('editing a task never overwrites a newer synced sentence', async t => {
   const { page } = await fixture(t)
-  await menu(page, 'chapter', 'Edit task')
+  await click(page, 'edit-task-chapter')
   await page.focus('.op-composer')
   await page.keyboard.type(' local draft')
   await page.evaluate(async day => {
@@ -894,6 +883,12 @@ test('a fluid planner gives extra width to the checklist and keeps linked titles
   await click(page, 'subtasks-course')
   await page.evaluate(() => document.activeElement.blur())
   await page.mouse.move(0, 0)
+  assert.equal(await page.$('.op-child-list [aria-haspopup=menu], .op-child-list .lucide-ellipsis'), null)
+  const buttons = selector => page.$$eval(selector + ' .op-item-actions button', nodes =>
+    nodes.map(node => node.ariaLabel.split(' · ')[0]))
+  assert.deepEqual(await buttons('.op-task-branch[data-sort-id=course] > .op-child-line'),
+    ['专注此项', '编辑任务', '相关记录', '粘贴清单', '移除任务'])
+  assert.deepEqual(await buttons('.op-subtask[data-sort-id=chapter]'), ['专注此项', '编辑子任务', '相关记录', '移除子任务'])
   const measure = async width => {
     const result = await page.$eval('.op-view', async (pane, width) => {
       // Account for Obsidian's pane padding and scrollbar outside the query container.
@@ -903,12 +898,18 @@ test('a fluid planner gives extra width to the checklist and keeps linked titles
       const box = selector => pane.querySelector(selector).getBoundingClientRect()
       const tasks = box('.op-tasks'), timer = box('.op-now')
       const labels = [...pane.querySelectorAll('.op-rich-label')].map(label => {
-        const row = label.parentElement
+        const main = label.parentElement
+        const row = main.parentElement
+        const actions = row.querySelector('.op-item-actions')
+        const controls = main.querySelector('.op-subtask-controls')
+        const gap = (controls ?? actions).getBoundingClientRect().left - label.getBoundingClientRect().right
         const mid = node => node.getBoundingClientRect().top + node.getBoundingClientRect().height / 2
         return {
           width: label.clientWidth, overflow: label.scrollWidth > label.clientWidth, tooltip: label.title === label.textContent,
           single: label.clientHeight <= Math.ceil(parseFloat(getComputedStyle(label).lineHeight)),
-          aligned: [...row.children].every(el => !el.offsetWidth || Math.abs(mid(el) - mid(label)) <= 1),
+          close: (!controls && tasks.width < 520) || (gap >= 0 && gap <= 8),
+          visible: [...row.querySelectorAll('button.clickable-icon')].every(button => button.offsetWidth > 0 && getComputedStyle(button).opacity !== '0'),
+          aligned: [...main.children].every(el => !el.offsetWidth || Math.abs(mid(el) - mid(label)) <= 1),
           fits: row.scrollWidth <= row.clientWidth + 1,
         }
       })
@@ -920,14 +921,14 @@ test('a fluid planner gives extra width to the checklist and keeps linked titles
     }
     return result
   }
-  const sizes = [1240, 1900, 1001, 800, 360, 300, 260]
+  const sizes = [1240, 1900, 1001, 800, 360, 550, 480, 380, 300, 260]
   const layouts = []
   for (const width of sizes) layouts.push(await measure(width))
   for (const [i, layout] of layouts.entries()) {
     const info = sizes[i] + 'px ' + JSON.stringify(layout)
     assert.equal(layout.stacked, sizes[i] <= 1000, info)
     assert.ok(layout.fits && layout.labels.length === 5, info)
-    assert.ok(layout.labels.every(label => label.width > 0 && label.tooltip && label.single && label.aligned && label.fits), info)
+    assert.ok(layout.labels.every(label => label.width > 0 && label.tooltip && label.single && label.aligned && label.fits && label.close && label.visible), info)
   }
   assert.equal(layouts[1].tasks - layouts[0].tasks, 660)
   assert.equal(layouts[1].page, 1900)
@@ -972,7 +973,7 @@ test('blur restores an existing lesson draft while explicit discard resets it', 
   assert.equal(await page.$('.op-draft-restored'), null)
 })
 
-test('narrow lessons keep distinguishing words, keyboard titles and menu actions', async t => {
+test('narrow lessons keep distinguishing words, keyboard titles and direct actions', async t => {
   const { page } = await fixture(t)
   await add(page, 'ch07-video-recommendation-problem-framing\nch07-video-recommendation-feature-engineering')
   const label = '.op-subtask .op-rich-label'
@@ -992,11 +993,10 @@ test('narrow lessons keep distinguishing words, keyboard titles and menu actions
   await page.keyboard.up('Shift')
   await page.waitForSelector('.op-full-title')
   assert.match(await page.$eval('.op-full-title', el => el.textContent), /problem-framing/)
-  await page.locator('.op-subtask .op-lesson-more').click()
-  await page.locator('.menu-item ::-p-text(Edit subtask)').click()
+  await page.locator('.op-subtask .op-edit-item').click()
   await page.waitForSelector('.op-composer', { visible: true })
   await page.keyboard.press('Escape')
-  await page.waitForSelector('.op-lesson-more:focus')
+  await page.waitForSelector('.op-subtask .op-edit-item:focus')
 })
 
 test('carried chapter resumes the last open lesson with its note without touching yesterday', async t => {

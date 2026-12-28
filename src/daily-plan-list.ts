@@ -238,10 +238,7 @@ export class DailyPlanList {
 
   private focus(key: string, preventScroll = true) {
     const control = this.root.querySelector<HTMLElement>('[data-op-focus="' + CSS.escape(key) + '"]')
-    if (!control) return
-    const visible = control.offsetWidth ? control
-      : control.parentElement?.querySelector<HTMLElement>('.op-lesson-more, .op-task-options')
-    visible?.focus({ preventScroll })
+    control?.focus({ preventScroll })
   }
 
   private async save(state: Plan, day: string, rows: Task[], options: Pick<Extract<Action, { type: 'save-plan' }>,
@@ -430,7 +427,7 @@ export class DailyPlanList {
       })
     }
     const id = parent ? 'sub-' + parent.id : row.id
-    const trigger = edit ? (parent ? 'edit-subtask-' : 'task-options-') + edit.id : parent ? 'add-subtasks-' + parent.id : 'add-task-' + row.id
+    const trigger = edit ? (parent ? 'edit-subtask-' : 'edit-task-') + edit.id : parent ? 'add-subtasks-' + parent.id : 'add-task-' + row.id
     const app = this.plugin.app
     const today = day === activePlanDay(this.plugin.store!.state, Date.now())
     const source = parent?.path && app.vault.getAbstractFileByPath(parent.path)
@@ -684,21 +681,21 @@ export class DailyPlanList {
     if (edit) host.ondblclick = event => { if (event.target === host) edit() }
   }
 
-  private focusItem(line: HTMLElement, state: Plan, day: string, module: Task, task: PlanTask, lesson?: Subtask) {
+  private focusItem(actions: HTMLElement, state: Plan, day: string, module: Task, task: PlanTask, lesson?: Subtask) {
     const item = lesson ? { ...taskSnapshot(lesson), parent: taskSnapshot(task) } : taskSnapshot(task)
     if (state.timer?.kind === 'focus') {
       if (timerDay(state, state.timer) === day && focusModuleKey(state.timer) === planModuleKey(module)
-        && state.timer.tasks?.some(active => assignmentKey(active) === assignmentKey(item))) line.addClass('op-in-focus')
+        && state.timer.tasks?.some(active => assignmentKey(active) === assignmentKey(item))) actions.parentElement!.addClass('op-in-focus')
       return
     }
     if (!hasFocusBudget(module) || !this.plugin.moduleAvailable(module)) return
     const label = (state.timer ? t('End break and focus', '结束休息并专注') : t('Focus on this', '专注此项'))
       + ' · ' + (lesson ? task.title + ' › ' : '') + item.title
-    const start = iconButton(line, 'play', label, () => this.startItem(day, module, item), 'op-item-start')
+    const start = iconButton(actions, 'play', label, () => this.startItem(day, module, item), 'op-item-start')
     start.dataset.opFocus = 'focus-item-' + JSON.stringify([module.id, task.id, lesson?.id])
   }
 
-  private renderSubtasks(branch: HTMLElement, line: HTMLElement, scroll: HTMLElement, state: Plan, day: string,
+  private renderSubtasks(branch: HTMLElement, line: HTMLElement, actions: HTMLElement, scroll: HTMLElement, state: Plan, day: string,
     currentDay: boolean, editable: boolean, module: Task, task: PlanTask, update: (task: PlanTask) => Promise<boolean>) {
     const items = task.subtasks ?? []
     const key = JSON.stringify([day, module.id, task.id])
@@ -725,10 +722,22 @@ export class DailyPlanList {
         return ok
       })
     }
+    const itemActions = (host: HTMLElement, edit: () => void, lesson?: Subtask) => {
+      const item = lesson ?? task
+      if (currentDay && editable) this.focusItem(host, state, day, module, task, lesson)
+      if (editable) {
+        const label = lesson ? t('Edit subtask', '编辑子任务') : t('Edit task', '编辑任务')
+        iconButton(host, 'pencil', label + ' · ' + item.title, edit, 'op-edit-item')
+          .dataset.opFocus = (lesson ? 'edit-subtask-' : 'edit-task-') + item.id
+      }
+      iconButton(host, 'history', related + ' · ' + item.title, () => review(lesson), 'op-review-task')
+        .dataset.opFocus = (lesson ? 'review-subtask-' : 'review-task-') + item.id
+    }
+    const controls = line.createSpan({ cls: 'op-subtask-controls' })
     if (items.length) {
       const count = items.filter(item => item.completed).length
       const progress = count + '/' + items.length
-      const toggle = textButton(line, progress, () => {
+      const toggle = textButton(controls, progress, () => {
         if (this.openSubtasks === key) {
           this.openSubtasks = undefined
           if (entering) this.editingTask = undefined
@@ -743,34 +752,14 @@ export class DailyPlanList {
       drawIcon(toggle.createSpan(), 'chevron-right')
     }
     if (editable) {
-      const add = iconButton(line, 'plus', t('Add subtasks · ', '添加子任务 · ') + name, begin, 'op-add-lesson', { placement: 'top' })
+      const add = iconButton(controls, 'plus', t('Add subtasks · ', '添加子任务 · ') + name, begin, 'op-add-lesson', { placement: 'top' })
       add.dataset.opFocus = 'add-subtasks-' + task.id
-      const options = iconButton(line, 'ellipsis', t('Task options · ', '任务选项 · ') + name, () => menuAt(options, menu => {
-        menu.addItem(entry => entry.setTitle(t('Edit task', '编辑任务')).setIcon('pencil')
-          .onClick(() => this.beginEntry(day, module, undefined, task)))
-        menu.addItem(entry => entry.setTitle(t('Add subtasks…', '添加子任务…')).setIcon('list-plus').onClick(begin))
-        menu.addItem(entry => entry.setTitle(related).setIcon('history').onClick(() => review()))
-        menu.addItem(entry => entry.setTitle(t('Paste checklist…', '粘贴清单…')).setIcon('clipboard-list').onClick(paste))
-        if (line.querySelector<HTMLElement>('.op-plan-remove')?.offsetWidth === 0) {
-          menu.addItem(entry => entry.setTitle(t('Remove task', '移除任务')).setIcon('trash-2')
-            .onClick(() => line.querySelector<HTMLButtonElement>('.op-plan-remove')?.click()))
-        }
-        if (!currentDay) return
-        if (!state.settings.carryDay) {
-          menu.addItem(entry => entry.setTitle(t('Enable carry over in Settings → Day', '请在设置 → 计划日开启自动继承')).setDisabled(true))
-        } else {
-          menu.addItem(entry => entry.setTitle(t('Carry over if unfinished', '未完成时自动继承')).setChecked(!task.skipCarry)
-            .onClick(() => {
-              const next = { ...task }
-              if (next.skipCarry) delete next.skipCarry
-              else next.skipCarry = true
-              void update(next)
-            }))
-        }
-      }), 'op-task-options')
-      options.dataset.opFocus = 'task-options-' + task.id
-      options.setAttribute('aria-haspopup', 'menu')
-    } else iconButton(line, 'history', related + ' · ' + name, () => review(), 'op-review-task')
+    }
+    itemActions(actions, () => this.beginEntry(day, module, undefined, task))
+    if (editable) {
+      iconButton(actions, 'clipboard-list', t('Paste checklist · ', '粘贴清单 · ') + name, paste, 'op-paste-checklist')
+        .dataset.opFocus = 'paste-checklist-' + task.id
+    }
     if ((!items.length && !entering) || !expanded) return
     const body = branch.createDiv({ cls: 'op-subtasks' })
     // Forget the expansion before an outside action can redraw the plan. Leave the
@@ -802,13 +791,14 @@ export class DailyPlanList {
       if (editable && entering && this.entryItem === item.id) this.renderTaskEntry(list, module, day, key, task, item)
       const row = list.createDiv({ cls: 'op-subtask', attr: { role: 'listitem' } })
       row.dataset.sortId = item.id
-      if (grip) grip(row, item, item.title)
-      const check = row.createEl('input', { type: 'checkbox', attr: { 'aria-label': item.title } })
+      const main = row.createDiv({ cls: 'op-item-main' })
+      if (grip) grip(main, item, item.title)
+      const check = main.createEl('input', { type: 'checkbox', attr: { 'aria-label': item.title } })
       check.checked = !!item.completed
       check.disabled = !editable
       check.dataset.opFocus = 'subtask-' + item.id
       const editItem = (index?: number) => this.beginEntry(day, module, task, item, index)
-      this.taskLabel(row.createSpan(), item, 'open-subtask-' + item.id, editable ? editItem : undefined, compact.get(item))
+      this.taskLabel(main.createSpan(), item, 'open-subtask-' + item.id, editable ? editItem : undefined, compact.get(item))
       check.onchange = () => {
         const changed: Subtask = { ...item }
         delete changed.completed
@@ -818,15 +808,14 @@ export class DailyPlanList {
           if (ok && keyboard && this.root.doc.activeElement === this.root.doc.body) this.focus('subtask-' + item.id, false)
         })
       }
+      const tools = row.createDiv({ cls: 'op-item-actions' })
+      itemActions(tools, () => editItem(), item)
       if (item.completed) {
         const { at, day: marked } = item.completed
-        row.createEl('time', { text: dayClock(at, day, state.settings),
+        tools.createEl('time', { text: dayClock(at, day, state.settings),
           attr: { datetime: new Date(at).toISOString(), title: marked + ' · ' + dayClock(at, marked, state.settings) } })
       }
-      if (currentDay && editable) this.focusItem(row, state, day, module, task, item)
-      iconButton(row, 'history', related + ' · ' + item.title, () => review(item), editable ? 'op-review-task op-review-wide' : 'op-review-task')
       if (!editable) continue
-      iconButton(row, 'pencil', t('Edit subtask · ', '编辑子任务 · ') + item.title, () => editItem()).dataset.opFocus = 'edit-subtask-' + item.id
       const remove = async () => {
         if (!await save(items.filter(entry => entry !== item))) return
         this.offerUndo({ day, focus: { module: module.id, task: task.id },
@@ -836,20 +825,13 @@ export class DailyPlanList {
             const index = module.children!.filter(entry => entry.done === task.done).indexOf(task)
             return withTasks(parent, restoreRow(siblings, task, index, entry => entry.done))
           }) }, item.title, item.title)
-        this.focus(items.length === 1 ? 'task-options-' + task.id : 'subtasks-' + task.id)
+        this.focus(items.length === 1 ? 'add-subtasks-' + task.id : 'subtasks-' + task.id)
       }
-      const more = iconButton(row, 'ellipsis', t('Subtask options · ', '子任务选项 · ') + item.title, () => menuAt(more, menu => {
-        menu.addItem(entry => entry.setTitle(t('Edit subtask', '编辑子任务')).setIcon('pencil').onClick(() => editItem()))
-        menu.addItem(entry => entry.setTitle(related).setIcon('history').onClick(() => review(item)))
-        menu.addItem(entry => entry.setTitle(t('Remove subtask', '移除子任务')).setIcon('trash-2').onClick(() => void remove()))
-      }), 'op-lesson-more')
-      more.setAttribute('aria-haspopup', 'menu')
-      iconButton(row, 'trash-2', t('Remove subtask · ', '移除子任务 · ') + item.title, () => void remove(), 'op-plan-remove')
+      iconButton(tools, 'trash-2', t('Remove subtask · ', '移除子任务 · ') + item.title, () => void remove(), 'op-plan-remove')
         .dataset.opFocus = 'remove-subtask-' + item.id
     }
-    const footer = body.createDiv({ cls: 'op-subtask-footer' })
-    if (editable && !entering) textButton(footer, t('+ Add subtasks', '＋ 添加子任务'), begin).dataset.opFocus = 'add-subtasks-footer-' + task.id
     if (earlier.length) {
+      const footer = body.createDiv({ cls: 'op-subtask-footer' })
       const caption = hidden.size ? t(`Show ${earlier.length} completed earlier`, `查看此前完成的 ${earlier.length} 项`)
         : t('Hide earlier completions', '收起此前完成的子任务')
       const toggle = textButton(footer, caption, () => {
@@ -1095,8 +1077,9 @@ export class DailyPlanList {
         branch.dataset.done = String(child.done)
         const line = nested ? branch.createDiv({ cls: 'op-child-line' }) : branch
         line.toggleClass('op-task-done', child.done)
-        if (grip) grip(line, child, child.title)
-        const checkbox = line.createEl('input', { type: 'checkbox', attr: { 'aria-label': child.title } })
+        const main = line.createDiv({ cls: 'op-item-main' })
+        if (grip) grip(main, child, child.title)
+        const checkbox = main.createEl('input', { type: 'checkbox', attr: { 'aria-label': child.title } })
         checkbox.checked = child.done
         checkbox.disabled = !editable || !!child.subtasks
         if (child.subtasks) {
@@ -1114,9 +1097,9 @@ export class DailyPlanList {
               this.focus('done-' + child.id, !keyboard)
           })
         }
-        this.taskLabel(line.createDiv({ cls: 'op-plan-label' }), child, 'open-' + child.id,
+        this.taskLabel(main.createDiv({ cls: 'op-plan-label' }), child, 'open-' + child.id,
           editable ? index => this.beginEntry(day, row, undefined, child, index) : undefined, compact.get(child))
-        if (currentDay && editable) this.focusItem(line, state, day, row, child)
+        const actions = line.createDiv({ cls: 'op-item-actions' })
         if (point) {
           const { lesson, note } = point
           const item = lesson ? { ...taskSnapshot(lesson), parent: taskSnapshot(child) } : taskSnapshot(child)
@@ -1137,7 +1120,7 @@ export class DailyPlanList {
             if (hint.matches(':focus-visible')) displayTooltip(hint, hint.title, { placement: 'top', classes: ['op-full-title'] })
           }
         }
-        this.renderSubtasks(branch, line, currentDay ? details : this.root, state, day, currentDay, editable, row, child, next => {
+        this.renderSubtasks(branch, main, actions, currentDay ? details : this.root, state, day, currentDay, editable, row, child, next => {
           const changed = children.map(item => item === child ? next : item)
           const ordered = next.done === child.done ? changed : groupRows(changed, childDone, item => item === next)
           return this.save(state, day, rows.map(item => item === row ? withTasks(row, ordered) : item), { historical: !currentDay })
@@ -1145,16 +1128,16 @@ export class DailyPlanList {
         if (child.carry) {
           const { first, from } = child.carry
           const hint = t('Carried from ' + from + ' · Created ' + first, '继承自 ' + from + ' · 首次创建于 ' + first)
-          drawIcon(line.createSpan({ cls: 'op-task-carry', attr: { title: hint, 'aria-label': hint } }), 'corner-down-right')
+          drawIcon(actions.createSpan({ cls: 'op-task-carry', attr: { title: hint, 'aria-label': hint } }), 'corner-down-right')
         }
         if (child.done && child.completedAt !== undefined) {
           const time = dayClock(child.completedAt, day, state.settings)
-          line.createEl('time', { cls: 'op-plan-reason', text: time, attr: {
+          actions.createEl('time', { cls: 'op-plan-reason', text: time, attr: {
             datetime: new Date(child.completedAt).toISOString(), title: time, 'aria-label': t('Completed at ', '完成于 ') + time,
           } })
         }
         if (editable) {
-          const remove = iconButton(line, 'trash-2', t('Remove task · ', '移除任务 · ') + child.title, () => {
+          const remove = iconButton(actions, 'trash-2', t('Remove task · ', '移除任务 · ') + child.title, () => {
             const index = children.filter(item => childDone(item) === childDone(child)).indexOf(child)
             const title = child.title.replace(/\.md$/i, '')
             void update(children.filter(item => item !== child)).then(ok => {

@@ -57,13 +57,13 @@ To change the minutes later, choose **Edit plan** at the bottom of the plan, typ
 
 Hover over a module and click **+** between the tomato count and the minutes, or Tab to **Add task** and press Enter. The module opens with a task field above its checklist. Type a task name and click **Add** to save and close the field, or press Enter to save and keep typing. Leaving the row or folding the module closes the input. Choose **Add task** again in the same view to resume an unfinished draft. Esc closes suggestions first. Press Esc with the list closed to discard the draft. Plain text stays unlinked.
 
-Daily Plan uses the width of its Obsidian pane. Widen the pane to give the checklist more room beside the timer. Saved tasks and subtasks stay on one line. Hover over text to see the title or over a link to see its path. Scroll sideways within a long title or use Tab to reach later links. In narrow panes, similar filenames can show a chapter number and distinguishing words. Focus the checkbox or link to read the full title. Use **…** for edit and removal actions.
+Daily Plan uses the width of its Obsidian pane. Widen the pane to give the checklist more room beside the timer. Task and subtask titles stay on one line. Hover over text to see the title or over a link to see its path. Scroll sideways within a long title or use Tab to reach later links. In narrow panes, similar filenames can show a chapter number and distinguishing words. Focus the checkbox or link to read the full title. The subtask count and **+** stay next to the task title. In narrow panes, the other buttons move below the title. [See the narrow layout](docs/images/inline-actions-narrow.png).
 
-![Wide Daily Plan with a course folder and two single-line lessons beside the timer.](docs/images/fluid-planner.png)
+![Daily Plan with inline task and subtask buttons beside the timer.](docs/images/fluid-planner.png)
 
 Tasks and subtasks share one editor. Type `[[` or use the link icon to search notes and folders. Type a name to match the file or folder itself. For example, `[[edu` finds `educative` without listing every lesson inside. Include a slash to search paths, as in `[[ch02/`. Exact names come first, followed by prefixes and then other matches. Pick a path with ↑/↓ and Enter. [See an example search for `edu`](docs/images/reference-search.png).
 
-Keep typing after the reference and insert as many as needed, then press Enter to save. Backspace removes a reference as a unit. The × turns it back into text. Double-click plain text, choose **… → Edit task** or use a lesson’s pencil to edit in place. Leaving an edit keeps a draft in this view. Reopen the editor to continue or choose **Discard draft**. Drafts are temporary and do not survive closing the view.
+Keep typing after the reference and insert as many as needed, then press Enter to save. Backspace removes a reference as a unit. The × turns it back into text. Double-click plain text or click the pencil on a task or subtask to edit it in place. Leaving an edit keeps a draft in this view. Reopen the editor to continue or choose **Discard draft**. Drafts are temporary and do not survive closing the view.
 
 ![A task with a course folder and a note above a lesson with two references.](docs/images/task-references.png)
 
@@ -85,7 +85,7 @@ Check a task to move it to the bottom of the checklist. Completed tasks stay vis
 
 ![The plus button on Writing opens a task field and From folder above its checklist.](docs/images/daily-plan-tasks.png)
 
-Click **+** on a task or choose **… → Add subtasks** to enter lessons or steps below it. Clicking **Add** closes the editor and keeps the list open, including when you add subtasks from a folder or history. Press Enter to save and keep typing, or Shift+Enter for another line. You can paste a Markdown checklist directly or open **… → Paste checklist** for a larger editor. Checked lines count as completed now. Click the **2/4** count to expand or collapse the list. Check each lesson as you finish it. The parent completes automatically when all its subtasks are checked. Reopening one reopens the parent.
+Click **+** beside a task title to enter lessons or steps below it. Clicking **Add** closes the editor and keeps the list open, including when you add subtasks from a folder or history. Press Enter to save and keep typing, or Shift+Enter for another line. You can paste a Markdown checklist directly or click the clipboard button (**Paste checklist**) for a larger editor. Checked lines count as completed now. Click the **2/4** count to expand or collapse the list. Check each lesson as you finish it. The parent completes automatically when all its subtasks are checked. Reopening one reopens the parent.
 
 One task’s subtasks are open at a time. Click outside the task or Tab to another control outside it to fold the list. The module stays open and the progress count remains visible. Click **+** on the same task to resume a new subtask draft in this view. Moving the pointer away alone keeps the list open.
 
@@ -99,11 +99,11 @@ Today's plan progress counts focus up to each visible module’s target, includi
 
 To reuse module budgets and order on future days, open **Default plan** beside **Today's plan** in the planner. Search all vault folders by name or path, or add a custom name. Drag the handles or use their arrow keys to reorder modules. Adjust the sliders or type exact minutes. **Import from today** replaces the draft with today’s modules, order and budgets, leaving checklists and focus records behind. Save to apply the default to new days.
 
-Enable **Carry over unfinished tasks** under **Day** to bring open checklist items into the next plan day. This is on in new vaults and off when upgrading an existing vault. Enabling it starts with today's list. If you skip days, the next open plan gets the tasks once. A small arrow shows the source day and first planned date on hover. Checking or removing a task stops it from continuing. Earlier plans, focus time and session links stay on their original dates.
+Enable **Carry over unfinished tasks** under **Day** to bring open checklist items into the next plan day. New vaults start with this enabled. Upgrades keep your existing setting. Enabling it starts with today's list. If you skip days, the next open plan gets the tasks once. A small arrow shows the source day and first planned date on hover. Checking or removing a task stops it from continuing. Earlier plans, focus time and session links stay on their original dates.
 
 A carried chapter offers **Resume focus** for the most recently linked unfinished lesson. The shortcut shows its last available note. When several lessons share that round, the first open one in plan order wins. With no matching round it offers the first unfinished lesson. If the timer is busy or the module lacks a budget, **Locate lesson** takes you to the row.
 
-For a chapter with subtasks, the next plan keeps the cumulative count and hides earlier completions. Expand the count and choose **Show … completed earlier** to see them. Each day keeps its own progress. To leave a task on today's list only, turn off **… → Carry over if unfinished** for that task. The setting under **Day** controls whether any tasks carry over.
+For a chapter with subtasks, the next plan keeps the cumulative count and hides earlier completions. Expand the count and choose **Show … completed earlier** to see them. Each day keeps its own progress. The **Day** setting applies to all unfinished tasks, including those individually excluded in older versions.
 
 Carried tasks use today's module budgets. A module outside the default plan returns with zero minutes. Give it a budget to make it runnable. Saving a default keeps today’s plan intact, including automatically carried tasks and their current budgets.
 
@@ -159,7 +159,7 @@ The module receives the full session time once, even if you link multiple tasks 
 
 ![A 25-minute focus record with two linked lessons under one chapter.](docs/images/record-lesson-timeline.png)
 
-Choose **Related records** in a task menu or use the history icon on a lesson to see its rounds across carried plans. A round shared by two lessons contributes once to the chapter. **View record** takes you to the original timeline. Use **Locate in daily plan** beside a linked task to return to its saved plan when the task still exists.
+Click the history icon (**Related records**) on a task or lesson to see its rounds across carried plans. A round shared by two lessons contributes once to the chapter. **View record** takes you to the original timeline. Use **Locate in daily plan** beside a linked task to return to its saved plan when the task still exists.
 
 In History, the seven bars show the daily focus totals. Select a day to compare its focus with its saved plan budget and the previous day's recorded focus. **0m** means the day has activity with no focus, and **—** means it has no records. Use the arrows beside the date range to browse another seven days.
 

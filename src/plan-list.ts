@@ -57,7 +57,6 @@ export type PlanTask = {
   content?: Part[]
   customTitle?: true
   subtasks?: Subtask[]
-  skipCarry?: true
   carry?: { origin: string; first: string; from: string }
   /** Older plans can have a checked task with no known completion time. */
   completedAt?: number

@@ -469,7 +469,7 @@ test('folder batches keep selection order across searches, commit once, and leav
   const tasks = (await rows(page))[0].children
   assert.deepEqual(tasks.map(task => task.path), ordered)
   assert.equal(await page.$eval(key('remove-' + tasks[0].id), el => el.ariaLabel), 'Remove task · ' + tasks[0].title)
-  await menu(page, key('task-options-' + tasks.at(-1).id), 'Remove task')
+  await click(page, 'remove-' + tasks.at(-1).id)
   assert.equal(await page.$(key('plan-undo')), null)
   assert.deepEqual((await rows(page))[0].children.map(task => task.path), ordered.slice(0, -1))
   await addTasks(page, coding)

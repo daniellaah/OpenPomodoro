@@ -1616,9 +1616,8 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-plan-spent-number { color: var(--op-ink); font-size: var(--font-ui-medium); }
 .op-view .op-tasks button.op-plan-expand { color: var(--op-muted); }
 @media (hover: hover) {
-  .op-module-line:not(:hover, :focus-within) .op-grip,
-  .op-child-line:not(:hover, :focus-within) :is(.op-grip, .op-plan-remove) { opacity: 0; }
-  .op-module-line .op-grip, .op-child-line :is(.op-grip, .op-plan-remove) { transition: opacity 120ms ease; }
+  .op-module-line:not(:hover, :focus-within) .op-grip { opacity: 0; }
+  .op-module-line .op-grip { transition: opacity 120ms ease; }
 }
 .op-view .op-tasks button.op-plan-remove:hover { color: var(--text-error); }
 
@@ -1774,9 +1773,6 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-child-line::after { top: 50%; left: calc(var(--op-tree-x) - var(--op-tree-indent) + 6px); width: calc(var(--op-tree-indent) - var(--op-tree-x) - 6px); border-top: 1px solid var(--op-tree-line); }
 :is(.op-child-list, .op-task-viewport) > .op-child-line:last-child::before { bottom: 50%; }
 .op-child-line input[type="checkbox"] { margin: 0; }
-/* Task controls sit at the row's end so the tree and the checkboxes stay clean. */
-.op-child-line .op-grip { order: 1; }
-.op-child-line .op-plan-remove { order: 2; }
 .op-child-add { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0; padding-block: 5px; }
 .op-child-add:hover { background: var(--op-surface); }
 .op-child-list:has(.op-child-add) .op-plan-no-tasks { display: none; }
@@ -2376,15 +2372,34 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
   display: inline-flex; align-items: center; gap: 2px; height: auto; min-height: 26px; padding: 2px 6px;
   border: 0; box-shadow: none; background: transparent; font-size: var(--font-ui-smaller); color: var(--op-muted); cursor: pointer;
 }
+/* Keep the count and add button beside the title, even when the actions need another line. */
+.op-item-main, .op-item-actions, .op-subtask-controls { display: flex; align-items: center; }
+.op-item-main { min-width: 0; gap: 6px; }
+.op-item-actions { flex: none; gap: 3px; }
+.op-item-actions :is(time, .op-task-carry) { order: 1; margin-inline-start: 4px; }
+.op-item-actions .op-plan-remove, .op-item-actions .op-item-start { position: relative; }
+.op-item-actions .op-plan-remove { margin-inline-start: 7px; }
+.op-item-actions .op-item-start { margin-inline-end: 7px; }
+.op-item-actions .op-plan-remove::before, .op-item-actions .op-item-start::after {
+  content: ''; position: absolute; inset-block: 6px; border-inline-start: 1px solid var(--op-border);
+}
+.op-item-actions .op-plan-remove::before { inset-inline-start: -6px; }
+.op-item-actions .op-item-start::after { inset-inline-end: -6px; }
+.op-subtask-controls { flex: none; border-radius: 6px; background: color-mix(in srgb, var(--interactive-accent) 10%, transparent); }
+.op-subtask-controls:empty { display: none; }
+.op-subtask-controls .op-subtask-progress + .op-add-lesson { position: relative; }
+.op-subtask-controls .op-subtask-progress + .op-add-lesson::before {
+  content: ''; position: absolute; inset-inline-start: 0; inset-block: 6px;
+  border-inline-start: 1px solid color-mix(in srgb, var(--interactive-accent) 25%, transparent);
+}
 .op-view .op-tasks button.op-subtask-progress {
-  flex: none; font-variant-numeric: tabular-nums; color: var(--text-accent); background: color-mix(in srgb, var(--interactive-accent) 10%, transparent);
+  flex: none; font-variant-numeric: tabular-nums; color: var(--text-accent);
 }
 .op-view .op-tasks button.op-subtask-progress svg { display: block; width: 14px; height: 14px; }
 .op-subtask-progress[aria-expanded=true] svg { transform: rotate(90deg); }
 .op-view .op-tasks button.op-subtask-progress:hover, .op-view .op-subtask-footer button:hover {
   background: var(--background-modifier-hover); color: var(--op-ink);
 }
-.op-view .op-tasks button.op-task-options { order: 1; }
 .op-subtasks { margin: 0 0 4px 13px; padding-inline-start: 12px; border-inline-start: 1px solid var(--op-tree-line); }
 .op-subtask { display: flex; align-items: center; min-height: 32px; gap: 5px; padding: 1px 6px; border-radius: 6px; }
 .op-subtask:hover { background: var(--op-row-hover); }
@@ -2395,30 +2410,33 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
   flex: none; width: 24px; height: 26px; min-width: 24px; padding: 2px; justify-content: center;
 }
 .op-view .op-tasks :is(.op-subtask, .op-child-line) button.clickable-icon svg { width: 16px; height: 16px; }
-.op-subtask .op-grip { order: 1; }
-.op-subtask .op-plan-remove { order: 2; }
 .op-subtask-footer { display: flex; flex-wrap: wrap; gap: 4px; }
 .op-view .op-subtask-footer button { white-space: normal; text-align: start; }
-.op-view .op-subtask-footer button[data-op-focus^="add-subtasks-"] { color: var(--text-accent); }
-.op-view .op-tasks :is(.op-subtask-progress, .op-subtask-footer button, .op-task-options, .op-subtask button):focus-visible {
+.op-view .op-tasks :is(.op-item-actions button, .op-item-main button.clickable-icon, .op-subtask-progress, .op-subtask-footer button):focus-visible {
   outline: 2px solid var(--interactive-accent); outline-offset: 1px;
 }
 :is(.op-task-branch, .op-subtask).op-lifted { position: relative; z-index: 1; background: var(--op-surface); box-shadow: var(--op-lip); }
-@media (hover: hover) {
-  .op-child-line:not(:hover, :focus-within) .op-task-options, .op-child-line:not(:hover, :focus-within) .op-add-lesson,
-  .op-subtask:not(:hover, :focus-within) button.clickable-icon { opacity: 0; }
+@container op-modules (width < 520px) {
+  :is(.op-child-line, .op-subtask):has(> .op-item-main) {
+    flex-direction: column; align-items: stretch; gap: 0; padding-block: 3px;
+  }
+  .op-item-actions { padding-inline-start: 22px; flex-wrap: wrap; }
+  .op-item-main:has(.op-grip) + .op-item-actions { padding-inline-start: 52px; }
+  .op-item-actions time { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .op-child-line:has(> .op-item-main)::after { top: 16px; }
+  :is(.op-child-list, .op-task-viewport) > .op-child-line:last-child:has(> .op-item-main)::before,
+  .op-task-branch:last-child > .op-child-line:has(> .op-item-main)::before { bottom: calc(100% - 16px); }
 }
 @container op-modules (width < 430px) {
   .op-child-list { --op-tree-x: 38px; --op-tree-indent: 52px; padding-inline-end: 6px; }
-  .op-child-line:not(.op-child-add), .op-subtask { gap: 2px; padding-inline-end: 0; }
+  .op-child-line:not(.op-child-add), .op-subtask { padding-inline-end: 0; }
   .op-subtasks { margin-inline-start: 10px; padding-inline-start: 4px; }
-  .op-view .op-tasks :is(.op-subtask, .op-child-line) button.clickable-icon { width: 21px; min-width: 21px; }
+  .op-item-main { gap: 4px; }
   .op-view .op-tasks button.op-subtask-progress { padding-inline: 3px; }
-  .op-view .op-tasks .op-task-branch > .op-child-line .op-task-options { opacity: 1; }
 }
-@container op-modules (width < 300px) {
+@container op-modules (width < 340px) {
   .op-child-list { --op-tree-x: 10px; --op-tree-indent: 22px; padding-inline-end: 3px; }
-  .op-view .op-tasks button.op-subtask-progress svg { display: none; }
+  .op-item-main:has(.op-grip) + .op-item-actions, .op-item-actions { padding-inline-start: 0; gap: 1px; }
 }
 .op-subtask-editor { display: grid; gap: 10px; }
 .op-subtask-parent { overflow-wrap: anywhere; font-weight: var(--font-medium); }
@@ -2470,7 +2488,7 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
 }
 /* Only the saved title scrolls. Tab can reveal each reference without moving the checkbox or actions. */
 .op-view .op-tasks .op-rich-label {
-  display: block; flex: 1; min-width: 0; line-height: 1.65; font-size: var(--font-ui-small);
+  display: block; flex: 0 1 auto; min-width: 0; line-height: 1.65; font-size: var(--font-ui-small);
   white-space: nowrap; overflow: auto hidden; scrollbar-width: none; text-overflow: ellipsis;
 }
 /* Ellipsizing inline buttons can hide an entire link. Keep each link at its natural width. */
@@ -2478,11 +2496,6 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
 .op-view .op-tasks button.op-plan-task-link.op-spaced-link { margin-inline-start: 4px; }
 .op-view .op-tasks .op-rich-label button.op-plan-task-link:focus-visible { outline-offset: -2px; }
 .op-child-line time, .op-subtask time { white-space: nowrap; }
-@container op-modules (width < 360px) {
-  /* Long counts and overnight timestamps share the remaining space with the title. */
-  .op-view .op-tasks .op-rich-label { flex-basis: 2em; }
-  :is(.op-child-line, .op-subtask) time { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-}
 .op-view .op-tasks .op-task-done .op-rich-label button, .op-view .op-tasks .op-subtask:has(:checked) .op-rich-label button { color: var(--op-muted); }
 .op-view .op-tasks .op-rich-label button svg, .op-view .op-atom svg {
   display: inline-block; width: 14px; height: 14px; vertical-align: -2px; margin: 0 3px 0 0;
@@ -2613,14 +2626,6 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
 }
 .op-view .op-tasks button.op-item-start { color: var(--text-accent); }
 .op-in-focus { background: color-mix(in srgb, var(--interactive-accent) 9%, transparent); }
-@media (hover: hover) {
-  .op-child-line:not(:hover, :focus-within) .op-item-start { opacity: 0; }
-}
-
-@container op-modules (width < 430px) {
-  .op-view .op-tasks :is(.op-task-done, .op-subtask:has(input:checked)) button.op-item-start { display: none; }
-}
-
 .op-round-toolbar { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
 .op-round-toolbar input { flex: 1; min-width: 0; }
 .op-round-toolbar span, .op-round-status, .op-complete-choice { font-size: var(--font-ui-smaller); color: var(--text-muted); }
@@ -2641,7 +2646,7 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
 }
 .op-round-recovery textarea { display: block; width: 100%; margin-block: 5px; }
 
-.op-view .op-tasks button.op-lesson-more, .op-batch-status:empty { display: none; }
+.op-batch-status:empty { display: none; }
 .op-batch-status { min-width: 0; flex: 1 1 8em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--op-muted); }
 .op-record-form .op-record-details > :is(.op-record-task-field, .op-record-references) {
   border-block-start: 1px solid var(--background-modifier-border); padding-top: 12px;
@@ -2650,8 +2655,6 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
 .op-original-title { pointer-events: none; }
 .op-full-title { white-space: pre-wrap; overflow-wrap: anywhere; }
 @container op-modules (width < 430px) {
-  .op-view .op-tasks :is(.op-child-line, .op-subtask) button:is(.op-plan-remove, .op-add-lesson, [data-op-focus^="edit-subtask-"]) { display: none; }
-  .op-view .op-tasks button.op-lesson-more { display: inline-flex; opacity: 1; }
   .op-view .op-tasks .op-original-title { display: none; }
   .op-rich-label[data-compact]::before, .op-rich-label button[data-compact]::after {
     content: attr(data-compact); font-size: var(--font-ui-small); line-height: 1.65;
@@ -2661,9 +2664,6 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
 .op-view .op-record-expanded button.op-locate-task { display: inline-flex; margin-inline-start: 4px; vertical-align: middle; }
 .op-view :is(.op-task-branch, .op-child-line, .op-subtask)[tabindex="-1"]:focus {
   outline: 2px solid var(--interactive-accent); outline-offset: -2px; border-radius: 6px;
-}
-@container op-modules (width < 430px) {
-  .op-view .op-tasks button.op-review-wide { display: none; }
 }
 .op-review-subject, .op-review-list { overflow-wrap: anywhere; }
 .op-review-subject { font-weight: var(--font-medium); }

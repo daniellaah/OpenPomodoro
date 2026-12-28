@@ -911,7 +911,7 @@ test('shared lesson records open once from a chapter and locate the exact lesson
       tasks: [{ ...lessons[0], parent }, { ...lessons[1], parent, comment: 'Check feature coverage' }] }]
   })
   await press(page, 'expand-Study')
-  await menu(page, 'task-options-Ch07', 'Related records')
+  await press(page, 'review-task-Ch07')
   await page.waitForSelector('.op-review-entry')
   assert.equal((await page.$$('.op-review-entry')).length, 1)
   assert.match(await page.$eval('.op-review-caption', el => el.textContent), /Linked time 17m/)

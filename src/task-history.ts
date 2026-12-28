@@ -37,8 +37,7 @@ export function mergeChecklists(state: Plan, base: Task[], source: Task[], day: 
   if (state.timer?.kind === 'focus') for (const task of state.timer.tasks ?? []) assigned.add(task.parent?.id ?? task.id)
   const reserved = new Set([...blocked, ...catalog.keys(), ...source.map(row => row.id)])
   for (const module of source) {
-    const open = module.children?.filter(task => !task.done && (from === day || !task.skipCarry)
-      && !skip?.has(JSON.stringify([module.id, task.id])))
+    const open = module.children?.filter(task => !task.done && !skip?.has(JSON.stringify([module.id, task.id])))
     if (!open?.length) continue
     const target = matchingModule(rows, module, source)
     const existing = target?.children ?? []
