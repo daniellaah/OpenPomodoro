@@ -68,18 +68,27 @@ export function recordLookup(state: Plan) {
 export function resumePoint(day: string, task: PlanTask, records: RelatedRecord[]) {
   if (!task.carry || task.done) return
   const open = task.subtasks?.filter(lesson => !lesson.completed) ?? []
-  const openIds = new Set(open.map(lesson => lesson.id))
-  for (const { day: date, items, source } of records) {
-    if (date > day) continue
-    if (!open.length) {
-      const parent = items.find(item => !item.parent)
-      if (parent) return { lesson: undefined, note: parent.comment || source.comment }
-      continue
+  const history = records.filter(record => record.day <= day)
+  // Choose by recency, breaking ties within one round by current plan order.
+  let lesson: typeof open[number] | undefined
+  if (open.length) {
+    const openIds = new Set(open.map(item => item.id))
+    for (const { items } of history) {
+      const matches = new Set(items.filter(item => item.parent && openIds.has(item.id)).map(item => item.id))
+      if (!matches.size) continue
+      lesson = open.find(entry => matches.has(entry.id))
+      break
     }
-    const matches = new Map(items.filter(item => item.parent && openIds.has(item.id)).map(item => [item.id, item]))
-    if (!matches.size) continue
-    const lesson = open.find(entry => matches.has(entry.id))!
-    return { lesson, note: matches.get(lesson.id)?.comment || source.comment }
+    if (!lesson) return { lesson: open[0], note: undefined }
   }
-  if (open.length) return { lesson: open[0], note: undefined }
+  // A more recent round with an empty note should not hide the last useful one.
+  let linked = false
+  for (const { items, source } of history) {
+    const match = items.find(item => lesson ? item.parent && item.id === lesson.id : !item.parent)
+    if (!match) continue
+    linked = true
+    const note = match.comment?.trim() || source.comment?.trim()
+    if (note) return { lesson, note }
+  }
+  if (linked) return { lesson, note: undefined }
 }

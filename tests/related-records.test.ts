@@ -63,6 +63,10 @@ test('resume skips completed or deleted lessons, follows plan order, and uses on
   assert.deepEqual(resumePoint(day, carried, [record]), { lesson: first, note: 'Round' })
   const partly = { ...carried, subtasks: [{ ...first, completed: { day: from, at: 1 } }, second] }
   assert.deepEqual(resumePoint(day, partly, [record]), { lesson: second, note: 'Next page' })
+  const latest = { ...record, source: session, items: [{ ...second, parent }] }
+  assert.deepEqual(resumePoint(day, carried, [latest, record]), { lesson: second, note: 'Next page' })
+  assert.deepEqual(resumePoint(day, carried, [latest, { ...record, items: [{ ...first, parent }] }]),
+    { lesson: second, note: undefined })
   const removed = { ...record, items: [{ ...first, parent, id: 'removed', comment: 'unrelated' }] }
   assert.deepEqual(resumePoint(day, partly, [removed]), { lesson: second, note: undefined })
   assert.equal(resumePoint(day, { ...carried, done: true }, [record]), undefined)
