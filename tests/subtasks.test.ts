@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { advance, dailyPlan, emptyPlan, planBasis, readPlan, reduce, type Plan, type Task } from '../src/model.ts'
+import { parseSubtasks, taskSnapshot, withSubtasks, type PlanTask } from '../src/plan-list.ts'
+import { mergeChecklists, reuseTask } from '../src/task-history.ts'
+
+const first = '2026-12-27', second = '2026-12-28', third = '2026-12-31'
+const at = (day: string) => Date.parse(day + 'T12:00Z')
+const chapter: PlanTask = { id: 'ch07', title: 'Ch07.md', path: 'Study/Ch07.md', done: false }
+const row: Task = { id: 'study', folder: 'Study', note: null, title: '', estimate: 120, day: first, completedAt: null }
+const lessons = parseSubtasks('- [x] L1\r\n- [ ] L2\nL3', first, at(first))
+const partial = withSubtasks(chapter, lessons, at(first))
+function fixture(task = partial) {
+  const plan = emptyPlan()
+  Object.assign(plan.settings, { carryDay: first, timeZone: 'UTC' })
+  plan.defaults[first] = [row]
+  plan.days[first] = [{ ...row, children: [task] }]
+  return plan
+}
+const reload = (state: Plan) => readPlan(JSON.parse(JSON.stringify(state)))
+const child = (state: Plan, day: string) => dailyPlan(state, day)[0].children![0]
+function save(state: Plan, day: string, task: PlanTask) {
+  const module = dailyPlan(state, day)[0]
+  return reduce(state, { type: 'save-plan', day, basis: planBasis(state, day), rows: [{ ...module, children: [task] }] }, at(day))
+}
+
+test('paste supports Markdown and plain lines, including duplicate names, without creating session assignments', () => {
+  const items = parseSubtasks('  * [X] Read \r\n\n - [ ] Read\n- [x]\n+ Practice\n  Quiz ', first, at(first))
+  assert.deepEqual(items.map(item => item.title), ['Read', 'Read', 'Practice', 'Quiz'])
+  assert.deepEqual(items.map(item => !!item.completed), [true, false, false, false])
+  assert.equal(new Set(items.map(item => item.id)).size, 4)
+  assert.deepEqual(taskSnapshot(partial), taskSnapshot(chapter))
+})
+
+test('partial chapter carries across skipped days once, keeps daily history and stops after completion', () => {
+  const plan = advance(reload(fixture()), at(second))
+  const today = child(plan, second)
+  assert.equal(today.path, chapter.path)
+  assert.equal(plan.days[second][0].estimate, 120)
+  assert.deepEqual(today.subtasks, lessons)
+  const more = today.subtasks!.map((item, i) => i === 1 ? { ...item, completed: { day: second, at: at(second) } } : item)
+  const next = advance(reload(save(plan, second, withSubtasks(today, more, at(second)))), at(third))
+  assert.equal(advance(next, at(third)), next)
+  const last = child(next, third)
+  const finished = more.map(item => item.completed ? item : { ...item, completed: { day: third, at: at(third) } })
+  const saved = reload(save(next, third, withSubtasks(last, finished, at(third))))
+  assert.deepEqual([first, second, third].map(day => child(saved, day).subtasks!.filter(item => item.completed).length), [1, 2, 3])
+  assert.equal(child(saved, third).completedAt, at(third))
+  assert.equal(child(saved, third).done, true)
+  assert.equal(advance(saved, at('2027-01-01')).days['2027-01-01'], undefined)
+  const reopened = withSubtasks(child(saved, third), more, at(third))
+  assert.equal(reopened.done, false)
+  assert.equal(reopened.completedAt, undefined)
+  assert.deepEqual(withSubtasks(partial, [], at(first)), chapter)
+})
+
+test('task opt-out affects only rollover, and repeating from history starts a fresh checklist', () => {
+  const plan = fixture({ ...partial, skipCarry: true })
+  assert.equal(advance(reload(plan), at(second)).days[second], undefined)
+  assert.deepEqual(mergeChecklists(plan, [row], plan.days[first], first, first), plan.days[first])
+  const fresh = reuseTask({ task: partial, day: first, key: 'chapter', uses: 1 })
+  assert.deepEqual(fresh.subtasks?.map(item => item.title), ['L1', 'L2', 'L3'])
+  assert.notEqual(fresh.subtasks![0].id, lessons[0].id)
+  assert.ok(fresh.subtasks?.every(item => !item.completed))
+  assert.equal(fresh.path, chapter.path)
+})
+
+test('invalid or inconsistent subtask snapshots cannot be saved or loaded', () => {
+  for (const task of [{ ...partial, done: true }, { ...partial, subtasks: [lessons[1], lessons[1]] },
+    { ...partial, subtasks: [{ ...lessons[1], title: ' ' }] }, { ...partial, subtasks: [{ ...lessons[1], subtasks: lessons }] },
+    { ...partial, subtasks: [{ ...lessons[1], completed: { day: 'bad', at: -1 } }] }]) {
+    assert.throws(() => reload(fixture(task)))
+    assert.throws(() => save(fixture(), first, task))
+  }
+})

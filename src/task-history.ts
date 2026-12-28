@@ -36,7 +36,8 @@ export function mergeChecklists(state: Plan, base: Task[], source: Task[], day: 
   if (state.timer?.kind === 'focus') for (const task of state.timer.tasks ?? []) assigned.add(task.id)
   const reserved = new Set([...blocked, ...catalog.keys(), ...source.map(row => row.id)])
   for (const module of source) {
-    const open = module.children?.filter(task => !task.done && !skip?.has(JSON.stringify([module.id, task.id])))
+    const open = module.children?.filter(task => !task.done && (from === day || !task.skipCarry)
+      && !skip?.has(JSON.stringify([module.id, task.id])))
     if (!open?.length) continue
     const target = matchingModule(rows, module, source)
     const existing = target?.children ?? []
@@ -54,6 +55,8 @@ export function mergeChecklists(state: Plan, base: Task[], source: Task[], day: 
       else additions.push({
         id: availableId('carry:' + day + ':' + first + ':' + origin, ids), title: task.title, path: task.path, done: false,
         carry: { origin, first, from },
+        // Preserve the cumulative checklist. Only open items appear by default on the next day.
+        ...(task.subtasks && { subtasks: task.subtasks.map(item => ({ ...item })) }),
       })
     }
     if (!additions.length) continue
@@ -106,5 +109,6 @@ export function searchHistory(items: HistoryItem[], query: string) {
 }
 
 export function reuseTask({ task }: HistoryItem): PlanTask {
-  return { id: crypto.randomUUID(), title: task.title, path: task.path, done: false }
+  return { id: crypto.randomUUID(), title: task.title, path: task.path, done: false,
+    ...(task.subtasks && { subtasks: task.subtasks.map(({ title }) => ({ id: crypto.randomUUID(), title })) }) }
 }
