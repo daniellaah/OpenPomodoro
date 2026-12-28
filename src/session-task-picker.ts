@@ -70,6 +70,7 @@ type Options = {
   search?: string
   worked?: Set<string>
   settlement?: boolean
+  reviewSelected?: boolean
   editor?: {
     planDay?: string
     openNote: (path: string, event: MouseEvent) => void
@@ -275,6 +276,10 @@ export function renderSessionPicker(parent: HTMLElement, draft: SessionTaskDraft
     }
   }
   if (!editor) {
+    if (options.reviewSelected) {
+      renderGroups(parent.createDiv({ cls: 'op-round-tree' }), inPlanOrder(selected.values(), tasks), true)
+      return
+    }
     // Render each assignment in place. Keep snapshots of removed or renamed
     // tasks even if the plan changes between starting and finishing a round.
     const tree = parent.createDiv({ cls: 'op-round-tree' })

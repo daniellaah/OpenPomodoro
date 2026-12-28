@@ -107,6 +107,9 @@ function promptTasks(app: App, candidates: PlanTask[], assigned: TaskAssignment[
   const hint = t('Search tasks, aliases or paths', '搜索任务、别名或路径')
   const search = toolbar.createEl('input', { type: 'search', placeholder: hint, attr: { 'aria-label': hint } })
   const count = toolbar.createSpan({ attr: { role: 'status' } })
+  let reviewing = false
+  const review = toolbar.createEl('button', { cls: 'op-review-selection', attr: { type: 'button' } })
+  const completions = () => [...draft.complete].filter(([key]) => draft.selected.has(key)).map(([, item]) => item)
   const recovery = root.createDiv({ cls: 'op-round-recovery' })
   const choices = root.createDiv({ cls: 'op-record-plan-choice' })
   const notes = record && root.createEl('label', { cls: 'op-round-note', text: t('Session note', '本轮备注') })
@@ -114,7 +117,12 @@ function promptTasks(app: App, candidates: PlanTask[], assigned: TaskAssignment[
     placeholder: t('Optional', '选填'), attr: { maxlength: NOTES_LIMIT, 'aria-label': t('Session note', '本轮备注') } })
   const update = () => {
     const n = draft.selected.size
-    count.setText(t(n + ' linked', '已关联 ' + n + ' 项'))
+    const marks = completions().length
+    count.setText(t(n + ' linked', '已关联 ' + n + ' 项') +
+      (marks ? t(', ' + marks + ' will be completed', '，将完成 ' + marks + ' 项') : ''))
+    review.hidden = !n
+    review.setText(reviewing ? t('Back to results', '返回搜索结果') : t('Review linked', '查看已关联'))
+    search.disabled = reviewing
     const submit = root.querySelector<HTMLButtonElement>('.modal-button-container .mod-cta')!
     if (record) {
       submit.hidden = !n && !assigned.length && !note?.value.trim()
@@ -124,8 +132,20 @@ function promptTasks(app: App, candidates: PlanTask[], assigned: TaskAssignment[
     }
   }
   const render = () => {
-    renderSessionPicker(choices, draft, candidates, { app, changed: render, search: search.value, worked, settlement: !!record })
+    const empty = reviewing && !draft.selected.size
+    if (empty) reviewing = false
+    renderSessionPicker(choices, draft, candidates, {
+      app, changed: render, search: search.value, worked, settlement: !!record, reviewSelected: reviewing,
+    })
     update()
+    if (empty) search.focus()
+  }
+  choices.addEventListener('change', update)
+  review.onclick = () => {
+    reviewing = !reviewing
+    render()
+    choices.scrollTop = 0
+    if (!reviewing) search.focus()
   }
   if (note) note.oninput = update
   search.oninput = () => { render(); choices.scrollTop = 0 }
@@ -174,8 +194,7 @@ function promptTasks(app: App, candidates: PlanTask[], assigned: TaskAssignment[
       recovery.querySelector<HTMLElement>('textarea, button')?.focus()
       return
     }
-    await save([...draft.selected.values()], note?.value || undefined,
-      [...draft.complete].filter(([key]) => draft.selected.has(key)).map(([, item]) => item))
+    await save([...draft.selected.values()], note?.value || undefined, completions())
     modal.close()
   }, undefined, record ? { label: '', run: async () => modal.close() } : undefined)
   render()

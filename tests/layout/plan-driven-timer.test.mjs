@@ -875,6 +875,38 @@ test('settlement filters a single chapter tree, annotates and completes only the
   assert.deepEqual(saved.subtasks.map(item => !!item.completed), [true, true, false])
 })
 
+test('settlement reviews hidden links and completions without losing search', async t => {
+  const chapter = { ...task('Ch07', 60), subtasks: [
+    { id: 'one', title: '01 Intro' }, { id: 'two', title: '02 Features' }, { id: 'three', title: '03 Model' },
+  ] }
+  const { page } = await fixture(t, [row('Study', 90, [chapter])])
+  await start(page)
+  await record(page)
+  await select(page, round, 'one')
+  await select(page, round, 'two')
+  await page.locator(round + ' [data-task-id=one] .op-complete-choice input').click()
+  const search = round + ' input[type=search]'
+  const count = () => page.$eval(round + ' .op-round-toolbar span', el => el.innerText)
+  const toggle = () => page.locator(round + ' .op-review-selection').click()
+  await page.locator(search).fill('Model')
+  assert.equal(await count(), '2 linked, 1 will be completed')
+  assert.equal(await page.$('.op-complete-choice'), null)
+  await toggle()
+  assert.deepEqual(await page.$$eval('.op-round-tree [data-task-id]', els => els.map(el => el.dataset.taskId)), ['one', 'two'])
+  await page.locator(round + ' [data-task-id=one] .op-task-action').click()
+  assert.equal(await count(), '1 linked')
+  await page.locator(round + ' .op-complete-choice input').click()
+  assert.equal(await count(), '1 linked, 1 will be completed')
+  await toggle()
+  assert.equal(await page.$eval(search, el => el.value), 'Model')
+  assert.ok(await page.$(round + ' [data-task-id=three]'))
+  await page.locator(round + ' .mod-cta').click()
+  await page.waitForSelector(round, { hidden: true })
+  const state = await read(page)
+  assert.deepEqual(state.records[0].tasks.map(item => item.id), ['two'])
+  assert.deepEqual(state.days[day][0].children[0].subtasks.map(item => !!item.completed), [false, true, false])
+})
+
 test('settlement keeps orphaned notes available and drops hidden completion after a concurrent change', async t => {
   const { page } = await fixture(t, [writing()])
   await start(page)
@@ -895,6 +927,7 @@ test('settlement keeps orphaned notes available and drops hidden completion afte
   await page.waitForSelector('.op-round-recovery textarea')
   assert.equal(await page.$eval('.op-round-recovery textarea', el => el.value), 'Recover me')
   assert.equal(await page.$('.op-complete-choice'), null)
+  assert.equal(await page.$eval(round + ' .op-round-toolbar span', el => el.innerText), '1 linked')
   await page.locator('.op-round-recovery button').click()
   await page.locator(round + ' .mod-cta').click()
   await page.waitForSelector(round, { hidden: true })

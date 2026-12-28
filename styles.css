@@ -2589,8 +2589,9 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
   .op-view .op-tasks :is(.op-task-done, .op-subtask:has(input:checked)) button.op-item-start { display: none; }
 }
 
-.op-round-toolbar { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
-.op-round-toolbar input { flex: 1; min-width: 0; }
+.op-round-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 10px; }
+.op-round-toolbar input { flex: 1 1 12em; min-width: 0; }
+.op-round-toolbar button.op-review-selection { font-size: var(--font-ui-smaller); color: var(--text-accent); }
 .op-round-toolbar span, .op-round-status, .op-complete-choice { font-size: var(--font-ui-smaller); color: var(--text-muted); }
 .op-round-note { display: grid; gap: 4px; margin-top: 10px; font-size: var(--font-ui-small); }
 .op-round-note input { width: 100%; }
