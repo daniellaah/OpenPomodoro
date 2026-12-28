@@ -908,12 +908,13 @@ test('shared lesson records open once from a chapter and locate the exact lesson
   const { page } = await fixture(t, [row('Study', 90, [chapter])], '09:00', async (_, state) => {
     state.records = [{ id: 'shared', kind: 'focus', title: 'Study', type: null, planDay: day, taskId: 'Study', folder: null,
       start: at('08:05'), end: at('08:22'), planned: 25, comment: 'Compare both approaches',
-      tasks: [{ ...lessons[0], parent }, { ...lessons[1], parent, comment: 'Check feature coverage' }] }]
+      tasks: [{ ...lessons[1], parent, comment: 'Check feature coverage' }, { ...lessons[0], parent }] }]
   })
   await press(page, 'expand-Study')
   await menu(page, 'task-options-Ch07', 'Related records')
   await page.waitForSelector('.op-review-entry')
   assert.equal((await page.$$('.op-review-entry')).length, 1)
+  assert.deepEqual(await page.$$eval('.op-review-child .op-review-title', els => els.map(el => el.textContent)), lessons.map(item => item.title))
   assert.match(await page.$eval('.op-review-caption', el => el.textContent), /Linked time 17m/)
   assert.match(await page.$eval('.op-review-entry', el => el.innerText), /Check feature coverage.*Compare both approaches/s)
   if (process.env.OP_REVIEW_DIR)
@@ -921,6 +922,8 @@ test('shared lesson records open once from a chapter and locate the exact lesson
   await page.locator('.op-review-open').click()
   const detail = key('timeline-record-shared') + ' details[open]'
   await page.waitForSelector(detail + ' summary:focus')
+  assert.match(await page.$eval(detail, el => el.innerText), /01 Requirements.*02 Features/s)
+  assert.deepEqual((await read(page)).records[0].tasks.map(item => item.id), ['two', 'one'])
   await page.locator(detail + ' .op-session-lessons li:last-child .op-locate-task').click()
   await page.waitForSelector('.op-subtask[data-sort-id="two"]:focus')
   await page.keyboard.press('Space')
