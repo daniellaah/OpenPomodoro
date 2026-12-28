@@ -1,7 +1,7 @@
 import { type App, Modal } from 'obsidian'
 import { t } from './locale.ts'
 import { TITLE_LIMIT } from './model.ts'
-import { parseSubtasks, type Subtask } from './plan-list.ts'
+import { parseSubtasks, withSubtaskTitle, type Subtask } from './plan-list.ts'
 import { textButton } from './ui.ts'
 
 /** Submit the entire paste as one plan edit. Keep the draft open if the plan changed or the write failed. */
@@ -24,7 +24,7 @@ export function openSubtaskEditor(app: App, day: string, parent: string, save: (
   const cancel = textButton(buttons, t('Cancel', '取消'), () => modal.close())
   const submit = async () => {
     if (apply.disabled) return
-    const items = item ? [{ ...item, title: field.value.trim() }] : parseSubtasks(field.value, day, Date.now())
+    const items = item ? [withSubtaskTitle(item, field.value.trim())] : parseSubtasks(field.value, day, Date.now())
     if (!items.length || !items[0].title || items.some(entry => entry.title.length > TITLE_LIMIT)) {
       error.setText(t(`Enter a title of 1–${TITLE_LIMIT} characters per line.`, `每行请输入 1 至 ${TITLE_LIMIT} 个字符。`))
       field.focus()

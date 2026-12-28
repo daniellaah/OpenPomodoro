@@ -98,7 +98,7 @@ export function taskHistory(days: Plan['days'], today: string, module: Task, pee
     const matches = parent ? tasks.filter(item => historyKey(item) === historyKey(parent)) : []
     const chapter = matches.length === 1 ? matches[0] : matches.find(item => (item.carry?.origin ?? item.id) === (parent?.carry?.origin ?? parent?.id))
     const candidates: PlanTask[] = parent ? (chapter?.subtasks ?? []).map(item => ({
-      id: item.id, title: item.title, path: item.path ?? null, done: !!item.completed,
+      id: item.id, title: item.title, path: item.path ?? null, done: !!item.completed, ...(item.customTitle && { customTitle: true }),
     })) : tasks
     for (const task of candidates) {
       const key = historyKey(task)
@@ -115,7 +115,7 @@ export function taskHistory(days: Plan['days'], today: string, module: Task, pee
 }
 
 export function sameHistoryItem(a: HistoryItem, b: HistoryItem) {
-  return a.key === b.key && a.target === b.target && a.task.title === b.task.title
+  return a.key === b.key && a.target === b.target && a.task.title === b.task.title && a.task.customTitle === b.task.customTitle
     && a.lessonTargets?.length === b.lessonTargets?.length
     && !a.lessonTargets?.some((file, i) => file !== b.lessonTargets?.[i])
     && JSON.stringify(a.task.subtasks) === JSON.stringify(b.task.subtasks)
@@ -129,5 +129,7 @@ export function searchHistory(items: HistoryItem[], query: string) {
 export function reuseTask({ task }: HistoryItem): PlanTask {
   return { id: crypto.randomUUID(), title: task.title, path: task.path, done: false,
     ...(task.customTitle && { customTitle: true }),
-    ...(task.subtasks && { subtasks: task.subtasks.map(({ title, path }) => ({ id: crypto.randomUUID(), title, ...(path && { path }) })) }) }
+    ...(task.subtasks && { subtasks: task.subtasks.map(({ title, path, customTitle }) => ({
+      id: crypto.randomUUID(), title, ...(path && { path }), ...(customTitle && { customTitle }),
+    })) }) }
 }

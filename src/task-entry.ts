@@ -2,7 +2,7 @@ import { Notice, type TAbstractFile, type TFile } from 'obsidian'
 import type OpenPomodoro from './main.ts'
 import { t } from './locale.ts'
 import { TITLE_LIMIT } from './model.ts'
-import { parseSubtasks, type PlanTask, type Subtask } from './plan-list.ts'
+import { parseSubtasks, withSubtaskTitle, type PlanTask, type Subtask } from './plan-list.ts'
 import { sameHistoryItem, searchHistory, type HistoryItem } from './task-history.ts'
 import { dateLabel } from './task-history-picker.ts'
 import { drawIcon, iconButton, textButton } from './ui.ts'
@@ -248,7 +248,7 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
       new Notice(t(`Enter 1–${TITLE_LIMIT} characters per title.`, `每项请输入 1 至 ${TITLE_LIMIT} 个字符。`))
       return
     }
-    await target.add(entries, undefined, true)
+    await target.add(parent && draft.link ? [withSubtaskTitle(entries[0], entries[0].title)] : entries, undefined, true)
   }
 
   input.oninput = () => {

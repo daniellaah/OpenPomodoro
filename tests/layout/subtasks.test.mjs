@@ -176,6 +176,7 @@ test('inline lesson links prioritize chapter references, preserve a custom title
   await waitSaved(page)
   const [first] = (await tasks(page))[0].subtasks
   assert.equal(first.title, 'Review Lesson 03')
+  assert.equal(first.customTitle, true)
   assert.ok(await page.$eval('.op-subtasks textarea', el => document.activeElement === el))
   await click(page, 'browse-sub-chapter')
   assert.equal((await page.$$('.op-entry-choices input:disabled')).length, 2)
@@ -204,6 +205,7 @@ test('inline lesson links prioritize chapter references, preserve a custom title
   assert.equal(repeated.path, 'Elsewhere/Revised.md')
   assert.notEqual(repeated.id, first.id)
   assert.equal(repeated.completed, undefined)
+  assert.equal(repeated.customTitle, true)
   await page.click(key('open-subtask-' + repeated.id))
   await page.waitForFunction(() => app.workspace.getActiveFile()?.path === 'Elsewhere/Revised.md')
 })
@@ -235,4 +237,31 @@ test('task input links across folders, allows unlinking and keeps custom names o
   await page.click('.op-entry-actions .mod-cta')
   await waitSaved(page)
   assert.deepEqual((await tasks(page)).slice(2).map(item => item.title), ['Lesson 2.md', 'Lesson 03.md', 'Lesson 10.md'])
+})
+
+test('replacing a bound lesson while its save is queued leaves the draft and plan intact', async t => {
+  const { page } = await fixture(t)
+  await seedNotes(page)
+  await click(page, 'add-subtasks-chapter')
+  await page.keyboard.type('[[Lesson 2')
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('.op-entry-link button')
+  await page.evaluate(async path => {
+    const store = app.plugins.plugins['open-pomodoro'].store
+    let release
+    const wait = new Promise(resolve => { release = resolve })
+    const blocked = store.reload(async () => { await wait; return store.state })
+    try {
+      document.querySelector('.op-plan-task-entry .mod-cta').click()
+      await app.vault.delete(app.vault.getFileByPath(path))
+      await app.vault.create(path, 'replacement')
+    } finally {
+      release()
+      await blocked
+    }
+  }, lesson('Lesson 2'))
+  await waitSaved(page)
+  assert.equal((await tasks(page))[0].subtasks, undefined)
+  assert.equal(await page.$eval('.op-plan-task-entry textarea', el => el.value), 'Lesson 2')
+  assert.ok(await page.$('.op-entry-link button'))
 })

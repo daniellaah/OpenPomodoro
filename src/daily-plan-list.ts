@@ -389,14 +389,15 @@ export class DailyPlanList {
       const used = new Set(planned(module, task).map(child => child.path))
       const paths = reuse ? reuse.map(item => item.task.path) : items.map(item => item.path)
       for (const path of paths) {
-        if (!path) continue
+        // Single selection has always allowed independent tasks for the same folder.
+        if (!path || (!parent && app.vault.getFolderByPath(path))) continue
         if (used.has(path)) return false
         used.add(path)
       }
       let next: PlanTask[]
       if (task) {
         const additions = reuse ? reuse.map(({ task }) => ({
-          id: crypto.randomUUID(), title: task.title, ...(task.path && { path: task.path }),
+          id: crypto.randomUUID(), title: task.title, ...(task.path && { path: task.path }), ...(task.customTitle && { customTitle: task.customTitle }),
         })) : items
         const updated = withSubtasks(task, [...(task.subtasks ?? []), ...additions], Date.now())
         next = children.map(child => child === task ? updated : child)

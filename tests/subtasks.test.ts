@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { advance, dailyPlan, emptyPlan, planBasis, readPlan, reduce, type Plan, type Task } from '../src/model.ts'
-import { parseSubtasks, taskSnapshot, withSubtasks, type PlanTask } from '../src/plan-list.ts'
+import { addRecordTasksToPlan, parseSubtasks, taskSnapshot, withSubtaskTitle, withSubtasks, type PlanTask } from '../src/plan-list.ts'
 import { mergeChecklists, reuseTask, sameHistoryItem, taskHistory } from '../src/task-history.ts'
 
 const first = '2026-12-27', second = '2026-12-28', third = '2026-12-31'
@@ -89,10 +89,10 @@ test('opting back into carry on a revisited day brings the chapter forward once'
 
 test('linked lessons survive rollover, folder moves, renames and clean history reuse', () => {
   const linked = { ...partial, title: 'Review chapter', customTitle: true as const,
-    subtasks: [{ ...lessons[0], path: 'Study/L1.md' }, { ...lessons[1], title: 'Quiz', path: 'Study/L2.md' }] }
+    subtasks: [{ ...lessons[0], path: 'Study/L1.md' }, withSubtaskTitle({ ...lessons[1], path: 'Study/L2.md' }, 'Quiz')] }
   let plan = advance(reload(fixture(linked)), at(second))
   for (const [from, to] of [['Study', 'Archive'], ['Archive/L1.md', 'Archive/Intro.md'],
-    ['Archive/L2.md', 'Elsewhere/Practice.md'], ['Archive/Ch07.md', 'Archive/New name.md']]) {
+    ['Archive/L2.md', 'Archive/Quiz.md'], ['Archive/Quiz.md', 'Elsewhere/Practice.md'], ['Archive/Ch07.md', 'Archive/New name.md']]) {
     plan = reload(reduce(plan, { type: 'rename-note', from, to }, at(second)))
   }
   for (const day of [first, second]) {
@@ -112,6 +112,11 @@ test('linked lessons survive rollover, folder moves, renames and clean history r
   assert.equal(fresh.customTitle, true)
   assert.equal(fresh.subtasks![0].path, 'Archive/Intro.md')
   assert.equal(fresh.subtasks![0].completed, undefined)
+  assert.equal(fresh.subtasks![1].customTitle, true)
+  const binding = taskSnapshot(fresh)
+  const restored = addRecordTasksToPlan([], [binding], new Set([binding.id]))
+  assert.equal(restored.children[0].customTitle, true)
+  assert.equal(restored.bindings[0].customTitle, true)
 })
 
 test('lesson history is scoped to its parent path and disables planned and missing notes', () => {
