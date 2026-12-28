@@ -2542,3 +2542,18 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
   font-size: var(--font-ui-small);
   text-align: start;
 }
+
+.op-draft-restored {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+.op-view .op-draft-restored button {
+  font-size: inherit;
+  color: var(--text-accent);
+  box-shadow: none;
+  background: none;
+}

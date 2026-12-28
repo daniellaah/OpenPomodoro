@@ -16,6 +16,7 @@ export type Source = 'history' | 'folder'
 export type EntryDraft = Composition & {
   inspection?: Inspection
   baseline?: Composition
+  restored?: boolean
   panel?: Source
   selected?: Set<HistoryItem>
   directory?: DirectoryDraft

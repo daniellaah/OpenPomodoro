@@ -251,7 +251,7 @@ export class PlannerView extends ItemView implements HoverParent {
   private deferredFocus?: { target: HTMLElement | SVGElement; selection: Kept['selection']; cancel: () => void }
   private expandedGap?: { key: string; types: string[] }
   private readonly pendingGapWrites = new Set<string>()
-  private editor?: { day: string; key: string; start: number; element: HTMLElement; close: () => void; dirty: () => boolean; refreshLabels: () => void }
+  private editor?: { day: string; key: string; start: number; element: HTMLElement; close: () => void; dirty: () => boolean; leave: () => Promise<boolean>; refreshLabels: () => void }
   private expandedRecords = new Set<string>()
   private chartRange: 'recorded' | 'full' = 'recorded'
   private updateSummary?: (now: number) => void
@@ -368,10 +368,9 @@ export class PlannerView extends ItemView implements HoverParent {
 
   // --- Entry points the plugin's commands share ---------------------------------------------------------------------
 
-  addTask() {
-    const state = this.plugin.store?.state
-    if (!state) return
-    this.show(null)
+  async addTask() {
+    if (!this.plugin.store || !await this.show(null)) return
+    const state = this.plugin.store.state
     this.planList.addModule(state, activePlanDay(state, Date.now()), this.focusControl('plan-add') ?? undefined)
   }
 
@@ -414,8 +413,32 @@ export class PlannerView extends ItemView implements HoverParent {
     if (panel) popMotion(panel, false, () => { if (!this.later) panel.remove() })
   }
 
-  private openRecordEditor(state: Plan, draft: { start: number; end: number; kind: RecordKind }, key: string, record?: TimeRecord, addButton?: HTMLButtonElement) {
+  private leaving = false
+
+  private async releaseEditor() {
+    const editor = this.editor
+    if (!editor || this.leaving || editor.element.inert) return false
+    this.leaving = true
+    try {
+      if (!await editor.leave() || editor !== this.editor) return false
+      this.editor = undefined
+      return true
+    } finally {
+      this.leaving = false
+    }
+  }
+
+  private async openRecordEditor(state: Plan, draft: { start: number; end: number; kind: RecordKind }, key: string, record?: TimeRecord, addButton?: HTMLButtonElement) {
     if (this.editor?.key === key) { this.editor.close(); return }
+    if (this.editor?.dirty()) {
+      if (!await this.releaseEditor()) return
+      state = this.plugin.store!.state
+      if (record) {
+        record = state.records.find(item => item.id === key)
+        if (!record) { this.render(); return }
+        draft = record
+      }
+    }
     const isGap = key.startsWith('gap-')
     const trigger = record ? 'record-' + record.id : isGap ? key : 'add-record'
     // Build the form detached in its view's document. render() moves it into the correct timeline slot.
@@ -442,7 +465,7 @@ export class PlannerView extends ItemView implements HoverParent {
     }
     const day = this.day ?? activePlanDay(state, Date.now())
     if (this.day) this.historyDetail = 'timeline'
-    const { first, dirty, refreshLabels } = renderRecordForm(this.app, element, {
+    const { first, dirty, leave, refreshLabels } = renderRecordForm(this.app, element, {
       state, draft, record, isGap,
       close: () => { if (this.editor?.element === element) close() },
       currentState: () => this.plugin.store!.state,
@@ -457,7 +480,7 @@ export class PlannerView extends ItemView implements HoverParent {
       },
       remove: record ? () => this.plugin.run({ type: 'delete-record', id: record.id, expected: record }) : undefined,
     })
-    this.editor = { key, start: draft.start, element, day, close, dirty, refreshLabels }
+    this.editor = { key, start: draft.start, element, day, close, dirty, leave, refreshLabels }
     element.onkeydown = event => {
       if (event.key !== 'Escape' || event.isComposing) return
       event.preventDefault()
@@ -536,7 +559,8 @@ export class PlannerView extends ItemView implements HoverParent {
     return suggestedModule(state, today, this.plugin.moduleAvailable)
   }
 
-  private show(day: string | null) {
+  private async show(day: string | null) {
+    if (this.editor?.dirty() && !await this.releaseEditor()) return false
     if (!day || !this.day) this.historyDetail = undefined
     this.addingHistoryModule = false
     this.expandedRecords.clear()
@@ -544,6 +568,7 @@ export class PlannerView extends ItemView implements HoverParent {
     this.editor = undefined
     this.day = day
     this.render()
+    return true
   }
 
   // --- Rendering ----------------------------------------------------------------------------------------------------

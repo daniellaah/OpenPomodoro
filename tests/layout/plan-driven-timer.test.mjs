@@ -727,3 +727,37 @@ test('returning to a module restores session links, notes and pending removals',
   const [saved] = focusRecords(await read(page))
   assert.deepEqual(saved.tasks.map(task => [task.id, task.comment]), [[draft, 'Next steps']])
 })
+
+test('day and record changes protect edited notes and wait for a successful save', async t => {
+  const { page } = await fixture(t, standard())
+  await manual(page, 'first-note', 'Writing', 15)
+  await tick(page, 20)
+  await manual(page, 'second-note', 'Email', 15)
+  const form = '.op-record-form'
+  const note = form + ' .op-task-comment-input'
+  const leave = '.op-leave-record'
+  await press(page, 'record-first-note')
+  await page.locator(note).fill('Continue tomorrow')
+  const attempt = async (where, action) => {
+    await press(page, where)
+    await page.waitForSelector(leave, { visible: true })
+    if (process.env.OP_REVIEW_DIR && action === '.op-keep-editing')
+      await (await page.$('.modal:has(.op-leave-record)')).screenshot({ path: join(process.env.OP_REVIEW_DIR, 'record-leave.png') })
+    await page.locator(leave + ' ' + action).click()
+    await page.waitForSelector(leave, { hidden: true })
+  }
+  await attempt('previous-day', '.op-keep-editing')
+  assert.equal(await page.$eval(note, el => el.value), 'Continue tomorrow')
+  await page.locator('.op-form-time input').fill('0')
+  await attempt('record-second-note', '.mod-cta')
+  assert.equal(await page.$eval(note, el => el.value), 'Continue tomorrow')
+  await page.locator('.op-form-time input').fill('15')
+  await attempt('record-second-note', '.mod-cta')
+  await page.waitForFunction(selector => document.querySelector(selector)?.value === '', {}, note)
+  await page.locator(note).fill('Discard this')
+  await attempt('previous-day', '.mod-warning')
+  await page.waitForSelector(key('next-day') + ':not(:disabled)')
+  const records = focusRecords(await read(page))
+  assert.equal(records.find(r => r.id === 'first-note').comment, 'Continue tomorrow')
+  assert.ok(!records.find(r => r.id === 'second-note').comment)
+})

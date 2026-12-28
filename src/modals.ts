@@ -307,7 +307,7 @@ export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
   if (tooShort()) showError('end', shortMessage)
   const opened = JSON.stringify([fields.start.value, fields.end.value, fields.length.value]) + subject.snapshot()
   const dirty = () => JSON.stringify([fields.start.value, fields.end.value, fields.length.value]) + subject.snapshot() !== opened
-  footer({ contentEl, close: options.close }, t('Save', '保存'), async () => {
+  const saveRecord = async () => {
     try {
       resolveTimes()
       validateGap()
@@ -328,7 +328,10 @@ export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
       fields[edited].focus()
       return
     }
-    options.close()
+    return true
+  }
+  footer({ contentEl, close: options.close }, t('Save', '保存'), async () => {
+    if (await saveRecord()) options.close()
   }, options.remove && { label: t('Delete', '删除'), run: async () => {
     if (!record || !await confirm(app, {
       title: t('Delete this entire record?', '删除整条记录？'),
@@ -348,5 +351,32 @@ export function renderRecordForm(app: App, contentEl: HTMLElement, options: {
     remove.setAttribute('aria-label', t('Delete record', '删除记录'))
     setTooltip(remove, t('Delete record', '删除记录'))
   }
-  return { first: fields.length, dirty, refreshLabels: subject.refreshLabels }
+  const leave = async () => {
+    const answer = await new Promise<'stay' | 'discard' | 'save'>(resolve => {
+      const modal = new Modal(app)
+      modal.setTitle(t('Save changes to this record?', '保存这条记录的修改？'))
+      modal.contentEl.addClass('op-leave-record')
+      modal.contentEl.createEl('p', { text: recordRange(initial.start, initial.end, settings) })
+      const row = modal.contentEl.createDiv({ cls: 'modal-button-container' })
+      let choice: 'stay' | 'discard' | 'save' = 'stay'
+      const stay = textButton(row, t('Keep editing', '继续编辑'), () => modal.close(), 'op-keep-editing')
+      textButton(row, t('Discard', '放弃修改'), () => { choice = 'discard'; modal.close() }, 'mod-warning')
+      textButton(row, t('Save', '保存'), () => { choice = 'save'; modal.close() }, 'mod-cta')
+      modal.onClose = () => resolve(choice)
+      modal.open()
+      stay.focus()
+    })
+    if (!contentEl.isConnected || contentEl.inert || answer === 'stay') return false
+    if (answer === 'discard') return true
+    try {
+      return !!await saveRecord()
+    } catch (error) {
+      const feedback = contentEl.querySelector<HTMLElement>('.op-form-error')!
+      feedback.setText(error instanceof Error ? errorText(error.message) : String(error))
+      feedback.hidden = false
+      feedback.scrollIntoView({ block: 'nearest' })
+      return false
+    }
+  }
+  return { first: fields.length, dirty, leave, refreshLabels: subject.refreshLabels }
 }
