@@ -2185,6 +2185,7 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
 }
 .op-recent-tasks [role="option"]:hover, .op-history-choice:hover { background: var(--background-modifier-hover); }
 .op-recent-tasks [aria-selected="true"] { background: var(--background-modifier-active-hover); }
+.op-recent-tasks mark { color: inherit; background: var(--text-highlight-bg, var(--background-modifier-active-hover)); border-radius: 2px; font-weight: var(--font-semibold, 600); }
 .op-history-task-title { flex: 1; min-width: 0; }
 .op-history-task-title, .op-history-task-title small { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .op-task-history input[type=search] { width: 100%; }

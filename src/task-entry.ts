@@ -1,3 +1,4 @@
+import { referenceRank } from './note-index.ts'
 import { inspectReference, type Inspection } from './reference-editor.ts'
 import { contents, directoryContext, folderBatch, type DirectoryDraft } from './task-directory.ts'
 import { composer, contentOf, type Composition } from './task-composer.ts'
@@ -34,6 +35,14 @@ export type EntryTarget = {
 }
 
 type Option = { file: TAbstractFile; detail: string } | { history: HistoryItem }
+
+function showMatch(host: HTMLElement, text: string, needle: string) {
+  const at = needle ? text.toLowerCase().indexOf(needle) : -1
+  if (at < 0) { host.setText(text); return }
+  host.appendText(text.slice(0, at))
+  host.createEl('mark', { text: text.slice(at, at + needle.length) })
+  host.appendText(text.slice(at + needle.length))
+}
 
 /** Both checklist levels use the same draft, file identity checks, and keyboard behavior. */
 export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: EntryDraft, target: EntryTarget) {
@@ -120,60 +129,64 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
   }
   const suggest = (query: string, linking: boolean) => {
     const seen = new Set(linking ? [] : paths)
-    const result: Option[] = []
+    // Preserve source priority within a match tier. Only the best tier can end the search early.
+    const matches: Option[][] = [[], [], []]
+    const [best] = matches
     const limit = linking ? 8 : 4
     const needle = query.trim().toLowerCase()
     const offer = (path: string, detail: string) => {
-      if (result.length >= limit || seen.has(path) || !path.toLowerCase().includes(needle)) return
+      if (seen.has(path)) return
+      const search = path.toLowerCase()
+      if (!linking && !search.includes(needle)) return
+      const group = linking ? matches[referenceRank(search, needle)] : best
+      if (!group || group.length >= limit) return
       const file = vault.getAbstractFileByPath(path)
-      if (!file || (!(file instanceof TFolder) && !path.toLowerCase().endsWith('.md'))) return
+      if (!file || (!(file instanceof TFolder) && !search.endsWith('.md'))) return
       seen.add(path)
-      result.push({ file, detail })
+      group.push({ file, detail })
     }
     // Prefer the folders in the sentence, then the notes it cites and their siblings.
     if (linking || needle) {
       for (const file of contents(linked)) {
         offer(file.path, t('Parent folder', '父任务目录'))
-        if (result.length === limit) return result
+        if (best.length === limit) return best
       }
     }
     const sources = notes.length ? notes.map(file => file.path) : [folder === '/' ? 'README.md' : folder + '/README.md']
     for (const source of sources) {
       for (const path of Object.keys(metadataCache.resolvedLinks[source] ?? {})) {
         offer(path, t('Linked', '正文引用'))
-        if (result.length === limit) return result
+        if (best.length === limit) return best
       }
     }
     if (linking || needle) {
       for (const file of contents(nearby)) {
         offer(file.path, t('Nearby', '同目录'))
-        if (result.length === limit) return result
+        if (best.length === limit) return best
       }
     }
-    for (const history of searchHistory(past, query)) {
+    for (const history of linking ? past : searchHistory(past, query)) {
       if (history.status && !(linking && history.status === 'planned')) continue
       if (linking) {
         for (const path of pathsOf(history.task)) offer(path, t('History', '历史'))
       } else {
         const task = history.task
         if (task.path && seen.has(task.path) && !task.customTitle && !task.subtasks && (!task.content || task.content.length === 1)) continue
-        result.push({ history })
+        best.push({ history })
         for (const path of pathsOf(history.task)) seen.add(path)
       }
-      if (result.length === limit) return result
+      if (best.length === limit) return best
     }
     for (const path of workspace.getLastOpenFiles()) {
-      // A recent descendant must not outrank the folder whose name is being typed.
-      if (linking && needle && !needle.includes('/') && !path.split('/').at(-1)!.toLowerCase().includes(needle)) continue
       if (linking || folder === '/' || path.startsWith(folder + '/')) offer(path, t('Recent', '最近打开'))
     }
     if (linking) {
       for (const scope of new Set([...roots.map(root => root.path), folder, '/'])) {
-        if (result.length === limit) break
-        for (const path of plugin.notes.find(scope, needle, limit + seen.size)) offer(path, scope === '/' ? t('Vault', '全库') : t('Folder', '所在目录'))
+        if (best.length === limit) break
+        for (const path of plugin.notes.find(scope, needle, limit)) offer(path, scope === '/' ? t('Vault', '全库') : t('Folder', '所在目录'))
       }
     }
-    return result
+    return matches.flat().slice(0, limit)
   }
 
   function historyBatch() {
@@ -255,13 +268,19 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
     menu.hidden = false
     input.setAttribute('aria-expanded', 'true')
     if (!options.length) menu.createDiv({ cls: 'op-entry-empty', text: t('No matching files or folders', '没有匹配的文件或目录') })
+    const needle = start >= 0 ? query.trim().toLowerCase() : ''
     options.forEach((item, index) => {
       const row = menu.createDiv({ attr: { role: 'option', id: menuId + '-' + index, 'aria-selected': 'false' } })
       const history = 'history' in item
       drawIcon(row.createSpan({ attr: { 'aria-hidden': 'true' } }), history ? 'history' : item.file instanceof TFolder ? 'folder' : 'file-text')
-      const name = row.createSpan({ cls: 'op-history-task-title', text: history ? item.history.task.title : item.file.name.replace(/\.md$/i, '') })
+      const name = row.createSpan({ cls: 'op-history-task-title' })
+      const title = history ? item.history.task.title : item.file.name.replace(/\.md$/i, '')
       const path = history ? item.history.task.path : item.file.path
-      if (path) name.createEl('small', { text: path })
+      showMatch(name, title, needle)
+      if (path) {
+        row.title = path
+        showMatch(name.createEl('small'), path, title.toLowerCase().includes(needle) ? '' : needle)
+      }
       row.createEl('small', { text: history ? dateLabel(item.history.day, day) : item.detail })
       row.onmousedown = event => event.preventDefault()
       row.onclick = () => choose(item)

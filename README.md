@@ -61,7 +61,9 @@ Daily Plan uses the width of its Obsidian pane. Widen the pane to give the check
 
 ![Wide Daily Plan with a course folder and two single-line lessons beside the timer.](docs/images/fluid-planner.png)
 
-Tasks and subtasks share one editor. Type `[[` or use the link icon to search notes and folders. Pick a path with ↑/↓ and Enter. Keep typing after the reference and insert as many as needed, then press Enter to save. Backspace removes a reference as a unit. The × turns it back into text. Double-click plain text, choose **… → Edit task** or use a lesson’s pencil to edit in place.
+Tasks and subtasks share one editor. Type `[[` or use the link icon to search notes and folders. Type a name to match the file or folder itself. For example, `[[edu` finds `educative` without listing every lesson inside. Include a slash to search paths, as in `[[ch02/`. Exact names come first, followed by prefixes and then other matches. Pick a path with ↑/↓ and Enter. [See an example search for `edu`](docs/images/reference-search.png).
+
+Keep typing after the reference and insert as many as needed, then press Enter to save. Backspace removes a reference as a unit. The × turns it back into text. Double-click plain text, choose **… → Edit task** or use a lesson’s pencil to edit in place.
 
 ![A task with a course folder and a note above a lesson with two references.](docs/images/task-references.png)
 
