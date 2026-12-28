@@ -15,11 +15,11 @@ import { bindRowSort } from './row-sort.ts'
 import { closeMotion, isClosing, openMotion, turnChevron } from './motion.ts'
 import { t } from './locale.ts'
 import {
-  activePlanDay, dailyPlan, dayDeadline, dayLocked, focusModuleKey, MINUTE, moduleDone,
+  activePlanDay, hasFocusBudget, dailyPlan, dayDeadline, dayLocked, focusModuleKey, MINUTE, moduleDone,
   moduleStats, planBasis, planModuleKey, planProgress, recentOtherModuleNames, recordsOn, runningModuleId, timerDay, TITLE_LIMIT,
   type Action, type DailyRecord, type LaterNote, type LaterTransfer, type Plan, type Task,
 } from './model.ts'
-import { groupRows, markPlanTask, moveRow, restoreRow, withSubtasks, withTasks, type PlanTask, type Subtask } from './plan-list.ts'
+import { assignmentKey, taskSnapshot, type TaskAssignment, groupRows, markPlanTask, moveRow, restoreRow, withSubtasks, withTasks, type PlanTask, type Subtask } from './plan-list.ts'
 import { openSubtaskEditor } from './subtask-editor.ts'
 import { UndoToast } from './undo-toast.ts'
 import { dayClock, drawIcon, iconButton, minutesText, planTaskLabel, textButton } from './ui.ts'
@@ -118,7 +118,8 @@ export class DailyPlanList {
   private cancelLaterDrag?: () => void
 
   constructor(private plugin: OpenPomodoro, private root: HTMLElement, private redraw: () => void, private movedLater: () => void,
-    private openNote: (path: string, event: MouseEvent) => void) {}
+    private openNote: (path: string, event: MouseEvent) => void,
+    private startItem: (day: string, module: Task, item: TaskAssignment) => void) {}
 
   updateRunning?: (stamp: number) => void
 
@@ -596,6 +597,20 @@ export class DailyPlanList {
     if (edit) host.ondblclick = event => { if (event.target === host) edit() }
   }
 
+  private focusItem(line: HTMLElement, state: Plan, day: string, module: Task, task: PlanTask, lesson?: Subtask) {
+    const item = lesson ? { ...taskSnapshot(lesson), parent: taskSnapshot(task) } : taskSnapshot(task)
+    if (state.timer?.kind === 'focus') {
+      if (timerDay(state, state.timer) === day && focusModuleKey(state.timer) === planModuleKey(module)
+        && state.timer.tasks?.some(active => assignmentKey(active) === assignmentKey(item))) line.addClass('op-in-focus')
+      return
+    }
+    if (!hasFocusBudget(module) || !this.plugin.moduleAvailable(module)) return
+    const label = (state.timer ? t('End break and focus', '结束休息并专注') : t('Focus on this', '专注此项'))
+      + ' · ' + (lesson ? task.title + ' › ' : '') + item.title
+    const start = iconButton(line, 'play', label, () => this.startItem(day, module, item), 'op-item-start')
+    start.dataset.opFocus = 'focus-item-' + JSON.stringify([module.id, task.id, lesson?.id])
+  }
+
   private renderSubtasks(branch: HTMLElement, line: HTMLElement, scroll: HTMLElement, state: Plan, day: string,
     currentDay: boolean, editable: boolean, module: Task, task: PlanTask, update: (task: PlanTask) => Promise<boolean>) {
     const items = task.subtasks ?? []
@@ -706,6 +721,7 @@ export class DailyPlanList {
         row.createEl('time', { text: dayClock(at, day, state.settings),
           attr: { datetime: new Date(at).toISOString(), title: marked + ' · ' + dayClock(at, marked, state.settings) } })
       }
+      if (currentDay && editable) this.focusItem(row, state, day, module, task, item)
       if (!editable) continue
       iconButton(row, 'pencil', t('Edit subtask · ', '编辑子任务 · ') + item.title, () => editItem()).dataset.opFocus = 'edit-subtask-' + item.id
       const remove = async () => {
@@ -988,6 +1004,7 @@ export class DailyPlanList {
         }
         this.taskLabel(line.createDiv({ cls: 'op-plan-label' }), child, 'open-' + child.id,
           editable ? index => this.beginEntry(day, row, undefined, child, index) : undefined)
+        if (currentDay && editable) this.focusItem(line, state, day, row, child)
         this.renderSubtasks(branch, line, currentDay ? details : this.root, state, day, currentDay, editable, row, child, next => {
           const changed = children.map(item => item === child ? next : item)
           const ordered = next.done === child.done ? changed : groupRows(changed, childDone, item => item === next)

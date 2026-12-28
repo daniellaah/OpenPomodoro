@@ -2571,3 +2571,23 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
   overflow-wrap: anywhere;
 }
 .op-path-choices button:is(:hover, :focus-visible) { background: var(--background-modifier-hover); }
+
+.op-view button.op-focus-items {
+  display: inline-flex; align-items: center; gap: 5px;
+  max-width: 100%; font-size: var(--font-ui-smaller); color: var(--text-accent);
+}
+.op-view .op-now-heading button.op-focus-items { width: auto; height: 25px; }
+.op-focus-items svg { flex: none; width: 15px; height: 15px; }
+.op-focus-parent { max-width: 38%; }
+.op-focus-items :is(.op-focus-parent, .op-focus-name) {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.op-view .op-tasks button.op-item-start { color: var(--text-accent); }
+.op-in-focus { background: color-mix(in srgb, var(--interactive-accent) 9%, transparent); }
+@media (hover: hover) {
+  .op-child-line:not(:hover, :focus-within) .op-item-start { opacity: 0; }
+}
+
+@container op-modules (width < 430px) {
+  .op-view .op-tasks :is(.op-task-done, .op-subtask:has(input:checked)) button.op-item-start { display: none; }
+}
