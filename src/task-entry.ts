@@ -1,4 +1,4 @@
-import { referenceRank } from './note-index.ts'
+import { referenceOffset, referenceRank } from './note-index.ts'
 import { inspectReference, type Inspection } from './reference-editor.ts'
 import { contents, directoryContext, folderBatch, type DirectoryDraft } from './task-directory.ts'
 import { composer, contentOf, type Composition } from './task-composer.ts'
@@ -37,7 +37,7 @@ export type EntryTarget = {
 type Option = { file: TAbstractFile; detail: string } | { history: HistoryItem }
 
 function showMatch(host: HTMLElement, text: string, needle: string) {
-  const at = needle ? text.toLowerCase().indexOf(needle) : -1
+  const at = needle ? referenceOffset(text.toLowerCase(), needle) : -1
   if (at < 0) { host.setText(text); return }
   host.appendText(text.slice(0, at))
   host.createEl('mark', { text: text.slice(at, at + needle.length) })

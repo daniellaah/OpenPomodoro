@@ -27,3 +27,9 @@ test('name search ranks exact, prefix and substring hits before limiting, withou
   assert.deepEqual(index.find('/', 'md', 8), [])
   assert.deepEqual(index.find('/', '', 2), paths.slice(0, 2))
 })
+
+test('a repeated path query ranks the exact final segment above a prefix', () => {
+  const exact = 'Z/ch02/lesson-notes/ch02/lesson.md'
+  const index = new NoteIndex(() => [{ path: 'A/ch02/lesson-plan.md' }, { path: exact }])
+  assert.deepEqual(index.find('/', 'ch02/lesson', 1), [exact])
+})

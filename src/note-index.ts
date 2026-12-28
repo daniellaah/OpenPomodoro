@@ -1,11 +1,18 @@
-/** Compare lowercase paths and queries. Only an explicit slash searches ancestor folders. */
+// Both arguments are lowercase. Prefer the last matching path segment so a
+// repeated ancestor prefix cannot mask an exact suffix such as ch02/lesson.
+export function referenceOffset(path: string, needle: string) {
+  if (!needle.includes('/')) return path.indexOf(needle, path.lastIndexOf('/') + 1)
+  const boundary = path.lastIndexOf('/' + needle)
+  return boundary < 0 ? path.indexOf(needle) : boundary + 1
+}
+
 export function referenceRank(path: string, needle: string) {
   if (!needle) return 0
-  const start = needle.includes('/') ? 0 : path.lastIndexOf('/') + 1
+  const at = referenceOffset(path, needle)
+  if (at < 0) return -1
   const end = path.endsWith('.md') && !needle.endsWith('.md') ? path.length - 3 : path.length
-  const at = path.indexOf(needle, start)
-  if (at < 0 || at + needle.length > end) return -1
-  if (at !== start && path[at - 1] !== '/') return 2
+  if (at + needle.length > end) return -1
+  if (at !== 0 && path[at - 1] !== '/') return 2
   return at + needle.length === end ? 0 : 1
 }
 
