@@ -85,6 +85,8 @@ Check a task to move it to the bottom of the checklist. Completed tasks stay vis
 
 Click **+** on a task or choose **… → Add subtasks** to enter lessons or steps below it. Press Enter to save, or Shift+Enter for another line. You can paste a Markdown checklist directly or open **… → Paste checklist** for a larger editor. Checked lines count as completed now. Click the **2/4** count to expand or collapse the list. Check each lesson as you finish it. The parent completes automatically when all its subtasks are checked. Reopening one reopens the parent.
 
+One task’s subtasks are open at a time. Click outside the task or Tab to another control outside it to fold the list. The module stays open and the progress count remains visible. Click **+** on the same task to resume a new subtask draft in this view. Moving the pointer away alone keeps the list open.
+
 Use the pencil to rename a subtask, drag its handle or use the arrow keys to reorder it, and use the trash button to remove it. Removing the last subtask leaves an ordinary task with its current completion state. Subtasks stay in course order and have no independent time budget. You can link individual lessons, their parent or both to a focus session.
 
 ![A course with three chapters and a second task with two linked lessons.](docs/images/course-plan.png)
