@@ -695,6 +695,32 @@ test('Backspace removes the keyboard-focused reference independently of the old 
   assert.deepEqual(await page.$$eval('.op-atom', els => els.map(el => el.title)), [lesson('Lesson 10')])
 })
 
+test('Add closes the editor and leaves a visual gap before a folder without changing the title', async t => {
+  const { page } = await fixture(t, true, 'zh')
+  await click(page, 'add-task-study')
+  await page.keyboard.type('完成[[Machine Learning')
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('.op-composer .op-atom')
+  await page.click('.op-plan-task-entry .mod-cta')
+  await waitSaved(page)
+  const [task] = await tasks(page)
+  assert.equal(task.title, '完成Machine Learning System Design')
+  const gap = await page.$eval('.op-rich-label .op-plan-task-link', link => {
+    const text = document.createRange()
+    text.selectNodeContents(link.previousSibling)
+    return link.querySelector('svg').getBoundingClientRect().left - text.getBoundingClientRect().right
+  })
+  assert.ok(gap >= 4, `Gap before folder was ${gap}px`)
+  assert.equal(await page.$('.op-child-add'), null)
+
+  await click(page, 'add-subtasks-' + task.id)
+  await page.keyboard.type('第一章')
+  await page.click('.op-plan-task-entry .mod-cta')
+  await waitSaved(page)
+  assert.equal(await page.$('.op-child-add'), null)
+  assert.equal(await page.$eval('.op-subtask .op-rich-label', el => el.textContent), '第一章')
+})
+
 test('Chinese course workflow adds chapter folders and formatted Markdown lessons at both levels', async t => {
   const { page, vault } = await fixture(t, true)
   const root = 'educative mlsd'

@@ -2460,6 +2460,7 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
 }
 /* Ellipsizing inline buttons can hide an entire link. Keep each link at its natural width. */
 .op-view .op-tasks .op-rich-label:has(button) { text-overflow: clip; }
+.op-view .op-tasks button.op-plan-task-link.op-spaced-link { margin-inline-start: 4px; }
 .op-view .op-tasks .op-rich-label button.op-plan-task-link:focus-visible { outline-offset: -2px; }
 .op-child-line time, .op-subtask time { white-space: nowrap; }
 @container op-modules (width < 360px) {
