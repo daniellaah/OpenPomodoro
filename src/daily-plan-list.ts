@@ -349,8 +349,7 @@ export class DailyPlanList {
     if (edit && this.taskDrafts.has(JSON.stringify([key, edit.id]))) {
       const saved = this.taskDrafts.get(JSON.stringify([key, edit.id]))!
       saved.restored = true
-      saved.inspection = undefined
-      inspect = undefined
+      inspect = saved.inspection?.index
     } else if (edit) {
       const baseline = compose(edit, this.plugin.app.vault)
       const inspection = inspect === undefined ? undefined : { index: inspect, alias: baseline.atoms?.[inspect].ref.alias ?? '', search: '' }
@@ -519,7 +518,8 @@ export class DailyPlanList {
       this.dismissTaskEntry = undefined
       line.removeEventListener('focusout', leave)
       const unchanged = draft.baseline
-        ? JSON.stringify(contentOf(draft)) === JSON.stringify(contentOf(draft.baseline))
+        ? (!draft.inspection || draft.inspection.alias === (draft.atoms?.[draft.inspection.index]?.ref.alias ?? ''))
+          && JSON.stringify(contentOf(draft)) === JSON.stringify(contentOf(draft.baseline))
         : !draft.text.trim() && !draft.selected?.size && !draft.directory?.picks.size && !this.pending
       if (unchanged) this.taskDrafts.delete(key)
       if (after) await after

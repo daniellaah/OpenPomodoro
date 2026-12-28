@@ -437,6 +437,16 @@ export class PlannerView extends ItemView implements HoverParent {
         record = state.records.find(item => item.id === key)
         if (!record) { this.render(); return }
         draft = record
+      } else {
+        const day = this.day ?? activePlanDay(state, Date.now())
+        const range = key.startsWith('gap-') ? dayGaps(state, day).find(gap => gap.start === draft.start)
+          : suggestRecordRange(state, day, Date.now())
+        if (!range) {
+          this.render()
+          new Notice(t('The timeline changed. Choose a new interval.', '时间线已变化，请重新选择时段。'))
+          return
+        }
+        draft = { ...range, kind: draft.kind }
       }
     }
     const isGap = key.startsWith('gap-')
@@ -1091,7 +1101,8 @@ export class PlannerView extends ItemView implements HoverParent {
     }
     if (!rows.length) {
       menu.addItem(item => item.setTitle(t('No modules planned for this date.', '当天尚未安排模块。')).setIsLabel(true))
-      if (day <= today && !dayLocked(state, day, Date.now())) menu.addItem(item => item.setTitle(t('Add module', '添加模块')).onClick(() => {
+      if (day <= today && !dayLocked(state, day, Date.now())) menu.addItem(item => item.setTitle(t('Add module', '添加模块')).onClick(async () => {
+        if (this.editor?.dirty() && this.editor.day !== day && !await this.releaseEditor()) return
         this.day = day === today ? null : day
         this.addingHistoryModule = day < today
         this.historyDetail = 'plan'
