@@ -23,7 +23,7 @@ async function menu(page, id, title) {
   await page.waitForSelector('.menu-item', { hidden: true })
   await page.waitForFunction(() => !document.querySelector('.op-tasks').inert)
 }
-async function fixture(t, empty = false) {
+async function fixture(t, empty = false, language = 'en') {
   const { page, vault } = await openTestVault(t)
   page.setDefaultTimeout(6000)
   const plan = emptyPlan()
@@ -39,7 +39,7 @@ async function fixture(t, empty = false) {
     await app.vault.create(path, '')
   }, folder, path)
   await writeFile(join(vault, '.obsidian/plugins/open-pomodoro/data.json'), JSON.stringify(plan))
-  await openPlanner(page, vault, 'en', at(day))
+  await openPlanner(page, vault, language, at(day))
   await click(page, 'expand-study')
   return { page, vault }
 }
@@ -216,6 +216,59 @@ async function seedNotes(page) {
   }, folder)
   await page.waitForFunction(() => Object.values(app.metadataCache.resolvedLinks).some(links => links['Elsewhere/Lesson 03.md']))
 }
+
+test('inline reference search ranks names before history and only searches parent paths with a slash', async t => {
+  const { page } = await fixture(t, false, 'zh')
+  await page.setViewport({ width: 1640, height: 980 })
+  const course = folder + '/educative-grokking-the-machine-learning-system-design-interview'
+  const chapter = course + '/ch02'
+  const notes = Array.from({ length: 10 }, (_, i) => chapter + '/' + i + '-lesson.md')
+  const partial = lesson('Schedule')
+  await page.evaluate(async ({ day, course, chapter, notes, partial }) => {
+    await app.vault.createFolder(course)
+    await app.vault.createFolder(chapter)
+    for (const path of [...notes, partial]) await app.vault.create(path, '')
+    const plugin = app.plugins.plugins['open-pomodoro']
+    const state = plugin.store.state
+    const yesterday = '2026-12-26'
+    const prior = { ...state.days[day][0], day: yesterday, children: [...notes, partial, course].map((path, i) => ({
+      id: 'prior-' + i, title: path.split('/').at(-1), path, done: true,
+    })) }
+    await plugin.store.replace({ ...state, days: { ...state.days, [yesterday]: [prior] } })
+  }, { day, course, chapter, notes, partial })
+  const options = '.op-recent-tasks [role=option]'
+  const paths = () => page.$$eval(options + ' .op-history-task-title small', rows => rows.map(row => row.textContent))
+  const selected = () => page.$eval(options + '[aria-selected=true] .op-history-task-title small', el => el.textContent)
+  await click(page, 'add-task-study')
+  await page.keyboard.type('[[edu')
+  assert.deepEqual(await paths(), [course, partial])
+  assert.deepEqual(await page.$$eval(options + ' .op-history-task-title > mark', els => els.map(el => el.textContent)), ['edu', 'edu'])
+  assert.equal(await selected(), course)
+  if (process.env.OP_SEARCH_SHOT) await (await page.$('.op-child-add')).screenshot({ path: process.env.OP_SEARCH_SHOT })
+  await page.keyboard.press('Enter')
+  assert.equal(await page.$eval('.op-atom', el => el.title), course)
+  await page.keyboard.type(' [[ch02/')
+  assert.deepEqual(await paths(), notes.slice(0, 8))
+  assert.equal(await page.$eval(options + ' small mark', el => el.textContent), 'ch02/')
+  await page.keyboard.type('9-lesson')
+  assert.equal(await selected(), notes[9])
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+
+  await page.evaluate(async () => {
+    await app.vault.createFolder('Elsewhere')
+    await app.vault.create('Elsewhere/EDU.md', '')
+  })
+  await click(page, 'add-subtasks-chapter')
+  await page.keyboard.type('Review [[EdU')
+  assert.deepEqual(await paths(), ['Elsewhere/EDU.md', course, partial])
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  assert.equal(await page.$eval('.op-atom', el => el.title), course)
+  await page.keyboard.type(' [[edu-no-such-match')
+  assert.deepEqual(await paths(), [])
+  assert.ok(await page.$('.op-recent-tasks .op-entry-empty'))
+})
 
 test('inline lesson links prioritize chapter references, preserve a custom title, and batch only remaining notes', async t => {
   const { page, vault } = await fixture(t)
