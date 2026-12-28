@@ -55,6 +55,7 @@ export function mergeChecklists(state: Plan, base: Task[], source: Task[], day: 
       else additions.push({
         id: availableId('carry:' + day + ':' + first + ':' + origin, ids), title: task.title, path: task.path, done: false,
         carry: { origin, first, from },
+        ...(task.customTitle && { customTitle: true }),
         // Preserve the cumulative checklist. Only open items appear by default on the next day.
         ...(task.subtasks && { subtasks: task.subtasks.map(item => ({ ...item })) }),
       })
@@ -70,7 +71,7 @@ export function mergeChecklists(state: Plan, base: Task[], source: Task[], day: 
   return rows
 }
 
-export function historyKey(task: PlanTask) {
+export function historyKey(task: { path?: string | null; title: string }) {
   return task.path ? 'path:' + task.path : 'text:' + task.title.trim()
 }
 
@@ -82,25 +83,42 @@ export type HistoryItem = {
   status?: 'planned' | 'missing'
   /** Transient vault object, only for detecting replacement while a picker is open. */
   target?: unknown
+  lessonTargets?: unknown[]
 }
 
 /** One suggestion for each title or full path, newest occurrence first. */
-export function taskHistory(days: Plan['days'], today: string, module: Task, peers: Task[], resolve: (path: string) => unknown) {
-  const planned = new Set(module.children?.map(historyKey))
+export function taskHistory(days: Plan['days'], today: string, module: Task, peers: Task[], resolve: (path: string) => unknown, parent?: PlanTask) {
+  const planned = new Set(parent ? parent.subtasks?.map(historyKey) : module.children?.map(historyKey))
+  if (parent?.path) planned.add(historyKey(parent))
   const results = new Map<string, HistoryItem>()
   for (const day of Object.keys(days).filter(day => day < today).sort().reverse()) {
     const row = matchingModule(days[day], module, peers)
-    for (const task of row?.children ?? []) {
+    const tasks = row?.children ?? []
+    // A lesson belongs to its chapter. Never mix identically titled chapters with different paths.
+    const matches = parent ? tasks.filter(item => historyKey(item) === historyKey(parent)) : []
+    const chapter = matches.length === 1 ? matches[0] : matches.find(item => (item.carry?.origin ?? item.id) === (parent?.carry?.origin ?? parent?.id))
+    const candidates: PlanTask[] = parent ? (chapter?.subtasks ?? []).map(item => ({
+      id: item.id, title: item.title, path: item.path ?? null, done: !!item.completed, ...(item.customTitle && { customTitle: true }),
+    })) : tasks
+    for (const task of candidates) {
       const key = historyKey(task)
       const prior = results.get(key)
       if (prior) { prior.uses++; continue }
       const path = task.path
       const target = path ? resolve(path) : undefined
-      const unavailable = path && ((module.folder && module.folder !== '/' && !path.startsWith(module.folder + '/')) || !target)
-      results.set(key, { key, task, day, target, uses: 1, status: planned.has(key) ? 'planned' : unavailable ? 'missing' : undefined })
+      const lessonTargets = task.subtasks?.flatMap(item => item.path ? [resolve(item.path)] : [])
+      const unavailable = (path && !target) || lessonTargets?.some(file => !file)
+      results.set(key, { key, task, day, target, lessonTargets, uses: 1, status: planned.has(key) ? 'planned' : unavailable ? 'missing' : undefined })
     }
   }
   return [...results.values()]
+}
+
+export function sameHistoryItem(a: HistoryItem, b: HistoryItem) {
+  return a.key === b.key && a.target === b.target && a.task.title === b.task.title && a.task.customTitle === b.task.customTitle
+    && a.lessonTargets?.length === b.lessonTargets?.length
+    && !a.lessonTargets?.some((file, i) => file !== b.lessonTargets?.[i])
+    && JSON.stringify(a.task.subtasks) === JSON.stringify(b.task.subtasks)
 }
 
 export function searchHistory(items: HistoryItem[], query: string) {
@@ -110,5 +128,8 @@ export function searchHistory(items: HistoryItem[], query: string) {
 
 export function reuseTask({ task }: HistoryItem): PlanTask {
   return { id: crypto.randomUUID(), title: task.title, path: task.path, done: false,
-    ...(task.subtasks && { subtasks: task.subtasks.map(({ title }) => ({ id: crypto.randomUUID(), title })) }) }
+    ...(task.customTitle && { customTitle: true }),
+    ...(task.subtasks && { subtasks: task.subtasks.map(({ title, path, customTitle }) => ({
+      id: crypto.randomUUID(), title, ...(path && { path }), ...(customTitle && { customTitle }),
+    })) }) }
 }

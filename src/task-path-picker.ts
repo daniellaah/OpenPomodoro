@@ -18,7 +18,7 @@ export type RecentEntry = { path: string; detail?: string }
 
 type Options = {
   excluded?: string[]
-  plannedTasks?: () => readonly { path: string | null }[] | undefined
+  plannedTasks?: () => readonly { path?: string | null }[] | undefined
   batch?: { module: string; submit: (paths: string[]) => void; single: () => void }
   folderAction?: string
   actions?: (query: string) => { label: string; run: () => void }[]
@@ -50,7 +50,7 @@ export class TaskPathPicker extends SuggestModal<Entry> {
   private readonly limitNotice: HTMLElement
   private readonly collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
   private readonly selected = new Set<TAbstractFile>()
-  private plannedRows?: readonly { path: string | null }[]
+  private plannedRows?: readonly { path?: string | null }[]
   private readonly plannedFiles = new Set<TAbstractFile>()
   private refreshBatch?: () => void
   private releaseControls?: () => void

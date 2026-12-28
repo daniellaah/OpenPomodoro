@@ -1,7 +1,7 @@
 /** The planner's rules, with no Obsidian in them: what a day is, what a timer means at a moment, and every change
  *  a user can make. `reduce` answers with the next state or throws the sentence the user is shown. */
 
-import { specificTask, groupRows, markPlanTask, restoreRow, bindSessionTask, addRecordTasksToPlan, taskSnapshot, taskForPath, type PlanTask, type TaskAssignment } from './plan-list.ts'
+import { noteBase, specificTask, groupRows, markPlanTask, restoreRow, bindSessionTask, addRecordTasksToPlan, taskSnapshot, taskForPath, type PlanTask, type TaskAssignment } from './plan-list.ts'
 import { mergeChecklists } from './task-history.ts'
 import { isGapLabel } from './activity-types.ts'
 
@@ -496,6 +496,7 @@ function isLaterNote(value: unknown): value is LaterNote {
 
 function isAssignment(value: unknown): value is TaskAssignment {
   return isObject(value) && isText(value.id) && isText(value.title) && (value.path === undefined || isText(value.path))
+    && (value.customTitle === undefined || (value.customTitle === true && isText(value.path)))
     && (value.comment === undefined || typeof value.comment === 'string')
     && (value.standalone === undefined || value.standalone === true)
 }
@@ -503,7 +504,10 @@ function isAssignment(value: unknown): value is TaskAssignment {
 function validSubtasks(value: unknown, done: unknown) {
   if (value === undefined) return true
   if (!Array.isArray(value) || !value.length) return false
-  return value.every(item => isObject(item) && isText(item.id) && isText(item.title) && item.title.length <= TITLE_LIMIT
+  return value.every(item => isObject(item) && isText(item.id) && isText(item.title)
+    && (item.title.length <= TITLE_LIMIT || (isText(item.path) && item.title === noteBase(item.path)))
+    && (item.path === undefined || isText(item.path))
+    && (item.customTitle === undefined || (item.customTitle === true && isText(item.path)))
     && item.subtasks === undefined
     && (item.completed === undefined || (isObject(item.completed) && isDay(item.completed.day) && isTime(item.completed.at))))
     && new Set(value.map(item => item.id)).size === value.length
@@ -512,6 +516,7 @@ function validSubtasks(value: unknown, done: unknown) {
 
 function isPlanTask(value: unknown): value is PlanTask {
   return isObject(value) && isText(value.id) && isText(value.title) && (value.path === null || isText(value.path))
+    && (value.customTitle === undefined || (value.customTitle === true && isText(value.path)))
     && (value.skipCarry === undefined || value.skipCarry === true) && validSubtasks(value.subtasks, value.done)
     && (value.estimate === undefined || isWhole(value.estimate, 0, 1440))
     && (value.carry === undefined || (isObject(value.carry) && isText(value.carry.origin)
@@ -1163,7 +1168,15 @@ function renameNote(state: Plan, from: string, to: string): Plan {
     const folder = renamed(task.folder), note = renamed(task.note)
     const children = task.children?.map(child => {
       const path = renamed(child.path)
-      return path === child.path ? child : { ...child, path, title: path!.split('/').at(-1)! }
+      const subtasks = child.subtasks?.map(item => {
+        if (!item.path) return item
+        const updated = renamed(item.path)!
+        if (updated === item.path) return item
+        return { ...item, path: updated, title: item.customTitle ? item.title : noteBase(updated) }
+      })
+      if (path === child.path && !subtasks?.some((item, i) => item !== child.subtasks![i])) return child
+      const title = path && path !== child.path && !child.customTitle ? path.split('/').at(-1)! : child.title
+      return { ...child, path, title, ...(subtasks && { subtasks }) }
     })
     return folder === task.folder && note === task.note && children?.every((child, i) => child === task.children![i]) !== false
       ? task : { ...task, folder, note, ...(children ? { children } : {}) }
@@ -1190,7 +1203,8 @@ function renameNote(state: Plan, from: string, to: string): Plan {
       const oldPath = task.path ?? child?.path
       const path = oldPath && renamed(oldPath)
       if (!path || path === oldPath) return task
-      const title = child || task.title === oldPath.split('/').at(-1) ? path.split('/').at(-1)! : task.title
+      const automatic = !task.customTitle && (child ? !child.customTitle : task.title === oldPath.split('/').at(-1))
+      const title = automatic ? path.split('/').at(-1)! : task.title
       return { ...task, title, path }
     }
     if (entry.tasks) {

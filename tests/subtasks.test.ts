@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { advance, dailyPlan, emptyPlan, planBasis, readPlan, reduce, type Plan, type Task } from '../src/model.ts'
-import { parseSubtasks, taskSnapshot, withSubtasks, type PlanTask } from '../src/plan-list.ts'
-import { mergeChecklists, reuseTask } from '../src/task-history.ts'
+import { addRecordTasksToPlan, parseSubtasks, taskSnapshot, withSubtaskTitle, withSubtasks, type PlanTask } from '../src/plan-list.ts'
+import { mergeChecklists, reuseTask, sameHistoryItem, taskHistory } from '../src/task-history.ts'
 
 const first = '2026-12-27', second = '2026-12-28', third = '2026-12-31'
 const at = (day: string) => Date.parse(day + 'T12:00Z')
@@ -67,6 +67,7 @@ test('task opt-out affects only rollover, and repeating from history starts a fr
 
 test('invalid or inconsistent subtask snapshots cannot be saved or loaded', () => {
   for (const task of [{ ...partial, done: true }, { ...partial, subtasks: [lessons[1], lessons[1]] },
+    { ...partial, subtasks: [{ ...lessons[1], path: ' ' }] },
     { ...partial, subtasks: [{ ...lessons[1], title: ' ' }] }, { ...partial, subtasks: [{ ...lessons[1], subtasks: lessons }] },
     { ...partial, subtasks: [{ ...lessons[1], completed: { day: 'bad', at: -1 } }] }]) {
     assert.throws(() => reload(fixture(task)))
@@ -84,4 +85,44 @@ test('opting back into carry on a revisited day brings the chapter forward once'
   const returned = advance(reload(enabled), at(second))
   assert.deepEqual(dailyPlan(returned, second)[0].children?.map(task => task.subtasks), [lessons])
   assert.equal(advance(returned, at(second)), returned)
+})
+
+test('linked lessons survive rollover, folder moves, renames and clean history reuse', () => {
+  const linked = { ...partial, title: 'Review chapter', customTitle: true as const,
+    subtasks: [{ ...lessons[0], path: 'Study/L1.md' }, withSubtaskTitle({ ...lessons[1], path: 'Study/L2.md' }, 'Quiz')] }
+  let plan = advance(reload(fixture(linked)), at(second))
+  for (const [from, to] of [['Study', 'Archive'], ['Archive/L1.md', 'Archive/Intro.md'],
+    ['Archive/L2.md', 'Archive/Quiz.md'], ['Archive/Quiz.md', 'Elsewhere/Practice.md'], ['Archive/Ch07.md', 'Archive/New name.md']]) {
+    plan = reload(reduce(plan, { type: 'rename-note', from, to }, at(second)))
+  }
+  for (const day of [first, second]) {
+    const task = child(plan, day)
+    assert.equal(task.title, 'Review chapter')
+    assert.equal(task.path, 'Archive/New name.md')
+    assert.deepEqual(task.subtasks!.map(item => [item.title, item.path]),
+      [['Intro', 'Archive/Intro.md'], ['Quiz', 'Elsewhere/Practice.md']])
+    assert.deepEqual(task.subtasks![0].completed, lessons[0].completed)
+  }
+  const module = { ...row, folder: 'Archive' }
+  const history = (resolve: (path: string) => unknown) => taskHistory(plan.days, third, module, [module], resolve)[0]
+  const original = history(path => path)
+  assert.equal(history(path => path.includes('Intro') ? null : path).status, 'missing')
+  assert.equal(sameHistoryItem(original, history(path => path.includes('Intro') ? {} : path)), false)
+  const fresh = reuseTask(original)
+  assert.equal(fresh.customTitle, true)
+  assert.equal(fresh.subtasks![0].path, 'Archive/Intro.md')
+  assert.equal(fresh.subtasks![0].completed, undefined)
+  assert.equal(fresh.subtasks![1].customTitle, true)
+  const binding = taskSnapshot(fresh)
+  const restored = addRecordTasksToPlan([], [binding], new Set([binding.id]))
+  assert.equal(restored.children[0].customTitle, true)
+  assert.equal(restored.bindings[0].customTitle, true)
+})
+
+test('lesson history is scoped to its parent path and disables planned and missing notes', () => {
+  const plan = fixture({ ...partial, subtasks: [{ ...lessons[0], path: 'Study/L1.md' }, { ...lessons[1], path: 'Lost.md' }] })
+  plan.days[first][0].children!.push({ ...partial, id: 'another', path: 'Elsewhere/Ch07.md' })
+  const parent = { ...chapter, subtasks: [{ id: 'today', title: 'Custom name', path: 'Study/L1.md' }] }
+  const history = taskHistory(plan.days, second, row, [row], path => path !== 'Lost.md', parent)
+  assert.deepEqual(history.map(item => [item.task.title, item.status]), [['L1', 'planned'], ['L2', 'missing']])
 })

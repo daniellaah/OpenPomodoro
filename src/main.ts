@@ -2,6 +2,7 @@ import { CATEGORIES, sessionTitle } from './catalog.ts'
 import { errorText, t } from './locale.ts'
 import { addIcon, debounce, type Modal, Notice, Plugin, type TAbstractFile, TFolder } from 'obsidian'
 import { TOMATO_ICON, TOMATO_ICON_SVG } from './tomato-icon.ts'
+import { NoteIndex } from './note-index.ts'
 import { DeviceTimerStorage } from './device-timer.ts'
 import { promptRecordTasks } from './modals.ts'
 import { PlanStore } from './store.ts'
@@ -11,6 +12,7 @@ import { clockText, drawIcon, overText } from './ui.ts'
 import { PlannerView, VIEW_TYPE } from './view.ts'
 
 export default class OpenPomodoro extends Plugin {
+  readonly notes = new NoteIndex(() => this.app.vault.getMarkdownFiles())
   store?: PlanStore
   loadError = ''
   private settingsTab?: SettingsTab
@@ -141,6 +143,7 @@ export default class OpenPomodoro extends Plugin {
     }
     this.app.workspace.onLayoutReady(refreshAvailability)
     const refreshPath = (file: TAbstractFile) => {
+      this.notes.invalidate()
       const state = this.store?.state
       if (!state) return
       if (file instanceof TFolder) {
@@ -153,6 +156,7 @@ export default class OpenPomodoro extends Plugin {
     this.registerEvent(this.app.vault.on('delete', refreshPath))
     this.registerEvent(this.app.vault.on('create', refreshPath))
     this.registerEvent(this.app.vault.on('rename', (file, from) => {
+      this.notes.invalidate()
       if (this.store) void this.act({ type: 'rename-note', from, to: file.path }).then(saved => {
         if (saved) refreshPath(file)
         else refreshAvailability()
@@ -251,9 +255,36 @@ export default class OpenPomodoro extends Plugin {
   /** Make the change; throws the sentence to show when it is refused or not saved. */
   async run(action: Action): Promise<void> {
     if (!this.store) throw new Error(this.loadError || t('OpenPomodoro is not ready.', '每日计划尚未就绪。'))
-    await this.store.dispatch(action, state => this.validateSelection(action, state))
+    // A previous write can hold the queue while a note is deleted and replaced at the same path.
+    const bindings = this.newBindings(action, this.store.state)
+    await this.store.dispatch(action, state => {
+      this.validateSelection(action, state)
+      for (const [path, file] of bindings) {
+        if (!file || this.app.vault.getAbstractFileByPath(path) !== file)
+          throw new Error(t('The selected file changed. Choose it again.', '所选文件已变更，请重新选择。'))
+      }
+    })
     this.lastWriteError = ''
     this.tick()
+  }
+
+  /** Only check new links. Missing notes on older checklist items must not block edits. */
+  private newBindings(action: Action, state: Plan) {
+    const bindings = new Map<string, TAbstractFile | null>()
+    if (action.type !== 'save-plan' || !action.addedTaskModule) return bindings
+    const row = action.rows.find(item => item.id === action.addedTaskModule)
+    if (!row) return bindings
+    const prior = dailyPlan(state, action.day).find(item => item.id === row.id && item.folder === row.folder)
+    const existing = new Map(prior?.children?.map(task => [task.id, task]))
+    const remember = (path: string) => bindings.set(path, this.app.vault.getAbstractFileByPath(path))
+    for (const task of row.children ?? []) {
+      const old = existing.get(task.id)
+      if (task.path && task.path !== old?.path) remember(task.path)
+      if (task.subtasks === old?.subtasks) continue
+      const links = new Map(old?.subtasks?.map(item => [item.id, item.path]))
+      for (const item of task.subtasks ?? []) if (item.path && item.path !== links.get(item.id)) remember(item.path)
+    }
+    return bindings
   }
 
   private validateSelection(action: Action, state: Plan) {
@@ -276,15 +307,6 @@ export default class OpenPomodoro extends Plugin {
         const prior = previous.find(task => task.folder === row.folder && task.id === row.id)
         // An existing or undone row can still own a checklist after its folder disappears.
         if (row.folder && row !== action.restoredModule && (!prior || prior.note !== row.note)) verify(row.folder, row.note)
-        if (row.id === action.addedTaskModule) {
-          const existing = new Set(prior?.children?.map(task => task.id))
-          for (const task of row.children ?? []) {
-            if (!task.path || existing.has(task.id)) continue
-            // Named modules can promote a task from anywhere in the vault via a focus record.
-            if (row.folder) verify(row.folder, task.path)
-            else if (!this.app.vault.getAbstractFileByPath(task.path)) throw new Error(t('File not found.', '未找到文件。'))
-          }
-        }
       }
     }
     if (action.type === 'start-focus') {

@@ -60,6 +60,7 @@ async function menu(page, selector, label) {
 async function addTasks(page, moduleId) {
   await click(page, 'add-task-' + moduleId)
   await click(page, 'browse-' + moduleId)
+  await click(page, 'more-folder-' + moduleId)
 }
 // Planned minutes and module removal live in the plan's edit mode, toggled from the footer.
 const editing = page => page.$('.op-tasks.op-plan-editing').then(Boolean)
@@ -783,8 +784,9 @@ test('hover reveals the module add button without moving columns and opens entry
   assert.ok(await page.$(key('expand-Writing') + '[aria-expanded=true]'))
   assert.ok(await page.$('.op-task-viewport > .op-child-add:first-child input:focus'))
   assert.ok(await page.$('.op-child-add + [data-sort-id="Chapter 3"] + [data-sort-id="Notes"][data-done="true"]'))
-  assert.equal(await page.$eval('.op-child-add', el => el.innerText.replace(/\s+/g, ' ').trim()), 'Add From folder')
+  assert.equal(await page.$eval('.op-child-add', el => [...el.querySelectorAll('button')].map(b => b.innerText.trim()).join(' ')), 'Add From folder')
   assert.ok(await page.$('.op-child-add .op-task-browse'))
+  assert.match(await page.$eval('.op-recent-tasks', el => el.innerText), /Chapter 3 outline/)
   if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
     await (await page.$('.op-tasks')).screenshot({ path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'daily-plan-tasks.png') })
   }
@@ -793,6 +795,8 @@ test('hover reveals the module add button without moving columns and opens entry
   assert.equal(await opacity('Writing'), '0')
   await page.keyboard.press('Escape')
   await settled(page)
+  assert.ok(await page.$('.op-recent-tasks[hidden]'))
+  await page.keyboard.press('Escape')
   assert.ok(await page.$(add + ':focus-visible'))
   assert.equal(await opacity('Writing'), '1')
   await page.keyboard.press('Enter')
@@ -801,7 +805,7 @@ test('hover reveals the module add button without moving columns and opens entry
   await page.hover(key('expand-Email'))
   await page.click(key('add-task-Email'))
   await settled(page)
-  assert.equal(await page.$('.op-task-browse'), null)
+  assert.ok(await page.$(key('browse-Email')))
   assert.ok(await page.$('[data-sort-id="Email"] .op-child-add input:focus'))
   await click(page, 'add-task-Writing')
   assert.equal(await page.$eval('.op-child-add input:focus', el => el.value), 'Draft')
@@ -881,6 +885,7 @@ test('inline task entry keeps plain text separate from vault paths and stays rea
   await settled(page)
   assert.deepEqual(await childOrder(page), ['done'])
   await click(page, 'browse-Writing')
+  await click(page, 'more-folder-Writing')
   await page.waitForSelector('.op-batch-picker .prompt-input')
   await page.keyboard.press('Escape')
   await page.waitForSelector('.op-batch-picker', { hidden: true })
@@ -1910,6 +1915,7 @@ test('rollover without a timer, inline recommendations and batch history reuse s
   assert.ok(await page.$(input + ':focus'))
   assert.equal(await page.$('.op-recent-tasks:not([hidden])'), null)
   await click(page, 'history-Writing')
+  await click(page, 'more-history-Writing')
   const choices = '.op-history-choice'
   await page.waitForSelector(choices, { visible: true })
   assert.equal((await page.$$(choices + ' input:disabled')).length, 2)
@@ -1977,6 +1983,7 @@ test('history submission rejects a replacement file at the selected path', async
   }, outline)
   await click(page, 'add-task-Writing')
   await click(page, 'history-Writing')
+  await click(page, 'more-history-Writing')
   await page.locator('.op-history-choice input').click()
   await page.evaluate(async path => {
     await app.vault.delete(app.vault.getFileByPath(path))

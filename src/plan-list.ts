@@ -31,7 +31,20 @@ export function restoreRow<T>(rows: T[], row: T, indexInGroup: number, done: (it
 export type Subtask = {
   id: string
   title: string
+  path?: string
+  customTitle?: true
   completed?: { day: string; at: number }
+}
+
+export function noteBase(path: string) {
+  return path.split('/').at(-1)!.replace(/\.md$/i, '')
+}
+
+export function withSubtaskTitle(item: Subtask, title: string): Subtask {
+  const next = { ...item, title }
+  if (item.path && title !== noteBase(item.path)) next.customTitle = true
+  else delete next.customTitle
+  return next
 }
 
 export type PlanTask = {
@@ -39,6 +52,7 @@ export type PlanTask = {
   title: string
   path: string | null
   done: boolean
+  customTitle?: true
   subtasks?: Subtask[]
   skipCarry?: true
   carry?: { origin: string; first: string; from: string }
@@ -79,10 +93,10 @@ export function markPlanTask(task: PlanTask, done: boolean, now: number): PlanTa
 }
 
 /** A task worked on during a focus, captured independently of the editable daily plan. */
-export type TaskAssignment = Pick<PlanTask, 'id' | 'title'> & { path?: string; comment?: string; standalone?: true }
+export type TaskAssignment = Pick<PlanTask, 'id' | 'title' | 'customTitle'> & { path?: string; comment?: string; standalone?: true }
 
 export function taskSnapshot(task: PlanTask): TaskAssignment {
-  return { id: task.id, title: task.title, ...(task.path && { path: task.path }) }
+  return { id: task.id, title: task.title, ...(task.path && { path: task.path }), ...(task.customTitle && { customTitle: true }) }
 }
 
 export function taskForPath(path: string, children: PlanTask[], selected: Iterable<TaskAssignment>, removed: TaskAssignment[] = []): TaskAssignment {
@@ -140,7 +154,7 @@ export function addRecordTasksToPlan(children: PlanTask[], selected: TaskAssignm
     if (!child) {
       // A standalone ID is local to its record and its path can be reused after a rename.
       const id = binding.standalone ? crypto.randomUUID() : binding.id
-      child = { id, title: binding.title, path: binding.path ?? null, done: false }
+      child = { id, title: binding.title, path: binding.path ?? null, done: false, ...(binding.customTitle && { customTitle: true }) }
       additions.push(child)
     }
     bindSessionTask(bindings, { ...taskSnapshot(child), ...(binding.comment !== undefined && { comment: binding.comment }) })
