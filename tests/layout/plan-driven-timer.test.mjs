@@ -763,6 +763,31 @@ test('day and record changes protect edited notes and wait for a successful save
   assert.ok(!records.find(r => r.id === 'second-note').comment)
 })
 
+for (const first of [0, 1]) test('picker keeps shared files available in order ' + first, async t => {
+  const a = 'Writing/' + outline, b = 'Writing/Example.md'
+  const lesson = { id: 'lesson', title: 'A / B', content: [
+    { type: 'file', path: a, alias: 'A' }, { type: 'text', text: ' / ' }, { type: 'file', path: b, alias: 'B' },
+  ] }
+  const module = writing()
+  module.children.push({ ...task('Chap', 60), subtasks: [lesson] })
+  const { page, vault } = await fixture(t, [module], '09:00', page => page.evaluate(path => app.vault.create(path, '').then(() => {}), b))
+  await manual(page, 'shared-files', 'Writing', 15)
+  await press(page, 'record-shared-files')
+  for (const i of [first, 1 - first]) {
+    await page.locator('.op-record-form .op-add-task-file').click()
+    await page.locator('.op-path-result[data-path="' + a + '"]').click()
+    await page.waitForSelector('.op-path-choices button')
+    if (i !== first) assert.equal(await page.$$eval('.op-path-choices button', (rows, n) => rows[n].disabled, first), true)
+    await page.$$eval('.op-path-choices button', (rows, n) => rows[n].click(), i)
+  }
+  await page.locator('.op-record-form .mod-cta').click()
+  await page.waitForSelector('.op-record-form', { hidden: true })
+  await openPlanner(page, vault, 'en', at('09:00'))
+  const { tasks } = (await read(page)).records[0]
+  assert.deepEqual(tasks.map(item => item.id).sort(), [outline, 'lesson'].sort())
+  assert.equal(tasks.find(item => item.id === 'lesson').parent.id, 'Chap')
+})
+
 test('file choices disambiguate multi-reference lessons, standalone work and references', async t => {
   const a = 'Writing/' + outline, b = 'Writing/Examples.md'
   const lesson = { id: 'compare', title: 'Compare A and B', content: [

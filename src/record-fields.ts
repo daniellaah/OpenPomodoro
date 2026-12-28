@@ -1,10 +1,11 @@
+import { pathsOf } from './task-content.ts'
 import { type App, Modal, Setting } from 'obsidian'
 import { TaskPathPicker } from './task-path-picker.ts'
 import { t } from './locale.ts'
 import { NOTES_LIMIT, webAddress, dailyPlan, gapLabelDefaults, planModuleForFocus, recordDay, recordLinkValue, type Plan, type RecordInput, type RecordLink, type RecordKind, type Task, type TimeRecord } from './model.ts'
 import { CATEGORIES, UI_ICONS, recordIcons, typeName } from './catalog.ts'
 import { displayCategory, planTaskLabel, drawIcon, textButton } from './ui.ts'
-import { assignmentKey, assignmentsForPath, sessionFile, taskForPath, type TaskAssignment } from './plan-list.ts'
+import { assignmentKey, assignmentsForPath, planAssignments, sessionFile, taskForPath, type TaskAssignment } from './plan-list.ts'
 import { SessionTaskDraft, renderSessionPicker } from './session-task-picker.ts'
 
 type Subject = Omit<RecordInput, 'start' | 'end'>
@@ -184,6 +185,14 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
   }
   const addFile = textButton(taskChoice.controlEl, '', () => {
     const root = selected?.folder ?? '/'
+    // A direct binding reserves only its own assignment. Another lesson may share the file.
+    const excluded = new Set(taskPaths())
+    if (excluded.size) {
+      for (const item of planAssignments(selectedModule()?.children ?? [])) {
+        if (!draft.selected.has(assignmentKey(item))) for (const path of pathsOf(item)) excluded.delete(path)
+        if (!excluded.size) break
+      }
+    }
     new TaskPathPicker(app, root, path => {
       const children = selectedModule()?.children ?? []
       const matches = assignmentsForPath(path, children)
@@ -196,7 +205,7 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
         addFile.focus({ preventScroll: true })
         revealGrowth(height, taskChoice.settingEl)
       }
-      if (!matches.length || matches.length === 1 && matches[0].path === path) {
+      if (!matches.length || matches.length === 1 && matches[0].path === path && !taskPaths().includes(path)) {
         link(taskForPath(path, children, draft.selected.values(), [...draft.removed.values()]))
         return
       }
@@ -220,11 +229,11 @@ export function recordFields(app: App, parent: HTMLElement, initialKind: RecordK
           label + (occurrence > 1 ? ' · #' + occurrence : ''), () => link(item)).disabled = linked
       }
       option(t('Session only', '仅本轮关联'), label(path), () =>
-        link(sessionFile(path, children, [...draft.selected.values()], [...draft.removed.values()])))
+        link(sessionFile(path, children, [...draft.selected.values()], [...draft.removed.values()]))).disabled = taskPaths().includes(path)
       option(t('Add as reference', '作为参考资料'), t('No task linked', '不关联任务'), () => add({ path }))
-        .disabled = links.some(item => recordLinkValue(item) === path)
+        .disabled = taskPaths().includes(path) || links.some(item => recordLinkValue(item) === path)
       modal.open()
-    }, { excluded: taskPaths() }).open()
+    }, { excluded: [...excluded] }).open()
   }, 'op-add-task-file')
   addFile.setAttribute('aria-haspopup', 'dialog')
   const notes = new Setting(parent).setClass('op-record-notes').setName(t('Notes', '备注'))
