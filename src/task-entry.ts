@@ -1,6 +1,7 @@
+import { contents, directoryContext, folderBatch, type DirectoryDraft } from './task-directory.ts'
 import { composer, contentOf, type Composition } from './task-composer.ts'
-import { labelOf } from './task-content.ts'
-import { Notice, TFolder, type TAbstractFile, type TFile } from 'obsidian'
+import { labelOf, pathsOf } from './task-content.ts'
+import { Notice, TFolder, type TAbstractFile } from 'obsidian'
 import type OpenPomodoro from './main.ts'
 import { t } from './locale.ts'
 import { TITLE_LIMIT } from './model.ts'
@@ -13,7 +14,9 @@ export type Source = 'history' | 'folder'
 export type EntryDraft = Composition & {
   baseline?: Composition
   panel?: Source
-  selected?: Set<HistoryItem | TFile>
+  selected?: Set<HistoryItem>
+  directory?: DirectoryDraft
+  initialized?: boolean
 }
 
 export type EntryTarget = {
@@ -30,26 +33,23 @@ export type EntryTarget = {
 
 type Option = { file: TAbstractFile; detail: string } | { history: HistoryItem }
 
-const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
-const natural = (a: TFile, b: TFile) => collator.compare(a.path, b.path)
-const asEntry = (file: TFile): Subtask => ({ id: crypto.randomUUID(), path: file.path, title: file.basename })
-
 /** Both checklist levels use the same draft, file identity checks, and keyboard behavior. */
 export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: EntryDraft, target: EntryTarget) {
   const { app } = plugin
   const { vault, metadataCache, workspace } = app
   const { day, parent, paths, folder, past, id } = target
-  const local = folder === '/' ? vault.getRoot() : vault.getFolderByPath(folder)
+  const { roots, notes, linked, nearby } = directoryContext(vault, folder, parent)
   const live = (file: TAbstractFile) => vault.getAbstractFileByPath(file.path) === file
-  const folderFiles = () => (local?.children ?? []).flatMap(child => {
-    const file = vault.getFileByPath(child.path)
-    return file?.extension.toLowerCase() === 'md' ? [file] : []
-  }).sort(natural)
+  if (!draft.initialized) {
+    draft.initialized = true
+    if (!target.editing && linked.length && !draft.text) draft.panel = 'folder'
+  }
   const field = line.createDiv({ cls: 'op-plan-task-entry' })
   const label = parent ? t('Subtask name', '子任务名称') : t('Task name', '任务名称')
   const editor = composer(field, draft, !!parent && !target.editing, () => {
     draft.panel = undefined
     draft.selected = undefined
+    draft.directory = undefined
     refresh()
   })
   const { input } = editor
@@ -77,7 +77,7 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
   }
   if (!target.editing) {
     if (past.length) source('history', t('From history', '从历史选'), 'history')
-    source('folder', t('From folder', '从目录选'), 'folder-open').disabled = !local
+    source('folder', t('From folder', '从目录选'), 'folder-open').disabled = !roots.length
   }
   const menuId = 'op-suggest-' + crypto.randomUUID()
   const menu = line.createDiv({ cls: 'op-recent-tasks', attr: { id: menuId, role: 'listbox', 'aria-label': t('Suggestions', '候选项') } })
@@ -118,22 +118,45 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
       seen.add(path)
       result.push({ file, detail })
     }
-    if (!linking) for (const history of searchHistory(past, query)) {
-      if (history.status) continue
-      result.push({ history })
-      if (history.task.path) seen.add(history.task.path)
-      if (result.length === limit) return result
+    // Prefer the folders in the sentence, then the notes it cites and their siblings.
+    if (linking || needle) {
+      for (const file of contents(linked)) {
+        offer(file.path, t('Parent folder', '父任务目录'))
+        if (result.length === limit) return result
+      }
     }
-    const reference = parent?.path ?? (folder === '/' ? 'README.md' : folder + '/README.md')
-    for (const path of Object.keys(metadataCache.resolvedLinks[reference] ?? {})) {
-      offer(path, t('Linked', '正文引用'))
+    const sources = notes.length ? notes.map(file => file.path) : [folder === '/' ? 'README.md' : folder + '/README.md']
+    for (const source of sources) {
+      for (const path of Object.keys(metadataCache.resolvedLinks[source] ?? {})) {
+        offer(path, t('Linked', '正文引用'))
+        if (result.length === limit) return result
+      }
+    }
+    if (linking || needle) {
+      for (const file of contents(nearby)) {
+        offer(file.path, t('Nearby', '同目录'))
+        if (result.length === limit) return result
+      }
+    }
+    for (const history of searchHistory(past, query)) {
+      if (history.status && !(linking && history.status === 'planned')) continue
+      if (linking) {
+        for (const path of pathsOf(history.task)) offer(path, t('History', '历史'))
+      } else {
+        const task = history.task
+        if (task.path && seen.has(task.path) && !task.customTitle && !task.subtasks && (!task.content || task.content.length === 1)) continue
+        result.push({ history })
+        for (const path of pathsOf(history.task)) seen.add(path)
+      }
       if (result.length === limit) return result
     }
     for (const path of workspace.getLastOpenFiles()) {
-      if (folder === '/' || path.startsWith(folder + '/')) offer(path, t('Recent', '最近打开'))
+      // A recent descendant must not outrank the folder whose name is being typed.
+      if (linking && needle && !needle.includes('/') && !path.split('/').at(-1)!.toLowerCase().includes(needle)) continue
+      if (linking || folder === '/' || path.startsWith(folder + '/')) offer(path, t('Recent', '最近打开'))
     }
     if (linking) {
-      for (const scope of new Set([folder, '/'])) {
+      for (const scope of new Set([...roots.map(root => root.path), folder, '/'])) {
         if (result.length === limit) break
         for (const path of plugin.notes.find(scope, needle, limit + seen.size)) offer(path, scope === '/' ? t('Vault', '全库') : t('Folder', '所在目录'))
       }
@@ -141,23 +164,16 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
     return result
   }
 
-  function batch(kind: Source) {
-    const history = kind === 'history'
-    const choices: (HistoryItem | TFile)[] = history ? past : folderFiles()
-    const disabled = (item: HistoryItem | TFile) => 'task' in item ? !!item.status : paths.has(item.path)
-    const enabled = choices.filter(item => !disabled(item))
-    // Across view redraws keep the original vault object, not a replacement at its path.
-    const prior = draft.selected
-    const priorHistory = new Map<string, HistoryItem>()
-    for (const item of prior ?? []) if ('task' in item) priorHistory.set(item.key, item)
+  function historyBatch() {
+    const enabled = past.filter(item => !item.status)
+    const prior = new Map([...(draft.selected ?? [])].map(item => [item.key, item]))
     const selected = draft.selected = new Set(enabled.filter(item => {
-      if (!('task' in item)) return prior?.has(item)
-      const old = priorHistory.get(item.key)
+      const old = prior.get(item.key)
       return old && sameHistoryItem(item, old)
     }))
     const head = panel.createDiv({ cls: 'op-entry-actions' })
-    head.createSpan({ text: history ? t('History', '历史记录') : folder === '/' ? vault.getName() : folder, cls: 'op-entry-location' })
-    const checks = new Map<HistoryItem | TFile, HTMLInputElement>()
+    head.createSpan({ text: t('History', '历史记录'), cls: 'op-entry-location' })
+    const checks = new Map<HistoryItem, HTMLInputElement>()
     const all = textButton(head, '', () => {
       if (selected.size === enabled.length) selected.clear()
       else for (const item of enabled) selected.add(item)
@@ -165,32 +181,24 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
       sync()
     })
     const list = panel.createDiv({ cls: 'op-entry-choices' })
-    if (!choices.length) list.createDiv({ cls: 'op-entry-empty', text: t('No notes here. Browse subfolders below.', '当前目录没有笔记，可浏览下级目录。') })
-    for (const item of choices) {
+    for (const item of past) {
       const row = list.createEl('label')
       const check = row.createEl('input', { type: 'checkbox' })
-      check.disabled = disabled(item)
+      check.disabled = !!item.status
       check.checked = selected.has(item)
       checks.set(item, check)
-      const name = row.createSpan({ text: 'task' in item ? item.task.title : item.basename })
-      if ('task' in item && item.task.path) name.createEl('small', { text: item.task.path })
-      if ('task' in item && item.status === 'missing') row.createEl('small', { text: t('Unavailable', '失效') })
+      const name = row.createSpan({ text: item.task.title })
+      const paths = pathsOf(item.task)
+      if (paths.length) name.createEl('small', { text: paths.join(' · ') })
+      if (item.status === 'missing') row.createEl('small', { text: t('Unavailable', '失效') })
       else if (check.disabled) row.createEl('small', { text: t('Already added', '已添加') })
-      else if ('task' in item) row.createEl('small', { text: dateLabel(item.day, day) })
+      else row.createEl('small', { text: dateLabel(item.day, day) })
       check.onchange = () => { if (check.checked) selected.add(item); else selected.delete(item); sync() }
     }
     const footer = panel.createDiv({ cls: 'op-entry-actions' })
-    const more = textButton(footer, history ? t('Search history…', '搜索历史…') : t('Browse folders…', '浏览目录…'), () => target.browse(kind))
-    more.dataset.opFocus = 'more-' + kind + '-' + id
-    const commit = textButton(footer, '', () => {
-      const chosen = enabled.filter(item => selected.has(item))
-      if (history) void target.add([], chosen.filter(item => 'task' in item))
-      else {
-        const files = chosen.filter((item): item is TFile => !('task' in item))
-        if (files.some(file => !live(file) || file.parent !== local)) { stale(); return }
-        void target.add(files.map(asEntry))
-      }
-    }, 'mod-cta')
+    const more = textButton(footer, t('Search history…', '搜索历史…'), () => target.browse('history'))
+    more.dataset.opFocus = 'more-history-' + id
+    const commit = textButton(footer, '', () => void target.add([], enabled.filter(item => selected.has(item))), 'mod-cta')
     const sync = () => {
       all.disabled = !enabled.length
       all.setText(selected.size && selected.size === enabled.length ? t('Deselect all', '取消全选') : t('Select all', '全选'))
@@ -205,7 +213,14 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
     panel.empty(); menu.empty()
     save.disabled = !draft.text.trim()
     for (const [key, button] of sources) button.setAttribute('aria-pressed', String(key === draft.panel))
-    if (draft.panel) { batch(draft.panel); return }
+    if (draft.panel === 'history') { historyBatch(); return }
+    if (draft.panel === 'folder') {
+      const prior = draft.directory?.roots
+      if (prior && (prior.length !== roots.length || roots.some(root => !prior.includes(root)))) draft.directory = undefined
+      const directory = draft.directory ??= { roots, stack: [], filter: 'all', picks: new Map() }
+      folderBatch(panel, vault, target, roots, directory, refresh)
+      return
+    }
     const caret = editor.caret()
     const prefix = draft.text.slice(0, caret)
     start = prefix.lastIndexOf('[[')
@@ -255,7 +270,7 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
     if (event.isComposing || event.defaultPrevented) return
     if (event.key === 'Escape' && (draft.panel || !menu.hidden)) {
       event.preventDefault()
-      if (draft.panel) { draft.panel = undefined; draft.selected = undefined; refresh(); input.focus() }
+      if (draft.panel) { draft.panel = undefined; draft.selected = undefined; draft.directory = undefined; refresh(); input.focus() }
       close()
     } else if (event.target === input) {
       if (!menu.hidden && options.length && ['ArrowUp', 'ArrowDown'].includes(event.key)) {

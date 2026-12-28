@@ -2437,3 +2437,31 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
   .op-child-add :is(.op-plan-task-entry, .op-recent-tasks, .op-entry-panel) { width: 100%; }
   .op-child-add .op-task-browse span:last-child { display: inline; }
 }
+
+/* Source tabs, file-type filters and browse actions stay separate from selection. */
+.op-folder-sources, .op-dir-filters, .op-directory-row { display: flex; align-items: center; gap: 3px; }
+.op-folder-sources { padding: 6px 8px 0; overflow-x: auto; scrollbar-width: thin; }
+.op-view .op-tasks :is(.op-folder-sources, .op-dir-filters) button {
+  color: var(--text-muted); background: transparent; border: 0; box-shadow: none;
+  height: 25px; padding-inline: 7px; flex: none; font-size: var(--font-ui-smaller); font-weight: var(--font-normal);
+}
+.op-view .op-tasks :is(.op-folder-sources, .op-dir-filters) button[aria-pressed=true] {
+  background: var(--background-modifier-active-hover); color: var(--text-accent); font-weight: var(--font-medium);
+}
+.op-view .op-tasks :is(.op-folder-sources, .op-dir-filters) button:hover { background: var(--background-modifier-hover); }
+.op-directory-row label { flex: 1; min-width: 0; }
+.op-directory-row .op-dir-icon { flex: none; color: var(--text-muted); }
+.op-dir-icon svg { display: block; width: 15px; height: 15px; }
+.op-directory-row:has(input:checked) { background: var(--background-modifier-active-hover); }
+.op-view .op-tasks .op-directory-row button.op-dir-open { margin-inline-end: 7px; color: var(--text-muted); }
+.op-view .op-tasks .op-directory-row button.op-dir-open:hover { color: var(--text-accent); }
+.op-view .op-tasks button.op-dir-clear { margin-inline-start: auto; }
+.op-view .op-tasks button.op-dir-clear[hidden] { display: none; }
+.op-entry-actions:has(.op-dir-filters) .op-entry-location { min-width: min(6em, 100%); }
+@container op-modules (width < 460px) {
+  .op-entry-actions:has(.op-dir-filters) .op-entry-location { flex-basis: calc(100% - 40px); }
+  .op-entry-actions { gap: 4px; padding: 5px; }
+  .op-view .op-tasks .op-entry-actions button { padding-inline: 5px; font-size: var(--font-ui-smaller); }
+  .op-view .op-tasks .op-entry-actions:has(.op-dir-filters) { justify-content: flex-start; }
+  .op-dir-all { margin-inline-start: auto; }
+}

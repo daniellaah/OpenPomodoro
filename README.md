@@ -61,9 +61,11 @@ Tasks and subtasks share one editor. Type `[[` or use the link icon to search no
 
 ![A task with a course folder and a note above a lesson with two references.](docs/images/task-references.png)
 
-Choose **From folder** to see the notes beside the parent note, in the module folder, or at the vault root for a named module. Check several notes or choose **Select all**, then click **Add**. The list skips the parent and notes already on this checklist. For subfolders and more search options, choose **Browse folders…**.
+**From folder** shows notes and subfolders. Adding a subtask under a linked folder opens its contents immediately. If the parent mentions several folders, use **All sources** or switch to a named folder. A parent with only notes starts beside those notes. Without a parent reference, start in the module folder or vault root.
 
-![Select all adds only the two remaining lessons.](docs/images/inline-lesson-batch.png)
+Check a folder to add it as a task. Use its arrow to browse inside, then go back without losing the selection. **Select all** applies to the visible filter. **Add** includes checked items across filters and sources. The parent and references already on this checklist are disabled. Each batch is a snapshot, so creating files later leaves the plan unchanged. **Browse folders…** opens the full picker.
+
+![Directory sources and batch selection in a course task.](docs/images/task-directory.png)
 
 In the full picker, press Enter on a note to select it. To add a folder as one task, open it and choose **Use this folder as task** beside its path. You can select the folder and individual notes together. Press Cmd+Enter on macOS or Ctrl+Enter on Windows and Linux to add the selection. Choose **Single selection** before selecting anything to add one file or folder immediately.
 
