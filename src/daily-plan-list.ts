@@ -137,6 +137,7 @@ export class DailyPlanList {
   private entryItem?: string
   private editingTask?: string
   dismissTaskEntry?: (after?: Promise<void>) => void
+  private closeSuggestions?: () => void
   private cancelSort: (() => void)[] = []
   private moves = new Map<string, (step: number) => void>()
   private pending = false
@@ -153,6 +154,8 @@ export class DailyPlanList {
     this.updateRunning = undefined
     this.dismissSubtasks = undefined
     this.dismissTaskEntry = undefined
+    this.closeSuggestions?.()
+    this.closeSuggestions = undefined
     for (const cancel of this.cancelSort) cancel()
     this.cancelSort = []
     this.moves.clear()
@@ -519,6 +522,8 @@ export class DailyPlanList {
       this.expandOnly(day, row.id)
       const original = { ...draft }
       if (typed) { draft.text = ''; draft.atoms = undefined; draft.caret = 0 }
+      // Leave the new row uncovered until the next search.
+      draft.suggestionsClosed = !draft.text
       draft.panel = draft.selected = draft.directory = undefined
       const ok = await this.save(state, day, rows.map(item => item === module ? withTasks(module, next) : item), {
         historical: !today, addedTaskModule: module.id,
@@ -559,7 +564,7 @@ export class DailyPlanList {
       }
       open(false)
     }
-    renderEntry(this.plugin, line, draft, { id, day, parent, folder, past, browse, add, editing: !!edit,
+    this.closeSuggestions = renderEntry(this.plugin, line, draft, { id, day, parent, folder, past, browse, add, editing: !!edit,
       paths: new Set(planned(row, parent).flatMap(pathsOf)) })
 
     // Wait for the next click before shrinking the tree under the pointer.
@@ -567,6 +572,8 @@ export class DailyPlanList {
       if (this.dismissTaskEntry !== dismiss) return
       this.editingTask = undefined
       this.dismissTaskEntry = undefined
+      this.closeSuggestions?.()
+      this.closeSuggestions = undefined
       line.removeEventListener('focusout', leave)
       const unchanged = draft.baseline
         ? (!draft.inspection || draft.inspection.alias === (draft.atoms?.[draft.inspection.index]?.ref.alias ?? ''))

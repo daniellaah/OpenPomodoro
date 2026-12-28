@@ -111,7 +111,7 @@ To repeat a task you finished yesterday, click **+** on the module. If it has pa
 
 ![Two tasks selected in the Writing module's history](docs/images/task-history.png)
 
-For a single task, click a suggestion under the task field or use the arrow keys and Enter. Typing filters suggestions. Enter without a selection still adds your text. Escape dismisses suggestions first, then discards the draft.
+For a single task, click a suggestion or use the arrow keys and Enter. Up to ten suggestions open below the task field, or above it if there is more room there and the list would be cut off. The list can extend beyond the plan without moving the checklist. Typing filters suggestions. Enter without a selection still adds your text. Escape dismisses suggestions first, then discards the draft.
 
 </details>
 
