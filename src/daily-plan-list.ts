@@ -1115,8 +1115,11 @@ export class DailyPlanList {
             else if (lesson) this.reveal(day, row, item)
             else showRelated(this.plugin.app, state, child.title, this.linked(state)(day, row, child), this.locateRecord)
           }, 'op-resume-task')
-          hint.createSpan({ text: label })
-          if (note) hint.createSpan({ text: note })
+          const command = hint.createSpan({ cls: 'op-resume-action' })
+          drawIcon(command.createSpan({ attr: { 'aria-hidden': 'true' } }), canStart ? 'play' : lesson ? 'locate' : 'history')
+          command.appendText(action)
+          if (lesson) hint.createSpan({ cls: 'op-resume-target', text: lesson.title })
+          if (note) hint.createSpan({ cls: 'op-resume-note', text: note })
           hint.title = [label, note].filter(Boolean).join(' · ')
           hint.setAttribute('aria-label', hint.title)
           hint.onfocus = () => {

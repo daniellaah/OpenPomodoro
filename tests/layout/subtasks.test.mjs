@@ -851,7 +851,7 @@ test('narrow lessons keep distinguishing words, keyboard titles and menu actions
 
 test('carried chapter resumes the last open lesson with its note without touching yesterday', async t => {
   const { page, vault } = await fixture(t)
-  await add(page, '01 Requirements\n02 Data\n03 Evaluation')
+  await add(page, '01 Requirements\n02 Data\n03 Evaluation of recommendation quality and long-term engagement')
   await page.click('.op-subtask input')
   await page.waitForFunction(() => document.querySelector('.op-subtask-progress').textContent === '1/3')
   await page.evaluate(async day => {
@@ -861,7 +861,7 @@ test('carried chapter resumes the last open lesson with its note without touchin
     const end = window.plannerTestTime
     await plugin.run({ type: 'add-record', id: 'review', record: { id: 'review', kind: 'focus', type: null, planDay: day, taskId: module.id, folder: module.folder,
       title: module.folder, start: end - 17 * 60000, end, planned: null, comment: 'General',
-      tasks: [{ ...chapter.subtasks[2], parent, comment: 'Compare recall at K' }] } })
+      tasks: [{ ...chapter.subtasks[2], parent, comment: 'Compare recall at K across cohorts and check for cold-start regressions' }] } })
   }, day)
   const before = await state(page)
   await openPlanner(page, vault, 'en', at(next))
@@ -876,9 +876,20 @@ test('carried chapter resumes the last open lesson with its note without touchin
     .some(anim => anim.playState === 'running' && anim.effect.getTiming().iterations !== Infinity))
   if (process.env.OP_REVIEW_DIR)
     await (await page.$('.op-tasks')).screenshot({ path: join(process.env.OP_REVIEW_DIR, 'resume-lesson.png') })
+  assert.ok(await page.$('.op-resume-action svg'))
+  assert.ok(await page.$eval('.op-resume-task', button => {
+    const lesson = button.querySelector('.op-resume-target'), note = button.querySelector('.op-resume-note')
+    return note.getBoundingClientRect().top >= lesson.getBoundingClientRect().bottom &&
+      button.getAttribute('aria-label') === button.title && button.title.includes('cold-start regressions')
+  }))
+  await page.keyboard.press('Tab')
   await page.focus('.op-resume-task')
+  await page.waitForFunction(() => [...document.querySelectorAll('.op-full-title')].some(el =>
+    el.textContent.includes('Resume focus') && el.textContent.includes('cold-start regressions')))
   await page.keyboard.press('Enter')
   await page.waitForSelector('[data-face="focus"]')
+  await page.waitForFunction(() => document.querySelector('.op-resume-action')?.innerText.includes('Locate lesson'))
+  assert.ok(await page.$('.op-resume-action svg'))
   const result = await state(page)
   assert.equal(result.timer.tasks[0].id, before.records[0].tasks[0].id)
   assert.equal(result.timer.tasks[0].parent.id, result.days[next][0].children[0].id)
