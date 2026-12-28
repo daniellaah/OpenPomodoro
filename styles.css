@@ -1783,6 +1783,9 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 @container op-modules (width < 300px) {
   .op-child-list { --op-tree-x: 38px; --op-tree-indent: 52px; padding-inline-end: 6px; }
   .op-view .op-plan-task-entry input[type=text] { padding-inline: 2px; }
+  /* A wrapped checklist can add a scrollbar next to both picker buttons. */
+  .op-child-add { padding-inline-end: 0; }
+  .op-plan-task-entry { padding-inline: 2px; }
 }
 
 .op-plan-no-tasks { padding: 6px 0; }
@@ -2298,3 +2301,87 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
   .op-default-tools { flex-wrap: wrap; }
   .op-default-tools .op-folder-search { flex-basis: 100%; }
 }
+
+/* Keep each chapter and its lessons together while dragging. Continue the module tree past open chapters. */
+.op-task-branch { position: relative; }
+.op-task-branch:not(:last-child)::before {
+  content: ''; position: absolute; inset-block: 0; inset-inline-start: calc(var(--op-tree-x) - var(--op-tree-indent) + 6px);
+  border-inline-start: 1px solid var(--op-tree-line);
+}
+.op-task-branch:not(:last-child) > .op-child-line::before { display: none; }
+.op-task-branch:last-child > .op-child-line::before { bottom: 50%; }
+.op-task-branch > .op-child-line input[type=checkbox]:disabled { cursor: default; opacity: 1; }
+.op-task-branch > .op-child-line input[type=checkbox]:indeterminate {
+  background: var(--interactive-accent); border-color: var(--interactive-accent);
+}
+.op-task-branch input[type=checkbox]:indeterminate::after {
+  content: ''; display: block; width: 8px; height: 2px; margin: 5px auto; background: var(--text-on-accent);
+}
+.op-view .op-tasks button.op-subtask-progress, .op-view .op-subtask-footer button {
+  display: inline-flex; align-items: center; gap: 2px; height: auto; min-height: 26px; padding: 2px 6px;
+  border: 0; box-shadow: none; background: transparent; font-size: var(--font-ui-smaller); color: var(--op-muted); cursor: pointer;
+}
+.op-view .op-tasks button.op-subtask-progress {
+  flex: none; font-variant-numeric: tabular-nums; color: var(--text-accent); background: color-mix(in srgb, var(--interactive-accent) 10%, transparent);
+}
+.op-view .op-tasks button.op-subtask-progress svg { display: block; width: 14px; height: 14px; }
+.op-subtask-progress[aria-expanded=true] svg { transform: rotate(90deg); }
+.op-view .op-tasks button.op-subtask-progress:hover, .op-view .op-subtask-footer button:hover {
+  background: var(--background-modifier-hover); color: var(--op-ink);
+}
+.op-view .op-tasks button.op-task-options { order: 1; }
+.op-subtasks { margin: 0 0 4px 13px; padding-inline-start: 12px; border-inline-start: 1px solid var(--op-tree-line); }
+.op-subtask { display: flex; align-items: center; min-height: 32px; gap: 5px; padding: 1px 6px; border-radius: 6px; }
+.op-subtask:hover { background: var(--op-row-hover); }
+.op-subtask label {
+  display: flex; align-items: center; flex: 1; min-width: 0; gap: 8px; font-size: var(--font-ui-small);
+  overflow-wrap: anywhere; cursor: pointer;
+}
+.op-subtask input[type=checkbox] { flex: none; width: 16px; height: 16px; margin: 0; }
+.op-subtask input:checked + span, .op-subtask time { color: var(--op-muted); }
+.op-subtask time { font-variant-numeric: tabular-nums; font-size: var(--font-ui-smaller); }
+.op-view .op-tasks :is(.op-subtask, .op-child-line) button.clickable-icon {
+  flex: none; width: 24px; height: 26px; min-width: 24px; padding: 2px; justify-content: center;
+}
+.op-view .op-tasks :is(.op-subtask, .op-child-line) button.clickable-icon svg { width: 16px; height: 16px; }
+.op-subtask .op-grip { order: 1; }
+.op-subtask .op-plan-remove { order: 2; }
+.op-subtask-footer { display: flex; flex-wrap: wrap; gap: 4px; }
+.op-view .op-subtask-footer button { white-space: normal; text-align: start; }
+.op-view .op-subtask-footer button[data-op-focus^="add-subtasks-"] { color: var(--text-accent); }
+.op-view .op-tasks :is(.op-subtask-progress, .op-subtask-footer button, .op-task-options, .op-subtask button):focus-visible {
+  outline: 2px solid var(--interactive-accent); outline-offset: 1px;
+}
+:is(.op-task-branch, .op-subtask).op-lifted { position: relative; z-index: 1; background: var(--op-surface); box-shadow: var(--op-lip); }
+@media (hover: hover) {
+  .op-child-line:not(:hover, :focus-within) .op-task-options, .op-subtask:not(:hover, :focus-within) button { opacity: 0; }
+}
+@container op-modules (width < 430px) {
+  .op-child-line:not(.op-child-add), .op-subtask { gap: 3px; padding-inline-end: 0; flex-wrap: wrap; }
+  .op-child-line .op-plan-label { min-width: min(5em, 100%); }
+  .op-subtasks { padding-inline-start: 5px; }
+  /* Keep the progress control stationary as the pointer moves onto the row. */
+  .op-task-branch > .op-child-line {
+    display: grid; grid-template-columns: 16px auto minmax(0, 1fr) repeat(3, auto);
+    gap: 2px 4px; padding-block: 4px;
+  }
+  .op-task-branch > .op-child-line .op-plan-label { grid-column: 2 / -1; min-width: 0; }
+  .op-task-branch > .op-child-line::after { top: 16px; }
+  .op-task-branch:last-child > .op-child-line::before { bottom: calc(100% - 16px); }
+  .op-task-branch > .op-child-line input[type=checkbox] { align-self: start; margin-top: 2px; }
+  .op-subtask-progress { grid-column: 2; }
+  .op-task-branch .op-task-options { grid-column: 4; }
+  .op-task-branch .op-task-carry { grid-row: 2; grid-column: 1; }
+  .op-view .op-tasks .op-task-branch > .op-child-line .op-task-options { opacity: 1; }
+  .op-subtask { gap: 2px; }
+  .op-subtask label { gap: 5px; min-width: 0; }
+  .op-view .op-tasks .op-subtask button.clickable-icon { width: 21px; min-width: 21px; }
+  .op-subtask time { max-width: 5em; overflow-wrap: anywhere; }
+}
+.op-subtask-editor { display: grid; gap: 10px; }
+.op-subtask-parent { overflow-wrap: anywhere; font-weight: var(--font-medium); }
+.op-subtask-editor :is(textarea, input) { width: 100%; }
+.op-subtask-editor textarea { resize: vertical; line-height: 1.6; }
+.op-subtask-editor .modal-button-container { margin-top: 4px; }
+.op-subtask-error { color: var(--text-error); }
+.op-subtask-error:empty { display: none; }

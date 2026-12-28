@@ -63,6 +63,12 @@ Check a task to move it to the bottom of the checklist. Completed tasks stay vis
 
 ![The plus button on Writing opens a task field and From folder above its checklist.](docs/images/daily-plan-tasks.png)
 
+Choose **… → Add subtasks** on a task to split it into lessons or steps. Enter one title per line or paste a Markdown checklist. Checked lines count as completed now. Choose **Add** or press Cmd+Enter (Ctrl+Enter on Windows and Linux). Click the **2/4** count to expand or collapse the list. Check each lesson as you finish it. The parent completes automatically when all its subtasks are checked. Reopening one reopens the parent.
+
+Use the pencil to rename a subtask, drag its handle or use the arrow keys to reorder it, and use the trash button to remove it. Removing the last subtask leaves an ordinary task with its current completion state. Subtasks stay in course order and have no independent time budget. Link the parent task when recording focus.
+
+![A chapter with two of four lessons checked in the daily plan](docs/images/subtasks.png)
+
 Today's plan progress counts focus up to each visible module’s target, including its running session. The ring and bar show the share of planned time completed. Each module shows its remaining or extra minutes. Actual focus below the bar includes all focus time, with one tomato per finished Pomodoro. Hover over or focus the chart icon beside actual focus to compare it with the past seven days’ average at the same clock time. A module with a focus target finishes when its recorded minutes reach the target and every task is checked. With an empty checklist, reaching the target is enough. A running focus stays with its module until settlement. Raising a finished module’s target above its recorded time or reopening a task returns the module to the back of the runnable queue if it has a positive budget.
 
 **Start** uses the first runnable module by default. To choose a different module for one session, open the module menu in the timer heading. You can choose a module that has already met its budget and completed all its tasks. After the session, the timer follows the plan again. After at least 90 minutes of recorded timer focus on its turn, that module moves behind the other runnable modules. Three 25-minute sessions leave it first. The fourth moves it to the back. Breaks preserve the turn.
@@ -71,9 +77,11 @@ To reuse module budgets and order on future days, open **Default plan** beside *
 
 Enable **Carry over unfinished tasks** under **Day** to bring open checklist items into the next plan day. This is on in new vaults and off when upgrading an existing vault. Enabling it starts with today's list. If you skip days, the next open plan gets the tasks once. A small arrow shows the source day and first planned date on hover. Checking or removing a task stops it from continuing. Earlier plans, focus time and session links stay on their original dates.
 
+For a chapter with subtasks, the next plan keeps the cumulative count and hides earlier completions. Expand the count and choose **Show … completed earlier** to see them. Each day keeps its own progress. To leave a task on today's list only, turn off **… → Carry over if unfinished** for that task. The setting under **Day** controls whether any tasks carry over.
+
 Carried tasks use today's module budgets. A module outside the default plan returns with zero minutes. Give it a budget to make it runnable. Saving a default keeps today’s plan intact, including automatically carried tasks and their current budgets.
 
-To repeat a task you finished yesterday, click **+** on the module. If it has past tasks, choose **From history**. Select several tasks or a whole day's results and click **Add to today** (Cmd+Enter or Ctrl+Enter). The list shows the last seven days. Search all dates by title or path, or choose **Show older tasks**. Repeated titles and file paths appear once with their latest date. Today's tasks and unavailable paths are disabled. Each selection creates a fresh unchecked task and retains its file or folder link.
+To repeat a task you finished yesterday, click **+** on the module. If it has past tasks, choose **From history**. Select several tasks or a whole day's results and click **Add to today** (Cmd+Enter or Ctrl+Enter). The list shows the last seven days. Search all dates by title or path, or choose **Show older tasks**. Repeated titles and file paths appear once with their latest date. Today's tasks and unavailable paths are disabled. Each selection creates a fresh unchecked task and retains its file or folder link. Repeated subtasks start unchecked, even if the original lesson was completed.
 
 ![Two tasks selected in the Writing module's history](docs/images/task-history.png)
 
@@ -145,6 +153,7 @@ Each record belongs to one plan day (`planDay`). Sleep belongs to its wake date 
 
 Back up `plugins/open-pomodoro/data.json` inside your vault's configuration directory before updating or uninstalling. It contains dated plans, default plans, settings, Later notes, and completed records. The active timer uses separate, vault-scoped storage on the current device.
 
+- **Subtasks.** Existing tasks stay unchanged until you add subtasks. The carry setting is preserved. Upgrade all devices that edit the vault before using subtasks, since older versions cannot maintain their progress.
 - **Session task links.** Existing checklists, completion times, and record links are retained. Editing a record no longer adds missing tasks to the plan automatically. Tasks previously added to a plan stay there until you remove them.
 - **Version 10 focus history.** Finish running timers before switching devices to the new plugin. Close the vault and back up its plugin data. Run `node scripts/repair-focus-tasks.mjs /path/to/data.json` to preview the conversion. Supply a new output path as the second argument to produce version 11 data. Install the updated plugin on devices sharing the vault before replacing the original with the converted file. The converter preserves session times, plans, comments and references. It matches task files by full vault path within the recorded module and day.
 - **Folder modules.** Existing daily and default plans now use their saved paths directly. Modules hidden by the old settings list reappear automatically. The next regular plan save drops the obsolete list. Budgets, checklist items, carry preferences, and recorded sessions stay intact.

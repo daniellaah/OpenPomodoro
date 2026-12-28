@@ -27,16 +27,47 @@ export function restoreRow<T>(rows: T[], row: T, indexInGroup: number, done: (it
   return done(row) ? [...other, ...group] : [...group, ...other]
 }
 
+/** One level only. Store the planner day separately from the clock for overnight sessions. */
+export type Subtask = {
+  id: string
+  title: string
+  completed?: { day: string; at: number }
+}
+
 export type PlanTask = {
   id: string
   title: string
   path: string | null
   done: boolean
+  subtasks?: Subtask[]
+  skipCarry?: true
   carry?: { origin: string; first: string; from: string }
   /** Older plans can have a checked task with no known completion time. */
   completedAt?: number
   /** Legacy child target, retained on upgrade. */
   estimate?: number
+}
+
+/** The last removal returns a task to manual completion without changing its current mark. */
+export function withSubtasks(task: PlanTask, subtasks: Subtask[], now: number): PlanTask {
+  const next = { ...task }
+  if (!subtasks.length) {
+    delete next.subtasks
+    return next
+  }
+  next.subtasks = subtasks
+  const done = subtasks.every(item => item.completed)
+  return done === task.done ? next : markPlanTask(next, done, now)
+}
+
+/** Keep course order and duplicate titles. Markdown check marks are explicit completions. */
+export function parseSubtasks(text: string, day: string, now: number): Subtask[] {
+  return text.split(/\r?\n/).flatMap(line => {
+    const match = /^(?:[-*+]\s+)?(?:\[([ xX])\](?:\s+|$))?(.*)$/.exec(line.trim())
+    const title = match?.[2].trim()
+    if (!match || !title) return []
+    return [{ id: crypto.randomUUID(), title, ...(match[1]?.trim() && { completed: { day, at: now } }) }]
+  })
 }
 
 /** Only an explicit completion action establishes a mark time. */

@@ -500,8 +500,19 @@ function isAssignment(value: unknown): value is TaskAssignment {
     && (value.standalone === undefined || value.standalone === true)
 }
 
+function validSubtasks(value: unknown, done: unknown) {
+  if (value === undefined) return true
+  if (!Array.isArray(value) || !value.length) return false
+  return value.every(item => isObject(item) && isText(item.id) && isText(item.title) && item.title.length <= TITLE_LIMIT
+    && item.subtasks === undefined
+    && (item.completed === undefined || (isObject(item.completed) && isDay(item.completed.day) && isTime(item.completed.at))))
+    && new Set(value.map(item => item.id)).size === value.length
+    && done === value.every(item => item.completed)
+}
+
 function isPlanTask(value: unknown): value is PlanTask {
   return isObject(value) && isText(value.id) && isText(value.title) && (value.path === null || isText(value.path))
+    && (value.skipCarry === undefined || value.skipCarry === true) && validSubtasks(value.subtasks, value.done)
     && (value.estimate === undefined || isWhole(value.estimate, 0, 1440))
     && (value.carry === undefined || (isObject(value.carry) && isText(value.carry.origin)
       && isDay(value.carry.first) && isDay(value.carry.from)))
@@ -1114,7 +1125,7 @@ function trackRevisitedDay(previous: Plan, next: Plan, day: string) {
   if (!next.settings.carryDay || day >= next.settings.carryDay || next.carryBaseline?.[day]
     || next.days[day] === previous.days[day]) return next
   const ids = (previous.days[day] ?? []).flatMap(row =>
-    row.children?.filter(task => !task.done).map(task => JSON.stringify([row.id, task.id])) ?? [])
+    row.children?.filter(task => !task.done && !task.skipCarry).map(task => JSON.stringify([row.id, task.id])) ?? [])
   return { ...next, carryBaseline: { ...next.carryBaseline, [day]: [...new Set(ids)] } }
 }
 
