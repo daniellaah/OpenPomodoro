@@ -98,6 +98,12 @@ export function markPlanTask(task: PlanTask, done: boolean, now: number): PlanTa
 /** A task worked on during a focus, captured independently of the editable daily plan. */
 export type TaskAssignment = Pick<PlanTask, 'id' | 'title' | 'customTitle' | 'content'> & { path?: string; comment?: string; standalone?: true }
 
+/** Only backfill a legacy snapshot from a matching legacy label. Today's task may have been rewritten. */
+export function legacyPath(task: TaskAssignment, child?: PlanTask) {
+  return !task.path && !task.content && !task.standalone && child && !child.content && task.title === child.title
+    ? child.path : undefined
+}
+
 export function taskSnapshot(task: PlanTask): TaskAssignment {
   return { id: task.id, title: task.title, ...(task.content && { content: task.content }), ...(task.path && { path: task.path }), ...(task.customTitle && { customTitle: true }) }
 }

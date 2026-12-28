@@ -1,7 +1,7 @@
 import type { App } from 'obsidian'
 import { t } from './locale.ts'
 import { NOTES_LIMIT } from './model.ts'
-import { bindSessionTask, taskSnapshot, type PlanTask, type TaskAssignment } from './plan-list.ts'
+import { legacyPath, bindSessionTask, taskSnapshot, type PlanTask, type TaskAssignment } from './plan-list.ts'
 import { UI_ICONS } from './catalog.ts'
 import { iconButton, textButton } from './ui.ts'
 
@@ -17,7 +17,7 @@ export class SessionTaskDraft {
   constructor(assigned: TaskAssignment[] = [], planned: PlanTask[] = []) {
     for (const task of assigned) {
       // Older records captured only the plan ID and title. Resolve their file within this day and module.
-      const path = !task.content && !task.path && !task.standalone && planned.find(child => child.id === task.id)?.path
+      const path = legacyPath(task, planned.find(child => child.id === task.id))
       this.selected.set(task.id, path ? { ...task, path } : task)
     }
   }

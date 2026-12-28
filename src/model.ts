@@ -2,7 +2,7 @@ import { moveContent, validContent } from './task-content.ts'
 /** The planner's rules, with no Obsidian in them: what a day is, what a timer means at a moment, and every change
  *  a user can make. `reduce` answers with the next state or throws the sentence the user is shown. */
 
-import { noteBase, specificTask, groupRows, markPlanTask, restoreRow, bindSessionTask, addRecordTasksToPlan, taskSnapshot, taskForPath, type PlanTask, type TaskAssignment } from './plan-list.ts'
+import { legacyPath, noteBase, specificTask, groupRows, markPlanTask, restoreRow, bindSessionTask, addRecordTasksToPlan, taskSnapshot, taskForPath, type PlanTask, type TaskAssignment } from './plan-list.ts'
 import { mergeChecklists } from './task-history.ts'
 import { isGapLabel } from './activity-types.ts'
 
@@ -1208,10 +1208,10 @@ function renameNote(state: Plan, from: string, to: string): Plan {
     const renameTask = (task: TaskAssignment) => {
       if (task.content) return moveContent(task, path => renamed(path)!)
       const child = module?.children?.find(child => child.id === task.id)
-      const oldPath = task.path ?? child?.path
+      const oldPath = task.path ?? legacyPath(task, child)
       const path = oldPath && renamed(oldPath)
       if (!path || path === oldPath) return task
-      const automatic = !task.customTitle && (child ? !child.customTitle : task.title === oldPath.split('/').at(-1))
+      const automatic = !task.customTitle && (child?.path === oldPath && child.title === task.title ? !child.customTitle : task.title === oldPath.split('/').at(-1))
       const title = automatic ? path.split('/').at(-1)! : task.title
       return { ...task, title, path }
     }
@@ -1283,7 +1283,7 @@ function sessionTasks(selected: TaskAssignment[], children: PlanTask[], previous
     const child = children.find(task => task.id === input.id)
     // Editing a comment must not replace a recorded sentence with today's edited task.
     // Legacy assignments without paths can still recover an explicitly reselected file.
-    const recover = prior && !prior.path && !prior.content && input.path && input.path === child?.path
+    const recover = prior && input.path && input.path === legacyPath(prior, child)
     let task = prior && !recover ? prior : child && taskSnapshot(child)
     // A standalone file can outlive a rename that leaves its old file-derived ID in use.
     if (input.standalone && input.path && task?.path !== input.path) {
