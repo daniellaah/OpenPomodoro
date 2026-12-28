@@ -685,6 +685,53 @@ test('link lessons independently at settlement, reopen, annotate, undo and link 
   assert.deepEqual(after.days[day][0].children[0], course)
 })
 
+for (const moveDay of [false, true]) test('inactive draft is recoverable from form and navigation across ' + (moveDay ? 'dates' : 'modules'), async t => {
+  const yesterday = '2026-11-29'
+  const { page } = await fixture(t, standard(), '09:00', async (_, state) => {
+    state.days[yesterday] = [{ ...writing(), day: yesterday }]
+  })
+  await manual(page, 'r', 'Writing', 15)
+  await press(page, 'record-r')
+  const form = '.op-record-form'
+  const choose = async name => {
+    await page.locator(form + ' button:has(.op-picker-chevron)').click()
+    await page.waitForSelector('.op-focus-menu-option')
+    await page.$$eval('.op-focus-menu-option', (els, name) => els.find(el => el.textContent === name).closest('.menu-item').click(), name)
+    await page.waitForSelector('.menu-item', { hidden: true })
+  }
+  const date = async day => page.$$eval('.op-record-times input[type=datetime-local]', (els, day) => {
+    for (const el of els) {
+      el.value = day + el.value.slice(10)
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+  }, day)
+  await (moveDay ? date(yesterday) : choose('Email'))
+  await page.locator(form + ' .op-plan-candidates > summary').click()
+  await page.locator(form + ' .op-task-candidate .op-task-action[value="' + (moveDay ? draft : reply) + '"]').click()
+  await page.locator(form + ' .op-edit-task-note').click()
+  await page.locator(form + ' .op-assignment-comment').fill('Recover me')
+  const back = () => moveDay ? date(day) : choose('Writing')
+  for (const trigger of ['form', 'navigation']) {
+    await back()
+    await painted(page)
+    assert.equal(await page.$(form + ' .op-task-entry'), null)
+    if (trigger === 'form') await page.locator(form + ' .mod-cta').click()
+    else await page.locator(key('previous-day')).click()
+    await page.waitForSelector('.op-leave-record')
+    assert.match(await page.$eval('.op-leave-record', el => el.innerText), /Writing/)
+    const button = '.op-leave-record .op-return-draft'
+    assert.ok((await page.$eval(button, el => el.textContent)).includes(moveDay ? yesterday : 'Email'))
+    await page.locator(button).click()
+    assert.equal(await page.$eval(form + ' .op-assignment-comment', el => el.value), 'Recover me')
+    assert.equal((await read(page)).records[0].taskId, 'Writing')
+  }
+  await page.locator(form + ' .mod-cta').click()
+  await page.waitForSelector(form, { hidden: true })
+  const saved = (await read(page)).records[0]
+  assert.equal(saved.tasks[0].comment, 'Recover me')
+  assert.equal(saved.planDay, moveDay ? yesterday : day)
+})
+
 test('returning to a module restores session links, notes and pending removals', async t => {
   const { page } = await fixture(t, standard())
   const timer = await start(page)
@@ -723,6 +770,7 @@ test('returning to a module restores session links, notes and pending removals',
   await choose('Writing')
   await page.locator(form + ' .op-undo-unlink').click()
   await page.$eval(form + ' .mod-cta', el => el.click())
+  await page.locator('.op-leave-record .mod-cta').click()
   await page.waitForSelector(form, { hidden: true })
   await edit()
   const [saved] = focusRecords(await read(page))

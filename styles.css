@@ -2666,3 +2666,9 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
 .op-view .op-record[tabindex="-1"]:focus {
   outline: 2px solid var(--interactive-accent); outline-offset: -2px;
 }
+
+.op-leave-record button.op-return-draft {
+  display: block; text-align: start; max-width: 100%; height: auto; margin-block: 6px;
+  white-space: normal; overflow-wrap: anywhere; padding: 6px 10px;
+}
+.op-leave-record .modal-button-container { flex-wrap: wrap; }
