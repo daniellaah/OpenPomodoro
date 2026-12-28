@@ -85,13 +85,13 @@ Check a task to move it to the bottom of the checklist. Completed tasks stay vis
 
 ![The plus button on Writing opens a task field and From folder above its checklist.](docs/images/daily-plan-tasks.png)
 
-Click **+** on a task or choose **… → Add subtasks** to enter lessons or steps below it. Press Enter to save, or Shift+Enter for another line. You can paste a Markdown checklist directly or open **… → Paste checklist** for a larger editor. Checked lines count as completed now. Click the **2/4** count to expand or collapse the list. Check each lesson as you finish it. The parent completes automatically when all its subtasks are checked. Reopening one reopens the parent.
+Click **+** on a task or choose **… → Add subtasks** to enter lessons or steps below it. Clicking **Add** closes the editor and keeps the list open, including when you add subtasks from a folder or history. Press Enter to save and keep typing, or Shift+Enter for another line. You can paste a Markdown checklist directly or open **… → Paste checklist** for a larger editor. Checked lines count as completed now. Click the **2/4** count to expand or collapse the list. Check each lesson as you finish it. The parent completes automatically when all its subtasks are checked. Reopening one reopens the parent.
 
 One task’s subtasks are open at a time. Click outside the task or Tab to another control outside it to fold the list. The module stays open and the progress count remains visible. Click **+** on the same task to resume a new subtask draft in this view. Moving the pointer away alone keeps the list open.
 
 Use the pencil to rename a subtask, drag its handle or use the arrow keys to reorder it, and use the trash button to remove it. Removing the last subtask leaves an ordinary task with its current completion state. Subtasks stay in course order and have no independent time budget. You can link individual lessons, their parent or both to a focus session.
 
-![A course with three chapters and a second task with two linked lessons.](docs/images/course-plan.png)
+![Two linked lessons remain visible after adding them from a chapter folder.](docs/images/course-plan.png)
 
 Today's plan progress counts focus up to each visible module’s target, including its running session. The ring and bar show the share of planned time completed. Each module shows its remaining or extra minutes. Actual focus below the bar includes all focus time, with one tomato per finished Pomodoro. Hover over or focus the chart icon beside actual focus to compare it with the past seven days’ average at the same clock time. A module with a focus target finishes when its recorded minutes reach the target and every task is checked. With an empty checklist, reaching the target is enough. A running focus stays with its module until settlement. Raising a finished module’s target above its recorded time or reopening a task returns the module to the back of the runnable queue if it has a positive budget.
 

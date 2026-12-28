@@ -531,7 +531,9 @@ export class DailyPlanList {
       if (this.taskDrafts.get(key) !== draft) return ok
       if (!ok) { Object.assign(draft, original); this.redraw() }
       if (this.editingTask !== day + '/' + row.id || this.entryParent !== parent?.id || this.entryItem || this.drawn?.day !== day) return ok
-      const close = ok && entry === 'close'
+      // Folder and history batches leave the typed draft untouched. Close the
+      // subtask editor after confirmation unless the user is entering more.
+      const close = ok && (parent ? entry !== 'continue' : entry === 'close')
       if (close) this.dismissTaskEntry?.()
       const doc = this.root.ownerDocument
       if (doc.activeElement !== doc.body) return ok
