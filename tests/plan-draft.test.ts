@@ -50,3 +50,16 @@ test('an untouched plan follows external changes, a changed draft cannot overwri
   assert.throws(() => reduce(state, { type: 'save-plan', day, basis: draft.basis, rows: draft.preview() }, noon), /plan changed/)
   assert.deepEqual(state, fixture())
 })
+
+test('sorting protects reopened rows already in the queue but later reopenings join the back', () => {
+  const state = fixture()
+  const [a, b, c, d] = [module('A', 10), module('B', 10), module('C', 0), module('D', 10)]
+  state.days[day] = [a, b, c]
+  const draft = new PlanDraft(state, day)
+  draft.stage(state, [b, a, c], noon, true)
+  draft.stage(state, [b, a, c, d], noon)
+  draft.set(c, '30')
+  const result = reduce(state, { type: 'save-plan', day, basis: draft.basis, rows: draft.preview(),
+    reorderedModules: draft.reorderedModules }, noon)
+  assert.deepEqual(result.days[day].map(item => item.id), ['B', 'A', 'D', 'C'])
+})

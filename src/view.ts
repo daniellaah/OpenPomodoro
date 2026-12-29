@@ -595,7 +595,7 @@ export class PlannerView extends ItemView implements HoverParent {
       new Notice(t('Record no longer available.', '这条记录已被移除。'))
       return
     }
-    if (!await this.show(recordDay(state, current), 'timeline', current.id)) return
+    if (!await this.show(recordDay(state, current), 'timeline', current.id)) { this.render(); return }
     const target = this.focusControl('record-summary-' + current.id) ?? this.focusControl('timeline-record-' + current.id)
     if (target?.hasClass('op-record')) target.tabIndex = -1
     target?.focus({ preventScroll: true })
@@ -620,7 +620,11 @@ export class PlannerView extends ItemView implements HoverParent {
 
   private async show(day: string | null, detail?: 'timeline' | 'plan', recordId?: string) {
     if (!this.canNavigate(day)) return false
-    if (this.editor?.dirty() && !await this.releaseEditor()) return false
+    if (this.editor?.dirty()) {
+      if (!await this.releaseEditor()) return false
+      // A record write can be queued while the user starts to edit this plan.
+      if (!this.canNavigate(day)) { this.render(); return false }
+    }
     if (day !== this.day) this.planList.endEditing()
     if (!day || !this.day) this.historyDetail = undefined
     this.addingHistoryModule = false
@@ -1186,7 +1190,10 @@ export class PlannerView extends ItemView implements HoverParent {
       menu.addItem(item => item.setTitle(t('No modules planned for this date.', '当天尚未安排模块。')).setIsLabel(true))
       if (day <= today && !dayLocked(state, day, Date.now())) menu.addItem(item => item.setTitle(t('Add module', '添加模块')).onClick(async () => {
         if (!this.canNavigate(day === today ? null : day)) return
-        if (this.editor?.dirty() && this.editor.day !== day && !await this.releaseEditor()) return
+        if (this.editor?.dirty() && this.editor.day !== day) {
+          if (!await this.releaseEditor()) return
+          if (!this.canNavigate(day === today ? null : day)) { this.render(); return }
+        }
         this.day = day === today ? null : day
         this.addingHistoryModule = day < today
         this.historyDetail = 'plan'

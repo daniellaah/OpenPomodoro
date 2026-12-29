@@ -138,7 +138,7 @@ export class DailyPlanList {
   prepare(state: Plan, day: string, now: number) {
     if (!this.draft) return
     if (this.draft.day !== day || dayLocked(state, day, now)) this.endEditing()
-    else this.draft.refresh(state)
+    else if (this.draft.refresh(state)) this.minuteFocus = undefined
   }
 
   previewRows(state: Plan, day: string) {
@@ -297,7 +297,7 @@ export class DailyPlanList {
   }
 
   private async save(state: Plan, day: string, rows: Task[], options: Pick<Extract<Action, { type: 'save-plan' }>,
-    'restoredModule' | 'laterTransfer' | 'historical' | 'manualOrder'> = {}) {
+    'restoredModule' | 'laterTransfer' | 'historical'> & { manualOrder?: boolean } = {}) {
     if (this.pending) return false
     const draft = this.draft
     if (draft) {
@@ -313,6 +313,7 @@ export class DailyPlanList {
         return false
       }
     }
+    if (options.manualOrder) return false
     return this.write({ type: 'save-plan', day, rows, basis: planBasis(state, day), historical: true, ...options })
   }
 
@@ -338,7 +339,8 @@ export class DailyPlanList {
       return
     }
     if (keep && draft.dirty) {
-      if (!await this.write({ type: 'save-plan', day: draft.day, rows: draft.preview(), basis: draft.basis, historical: true, manualOrder: draft.manualOrder }, draft)) return
+      const { day, basis, reorderedModules } = draft
+      if (!await this.write({ type: 'save-plan', day, rows: draft.preview(), basis, historical: true, reorderedModules }, draft)) return
     } else {
       if (!keep) for (const key of this.sessionEntries) this.taskDrafts.delete(key)
       this.endEditing()
@@ -662,6 +664,20 @@ export class DailyPlanList {
           new Notice(t('Task changed elsewhere. Copy your changes before discarding this draft.', '任务已在其他位置更改，请先复制修改内容，再放弃草稿。'))
           return false
         }
+        // Validate each occurrence before changing any binding. A second link to the same path
+        // cannot implicitly approve a replaced file for the first link.
+        const replacements = new Map<string, { path: string; file: TAbstractFile }>()
+        for (const atom of draft.atoms ?? []) {
+          const path = atom.file?.path ?? atom.ref.path
+          const id = bindingKey(module.id, task?.id ?? edit.id, task && edit.id, path)
+          const bound = this.bindings.get(id)
+          if (!bound || bound.file === atom.file) continue
+          if (!atom.selected || !atom.file) {
+            new Notice(t('A linked file changed. Choose it again for each reference.', '引用文件已变更，请重新选择每一处对应的引用。'))
+            return false
+          }
+          replacements.set(id, { path, file: atom.file })
+        }
         const updated = (old: PlanTask | Subtask) => {
           const { path, content, customTitle, ...kept } = old
           const { id, ...label } = items[0]
@@ -675,13 +691,7 @@ export class DailyPlanList {
         const ok = await this.save(state, day, rows.map(item => item === module ? withTasks(module, next) : item),
           { historical: !today })
         if (ok) {
-          // Only a deliberate replacement may rebind a staged reference at the same path.
-          for (const atom of draft.atoms ?? []) {
-            if (!atom.selected || !atom.file) continue
-            const path = atom.file.path
-            const id = bindingKey(module.id, task?.id ?? edit.id, task && edit.id, path)
-            if (this.bindings.has(id)) this.bindings.set(id, { path, file: atom.file })
-          }
+          for (const [id, binding] of replacements) this.bindings.set(id, binding)
           this.taskDrafts.delete(key)
           this.editingTask = undefined
           this.redraw()

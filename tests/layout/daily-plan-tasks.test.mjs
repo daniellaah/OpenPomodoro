@@ -2273,3 +2273,55 @@ test('a dirty plan blocks navigation first and cancel on a different day keeps u
   await click(page, 'add-task-Writing')
   assert.equal(await page.$eval('.op-composer', el => el.textContent), 'Unfinished')
 })
+
+test('Escape after a pristine field sync keeps the externally saved budget', async t => {
+  const { page } = await fixture(t, [module('Writing', 60)])
+  await editMode(page, true)
+  await page.focus(key('minutes-Writing'))
+  await page.evaluate(async day => {
+    const store = app.plugins.plugins['open-pomodoro'].store
+    const state = structuredClone(store.state)
+    state.days[day][0].estimate = 90
+    await store.replace(state)
+  }, day)
+  assert.equal(await page.$eval(key('minutes-Writing') + ':focus', el => el.value), '90')
+  await page.keyboard.press('Escape')
+  assert.equal(await page.$eval(key('minutes-Writing'), el => el.value), '90')
+  await editMode(page, false)
+  assert.equal((await read(page)).days[day][0].estimate, 90)
+})
+
+test('replacing a different reference with the same path cannot approve a stale link', async t => {
+  const { page } = await fixture(t, [module('Writing', 60)])
+  await page.evaluate(() => app.vault.create('Writing/Appendix.md', '').then(() => {}))
+  await editMode(page, true)
+  await click(page, 'add-task-Writing')
+  for (const query of ['[[Chapter 3', ' and [[Appendix']) {
+    await page.keyboard.type(query)
+    await page.waitForSelector('.op-recent-tasks [aria-selected=true]')
+    await page.keyboard.press('Enter')
+  }
+  await page.locator('.op-plan-task-entry .mod-cta').click()
+  await settled(page)
+  const task = (await rows(page))[0].children[0]
+  await page.evaluate(async path => {
+    await app.vault.delete(app.vault.getFileByPath(path))
+    await app.vault.create(path, 'new')
+  }, outline)
+  await click(page, 'edit-task-' + task.id)
+  const replaceLink = async index => {
+    await page.$$eval('.op-composer .op-atom', (atoms, index) => atoms[index].click(), index)
+    await page.type('.op-inspection input[type=search]', outline)
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Enter')
+    await settled(page)
+  }
+  await replaceLink(1)
+  assert.ok(await page.$('.op-composer'))
+  assert.equal((await rows(page))[0].children[0].title, task.title)
+  await replaceLink(0)
+  await page.waitForSelector('.op-composer', { hidden: true })
+  await editMode(page, false)
+  const saved = (await read(page)).days[day][0].children[0]
+  assert.deepEqual(saved.content.filter(part => part.type === 'file').map(part => part.path), [outline, outline])
+})

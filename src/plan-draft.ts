@@ -1,4 +1,4 @@
-import { dailyPlan, planBasis, reduce, type Plan, type Task } from './model.ts'
+import { dailyPlan, moduleDone, moduleStats, planBasis, recordsOn, reduce, runningModuleId, type Plan, type Task } from './model.ts'
 
 /** Keep incomplete input separate from the validated rows used by the tree and its pickers. */
 export class PlanDraft {
@@ -7,7 +7,7 @@ export class PlanDraft {
   original: Task[]
   private minutes = new Map<string, string>()
   rows: Task[]
-  manualOrder = false
+  reorderedModules: string[] = []
 
   constructor(state: Plan, day: string) {
     this.day = day
@@ -18,10 +18,12 @@ export class PlanDraft {
   // Preserve the session identity held by open pickers. A changed draft keeps its original conflict guard.
   refresh(state: Plan) {
     const basis = planBasis(state, this.day)
-    if (basis === this.basis || this.dirty) return
+    if (basis === this.basis || this.dirty) return false
     this.basis = basis
     this.original = this.rows = dailyPlan(state, this.day)
     this.minutes.clear()
+    this.reorderedModules = []
+    return true
   }
 
   value(row: Task) { return this.minutes.get(row.id) ?? String(row.estimate ?? 0) }
@@ -52,6 +54,14 @@ export class PlanDraft {
   stage(state: Plan, rows: Task[], now: number, reordered = false) {
     reduce(state, { type: 'save-plan', day: this.day, basis: this.basis, rows, historical: true }, now)
     this.rows = rows
-    if (reordered) this.manualOrder = true
+    // Protect only modules already reopened at the time the user ordered the runnable group.
+    // Later transitions still join the back of their new group.
+    if (reordered || this.reorderedModules.length) {
+      const stats = moduleStats(recordsOn(state, this.day))
+      const running = runningModuleId(state, this.day)
+      const finished = new Set(this.original.filter(row => moduleDone(row, stats, running)).map(row => row.id))
+      const placed = reordered ? finished : new Set(this.reorderedModules)
+      this.reorderedModules = rows.filter(row => placed.has(row.id) && !moduleDone(row, stats, running)).map(row => row.id)
+    }
   }
 }
