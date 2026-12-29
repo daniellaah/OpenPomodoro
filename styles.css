@@ -1780,8 +1780,14 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
   display: flex; align-items: center; gap: 4px; padding: 4px;
   border: 1px solid var(--op-field-line); border-radius: 8px; background: var(--op-surface);
 }
-.op-view .op-plan-task-entry button.mod-cta {
+/* Keep small labels readable as the secondary button fill intensifies. */
+.op-view .op-tasks button.mod-cta:not(.op-plan-edit, .op-default-save) {
   --op-btn-ink: var(--op-accent);
+}
+.op-view .op-tasks button.mod-cta:not(.op-plan-edit, .op-default-save):enabled:is(:hover, :active) {
+  --op-btn-ink: color-mix(in srgb, var(--op-accent) 78%, var(--op-ink));
+}
+.op-view .op-plan-task-entry button.mod-cta {
   flex: none; height: 30px; gap: 5px; padding-inline: 12px; font-size: var(--font-ui-small);
 }
 .op-view .op-plan-task-entry button.mod-cta:focus-visible { outline-color: var(--op-accent); outline-offset: -4px; }
