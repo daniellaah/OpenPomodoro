@@ -118,8 +118,8 @@ export class DailyPlanList {
     return this.resumeIndex.lookup
   }
 
-  private openSubtasks?: string
-  dismissSubtasks?: (target: Element, afterPress?: () => Promise<void>) => void
+  private openSubtasks = new Set<string>()
+  private unfinishedDay?: string
   private showEarlier = new Set<string>()
   private subtaskEditor?: Modal
   private undoMove?: UndoMove
@@ -205,7 +205,6 @@ export class DailyPlanList {
     this.shownLinks.clear()
     this.updatePreview = undefined
     this.updateRunning = undefined
-    this.dismissSubtasks = undefined
     this.dismissTaskEntry = undefined
     this.closeSuggestions?.()
     this.closeSuggestions = undefined
@@ -253,7 +252,7 @@ export class DailyPlanList {
       row.addClass('op-restored')
     }
     const control = task ? (this.editing ? 'remove-' : 'done-') + task : this.editing ? 'delete-' + module : 'expand-' + module
-    this.focus(control)
+    this.focus(control, true, module)
   }
 
   move(grip: Element, step: number) {
@@ -263,18 +262,17 @@ export class DailyPlanList {
     return true
   }
 
-  /** One module open at a time: opening a module closes the others on that day. */
-  private expandOnly(day: string, id: string) {
-    for (const key of this.expanded) if (key.startsWith(day + '/')) this.expanded.delete(key)
+  private expandModule(day: string, id: string) {
     this.expanded.add(day + '/' + id)
   }
 
   reveal(day: string, module: Task, item: TaskAssignment) {
-    this.expandOnly(day, module.id)
+    this.unfinishedDay = undefined
+    this.expandModule(day, module.id)
     const id = item.parent?.id ?? item.id
     if (item.parent) {
       const key = JSON.stringify([day, module.id, id])
-      this.openSubtasks = key
+      this.openSubtasks.add(key)
       if (module.children?.find(task => task.id === id)?.subtasks?.find(lesson => lesson.id === item.id)?.completed)
         this.showEarlier.add(key)
     }
@@ -289,9 +287,15 @@ export class DailyPlanList {
     target.scrollIntoView({ block: 'center' })
   }
 
-  private focus(key: string, preventScroll = true) {
-    const control = this.root.querySelector<HTMLElement>('[data-op-focus="' + CSS.escape(key) + '"]')
-    control?.focus({ preventScroll })
+  // Task IDs are local to a module, and lesson IDs are local to a task.
+  findControl(key: string, module?: string, task?: string) {
+    const owner = module === undefined ? '' : '.op-plan-module[data-sort-id="' + CSS.escape(module) + '"] '
+    const branch = task === undefined ? '' : ':is(.op-task-branch,.op-child-line)[data-sort-id="' + CSS.escape(task) + '"] '
+    return this.root.querySelector<HTMLElement>(owner + branch + '[data-op-focus="' + CSS.escape(key) + '"]')
+  }
+
+  private focus(key: string, preventScroll = true, module?: string, task?: string) {
+    this.findControl(key, module, task)?.focus({ preventScroll })
   }
 
   private async save(state: Plan, day: string, rows: Task[], options: Pick<Extract<Action, { type: 'save-plan' }>,
@@ -440,7 +444,7 @@ export class DailyPlanList {
         transfer: { ...transfer, restoreAt: state.later.findIndex(item => item.id === note.id) },
         defaults: saved.defaults, focusHours: saved.focusHoursChanges,
       }
-      this.expandOnly(day, row.id)
+      this.expandModule(day, row.id)
       this.movedLater()
       this.focus('plan-undo')
     }
@@ -599,9 +603,9 @@ export class DailyPlanList {
       (folder, title, estimate) => {
         if (session !== this.draft) return
         const row = { id: crypto.randomUUID(), folder, title, day, note: null, estimate, completedAt: null }
-        this.expandOnly(day, row.id)
+        this.expandModule(day, row.id)
         void this.save(state, day, [...(session?.rows ?? rows), row], { historical: !today })
-          .then(ok => { if (ok) this.focus('expand-' + row.id) })
+          .then(ok => { if (ok) this.focus('expand-' + row.id, false) })
       }, name => this.plugin.act({ type: 'remove-module-suggestion', name }), () => {
         if (this.picker === picker) this.picker = undefined
       })
@@ -614,10 +618,10 @@ export class DailyPlanList {
     this.entryAfter = after
     const moduleKey = day + '/' + row.id
     const key = parent ? JSON.stringify([day, row.id, parent.id]) : moduleKey
-    this.expandOnly(day, row.id)
+    this.expandModule(day, row.id)
     this.editingTask = moduleKey
     this.entryParent = parent?.id
-    if (parent) this.openSubtasks = key
+    if (parent) this.openSubtasks.add(key)
     this.entryItem = edit?.id
     if (edit && this.taskDrafts.has(JSON.stringify([key, edit.id]))) {
       const saved = this.taskDrafts.get(JSON.stringify([key, edit.id]))!
@@ -732,7 +736,7 @@ export class DailyPlanList {
           this.taskDrafts.delete(key)
           this.editingTask = undefined
           this.redraw()
-          this.focus(trigger, false)
+          this.focus(trigger, false, row.id, parent?.id)
         }
         return ok
       }
@@ -762,7 +766,7 @@ export class DailyPlanList {
         const updated = withSubtasks(task, siblings, Date.now())
         next = children.map(child => child === task ? updated : child)
         if (updated.done !== task.done) next = groupRows(next, child => child.done, child => child === updated)
-        this.openSubtasks = branchKey
+        this.openSubtasks.add(branchKey)
       } else {
         const additions = reuse ? reuse.map(reuseTask) : items.map(({ id, path, title, content, customTitle }) => {
           if (content) return { id, path: path ?? null, title, content, ...(customTitle && { customTitle }), done: false }
@@ -773,7 +777,7 @@ export class DailyPlanList {
         })
         next = groupRows([...children, ...additions], child => child.done)
       }
-      this.expandOnly(day, row.id)
+      this.expandModule(day, row.id)
       if (entry) { draft.text = ''; draft.atoms = undefined; draft.caret = 0 }
       // Leave the new row uncovered until the next search.
       draft.suggestionsClosed = !draft.text
@@ -799,7 +803,7 @@ export class DailyPlanList {
         return ok
       }
       if (doc.activeElement !== doc.body) return ok
-      this.focus(close ? trigger : 'task-name-' + id)
+      this.focus(close ? trigger : 'task-name-' + id, true, row.id, parent?.id)
       if (ok && after && close && items.length) this.root.querySelector('.op-subtask[data-sort-id="' + CSS.escape(items[0].id) + '"]')?.scrollIntoView({ block: 'nearest' })
       if (ok && !task && items.length) this.root.querySelector('.op-task-viewport > [data-sort-id="' + CSS.escape(items[0].id) + '"]')?.scrollIntoView({ block: 'nearest' })
       return ok
@@ -809,7 +813,7 @@ export class DailyPlanList {
       draft.panel = undefined
       draft.selected = undefined
       this.dismissTaskEntry?.()
-      this.focus(trigger)
+      this.focus(trigger, true, row.id, parent?.id)
       if (kind === 'history') {
         this.history = historyPicker(app, title, day, past, items => add([], items))
         return
@@ -854,7 +858,7 @@ export class DailyPlanList {
     const discard = () => {
       this.taskDrafts.delete(key)
       void dismiss()
-      this.focus(trigger)
+      this.focus(trigger, true, row.id, parent?.id)
     }
     this.closeSuggestions = renderEntry(this.plugin, line, draft, {
       id, day, parent, folder, past, browse, add, pasteChecklist, cancelEdit: edit ? discard : undefined,
@@ -971,7 +975,7 @@ export class DailyPlanList {
     const editing = this.editing
     const items = task.subtasks ?? []
     const key = JSON.stringify([day, module.id, task.id])
-    const expanded = this.openSubtasks === key
+    const expanded = this.openSubtasks.has(key)
     const name = task.title.replace(/\.md$/i, '')
     const save = (next: Subtask[]) => update(withSubtasks(task, next, Date.now()))
     const entering = this.editingTask === day + '/' + module.id && this.entryParent === task.id
@@ -984,9 +988,9 @@ export class DailyPlanList {
           return false
         }
         const next = [...items, ...additions]
-        this.openSubtasks = key
+        this.openSubtasks.add(key)
         const ok = await save(next)
-        if (ok) this.root.win.requestAnimationFrame(() => this.focus('edit-subtask-' + additions[0].id, false))
+        if (ok) this.root.win.requestAnimationFrame(() => this.focus('edit-subtask-' + additions[0].id, false, module.id, task.id))
         return ok
       })
     }
@@ -1009,13 +1013,13 @@ export class DailyPlanList {
       const count = items.filter(item => item.completed).length
       const progress = count + '/' + items.length
       const toggle = textButton(controls, progress, () => {
-        if (this.openSubtasks === key) {
-          this.openSubtasks = undefined
+        if (expanded) {
+          this.openSubtasks.delete(key)
           if (entering) this.editingTask = undefined
         }
-        else this.openSubtasks = key
+        else this.openSubtasks.add(key)
         this.redraw()
-        this.focus('subtasks-' + task.id, false)
+        this.focus('subtasks-' + task.id, false, module.id)
       }, 'op-subtask-progress')
       toggle.dataset.opFocus = 'subtasks-' + task.id
       toggle.setAttribute('aria-expanded', String(expanded))
@@ -1025,23 +1029,10 @@ export class DailyPlanList {
     itemActions(actions, () => this.beginEntry(day, module, undefined, task))
     if ((!items.length && !entering) || !expanded) return
     const body = branch.createDiv({ cls: 'op-subtasks' })
-    // Forget the expansion before an outside action can redraw the plan. Leave the
-    // pressed target in place until its click lands, then fold only this branch.
-    this.dismissSubtasks = async (target, afterPress) => {
-      if (branch.contains(target) || target.closest('.op-plan-edit')) return
-      this.dismissSubtasks = undefined
-      this.openSubtasks = undefined
-      // Leaving a lesson composer already dismisses it and redraws the branch.
-      if (entering) return
-      if (afterPress) await afterPress()
-      if (!body.isConnected) return
-      line.querySelector('.op-subtask-progress')?.setAttribute('aria-expanded', 'false')
-      body.inert = true
-      void closeMotion(body, () => body.remove())
-    }
-    const earlier = items.filter(item => item.completed && item.completed.day !== day)
+    const unfinished = this.unfinishedDay === day
+    const earlier = unfinished ? [] : items.filter(item => item.completed && item.completed.day !== day)
     const hidden = new Set(this.showEarlier.has(key) ? [] : earlier)
-    const visible = items.filter(item => !hidden.has(item))
+    const visible = items.filter(item => !hidden.has(item) && (!unfinished || !item.completed))
     const list = body.createDiv({ attr: { role: 'list', 'aria-label': t('Subtasks · ', '子任务 · ') + name } })
     if (editing && entering && !this.entryItem && !this.entryAfter) {
       this.renderTaskEntry(list, module, day, key, task, undefined, paste)
@@ -1081,7 +1072,9 @@ export class DailyPlanList {
         if (check.checked) changed.completed = { day, at: Date.now() }
         const keyboard = check.matches(':focus-visible')
         void save(items.map(entry => entry === item ? changed : entry)).then(ok => {
-          if (ok && keyboard && this.root.doc.activeElement === this.root.doc.body) this.focus('subtask-' + item.id, false)
+          if (!ok || !keyboard || this.root.doc.activeElement !== this.root.doc.body) return
+          if (unfinished) this.focus('unfinished-only', false)
+          else this.focus('subtask-' + item.id, false, module.id, task.id)
         })
       }
       const tools = row.createDiv({ cls: 'op-item-actions' })
@@ -1101,7 +1094,7 @@ export class DailyPlanList {
             const index = module.children!.filter(entry => entry.done === task.done).indexOf(task)
             return withTasks(parent, restoreRow(siblings, task, index, entry => entry.done))
           }) }, item.title, item.title)
-        this.focus(items.length === 1 ? 'add-subtasks-' + task.id : 'subtasks-' + task.id)
+        this.focus((items.length === 1 ? 'add-subtasks-' : 'subtasks-') + task.id, true, module.id)
       }
       iconButton(tools, 'trash-2', t('Remove subtask · ', '移除子任务 · ') + item.title, () => void remove(), 'op-plan-remove')
         .dataset.opFocus = 'remove-subtask-' + item.id
@@ -1112,14 +1105,81 @@ export class DailyPlanList {
       const caption = hidden.size ? t(`Show ${earlier.length} completed earlier`, `查看此前完成的 ${earlier.length} 项`)
         : t('Hide earlier completions', '收起此前完成的子任务')
       const toggle = textButton(footer, caption, () => {
+        const keyboard = toggle.matches(':focus-visible')
         if (hidden.size) this.showEarlier.add(key)
         else this.showEarlier.delete(key)
         this.redraw()
-        this.focus('earlier-' + task.id)
+        const restored = this.findControl('earlier-' + task.id, module.id)
+        restored?.focus({ preventScroll: true })
+        if (keyboard && restored) {
+          restored.scrollIntoView({ block: 'nearest' })
+          // In an editable history view the sticky plan header covers the top of the pane.
+          const header = editing && restored.closest('.op-tasks')?.querySelector('.op-plan-header')
+          if (header) {
+            const covered = header.getBoundingClientRect().bottom - restored.getBoundingClientRect().top
+            if (covered > 0) this.root.scrollTop -= Math.ceil(covered)
+          }
+        }
       })
       toggle.dataset.opFocus = 'earlier-' + task.id
       toggle.setAttribute('aria-expanded', String(!hidden.size))
     }
+  }
+
+  private renderOverview(panel: HTMLElement, rows: Task[], day: string) {
+    const modules = rows.filter(row => row.children?.length)
+    if (!modules.length) return
+    const tasks = modules.flatMap(row => row.children!)
+    const subtasks = tasks.flatMap(task => task.subtasks ?? [])
+    const overview = panel.createDiv({ cls: 'op-plan-overview' })
+    const tally = (label: string, completed: number, total: number) => {
+      const group = overview.createSpan({ text: label + ' ' })
+      group.createEl('strong', { text: completed + '/' + total })
+      const left = total - completed
+      group.appendText(t(` · ${left} left`, ` · 剩余 ${left}`))
+    }
+    tally(t('Tasks', '任务'), tasks.filter(task => task.done).length, tasks.length)
+    if (subtasks.length) tally(t('Subtasks', '子任务'), subtasks.filter(item => item.completed).length, subtasks.length)
+
+    const controls = overview.createDiv({ cls: 'op-plan-filters' })
+    const label = controls.createEl('label')
+    const filter = label.createEl('input', { type: 'checkbox' })
+    filter.dataset.opFocus = 'unfinished-only'
+    filter.checked = this.unfinishedDay === day
+    label.appendText(t('Unfinished only', '只看未完成'))
+    filter.onchange = () => {
+      this.unfinishedDay = filter.checked ? day : undefined
+      this.redraw()
+      this.focus('unfinished-only', false)
+    }
+
+    const visible = filter.checked ? modules.filter(row => row.children!.some(task => !task.done)) : modules
+    if (!visible.length) return
+    const branches = visible.flatMap(row => row.children!.filter(task => task.subtasks?.length && (!filter.checked || !task.done))
+      .map(task => ({
+        key: JSON.stringify([day, row.id, task.id]),
+        earlier: !filter.checked && task.subtasks!.some(item => item.completed && item.completed.day !== day),
+      })))
+    const allOpen = visible.every(row => this.expanded.has(day + '/' + row.id))
+      && branches.every(({ key, earlier }) => this.openSubtasks.has(key) && (!earlier || this.showEarlier.has(key)))
+    const toggle = textButton(controls, allOpen ? t('Collapse all', '全部收起') : t('Expand all', '全部展开'), () => {
+      for (const row of filter.checked ? visible : rows) {
+        if (allOpen) this.expanded.delete(day + '/' + row.id)
+        else if (row.children?.length) this.expandModule(day, row.id)
+      }
+      for (const { key, earlier } of branches) {
+        if (allOpen) {
+          this.openSubtasks.delete(key)
+          this.showEarlier.delete(key)
+        } else {
+          this.openSubtasks.add(key)
+          if (earlier) this.showEarlier.add(key)
+        }
+      }
+      this.redraw()
+      this.focus('expand-all', false)
+    }, 'op-expand-all')
+    toggle.dataset.opFocus = 'expand-all'
   }
 
   render(parent: HTMLElement, state: Plan, day: string, today: string, selected: string | undefined) {
@@ -1142,6 +1202,12 @@ export class DailyPlanList {
     if (this.undoRemoval && !canUndoRemoval(this.undoRemoval, state, day)) this.forgetRemoval()
     // Completion groups are a display order. Only a module sort should change the draft order.
     const underlying = this.editing ? saved : rows
+    // A new module can come from the picker, a file menu or a note command.
+    // Clear the filter before rendering so the new empty checklist is visible.
+    if (this.unfinishedDay === day && this.drawn?.day === day) {
+      const previous = new Set(this.drawn.rows.map(row => row.id))
+      if (rows.some(row => !previous.has(row.id))) this.unfinishedDay = undefined
+    }
     this.drawn = { state, day, rows: underlying }
     const panel = parent.createEl('section', { cls: 'op-panel op-tasks' })
     panel.inert = this.pending
@@ -1204,6 +1270,9 @@ export class DailyPlanList {
       toggle.disabled = !editable
       if (!editable) toggle.title = t('Read-only', '只读')
     } else if (!editable) header.createSpan({ cls: 'op-plan-locked', text: t('Read-only', '只读') })
+    if (editing || day !== today || !rows.some(row => row.children?.length)) this.unfinishedDay = undefined
+    if (!editing && day === today) this.renderOverview(panel, rows, day)
+    const unfinished = this.unfinishedDay === day
     const list = panel.createDiv({ cls: 'op-plan-modules', attr: { role: 'list', 'aria-label': t('Modules', '模块') } })
     const targetDigits = rows.reduce((width, row) => Math.max(width, String(row.estimate ?? 0).length), 1)
     list.setCssProps({ '--op-plan-target-width': targetDigits + 'ch' })
@@ -1217,7 +1286,11 @@ export class DailyPlanList {
         addButton(empty, 'op-plan-empty-add mod-cta').dataset.opFocus = 'plan-add'
       }
     }
+    if (unfinished && rows.every(row => !row.children?.some(task => !task.done))) {
+      list.createDiv({ cls: 'op-plan-empty', text: t('All tasks completed', '全部任务已完成') })
+    }
     for (const row of rows) {
+      if (unfinished && !row.children?.some(task => !task.done)) continue
       const name = planTaskLabel(this.plugin.app, row), expandedKey = day + '/' + row.id
       const expanded = this.expanded.has(expandedKey)
       const block = list.createDiv({ cls: 'op-plan-module', attr: { role: 'listitem' } })
@@ -1263,32 +1336,20 @@ export class DailyPlanList {
           if (expanded) {
             if (own && isClosing(own)) return
             this.expanded.delete(expandedKey)
-            this.editingTask = undefined
+            if (this.editingTask === expandedKey) this.editingTask = undefined
             expand.setAttribute('aria-expanded', 'false')
             line.removeClass('op-expanded')
             if (own) void closeMotion(own, () => { own.remove(); this.redraw() })
             else this.redraw()
             return
           }
-          // Only one module shows its tasks at a time: the one that was open folds up as this one unfolds.
-          const folding = Array.from(this.root.querySelectorAll<HTMLElement>('.op-plan-module > .op-child-list'))
-            .filter(list => list.parentElement !== block && !isClosing(list))
-            .map(list => ({ list, id: (list.parentElement as HTMLElement).dataset.sortId ?? '' }))
-          this.expandOnly(day, row.id)
+          this.expandModule(day, row.id)
           this.redraw()
-          const moduleBlock = (id: string) => this.root.querySelector<HTMLElement>('.op-plan-module[data-sort-id="' + CSS.escape(id) + '"]')
-          for (const { list, id } of folding) {
-            const target = moduleBlock(id)
-            if (!target || target.querySelector(':scope > .op-child-list')) continue
-            list.inert = true
-            target.appendChild(list)
-            turnChevron(target.querySelector<HTMLElement>('.op-plan-expand'), false)
-            void closeMotion(list, () => list.remove())
-          }
-          const opened = moduleBlock(row.id)
+          const opened = this.root.querySelector<HTMLElement>('.op-plan-module[data-sort-id="' + CSS.escape(row.id) + '"]')
           const tasks = opened?.querySelector<HTMLElement>(':scope > .op-child-list')
           turnChevron(opened?.querySelector<HTMLElement>('.op-plan-expand'), true)
-          if (opened && tasks) openMotion(tasks, 0, opened)
+          // Keep the clicked heading still even when the checklist is taller than the pane.
+          if (opened && tasks) openMotion(tasks, 0, opened.querySelector<HTMLElement>('.op-module-line') ?? opened)
         })
         expand.dataset.opFocus = 'expand-' + row.id
         expand.setAttribute('aria-expanded', String(expanded))
@@ -1366,6 +1427,7 @@ export class DailyPlanList {
       const grip = editing && this.sortable(details, ordered, childDone, update, currentDay ? details : this.root, [row.id])
       const compact = compactTitles(ordered)
       for (const child of ordered) {
+        if (unfinished && child.done) continue
         if (this.editingTask === expandedKey && !this.entryParent && this.entryItem === child.id) {
           this.renderTaskEntry(details, row, day, expandedKey, undefined, child)
           continue
@@ -1396,8 +1458,9 @@ export class DailyPlanList {
           const focused = checkbox.matches(':focus')
           const keyboard = checkbox.matches(':focus-visible')
           void update(groupRows(changed, childDone, item => item.id === child.id)).then(ok => {
-            if (ok && focused && this.root.ownerDocument.activeElement === this.root.ownerDocument.body)
-              this.focus('done-' + child.id, !keyboard)
+            if (!ok || !focused || this.root.doc.activeElement !== this.root.doc.body) return
+            if (unfinished) this.focus('unfinished-only', !keyboard)
+            else this.focus('done-' + child.id, !keyboard, row.id)
           })
         }
         this.taskLabel(main.createDiv({ cls: 'op-plan-label' }), child, 'open-' + child.id,

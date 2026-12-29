@@ -296,12 +296,6 @@ export class PlannerView extends ItemView implements HoverParent {
   async onOpen() {
     this.register(registerAverageTooltipDismissal(this.contentEl))
     const overlay = '.menu, .modal-container, .suggestion-container, .tooltip, .op-curve-tooltip'
-    const onFocus = (event: FocusEvent) => {
-      const target = event.target as Node | null
-      // A click on ordinary text can focus the pane itself. Let the press decide in that case.
-      if (target?.instanceOf(Element) && target !== this.contentEl && target !== this.contentEl.doc.body && !target.closest(overlay))
-        this.planList.dismissSubtasks?.(target)
-    }
     // A press anywhere outside an open part of the timeline closes it: record details fold (with their chevron's motion),
     // the record form closes, the gap's suggested labels collapse and the Later panel shuts. Menus, dialogs, pickers and
     // tooltips opened from them don't count, nor does the pane's own scrollbar.
@@ -320,7 +314,6 @@ export class PlannerView extends ItemView implements HoverParent {
       // would otherwise move the pressed button away before the click arrives. A press inside the open form leaves
       // the rows around it alone.
       const doc = this.contentEl.doc
-      this.planList.dismissSubtasks?.(target, () => afterClick(doc))
       if (!this.contentEl.contains(target.closest('.op-child-add'))) this.planList.dismissTaskEntry?.(afterClick(doc))
       const inForm = !!target.closest('.op-record-form') || !!this.editor?.element.contains(target)
       const folding = inForm ? [] : Array.from(this.contentEl.querySelectorAll<HTMLDetailsElement>('.op-record-disclosure[open]:not(.op-disclosure-closing)'))
@@ -346,7 +339,6 @@ export class PlannerView extends ItemView implements HoverParent {
     // Keep dismissal local to this planner's window when a leaf moves to a popout.
     const bind = (doc: Document) => {
       const controller = new AbortController()
-      doc.addEventListener('focusin', onFocus, { signal: controller.signal })
       doc.addEventListener('pointerdown', onPress, { signal: controller.signal })
       return controller
     }
@@ -697,8 +689,11 @@ export class PlannerView extends ItemView implements HoverParent {
       const averages = focusAverages(state, day)
       const rows = dailyPlan(state, day)
       const planned = planDuration(rows)
+      const columns = page.createDiv({ cls: 'op-columns' })
+      this.renderTasks(columns, state, day, today, now)
+      const stack = columns.createDiv({ cls: 'op-focus-stack' })
       // Only the progress preview follows a draft. The timer and recorded timeline use the saved plan.
-      const panel = page.createEl('section', { cls: 'op-panel op-today-summary', attr: { 'aria-label': t('Daily totals', '当日汇总') } })
+      const panel = stack.createEl('section', { cls: 'op-panel op-today-summary', attr: { 'aria-label': t('Daily totals', '当日汇总') } })
       const summary = (items: Task[]) => renderTodaySummary(panel, state, day, items, planDuration(items), averages.recent)
       let updateFocus = summary(this.planList.previewRows(state, day))
       this.planList.updatePreview = items => {
@@ -706,8 +701,6 @@ export class PlannerView extends ItemView implements HoverParent {
         updateFocus = summary(items)
         updateFocus(Date.now())
       }
-      const columns = page.createDiv({ cls: 'op-columns' })
-      this.renderTasks(columns, state, day, today, now)
       let lastUpdate: number
       this.updateSummary = stamp => {
         // An active session may reach its target between wall-clock minute boundaries.
@@ -718,7 +711,7 @@ export class PlannerView extends ItemView implements HoverParent {
         this.planList.updateRunning?.(stamp)
       }
       this.updateSummary(now)
-      this.renderNow(columns, state, now, today)
+      this.renderNow(stack, state, now, today)
       this.renderTimeline(page, state, day, today, now, planned, averages)
     } else this.renderHistory(page, state, day, today, now)
     root.tabIndex = -1
@@ -746,12 +739,15 @@ export class PlannerView extends ItemView implements HoverParent {
     const field = active?.instanceOf(HTMLInputElement) || active?.instanceOf(HTMLTextAreaElement) ? active : null
     const bounds = root.getBoundingClientRect()
     const row = timelineItemAtPaneTop(root, bounds)
-    const viewport = root.querySelector<HTMLElement>('.op-child-list:not([inert]) > [data-task-viewport]')
-    const selectors = viewport ? [...scrollPanes, '[data-task-viewport="' + CSS.escape(viewport.dataset.taskViewport!) + '"]'] : scrollPanes
-    const panes = selectors.flatMap(selector => {
+    const panes = scrollPanes.flatMap(selector => {
       const pane = root.querySelector(selector)
       return pane && (pane.scrollTop || pane.scrollLeft) ? [{ selector, top: pane.scrollTop, left: pane.scrollLeft }] : []
     })
+    for (const pane of Array.from(root.querySelectorAll<HTMLElement>('.op-plan-editing [data-task-viewport]'))) {
+      if (!pane.scrollTop && !pane.scrollLeft) continue
+      const selector = '[data-task-viewport="' + CSS.escape(pane.dataset.taskViewport!) + '"]'
+      panes.push({ selector, top: pane.scrollTop, left: pane.scrollLeft })
+    }
     return {
       active, page: root.scrollTop, panes,
       selection: deferred?.selection ?? (field && field.selectionStart !== null && field.selectionEnd !== null
@@ -778,7 +774,9 @@ export class PlannerView extends ItemView implements HoverParent {
       if (row) root.scrollTop += row.getBoundingClientRect().top - root.getBoundingClientRect().top - kept.row.offset
     }
     const key = kept.active?.dataset.opFocus
-    const target = root.contains(kept.active) ? kept.active : key && this.focusControl(key)
+    const module = kept.active?.closest<HTMLElement>('.op-plan-module')?.dataset.sortId
+    const task = kept.active?.closest<HTMLElement>('.op-task-branch')?.dataset.sortId
+    const target = root.contains(kept.active) ? kept.active : key && this.planList.findControl(key, module, task)
     if (!target) return
     const doc = root.ownerDocument
     const { selection } = kept
