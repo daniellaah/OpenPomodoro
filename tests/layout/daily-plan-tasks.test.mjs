@@ -2227,6 +2227,22 @@ test('a missing module folder still accepts plain text from task history', async
   assert.equal(item.done, false)
 })
 
+test('the add command reveals the new empty module under an unfinished filter', async t => {
+  const { page } = await fixture(t, [module('Writing', 60, [child('Outline')])])
+  await click(page, 'unfinished-only')
+  await page.evaluate(() => app.commands.executeCommandById('open-pomodoro:add-task'))
+  await page.locator('.prompt-input').fill('Reading')
+  await page.keyboard.press('Enter')
+  await page.locator('.op-path-use').click()
+  await page.waitForSelector('.op-module-budget input[type=number]', { visible: true })
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('.op-plan-picker', { hidden: true })
+  await settled(page)
+  const added = (await rows(page)).find(row => row.folder === 'Reading')
+  assert.ok(await page.$(key('expand-' + added.id) + '[aria-expanded=true]:focus'))
+  assert.equal(await page.$eval(key('unfinished-only'), el => el.checked), false)
+})
+
 test('the add command opens a visible picker even when the edit footer is offscreen', async t => {
   const modules = Array.from({ length: 36 }, (_, index) => ({ ...module('Email', 0), id: 'id-' + index, title: 'Topic ' + index }))
   const { page } = await fixture(t, modules)

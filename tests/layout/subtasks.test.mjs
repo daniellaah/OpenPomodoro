@@ -47,6 +47,14 @@ async function add(page, text) {
   await page.waitForSelector('.op-subtask')
 }
 
+test('cancelling the first lesson returns focus to the plain task', async t => {
+  const { page } = await fixture(t)
+  await click(page, 'add-subtasks-chapter')
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('.op-composer', { hidden: true })
+  assert.ok(await page.$(key('add-subtasks-chapter') + ':focus'))
+})
+
 test('subtasks stay open on an outside click or Tab, preserving the module, progress and new lesson draft', async t => {
   const { page } = await fixture(t)
   await add(page, 'First\nSecond')
@@ -1018,7 +1026,7 @@ test('blur restores an existing lesson draft while explicit discard resets it', 
   assert.match(changed, /draft/)
   await page.click('.op-plan-heading')
   await page.waitForSelector('.op-composer', { hidden: true })
-  await click(page, 'subtasks-chapter')
+  assert.ok(await page.$(key('subtasks-chapter') + '[aria-expanded=true]'))
   await edit()
   assert.equal(await text(), changed)
   await page.locator('.op-draft-restored button').click()
@@ -1163,7 +1171,7 @@ test('continued sibling entry stays visible and a draft can resume after its las
   await page.keyboard.type('Unfinished')
   await page.click('.op-plan-heading')
   await page.waitForSelector('.op-composer', { hidden: true })
-  await click(page, 'subtasks-chapter')
+  assert.ok(await page.$(key('subtasks-chapter') + '[aria-expanded=true]'))
   await click(page, 'remove-subtask-' + inserted.id)
   await click(page, 'add-after-' + anchor)
   assert.equal(await page.$eval('.op-composer', el => el.textContent), 'Unfinished')

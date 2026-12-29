@@ -290,7 +290,7 @@ export class DailyPlanList {
   // Task IDs are local to a module, and lesson IDs are local to a task.
   findControl(key: string, module?: string, task?: string) {
     const owner = module === undefined ? '' : '.op-plan-module[data-sort-id="' + CSS.escape(module) + '"] '
-    const branch = task === undefined ? '' : '.op-task-branch[data-sort-id="' + CSS.escape(task) + '"] '
+    const branch = task === undefined ? '' : ':is(.op-task-branch,.op-child-line)[data-sort-id="' + CSS.escape(task) + '"] '
     return this.root.querySelector<HTMLElement>(owner + branch + '[data-op-focus="' + CSS.escape(key) + '"]')
   }
 
@@ -605,7 +605,15 @@ export class DailyPlanList {
         const row = { id: crypto.randomUUID(), folder, title, day, note: null, estimate, completedAt: null }
         this.expandModule(day, row.id)
         void this.save(state, day, [...(session?.rows ?? rows), row], { historical: !today })
-          .then(ok => { if (ok) this.focus('expand-' + row.id) })
+          .then(ok => {
+            if (!ok) return
+            // Commands can add a module while the task filter hides empty checklists.
+            if (this.unfinishedDay === day) {
+              this.unfinishedDay = undefined
+              this.redraw()
+            }
+            this.focus('expand-' + row.id, false)
+          })
       }, name => this.plugin.act({ type: 'remove-module-suggestion', name }), () => {
         if (this.picker === picker) this.picker = undefined
       })
