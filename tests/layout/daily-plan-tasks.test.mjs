@@ -104,26 +104,39 @@ test('expand all and filter unfinished work across modules without changing the 
   assert.deepEqual((await read(page)).days[day].find(row => row.id === 'Writing'), original[0])
 })
 
-test('hiding several screens of earlier lessons keeps the keyboard toggle visible', async t => {
-  const subtasks = Array.from({ length: 40 }, (_, i) => ({
-    id: 'lesson-' + i, title: 'Lesson ' + i, completed: { day: earlier, at: Date.parse(earlier + 'T09:00Z') },
-  }))
-  const { page } = await fixture(t, [
-    module('Writing', 60, [{ ...child('course'), subtasks: [...subtasks, { id: 'last', title: 'Last lesson' }] }]),
-    module('Reading', 30, Array.from({ length: 60 }, (_, i) => child('chapter-' + i))),
-  ])
-  await page.setViewport({ width: 1450, height: 800 })
-  await click(page, 'expand-all')
-  const button = key('earlier-course')
-  await page.keyboard.press('Tab')
-  await page.focus(button)
-  await page.keyboard.press('Enter')
-  await page.waitForSelector(button + '[aria-expanded=false]:focus')
-  assert.ok(await page.$eval(button, el => {
-    const box = el.getBoundingClientRect(), pane = el.closest('.op-view').getBoundingClientRect()
-    return box.top >= pane.top && box.bottom <= pane.bottom
-  }))
-})
+for (const history of [false, true]) {
+  test('hiding earlier lessons keeps keyboard focus visible in ' + (history ? 'the history editor' : 'today’s plan'), async t => {
+    const subtasks = Array.from({ length: 40 }, (_, i) => ({
+      id: 'lesson-' + i, title: 'Lesson ' + i, completed: { day: earlier, at: Date.parse(earlier + 'T09:00Z') },
+    }))
+    const { page, vault } = await fixture(t, [
+      module('Writing', 60, [{ ...child('course'), subtasks: [...subtasks, { id: 'last', title: 'Last lesson' }] }]),
+      module('Reading', 30, Array.from({ length: 60 }, (_, i) => child('chapter-' + i))),
+    ])
+    await page.setViewport({ width: 1450, height: 800 })
+    if (history) {
+      await openPlanner(page, vault, 'en', now + 24 * 60 * MINUTE)
+      await page.evaluate(day => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(day), day)
+      await click(page, 'show-daily-plan')
+      await editMode(page, true)
+      await expand(page, 'Writing')
+      await expand(page, 'Reading')
+      await click(page, 'subtasks-course')
+      await click(page, 'earlier-course')
+    } else await click(page, 'expand-all')
+    const button = key('earlier-course')
+    await page.keyboard.press('Tab')
+    await page.focus(button)
+    await page.keyboard.press('Enter')
+    await page.waitForSelector(button + '[aria-expanded=false]:focus')
+    assert.ok(await page.$eval(button, el => {
+      const box = el.getBoundingClientRect(), pane = el.closest('.op-view').getBoundingClientRect()
+      const header = el.closest('.op-tasks').querySelector('.op-plan-header').getBoundingClientRect()
+      return box.top >= Math.max(pane.top, header.bottom) - 1 && box.bottom <= pane.bottom
+        && el.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))
+    }))
+  })
+}
 
 test('keyboard completion stays in the right checklist when task and lesson IDs repeat', async t => {
   const chapters = () => ['A', 'B'].map(id => ({ ...child(id), subtasks: [{ id: 'one', title: 'First' }] }))

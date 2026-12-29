@@ -1111,7 +1111,15 @@ export class DailyPlanList {
         this.redraw()
         const restored = this.findControl('earlier-' + task.id, module.id)
         restored?.focus({ preventScroll: true })
-        if (keyboard) restored?.scrollIntoView({ block: 'nearest' })
+        if (keyboard && restored) {
+          restored.scrollIntoView({ block: 'nearest' })
+          // In an editable history view the sticky plan header covers the top of the pane.
+          const header = editing && restored.closest('.op-tasks')?.querySelector('.op-plan-header')
+          if (header) {
+            const covered = header.getBoundingClientRect().bottom - restored.getBoundingClientRect().top
+            if (covered > 0) this.root.scrollTop -= Math.ceil(covered)
+          }
+        }
       })
       toggle.dataset.opFocus = 'earlier-' + task.id
       toggle.setAttribute('aria-expanded', String(!hidden.size))
