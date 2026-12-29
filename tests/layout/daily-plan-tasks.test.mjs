@@ -2468,3 +2468,22 @@ test('a pending sync follows an unrelated row removal and a minutes field focuse
   await editMode(page, false)
   assert.deepEqual((await rows(page)).map(row => row.estimate), [11])
 })
+
+test('a minutes field removed during sync cannot redirect typing to the previous module', async t => {
+  const { page } = await fixture(t, [module('Writing', 5), module('Research', 30)])
+  await typeMinutes(page, 'Writing', 7)
+  await page.evaluate(async day => {
+    const store = app.plugins.plugins['open-pomodoro'].store
+    const state = structuredClone(store.state)
+    state.days[day].pop()
+    await store.replace(state)
+  }, day)
+  await typeMinutes(page, 'Writing', 5)
+  await page.hover(key('minutes-Research'))
+  await page.mouse.down()
+  await page.keyboard.type('6')
+  await page.mouse.up()
+  assert.equal(await page.$('.op-plan-minutes input:focus'), null)
+  await editMode(page, false)
+  assert.deepEqual((await rows(page)).map(row => row.estimate), [5])
+})

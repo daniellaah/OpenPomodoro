@@ -455,6 +455,8 @@ export class DailyPlanList {
     if (event.button === 0 && target?.instanceOf(HTMLInputElement) && this.root.contains(target)
       && target.matches('.op-plan-minutes input:not(:focus)') && !this.draft.dirty) {
       event.preventDefault()
+      // The destination may have disappeared. Never restore focus to the old field in its place.
+      this.root.querySelector<HTMLInputElement>('.op-plan-minutes input:focus')?.blur()
       this.minuteFocus = undefined
       this.redraw()
       this.focus(target.dataset.opFocus!, false)

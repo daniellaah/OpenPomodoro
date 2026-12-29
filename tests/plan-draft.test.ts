@@ -105,3 +105,22 @@ test('a pending external budget follows a drop but cannot silently change a remo
   assert.equal(draft.refreshPending, false)
   assert.deepEqual(draft.original, external.days[day])
 })
+
+test('disjoint budget updates still apply after an earlier sync and removal undo', () => {
+  const state = fixture()
+  state.days[day].push(module('Work', 45))
+  const draft = new PlanDraft(state, day)
+  const external = structuredClone(state)
+  for (const [index, minutes] of [[0, 90], [1, 30]]) {
+    const removed = draft.rows[2]
+    draft.set(removed, '7')
+    external.days[day][index].estimate = minutes
+    const synced = structuredClone(external)
+    draft.refresh(synced)
+    draft.set(removed, '45')
+    draft.stage(synced, draft.rows.slice(0, 2), noon)
+    draft.stage(synced, [...draft.rows, removed], noon)
+    assert.equal(draft.dirty, false)
+    assert.deepEqual(draft.rows, synced.days[day])
+  }
+})

@@ -63,18 +63,19 @@ export class PlanDraft {
     if (!this.refreshPending || this.dirty) return
     const latest = dailyPlan(state, this.day)
     if (latest.length !== this.original.length) return
-    const untouched = new Set(next)
-    const updates = new Map<Task, Task>()
+    const proposed = new Map(next.map(row => [row.id, row]))
+    const updates = new Map<string, Task>()
     const stats = sorting ? moduleStats(recordsOn(state, this.day)) : undefined
     const running = runningModuleId(state, this.day)
     for (const [i, before] of this.original.entries()) {
       const after = latest[i]
       if (JSON.stringify(before) === JSON.stringify(after)) continue
-      if (!untouched.has(before) || JSON.stringify({ ...before, estimate: after.estimate }) !== JSON.stringify(after)) return
+      if (JSON.stringify(proposed.get(before.id)) !== JSON.stringify(before)) return
+      if (JSON.stringify({ ...before, estimate: after.estimate }) !== JSON.stringify(after)) return
       if (stats && moduleDone(before, stats, running) !== moduleDone(after, stats, running)) return
-      updates.set(before, after)
+      updates.set(before.id, after)
     }
-    return next.map(row => updates.get(row) ?? row)
+    return next.map(row => updates.get(row.id) ?? row)
   }
 
   /** Check row operations against the same rules as the final write, without touching the store. */
