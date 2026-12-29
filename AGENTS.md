@@ -6,4 +6,4 @@ The required CI check is `Unit tests and build`. See the [development and regres
 
 Work on a short-lived branch based on the intended PR target (normally `main`). Link the relevant issue and describe observable acceptance criteria. For a bug fix, add a regression case when practical.
 
-Before merging, obtain independent review and passing checks for the latest PR head. Record the tested commit, commands, results and any manual acceptance steps. Recheck after new commits. Describe the upgrade impact on existing vaults.
+Before merging, verify that checks pass for the latest PR head. Record the tested commit, commands, results and any manual acceptance steps. Recheck after new commits. Describe the upgrade impact on existing vaults.

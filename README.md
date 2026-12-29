@@ -140,7 +140,15 @@ When you record a focus, the timer saves the interval and starts the break. Sear
 
 Once you have focused for 15 minutes, you can finish early and keep the elapsed time. At the bell, you can record overtime or take a break. By default, three consecutive Pomodoros earn a 15-minute break. A rest shorter than 10 minutes keeps the long break due.
 
-Set **Daily focus hours** under **Settings → OpenPomodoro → Day**. Choose a start and a later end before 23:59 on the same day, such as 08:00–22:30. Valid changes save automatically. The window repeats daily. Before it opens you can plan, log activities and take breaks. During the window, only focus sessions that fit before the end can start. Moving the start later leaves running timers alone. Moving the end earlier can settle a running timer. At the end the plan and its records become read-only. Saving or clearing the window takes effect today and on later days. Extending the window after it ends reopens today if the new end is still ahead. Empty both time fields to remove the limit and reopen today. Existing records are preserved. If today has a per-day deadline saved in an older version, that deadline still applies.
+Set **Daily focus hours** under **Settings → OpenPomodoro → Day**. Choose **Same day** for a schedule such as 08:00–23:00, or **Next day** for a regular overnight schedule such as 10:00–02:00. A same-day end must be later than the start and before 23:59. An overnight end can reach the next start. Valid edits save automatically and repeat from today onward. Clear both times to remove the recurring limit. An existing one-off deadline stays in effect for its plan.
+
+Before the window opens you can plan, log activities and take breaks. Only focus sessions that fit before the deadline can start. Moving the start later leaves running timers alone. Moving the end earlier can settle a running timer. At the deadline the plan and its records become read-only.
+
+For one late night, choose **Extend deadline** on the idle timer, even after the usual cutoff. Choose a single time and check the date before confirming. For example, selecting 03:00 after a 23:00 deadline keeps the same plan active through midnight until 03:00. The next plan still ends at 23:00. You can extend again up to the next focus start or choose **Finish early** to lock the plan. A settled timer stays recorded.
+
+Before the next focus window opens, you can also extend the previous evening's plan if the new morning has no saved edits or records and the previous plan did not already end overnight or finish early. With carry-over enabled, an untouched automatic copy is replaced by the final unfinished checklist at rollover.
+
+<img src="docs/images/extend-deadline.png" alt="Choosing 03:00 and checking the date for one late night" width="390">
 
 ![Daily focus hours set to 08:00–22:30 in Settings](docs/daily-focus-hours.png)
 
@@ -191,7 +199,7 @@ To fill short gaps automatically, enable **Settings → OpenPomodoro → Timelin
 
 Open **+** on an **Unrecorded** row, select one or more activity labels, then choose **Save** to record the whole gap. Select a label again to remove it. With a label focused, Space toggles it and Enter saves the selection. The pencil lets you add or remove activities on that record. Add, remove, or reorder activities in **Settings → OpenPomodoro → Timeline → Default gap labels**. The timeline buttons and gap editor show those activities in the same order. Choose **Other…** to enter notes or adjust the time. If you remove all labels, **+** opens the editor directly. Existing records keep their saved activities.
 
-Each record belongs to one plan day (`planDay`). Sleep belongs to its wake date and the first sleep ending that day appears at the top of the timeline, with a slot to fill when missing. Quick labels stay on the displayed plan day, including after a time-zone change. Other new activities belong to the plan active when they start. A legacy next-day deadline keeps that plan active after midnight until the deadline. Otherwise the calendar date applies. Reports count the whole session once.
+Each record belongs to one plan day (`planDay`). Sleep belongs to its wake date and the first sleep ending that day appears at the top of the timeline, with a slot to fill when missing. Quick labels stay on the displayed plan day, including after a time-zone change. Other new activities belong to the plan active when they start. An overnight deadline keeps its plan active after midnight until the deadline. Otherwise the calendar date applies. Reports count the whole session once.
 
 </details>
 

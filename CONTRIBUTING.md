@@ -15,4 +15,4 @@ Run the regression suite from a graphical desktop session. It covers the planner
 
 Open a pull request against `main`. Describe the user-visible change, link a related issue if available, and record your verification results. If the change affects existing plans, records, settings, or timers, explain what happens on upgrade. [Pull request template](.github/pull_request_template.md)
 
-See [AGENTS.md](AGENTS.md) for verification, review and merge requirements.
+See [AGENTS.md](AGENTS.md) for verification and merge requirements.

@@ -3,7 +3,7 @@ import test, { type TestContext } from 'node:test'
 import { DeviceTimerStorage } from '../src/device-timer.ts'
 import {
   activePlanDay, advance, dayDeadline, dayLocked, emptyPlan, nextOpenFocusHoursDay, focusHoursOn,
-  focusOpensAt, FOCUS_OPTIONS, readPlan, reduce, type FocusHours, type Plan,
+  extensionTime, extensionWindow, focusOpensAt, FOCUS_OPTIONS, planBasis, readPlan, reduce, type FocusHours, type Plan,
 } from '../src/model.ts'
 
 const day = '2026-03-10'
@@ -257,4 +257,88 @@ test('crossing the date line updates the intervening open day and preserves the 
   }
   assert.equal(dayDeadline(saved, '2026-03-12'), Date.parse('2026-03-12T00:15:00+14:00'))
   assert.equal(dayLocked(saved, '2026-03-12', now), true)
+})
+
+const overnight = at(next, '03:00')
+const extend = (state: Plan, now: number, until = overnight) =>
+  reduce(state, { type: 'extend-deadline', day, until }, now)
+
+test('one time picker resolves the next valid clock after the deadline up to the next opening', () => {
+  const state = recurring()
+  for (const now of [at(day, '22:15'), cutoff, at(day, '23:15'), at(next, '00:30')]) {
+    const range = extensionWindow(state, now)!
+    assert.equal(range.day, day)
+    assert.equal(extensionTime(range, '03:00', state.settings), overnight)
+    assert.equal(extensionTime(range, '08:00', state.settings), at(next, '08:00'))
+    assert.throws(() => extensionTime(range, '08:01', state.settings), /later deadline/)
+    assert.throws(() => extensionTime(range, '22:30', state.settings), /later deadline/)
+    assert.throws(() => extend(state, now, at(next, '08:01')), /deadline changed/)
+    const saved = readPlan(extend(state, now))
+    assert.equal(dayDeadline(saved, day), overnight)
+    assert.equal(focusOpensAt(saved, day), at(day, '08:00'))
+    assert.equal(activePlanDay(saved, overnight - 1), day)
+    assert.equal(activePlanDay(saved, overnight), next)
+    assert.equal(dayDeadline(saved, next), at(next, hours.end))
+    assert.equal(dayLocked(saved, day, overnight), true)
+    assert.equal(extensionWindow(saved, overnight), null)
+    assert.equal(start(saved, at(next, '02:35')).timer?.planDay, day)
+    assert.throws(() => start(saved, at(next, '02:36')), /finish by 03:00/)
+    assert.throws(() => set(saved, { ...hours, start: '01:00' }, now), /overlaps/)
+  }
+  const range = extensionWindow(state, cutoff)!
+  assert.equal(extensionTime(range, '23:45', state.settings), at(day, '23:45'))
+  assert.equal(extensionTime(range, '00:00', state.settings), at(next, '00:00'))
+  assert.throws(() => extend(state, overnight), /deadline changed/)
+  assert.equal(extensionWindow(versionSeven({ [day]: cutoff }), cutoff), null)
+  assert.equal(extensionWindow(versionSeven(), cutoff), null)
+  assert.throws(() => readPlan({ ...state, extensions: { [day]: { until: '03:00' } } }), /could not be read/)
+})
+
+test('reopen only an untouched morning and carry the final checklist once, even after a restart', () => {
+  const state = recurring()
+  state.settings.carryDay = day
+  const child = { id: 'a', title: 'A', path: null, done: false }
+  state.days[day] = [{ ...task, children: [child, { ...child, id: 'b', title: 'B' }] }]
+  const now = at(next, '00:30')
+  const rolled = readPlan(advance(state, now))
+  assert.equal(rolled.days[next][0].children?.length, 2)
+  const edited = reduce(rolled, { type: 'save-plan', day: next, basis: planBasis(rolled, next), rows: [] }, now)
+  assert.throws(() => extend(edited, now), /deadline changed/)
+  const resting = reduce(rolled, { type: 'start-break', id: 'rest' }, now)
+  assert.throws(() => extend(resting, now), /deadline changed/)
+  assert.throws(() => extend(advance(resting, at(next, '01:00')), at(next, '01:00')), /deadline changed/)
+  const reopened = readPlan(extend(rolled, now))
+  assert.equal(reopened.days[next], undefined)
+  assert.equal(reopened.settings.carryDay, day)
+  const completed = reduce(reopened, { type: 'save-plan', day, basis: planBasis(reopened, day),
+    rows: [{ ...task, children: [{ ...child, done: true }, { ...child, id: 'b', title: 'B' }] }] }, now)
+  const finish = { type: 'finish-day', day, expected: overnight } as const
+  const later = extend(completed, now, at(next, '04:00'))
+  assert.throws(() => reduce(later, finish, now), /deadline changed/)
+  for (const closed of [advance(completed, overnight), reduce(completed, finish, now)]) {
+    const saved = readPlan(closed)
+    assert.equal(saved.settings.carryDay, next)
+    assert.deepEqual(saved.days[next][0].children?.map(item => item.title), ['B'])
+    assert.deepEqual(advance(saved, overnight), saved)
+    assert.equal(extensionWindow(saved, overnight), null)
+  }
+  const early = readPlan(reduce(extend(state, cutoff), finish, at(day, '23:00')))
+  assert.equal(dayLocked(early, day, at(day, '23:00')), true)
+  assert.equal(extensionWindow(early, now), null)
+})
+
+test('recurring overnight hours and one-off extensions respect the planner zone and daylight saving gaps', () => {
+  const state = versionSeven()
+  state.settings.timeZone = 'America/New_York'
+  const evening = Date.parse('2026-03-07T21:00:00-05:00')
+  const saved = readPlan(set(state, { start: '08:00', end: '03:00', nextDay: true }, evening))
+  const stop = Date.parse('2026-03-08T03:00:00-04:00')
+  assert.equal(dayDeadline(saved, '2026-03-07'), stop)
+  assert.equal(activePlanDay(saved, stop - 1), '2026-03-07')
+  assert.equal(activePlanDay(saved, stop), '2026-03-08')
+  assert.equal(dayDeadline(saved, '2026-03-08'), Date.parse('2026-03-09T03:00:00-04:00'))
+  assert.throws(() => set(state, { ...hours, nextDay: true }, evening), /next focus start/)
+  const range = extensionWindow(set(state, hours, evening), evening)!
+  assert.throws(() => extensionTime(range, '02:30', state.settings), /does not exist/)
+  assert.equal(extensionTime(range, '03:00', state.settings), stop)
 })

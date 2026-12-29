@@ -3260,7 +3260,7 @@ test('daily focus hours in Settings autosave edits and clear both fields while p
   }
   await assertSteadyRow()
   assert.deepEqual(await values(), ['', ''])
-  assert.equal(await settings.$(controls + ' select'), null)
+  assert.equal(await settings.$eval(controls + ' select', el => el.value), 'same')
   const assertFeedback = async expected => {
     const actual = await settings.$eval(field('End time'), input => {
       const message = input.ownerDocument.getElementById(input.getAttribute('aria-errormessage'))
@@ -3279,6 +3279,12 @@ test('daily focus hours in Settings autosave edits and clear both fields while p
     assert.deepEqual(await values(), ['22:00', end])
     assert.equal(await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.focusHoursChanges.length), 0)
   }
+  await settings.select(controls + ' select', 'next')
+  await fill('08:00', '03:00')
+  await waitForHours('08:00', '03:00')
+  assert.equal(await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.focusHoursChanges[0].hours.nextDay), true)
+  assert.match(await heading(), /01:00/)
+  await settings.select(controls + ' select', 'same')
   // Finishing an earlier write must preserve edits made while it was pending.
   await page.evaluate(() => {
     const plugin = app.plugins.plugins['open-pomodoro']

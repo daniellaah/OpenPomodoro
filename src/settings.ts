@@ -211,16 +211,21 @@ export class SettingsTab extends PluginSettingTab {
     }
     const start = timeField(t('Start time', '开始时间'))
     const end = timeField(t('End time', '结束时间'))
+    const date = setting.controlEl.createEl('select', { cls: 'dropdown', attr: { 'aria-label': t('End date', '结束日期') } })
+    date.createEl('option', { value: 'same', text: t('Same day', '当天') })
+    date.createEl('option', { value: 'next', text: t('Next day', '次日') })
+    const selection = () => ({ start: start.value, end: end.value, ...(date.value === 'next' ? { nextDay: true as const } : {}) })
     const feedback = setting.settingEl.querySelector<HTMLElement>(':scope > .op-field-message')
       ?? setting.settingEl.createDiv({ cls: 'op-field-message', attr: { id: crypto.randomUUID(), role: 'status' } })
     end.setAttribute('aria-errormessage', feedback.id)
     let shownDay = '', storedStart = '', storedEnd = ''
+    let storedDate = 'same'
     let timeout: number | undefined
     let pendingWrites = 0
     let revision = 0
 
     const validate = () => {
-      const issue = start.value && end.value ? focusHoursIssue({ start: start.value, end: end.value }) : null
+      const issue = start.value && end.value ? focusHoursIssue(selection()) : null
       const message = issue ? errorText(issue) : ''
       if (feedback.textContent !== message) feedback.setText(message)
       end.setAttribute('aria-invalid', String(!!issue))
@@ -235,25 +240,28 @@ export class SettingsTab extends PluginSettingTab {
       const hours = focusHoursOn(state, editDay)
       const savedStart = hours?.start ?? ''
       const savedEnd = hours?.end ?? ''
+      const savedDate = hours?.nextDay ? 'next' : 'same'
       // A slow write can finish while the user is already editing the next value.
-      if (day !== shownDay || (!pendingWrites && (storedStart !== savedStart || storedEnd !== savedEnd))) {
+      if (day !== shownDay || (!pendingWrites && (storedStart !== savedStart || storedEnd !== savedEnd || storedDate !== savedDate))) {
         window.clearTimeout(timeout)
         timeout = undefined
         start.value = savedStart
         end.value = savedEnd
+        date.value = savedDate
         shownDay = day
       }
       storedStart = savedStart
       storedEnd = savedEnd
+      storedDate = savedDate
       validate()
     }
     const save = async () => {
       if (timeout === undefined) return
       window.clearTimeout(timeout)
       timeout = undefined
-      if (!pendingWrites && start.value === storedStart && end.value === storedEnd) return
+      if (!pendingWrites && start.value === storedStart && end.value === storedEnd && (!start.value || date.value === storedDate)) return
       const edit = revision
-      const hours = start.value ? { start: start.value, end: end.value } : null
+      const hours = start.value ? selection() : null
       pendingWrites++
       try {
         const saved = await this.plugin.act({ type: 'set-focus-hours', day: shownDay, hours })
@@ -270,10 +278,11 @@ export class SettingsTab extends PluginSettingTab {
       if (!validate() || start.validity.badInput || end.validity.badInput || !!start.value !== !!end.value) return
       timeout = window.setTimeout(save, 600)
     }
-    for (const input of [start, end]) {
+    const fields: HTMLElement[] = [start, end, date]
+    for (const input of fields) {
       input.addEventListener('input', edited)
       input.addEventListener('blur', event => {
-        if (event.relatedTarget !== start && event.relatedTarget !== end) void save()
+        if (event.relatedTarget !== start && event.relatedTarget !== end && event.relatedTarget !== date) void save()
       })
       input.addEventListener('keydown', event => {
         if (event.key === 'Enter') void save()

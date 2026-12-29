@@ -1,7 +1,7 @@
 import { errorText, t } from './locale.ts'
 import { type App, Modal, Setting, setTooltip } from 'obsidian'
 import {
-  MINUTE, NOTES_LIMIT, focusRecordDay, isTimelineRecord, localDateTime, recordDay, parseLocalDateTime, shiftDay, wallClock,
+  MINUTE, NOTES_LIMIT, extensionTime, focusTimeOnDate, type ExtensionWindow, focusRecordDay, isTimelineRecord, localDateTime, recordDay, parseLocalDateTime, shiftDay, wallClock,
   type Plan, type RecordInput, type RecordKind, type Settings, type TimeRecord,
 } from './model.ts'
 import { recordFields, type OpenModuleMenu } from './record-fields.ts'
@@ -83,6 +83,43 @@ function footer(modal: Pick<Modal, 'contentEl' | 'close'>, main: string, save: (
     event.preventDefault()
     guard(submit, save)
   })
+  return submit
+}
+
+export const extendLabel = t('Extend deadline', '延长 deadline')
+
+export function promptDeadline(app: App, range: ExtensionWindow, settings: Settings, save: (until: number) => Promise<void>) {
+  const modal = new Modal(app)
+  modal.setTitle(extendLabel)
+  const root = modal.contentEl
+  root.addClass('op-form', 'op-deadline-form')
+  const row = new Setting(root).setName(t('Extend until', '延长至'))
+  const time = row.controlEl.createEl('input', { type: 'time', attr: { required: '' } })
+  const suggested = focusTimeOnDate(shiftDay(range.day, 1), '03:00', settings)
+  time.value = wallClock(Math.min(range.latest, suggested > range.after ? suggested : range.after + 30 * MINUTE), settings)
+  const preview = root.createEl('p', { cls: 'op-hint', attr: { role: 'status' } })
+  const update = () => {
+    let invalid = false
+    try {
+      const until = extensionTime(range, time.value, settings)
+      const end = localDateTime(until, settings).replace('T', ' ')
+      preview.setText(t('Plan for ' + range.day + ' ends at ' + end + '.', range.day + ' 的计划将于 ' + end + ' 截止。'))
+    } catch (error) {
+      invalid = true
+      preview.setText(error instanceof Error ? errorText(error.message) : String(error))
+    }
+    time.setAttribute('aria-invalid', String(invalid))
+    submit.disabled = invalid
+  }
+  const submit = footer(modal, t('Confirm', '确认'), async () => {
+    await save(extensionTime(range, time.value, settings))
+    modal.close()
+  })
+  time.addEventListener('input', update)
+  describeSettingRow(row.settingEl)
+  update()
+  modal.open()
+  time.focus()
 }
 
 export function promptFocusTasks(app: App, candidates: PlanTask[], assigned: TaskAssignment[], save: (items: TaskAssignment[]) => Promise<void>) {
