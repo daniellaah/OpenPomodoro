@@ -14,6 +14,19 @@ export function hasPlanItem(module: Task, item: TaskAssignment) {
 
 export type RelatedRecord = { source: TimeRecord; duration: number; day: string; items: TaskAssignment[] }
 
+// Reducers replace these snapshots on edits. Legacy records without a saved
+// plan day additionally depend on the local time zone and overnight stops.
+export function createRecordLookupCache() {
+  let cached: { days: Plan['days']; records: Plan['records']; stops: Plan['stops']
+    timeZone: string; lookup: ReturnType<typeof recordLookup> } | undefined
+  return (state: Plan) => {
+    const { days, records, stops, settings: { timeZone } } = state
+    if (!cached || cached.days !== days || cached.records !== records || cached.stops !== stops || cached.timeZone !== timeZone)
+      cached = { days, records, stops, timeZone, lookup: recordLookup(state) }
+    return cached.lookup
+  }
+}
+
 /** Follow actual carry edges in day order. A reused ID or file name alone is never provenance. */
 export function recordLookup(state: Plan) {
   const roots = new Map<string, string>()

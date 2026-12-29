@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { emptyPlan, MINUTE, type Task, type TimeRecord } from '../src/model.ts'
-import { hasPlanItem, recordLookup, resumePoint } from '../src/related-records.ts'
+import { createRecordLookupCache, hasPlanItem, recordLookup, resumePoint } from '../src/related-records.ts'
 import { mergeChecklists } from '../src/task-history.ts'
 
 const from = '2026-12-26', day = '2026-12-27', next = '2026-12-28'
@@ -71,4 +71,29 @@ test('resume skips completed or deleted lessons, follows plan order, and uses on
   assert.deepEqual(resumePoint(day, partly, [removed]), { lesson: second, note: undefined })
   assert.equal(resumePoint(day, { ...carried, done: true }, [record]), undefined)
   assert.equal(resumePoint(day, chapter, [record]), undefined)
+})
+
+test('lookup reuses unrelated updates but follows record edits, carry and legacy day boundaries', () => {
+  const state = emptyPlan()
+  state.settings.timeZone = 'UTC'
+  const start = Date.parse(day + 'T00:05Z')
+  state.days[from] = [module]
+  state.records = [{ ...session, planDay: undefined, start, end: start + 17 * MINUTE }]
+  const linked = createRecordLookupCache()
+  const first = linked(state)
+  assert.equal(linked({ ...state, later: [] }), first)
+  assert.equal(first(from, module, chapter).length, 0)
+  const stopped = { ...state, stops: { [from]: start + 30 * MINUTE } }
+  assert.equal(linked(stopped)(from, module, chapter).length, 1)
+  const shifted = { ...stopped, settings: { ...state.settings, timeZone: 'Asia/Shanghai' }, stops: { [from]: start } }
+  assert.equal(linked(shifted)(from, module, chapter).length, 0)
+  const west = { ...shifted, settings: { ...shifted.settings, timeZone: 'America/Los_Angeles' } }
+  assert.equal(linked(west)(from, module, chapter).length, 1)
+  const [current] = mergeChecklists(west, [], [module], day, from)
+  const copy = current.children![0]
+  assert.equal(linked(west)(day, current, copy).length, 0)
+  const carried = { ...west, days: { ...west.days, [day]: [current] } }
+  assert.equal(linked(carried)(day, current, copy).length, 1)
+  const edited = { ...carried, records: [{ ...state.records[0], comment: 'Updated' }] }
+  assert.equal(linked(edited)(day, current, copy)[0].source.comment, 'Updated')
 })
