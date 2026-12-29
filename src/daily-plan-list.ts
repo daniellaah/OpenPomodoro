@@ -448,7 +448,7 @@ export class DailyPlanList {
     }
   }
 
-  private minuteField(line: HTMLElement, row: Task, name: string) {
+  private minuteField(line: HTMLElement, row: Task, name: string, done: (row: Task) => boolean) {
     const draft = this.draft!
     const group = line.createDiv({ cls: 'op-budget' })
     const field = group.createEl('label', { cls: 'op-plan-minutes' })
@@ -477,7 +477,15 @@ export class DailyPlanList {
       input.select()
     }
     const change = () => {
+      const wasDone = done(row)
       draft.set(row, input.value)
+      // Keep pointer groups, keyboard moves and grips in sync. Ordinary keystrokes only update totals.
+      if (wasDone !== done(row)) {
+        const focused = input.doc.activeElement === input
+        this.redraw()
+        if (focused) this.root.querySelector('.op-plan-minutes input:focus')?.scrollIntoView({ block: 'nearest' })
+        return
+      }
       validate()
       this.updateTotal?.()
       this.updatePreview?.(draft.preview())
@@ -488,8 +496,8 @@ export class DailyPlanList {
       if (event.key === 'Escape') {
         event.preventDefault()
         input.value = this.minuteFocus?.before ?? String(row.estimate ?? 0)
-        change()
         input.blur()
+        change()
       } else if (event.key === 'Enter') {
         const fields = Array.from(this.root.querySelectorAll<HTMLInputElement>('.op-plan-minutes input'))
         const next = fields[fields.indexOf(input) + (event.shiftKey ? -1 : 1)]
@@ -503,7 +511,7 @@ export class DailyPlanList {
 
   private updateTotal?: () => void
 
-  private editModule(line: HTMLElement, row: Task, update: (next: Task) => Promise<boolean>) {
+  private editModule(line: HTMLElement, row: Task, done: (row: Task) => boolean, update: (next: Task) => Promise<boolean>) {
     const draft = this.moduleDraft!
     const name = planTaskLabel(this.plugin.app, row)
     line.addClass('op-module-editor')
@@ -518,7 +526,7 @@ export class DailyPlanList {
       title.value = draft.title
       title.oninput = () => { draft.title = title.value }
     }
-    this.minuteField(line, row, name)
+    this.minuteField(line, row, name, done)
     const close = () => {
       const doc = this.root.doc
       const focus = doc.activeElement === doc.body || !!doc.activeElement?.closest('.op-module-editor')
@@ -1114,7 +1122,9 @@ export class DailyPlanList {
       || !rows.some(row => day + '/' + row.id === this.editingTask))) this.editingTask = undefined
     if (this.undoMove && !canUndoMove(this.undoMove, state, day, records)) this.undoMove = undefined
     if (this.undoRemoval && !canUndoRemoval(this.undoRemoval, state, day)) this.forgetRemoval()
-    this.drawn = { state, day, rows }
+    // Completion groups are a display order. Only a module sort should change the draft order.
+    const underlying = this.editing ? saved : rows
+    this.drawn = { state, day, rows: underlying }
     const panel = parent.createEl('section', { cls: 'op-panel op-tasks' })
     panel.inert = this.pending
     const header = panel.createDiv({ cls: 'op-plan-header' })
@@ -1199,8 +1209,8 @@ export class DailyPlanList {
       line.toggleClass('op-task-done', done(row))
       line.toggleClass('op-task-current', selected === row.id)
       line.toggleClass('op-expanded', expanded)
-      const updateRow = (next: Task) => this.save(state, day, rows.map(item => item.id === row.id ? next : item))
-      if (this.moduleDraft?.row.id === row.id) this.editModule(line, row, updateRow)
+      const updateRow = (next: Task) => this.save(state, day, underlying.map(item => item.id === row.id ? next : item))
+      if (this.moduleDraft?.row.id === row.id) this.editModule(line, row, done, updateRow)
       else {
         // A finished module shows a check where the grip would be.
         if (done(row)) {
@@ -1270,7 +1280,7 @@ export class DailyPlanList {
           }
           if (!row.estimate && editable) amount.createSpan({ cls: 'op-plan-over', text: t('No target', '未设时长') })
         } else {
-          this.minuteField(line, row, name)
+          this.minuteField(line, row, name, done)
           const actions = line.createDiv({ cls: 'op-item-actions' })
           iconButton(actions, 'plus', t('Add task · ', '添加任务 · ') + name, () => this.beginEntry(day, row),
             'op-plan-add-task', { placement: 'top' }).dataset.opFocus = 'add-task-' + row.id
@@ -1284,10 +1294,9 @@ export class DailyPlanList {
           rename.dataset.opFocus = 'edit-module-' + row.id
           rename.disabled = !!row.folder
           const remove = iconButton(actions, 'trash-2', t('Remove module · ', '移除模块 · ') + name, () => {
-            const index = rows.filter(item => done(item) === done(row)).indexOf(row)
-            void this.save(state, day, rows.filter(item => item !== row)).then(ok => {
+            void this.save(state, day, underlying.filter(item => item !== row)).then(ok => {
               if (!ok) return
-              this.offerUndo({ day, module: row, focus: { module: row.id }, restore: current => restoreRow(current, row, index, done) },
+              this.offerUndo({ day, module: row, focus: { module: row.id }, restore: () => underlying },
                 name, children.length ? name + t(' · ', ' · ') + t(`${children.length} ${children.length === 1 ? 'task' : 'tasks'}`, `${children.length} 项任务`) : name)
               const position = rows.indexOf(row)
               const neighbor = rows[position + 1] ?? rows[position - 1]
@@ -1371,7 +1380,7 @@ export class DailyPlanList {
         this.renderSubtasks(branch, main, actions, currentDay ? details : this.root, state, day, currentDay, editable, row, child, next => {
           const changed = children.map(item => item === child ? next : item)
           const ordered = next.done === child.done ? changed : groupRows(changed, childDone, item => item === next)
-          return this.save(state, day, rows.map(item => item === row ? withTasks(row, ordered) : item), { historical: !currentDay })
+          return this.save(state, day, underlying.map(item => item === row ? withTasks(row, ordered) : item), { historical: !currentDay })
         })
         if (child.carry) {
           const { first, from } = child.carry
