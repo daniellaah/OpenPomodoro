@@ -1107,7 +1107,7 @@ export class DailyPlanList {
     const stats = moduleStats(records)
     const timer = day === today && state.timer?.kind === 'focus' && timerDay(state, state.timer) === day ? state.timer : null
     const running = runningModuleId(state, day)
-    const done = (row: Task) => moduleDone(row, stats, running)
+    const done = (row: Task) => moduleDone(this.draft?.effective(row) ?? row, stats, running)
     const rows = groupRows(saved, done)
     if (this.moduleDraft && !rows.some(row => row.id === this.moduleDraft?.row.id)) this.moduleDraft = undefined
     if (this.editingTask && (!this.editing || !this.expanded.has(this.editingTask)

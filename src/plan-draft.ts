@@ -41,9 +41,14 @@ export class PlanDraft {
 
   get invalid() { return this.rows.find(row => !this.valid(row)) }
 
+  effective(row: Task) {
+    const value = this.minutes.get(row.id)
+    return value !== undefined && this.valid(row) ? { ...row, estimate: Number(value) } : row
+  }
+
   preview() {
     if (this.invalid) return this.original
-    return this.rows.map(row => this.minutes.has(row.id) ? { ...row, estimate: Number(this.value(row)) } : row)
+    return this.rows.map(row => this.effective(row))
   }
 
   get dirty() {
@@ -54,14 +59,14 @@ export class PlanDraft {
   stage(state: Plan, rows: Task[], now: number, reordered = false) {
     reduce(state, { type: 'save-plan', day: this.day, basis: this.basis, rows, historical: true }, now)
     this.rows = rows
-    // Protect only modules already reopened at the time the user ordered the runnable group.
-    // Later transitions still join the back of their new group.
-    if (reordered || this.reorderedModules.length) {
+    // Snapshot manual placement only at a module sort. Removing and undoing a row, or editing
+    // its tasks, must not erase that intent. IDs absent from the final plan have no effect.
+    if (reordered) {
       const stats = moduleStats(recordsOn(state, this.day))
       const running = runningModuleId(state, this.day)
       const finished = new Set(this.original.filter(row => moduleDone(row, stats, running)).map(row => row.id))
-      const placed = reordered ? finished : new Set(this.reorderedModules)
-      this.reorderedModules = rows.filter(row => placed.has(row.id) && !moduleDone(row, stats, running)).map(row => row.id)
+      this.reorderedModules = rows.filter(row => finished.has(row.id) && !moduleDone(this.effective(row), stats, running))
+        .map(row => row.id)
     }
   }
 }

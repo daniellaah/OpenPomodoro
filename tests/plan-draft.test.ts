@@ -63,3 +63,26 @@ test('sorting protects reopened rows already in the queue but later reopenings j
     reorderedModules: draft.reorderedModules }, noon)
   assert.deepEqual(result.days[day].map(item => item.id), ['B', 'A', 'D', 'C'])
 })
+
+test('a manually placed module keeps its position through undo and changes to its draft budget', () => {
+  const state = fixture()
+  const reading = module('Reading', 60), email = module('Email', 0)
+  state.days[day] = [reading, email]
+  const reopened = { ...email, children: [{ id: 'reply', title: 'Reply', path: null, done: false }] }
+  const draft = new PlanDraft(state, day)
+  const savedOrder = () => reduce(state, { type: 'save-plan', day, basis: draft.basis, rows: draft.preview(),
+    reorderedModules: draft.reorderedModules }, noon).days[day].map(row => row.id)
+  draft.stage(state, [reading, reopened], noon)
+  draft.stage(state, [reopened, reading], noon, true)
+  draft.stage(state, [reading], noon)
+  assert.deepEqual(savedOrder(), ['Reading'])
+  draft.stage(state, [reopened, reading], noon)
+  assert.deepEqual(savedOrder(), ['Email', 'Reading'])
+  draft.set(reopened, '30')
+  draft.stage(state, [email, reading], noon)
+  assert.deepEqual(savedOrder(), ['Email', 'Reading'])
+  // Another sort uses the pending 30 minutes even though the saved module was finished.
+  draft.stage(state, [reading, email], noon, true)
+  draft.stage(state, [email, reading], noon, true)
+  assert.deepEqual(savedOrder(), ['Email', 'Reading'])
+})
