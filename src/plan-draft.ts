@@ -57,17 +57,40 @@ export class PlanDraft {
     return !!this.invalid || JSON.stringify(this.preview()) !== JSON.stringify(this.original)
   }
 
+  // A click or drop can finish before blur has applied a pending sync. Carry forward only
+  // budget changes on untouched rows. A changed target, order or checklist still conflicts.
+  private syncedBudgets(state: Plan, next: Task[], sorting: boolean) {
+    if (!this.refreshPending || this.dirty) return
+    const latest = dailyPlan(state, this.day)
+    if (latest.length !== this.original.length) return
+    const untouched = new Set(next)
+    const updates = new Map<Task, Task>()
+    const stats = sorting ? moduleStats(recordsOn(state, this.day)) : undefined
+    const running = runningModuleId(state, this.day)
+    for (const [i, before] of this.original.entries()) {
+      const after = latest[i]
+      if (JSON.stringify(before) === JSON.stringify(after)) continue
+      if (!untouched.has(before) || JSON.stringify({ ...before, estimate: after.estimate }) !== JSON.stringify(after)) return
+      if (stats && moduleDone(before, stats, running) !== moduleDone(after, stats, running)) return
+      updates.set(before, after)
+    }
+    return next.map(row => updates.get(row) ?? row)
+  }
+
   /** Check row operations against the same rules as the final write, without touching the store. */
   stage(state: Plan, rows: Task[], now: number, reordered = false) {
-    reduce(state, { type: 'save-plan', day: this.day, basis: this.basis, rows, historical: true }, now)
-    this.rows = rows
+    const synced = this.syncedBudgets(state, rows, reordered)
+    const basis = synced ? planBasis(state, this.day) : this.basis
+    reduce(state, { type: 'save-plan', day: this.day, basis, rows: synced ?? rows, historical: true }, now)
+    if (synced) this.refresh(state)
+    this.rows = synced ?? rows
     // Snapshot manual placement only at a module sort. Removing and undoing a row, or editing
     // its tasks, must not erase that intent. IDs absent from the final plan have no effect.
     if (reordered) {
       const stats = moduleStats(recordsOn(state, this.day))
       const running = runningModuleId(state, this.day)
       const finished = new Set(this.original.filter(row => moduleDone(row, stats, running)).map(row => row.id))
-      this.reorderedModules = rows.filter(row => finished.has(row.id) && !moduleDone(this.effective(row), stats, running))
+      this.reorderedModules = this.rows.filter(row => finished.has(row.id) && !moduleDone(this.effective(row), stats, running))
         .map(row => row.id)
     }
   }

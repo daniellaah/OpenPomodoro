@@ -86,3 +86,22 @@ test('a manually placed module keeps its position through undo and changes to it
   draft.stage(state, [email, reading], noon, true)
   assert.deepEqual(savedOrder(), ['Email', 'Reading'])
 })
+
+test('a pending external budget follows a drop but cannot silently change a removed row or completion group', () => {
+  const state = fixture()
+  const draft = new PlanDraft(state, day)
+  const [reading, study] = draft.rows
+  const external = structuredClone(state)
+  external.days[day][0].estimate = 90
+  draft.set(reading, '7')
+  draft.refresh(external)
+  draft.set(reading, '60')
+  assert.throws(() => draft.stage(external, [study], noon), /plan changed/)
+  external.days[day][0].estimate = 0
+  assert.throws(() => draft.stage(external, [study, reading], noon, true), /plan changed/)
+  external.days[day][0].estimate = 90
+  draft.stage(external, [study, reading], noon, true)
+  assert.deepEqual(draft.preview().map(row => row.estimate), [1500, 90])
+  assert.equal(draft.refreshPending, false)
+  assert.deepEqual(draft.original, external.days[day])
+})

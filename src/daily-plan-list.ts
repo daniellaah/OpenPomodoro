@@ -304,7 +304,7 @@ export class DailyPlanList {
       if (draft.day !== day || options.laterTransfer) return false
       try {
         draft.stage(this.plugin.store!.state, rows, Date.now(), options.manualOrder)
-        this.bindings = this.plugin.planBindings(rows, draft.original, this.bindings)
+        this.bindings = this.plugin.planBindings(draft.rows, draft.original, this.bindings)
         this.forgetRemoval()
         this.redraw()
         return true
@@ -448,8 +448,19 @@ export class DailyPlanList {
     }
   }
 
-  holdMinuteRefresh(afterClick: () => Promise<void>) {
-    if (this.minuteFocus && this.draft?.refreshPending) this.minuteFocus.press = afterClick()
+  holdMinuteRefresh(event: PointerEvent, afterClick: () => Promise<void>) {
+    if (!this.minuteFocus || !this.draft?.refreshPending) return
+    const target = event.target as Node | null
+    // A field accepts typing as soon as the pointer goes down. Switch it to the latest plan first.
+    if (event.button === 0 && target?.instanceOf(HTMLInputElement) && this.root.contains(target)
+      && target.matches('.op-plan-minutes input:not(:focus)') && !this.draft.dirty) {
+      event.preventDefault()
+      this.minuteFocus = undefined
+      this.redraw()
+      this.focus(target.dataset.opFocus!, false)
+      return
+    }
+    this.minuteFocus.press = afterClick()
   }
 
   private minuteField(line: HTMLElement, row: Task, name: string, refreshGroup: () => void) {

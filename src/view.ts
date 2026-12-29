@@ -307,7 +307,7 @@ export class PlannerView extends ItemView implements HoverParent {
     // the record form closes, the gap's suggested labels collapse and the Later panel shuts. Menus, dialogs, pickers and
     // tooltips opened from them don't count, nor does the pane's own scrollbar.
     const onPress = (event: PointerEvent) => {
-      this.planList.holdMinuteRefresh(() => afterClick(this.contentEl.doc))
+      this.planList.holdMinuteRefresh(event, () => afterClick(this.contentEl.doc))
       const target = event.target as Node | null
       if (!target?.instanceOf(Element) || target.closest(overlay)) return
       // The pane's empty margins count as outside; only its scrollbar doesn't.
