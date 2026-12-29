@@ -174,7 +174,7 @@ export class DailyPlanList {
   dismissTaskEntry?: (after?: Promise<void>) => void
   private closeSuggestions?: () => void
   private cancelSort: (() => void)[] = []
-  private moves = new Map<string, (step: number) => void>()
+  private moves = new WeakMap<Element, (step: number) => void>()
   private pending = false
   private cancelLaterDrag?: () => void
 
@@ -213,7 +213,7 @@ export class DailyPlanList {
     this.closeSuggestions = undefined
     for (const cancel of this.cancelSort) cancel()
     this.cancelSort = []
-    this.moves.clear()
+    this.moves = new WeakMap()
     this.cancelLaterDrag?.()
   }
 
@@ -258,8 +258,8 @@ export class DailyPlanList {
     this.focus(control)
   }
 
-  move(key: string | undefined, step: number) {
-    const move = key && this.moves.get(key)
+  move(grip: Element, step: number) {
+    const move = this.moves.get(grip)
     if (!move) return false
     move(step)
     return true
@@ -478,6 +478,11 @@ export class DailyPlanList {
     }
     const change = () => {
       draft.set(row, input.value)
+      // Reverting the last change lets prepare() pick up a deferred timer rotation or sync.
+      if (draft.refreshPending && !draft.dirty) {
+        this.redraw()
+        return
+      }
       refreshGroup()
       validate()
       this.updateTotal?.()
@@ -850,13 +855,13 @@ export class DailyPlanList {
       const grip = iconButton(line, 'grip-vertical', t('Reorder · ', '调整顺序 · ') + name, () => {}, 'op-grip')
       grip.dataset.opFocus = key
       grip.setAttribute('aria-keyshortcuts', 'ArrowUp ArrowDown')
-      this.moves.set(key, step => {
+      this.moves.set(grip, step => {
         const target = rows[rows.indexOf(row) + step]
         if (target) void move(row.id, target.id)
       })
       grip.onkeydown = event => {
         if (!event.defaultPrevented && ['ArrowUp', 'ArrowDown'].includes(event.key)) {
-          event.preventDefault(); this.move(key, event.key === 'ArrowUp' ? -1 : 1)
+          event.preventDefault(); this.move(grip, event.key === 'ArrowUp' ? -1 : 1)
         }
       }
     }
@@ -1205,7 +1210,6 @@ export class DailyPlanList {
       const updateRow = (next: Task) => this.save(state, day, underlying.map(item => item.id === row.id ? next : item))
       const renderLead = () => {
         if (done(row)) {
-          this.moves.delete('grip-' + row.id)
           const check = line.createSpan({ cls: 'op-plan-lead op-plan-check', attr: { role: 'img', 'aria-label': t('Finished', '已结束') } })
           drawIcon(check, 'check')
         } else if (move) move(line, row, name)

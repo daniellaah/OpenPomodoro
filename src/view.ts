@@ -285,7 +285,7 @@ export class PlannerView extends ItemView implements HoverParent {
       this.scope.register([], key, event => {
         const target = this.contentEl.ownerDocument.activeElement
         if (!target?.matches('.op-grip') || !this.contentEl.contains(target)) return
-        const handled = this.planList.move((target as HTMLElement).dataset.opFocus, key === 'ArrowUp' ? -1 : 1)
+        const handled = this.planList.move(target, key === 'ArrowUp' ? -1 : 1)
         if (handled) { event.preventDefault(); return false }
       })
     }

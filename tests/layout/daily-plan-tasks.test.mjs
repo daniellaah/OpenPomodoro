@@ -2278,17 +2278,23 @@ test('Escape after a pristine field sync keeps the externally saved budget', asy
   const { page } = await fixture(t, [module('Writing', 60)])
   await editMode(page, true)
   await page.focus(key('minutes-Writing'))
-  await page.evaluate(async day => {
+  const sync = estimate => page.evaluate(async (day, estimate) => {
     const store = app.plugins.plugins['open-pomodoro'].store
     const state = structuredClone(store.state)
-    state.days[day][0].estimate = 90
+    state.days[day][0].estimate = estimate
     await store.replace(state)
-  }, day)
+  }, day, estimate)
+  await sync(90)
   assert.equal(await page.$eval(key('minutes-Writing') + ':focus', el => el.value), '90')
   await page.keyboard.press('Escape')
   assert.equal(await page.$eval(key('minutes-Writing'), el => el.value), '90')
-  await editMode(page, false)
-  assert.equal((await read(page)).days[day][0].estimate, 90)
+  await typeMinutes(page, 'Writing', 0)
+  await sync(120)
+  assert.equal(await page.$eval(key('minutes-Writing') + ':focus', el => el.value), '0')
+  await page.keyboard.press('Escape')
+  assert.equal(await page.$eval(key('minutes-Writing'), el => el.value), '120')
+  await setTarget(page, 'Writing', 75)
+  assert.equal((await read(page)).days[day][0].estimate, 75)
 })
 
 test('replacing a different reference with the same path cannot approve a stale link', async t => {
@@ -2380,4 +2386,16 @@ test('minute-field native undo survives group changes and removal undo preserves
   await click(page, 'removal-undo')
   await editMode(page, false)
   assert.deepEqual((await read(page)).days[day].map(row => row.id), ['Research', 'Writing', added])
+})
+
+test('a finished module sharing a task ID leaves the task keyboard grip active', async t => {
+  const writing = module('Writing', 60, [child('Reading'), child('Notes')])
+  const { page } = await fixture(t, [writing, module('Reading', 0)])
+  await expand(page, 'Writing')
+  await editMode(page, true)
+  await page.focus('.op-child-line ' + key('grip-Reading'))
+  await page.keyboard.press('ArrowDown')
+  await settled(page)
+  assert.deepEqual(await childOrder(page), ['Notes', 'Reading'])
+  assert.deepEqual(await order(page), ['Writing', 'Reading'])
 })

@@ -4,6 +4,7 @@ import { dailyPlan, moduleDone, moduleStats, planBasis, recordsOn, reduce, runni
 export class PlanDraft {
   readonly day: string
   basis: string
+  refreshPending = false
   original: Task[]
   private minutes = new Map<string, string>()
   rows: Task[]
@@ -18,7 +19,8 @@ export class PlanDraft {
   // Preserve the session identity held by open pickers. A changed draft keeps its original conflict guard.
   refresh(state: Plan) {
     const basis = planBasis(state, this.day)
-    if (basis === this.basis || this.dirty) return false
+    this.refreshPending = basis !== this.basis && this.dirty
+    if (basis === this.basis || this.refreshPending) return false
     this.basis = basis
     this.original = this.rows = dailyPlan(state, this.day)
     this.minutes.clear()
