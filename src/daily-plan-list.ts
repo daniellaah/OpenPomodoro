@@ -448,7 +448,7 @@ export class DailyPlanList {
     }
   }
 
-  private minuteField(line: HTMLElement, row: Task, name: string, done: (row: Task) => boolean) {
+  private minuteField(line: HTMLElement, row: Task, name: string, refreshGroup: () => void) {
     const draft = this.draft!
     const group = line.createDiv({ cls: 'op-budget' })
     const field = group.createEl('label', { cls: 'op-plan-minutes' })
@@ -477,15 +477,8 @@ export class DailyPlanList {
       input.select()
     }
     const change = () => {
-      const wasDone = done(row)
       draft.set(row, input.value)
-      // Keep pointer groups, keyboard moves and grips in sync. Ordinary keystrokes only update totals.
-      if (wasDone !== done(row)) {
-        const focused = input.doc.activeElement === input
-        this.redraw()
-        if (focused) this.root.querySelector('.op-plan-minutes input:focus')?.scrollIntoView({ block: 'nearest' })
-        return
-      }
+      refreshGroup()
       validate()
       this.updateTotal?.()
       this.updatePreview?.(draft.preview())
@@ -511,7 +504,7 @@ export class DailyPlanList {
 
   private updateTotal?: () => void
 
-  private editModule(line: HTMLElement, row: Task, done: (row: Task) => boolean, update: (next: Task) => Promise<boolean>) {
+  private editModule(line: HTMLElement, row: Task, refreshGroup: () => void, update: (next: Task) => Promise<boolean>) {
     const draft = this.moduleDraft!
     const name = planTaskLabel(this.plugin.app, row)
     line.addClass('op-module-editor')
@@ -526,7 +519,7 @@ export class DailyPlanList {
       title.value = draft.title
       title.oninput = () => { draft.title = title.value }
     }
-    this.minuteField(line, row, name, done)
+    this.minuteField(line, row, name, refreshGroup)
     const close = () => {
       const doc = this.root.doc
       const focus = doc.activeElement === doc.body || !!doc.activeElement?.closest('.op-module-editor')
@@ -1210,14 +1203,37 @@ export class DailyPlanList {
       line.toggleClass('op-task-current', selected === row.id)
       line.toggleClass('op-expanded', expanded)
       const updateRow = (next: Task) => this.save(state, day, underlying.map(item => item.id === row.id ? next : item))
-      if (this.moduleDraft?.row.id === row.id) this.editModule(line, row, done, updateRow)
-      else {
-        // A finished module shows a check where the grip would be.
+      const renderLead = () => {
         if (done(row)) {
+          this.moves.delete('grip-' + row.id)
           const check = line.createSpan({ cls: 'op-plan-lead op-plan-check', attr: { role: 'img', 'aria-label': t('Finished', '已结束') } })
           drawIcon(check, 'check')
         } else if (move) move(line, row, name)
         else line.createSpan({ cls: 'op-plan-lead', attr: { 'aria-hidden': 'true' } })
+      }
+      const refreshGroup = () => {
+        const finished = done(row)
+        if (block.dataset.done === String(finished)) return
+        block.dataset.done = String(finished)
+        line.toggleClass('op-task-done', finished)
+        if (!line.hasClass('op-module-editor')) {
+          line.firstElementChild?.remove()
+          renderLead()
+          line.prepend(line.lastElementChild!)
+          const grip = line.querySelector<HTMLButtonElement>('.op-grip')
+          if (grip) grip.disabled = this.editingRow
+        }
+        // Move the crossed siblings, keeping the live minutes input and its native undo history.
+        const next = groupRows(underlying, done)
+        const distance = next.indexOf(row) - rows.indexOf(row)
+        for (let i = 0; i < distance; i++) block.before(block.nextElementSibling!)
+        for (let i = 0; i > distance; i--) block.after(block.previousElementSibling!)
+        rows.splice(0, rows.length, ...next)
+        line.querySelector(':focus')?.scrollIntoView({ block: 'nearest' })
+      }
+      if (this.moduleDraft?.row.id === row.id) this.editModule(line, row, refreshGroup, updateRow)
+      else {
+        renderLead()
         const expand = iconButton(line, 'chevron-right', t('Show tasks · ', '显示任务 · ') + name, () => {
           const own = block.querySelector<HTMLElement>(':scope > .op-child-list')
           if (expanded) {
@@ -1280,7 +1296,7 @@ export class DailyPlanList {
           }
           if (!row.estimate && editable) amount.createSpan({ cls: 'op-plan-over', text: t('No target', '未设时长') })
         } else {
-          this.minuteField(line, row, name, done)
+          this.minuteField(line, row, name, refreshGroup)
           const actions = line.createDiv({ cls: 'op-item-actions' })
           iconButton(actions, 'plus', t('Add task · ', '添加任务 · ') + name, () => this.beginEntry(day, row),
             'op-plan-add-task', { placement: 'top' }).dataset.opFocus = 'add-task-' + row.id
@@ -1294,9 +1310,14 @@ export class DailyPlanList {
           rename.dataset.opFocus = 'edit-module-' + row.id
           rename.disabled = !!row.folder
           const remove = iconButton(actions, 'trash-2', t('Remove module · ', '移除模块 · ') + name, () => {
+            const positionInPlan = underlying.indexOf(row)
             void this.save(state, day, underlying.filter(item => item !== row)).then(ok => {
               if (!ok) return
-              this.offerUndo({ day, module: row, focus: { module: row.id }, restore: () => underlying },
+              this.offerUndo({ day, module: row, focus: { module: row.id }, restore: current => {
+                const restored = current.slice()
+                restored.splice(positionInPlan, 0, row)
+                return restored
+              } },
                 name, children.length ? name + t(' · ', ' · ') + t(`${children.length} ${children.length === 1 ? 'task' : 'tasks'}`, `${children.length} 项任务`) : name)
               const position = rows.indexOf(row)
               const neighbor = rows[position + 1] ?? rows[position - 1]

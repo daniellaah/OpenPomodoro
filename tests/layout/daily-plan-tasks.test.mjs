@@ -2352,3 +2352,32 @@ test('minute changes refresh pointer and keyboard sorting and undo preserves the
   await editMode(page, false)
   assert.deepEqual((await read(page)).days[day].map(row => row.id), ['Writing', 'Reading', 'Email'])
 })
+
+test('minute-field native undo survives group changes and removal undo preserves a concurrent rotation', async t => {
+  const { page } = await fixture(t, [module('Writing', 60), module('Research', 60)])
+  await typeMinutes(page, 'Writing', 0)
+  assert.deepEqual(await order(page), ['Research', 'Writing'])
+  // Dispatch the browser editing command for Cmd/Ctrl+Z, independent of the test host's key mapping.
+  await page.keyboard.press('KeyZ', { text: '', commands: ['undo'] })
+  assert.equal(await page.$eval(key('minutes-Writing') + ':focus', el => el.value), '60')
+  assert.deepEqual(await order(page), ['Writing', 'Research'])
+  await openModulePicker(page)
+  await page.locator('.prompt-input').fill('Reading')
+  await page.keyboard.press('Enter')
+  await page.locator('.op-path-use').click()
+  await page.locator('.op-module-budget input[type=number]').fill('30')
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('.op-plan-picker', { hidden: true })
+  const added = (await order(page)).at(-1)
+  await click(page, 'delete-' + added)
+  // A timer rotation publishes existing row objects in a new order, leaving the undo receipt valid.
+  await page.evaluate(async day => {
+    const store = app.plugins.plugins['open-pomodoro'].store
+    const state = store.state
+    await store.reload(async () => ({ ...state, days: { ...state.days, [day]: state.days[day].slice().reverse() } }))
+  }, day)
+  assert.deepEqual(await order(page), ['Research', 'Writing'])
+  await click(page, 'removal-undo')
+  await editMode(page, false)
+  assert.deepEqual((await read(page)).days[day].map(row => row.id), ['Research', 'Writing', added])
+})
