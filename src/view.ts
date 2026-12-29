@@ -373,7 +373,7 @@ export class PlannerView extends ItemView implements HoverParent {
   async addTask() {
     if (!this.plugin.store || !await this.show(null)) return
     const state = this.plugin.store.state
-    this.planList.addModule(state, activePlanDay(state, Date.now()), this.focusControl('plan-add') ?? undefined)
+    this.planList.addModule(state, activePlanDay(state, Date.now()))
   }
 
   addRecord(draft?: { start: number; end: number; kind: RecordKind }, trigger?: HTMLButtonElement) {
@@ -611,6 +611,7 @@ export class PlannerView extends ItemView implements HoverParent {
 
   private async show(day: string | null, detail?: 'timeline' | 'plan', recordId?: string) {
     if (this.editor?.dirty() && !await this.releaseEditor()) return false
+    if (day !== this.day) this.planList.endEditing()
     if (!day || !this.day) this.historyDetail = undefined
     this.addingHistoryModule = false
     this.expandedRecords.clear()
@@ -1118,6 +1119,7 @@ export class PlannerView extends ItemView implements HoverParent {
     } else {
       // Plan met or not yet made: the next step is more plan.
       const add = press('', async () => this.addTask(), true)
+      add.disabled = this.planList.editingRow
       add.createSpan({ text: t('Add module', '添加模块') })
       drawIcon(add.createSpan({ cls: 'op-leading-icon' }), UI_ICONS.add)
       restButton()
@@ -1291,7 +1293,9 @@ export class PlannerView extends ItemView implements HoverParent {
     const saved = state.days[day] ? dailyPlan(state, day) : []
     const planned = planDuration(saved)
     const past = day < today
-    const hasPlan = past && (saved.length > 0 || this.addingHistoryModule && !dayLocked(state, day, now))
+    // Deleting the last row must leave the editor and its undo receipt on this day.
+    const keepEditor = this.addingHistoryModule || this.planList.isEditing(day)
+    const hasPlan = past && (saved.length > 0 || keepEditor && !dayLocked(state, day, now))
     if (!records.length) {
       const showPlan = hasPlan && this.historyDetail === 'plan'
       if (showPlan) this.renderTasks(page, state, day, today, now)

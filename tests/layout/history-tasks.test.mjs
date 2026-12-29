@@ -139,8 +139,9 @@ test('overlap and midnight use saved task IDs, including zero targets and remove
   assert.equal(await page.evaluate(() => document.activeElement.dataset.opFocus), 'history-plan')
   await openModule(page)
   async function remove(id) {
+    await page.evaluate(() => document.querySelector('.op-tasks:not(.op-plan-editing) .op-plan-edit')?.click())
     await page.locator(key('remove-' + id)).click()
-    await page.waitForSelector(key('done-' + id), { hidden: true })
+    await page.waitForSelector(key('remove-' + id), { hidden: true })
   }
   await remove('active')
   await openHistoryTimeline(page)
@@ -282,4 +283,20 @@ test('a history task reference dismisses the dialog and opens the saved note', a
   await page.locator('.op-module-records .op-review-link').click()
   await page.waitForSelector('.op-module-records', { hidden: true })
   await page.waitForFunction(path => app.workspace.getActiveFile()?.path === path, {}, path)
+})
+
+test('undo restores the last historical module with its checklist and keeps records intact', async t => {
+  const task = child('Draft', 15)
+  const { page, read } = await fixture(t, [module([task])], [record('draft', stamp('09:00'), stamp('09:15'), task)])
+  await show(page, day)
+  await page.locator(key('history-plan')).click()
+  const before = JSON.parse(await read())
+  await page.locator(key('plan-edit')).click()
+  await page.locator(key('delete-Writing')).click()
+  await page.waitForSelector('.op-plan-empty')
+  await page.locator(key('removal-undo')).click()
+  await page.waitForSelector(key('expand-Writing'))
+  const after = JSON.parse(await read())
+  assert.deepEqual(after.days[day], before.days[day])
+  assert.deepEqual(after.records, before.records)
 })
