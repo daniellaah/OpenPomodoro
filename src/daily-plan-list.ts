@@ -152,6 +152,8 @@ export class DailyPlanList {
 
   updateRunning?: (stamp: number) => void
 
+  get editingRow() { return !!this.moduleDraft || !!this.root.querySelector('.op-entry-cancel') }
+
   isEditing(day: string) { return this.editing && this.drawn?.day === day }
 
   endEditing() {
@@ -418,7 +420,11 @@ export class DailyPlanList {
   }
 
   addModule(state: Plan, day: string, anchor?: HTMLElement) {
-    if (this.picker || this.moduleDraft || dayLocked(state, day, Date.now())) return
+    if (this.picker || dayLocked(state, day, Date.now())) return
+    if (this.editingRow) {
+      new Notice(t('Save or cancel the current row first.', '请先保存或取消当前行的修改。'))
+      return
+    }
     const rows = dailyPlan(state, day)
     // A picker opened today must not silently become a history edit at midnight.
     const today = day === activePlanDay(state, Date.now())
@@ -863,8 +869,10 @@ export class DailyPlanList {
     const anchor = entering && this.entryAfter
     const insertion = anchor ? this.taskDrafts.get(JSON.stringify([key, 'after', anchor])) : undefined
     // A previous Enter insertion may have been deleted since this draft was last open.
-    if (insertion?.insertAfter && !visible.some(item => item.id === insertion.insertAfter)) delete insertion.insertAfter
-    const insertAt = insertion?.insertAfter ?? anchor
+    const continued = insertion?.insertAfter && visible.some(item => item.id === insertion.insertAfter)
+    // A redraw during a write still sees the old list. Keep the new anchor until the write settles.
+    if (!this.pending && insertion && !continued) delete insertion.insertAfter
+    const insertAt = continued ? insertion.insertAfter : anchor
     // Reorder only visible slots. Older completions stay in place when collapsed.
     const grip = editing && visible.length > 1 && this.sortable(list, visible, () => false, ordered => {
       let index = 0
@@ -1111,7 +1119,9 @@ export class DailyPlanList {
               if (!ok) return
               this.offerUndo({ day, module: row, focus: { module: row.id }, restore: current => restoreRow(current, row, index, done) },
                 name, children.length ? name + t(' · ', ' · ') + t(`${children.length} ${children.length === 1 ? 'task' : 'tasks'}`, `${children.length} 项任务`) : name)
-              this.focus('plan-add')
+              const position = rows.indexOf(row)
+              const neighbor = rows[position + 1] ?? rows[position - 1]
+              this.focus(neighbor ? 'expand-' + neighbor.id : 'plan-add', false)
             })
           }, 'op-plan-delete')
           remove.dataset.opFocus = 'delete-' + row.id
@@ -1220,7 +1230,7 @@ export class DailyPlanList {
       }
       if (!children.length) childList.createDiv({ cls: 'op-plan-no-tasks', text: t('No tasks', '没有任务') })
     }
-    const editingRow = !!this.moduleDraft || !!panel.querySelector('.op-entry-cancel')
+    const editingRow = this.editingRow
     if (editingRow) {
       const blocked = this.moduleDraft ? '.op-item-actions button' : '.op-item-actions button:not(.op-edit-item)'
       panel.querySelectorAll<HTMLButtonElement>(blocked + ', .op-grip, .op-plan-edit').forEach(button => { button.disabled = true })

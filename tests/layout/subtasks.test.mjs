@@ -1073,7 +1073,19 @@ test('the plus on a subtask inserts a sibling and editing only replaces the sele
   await page.click(key('add-after-' + first.id))
   await page.waitForSelector('.op-composer:focus')
   await page.keyboard.type('Middle')
+  // A redraw before the new sibling reaches the store must not reset the insertion point.
+  await page.evaluate(() => {
+    const store = app.plugins.plugins['open-pomodoro'].store
+    const wait = new Promise(resolve => { window.releaseInsert = resolve })
+    void store.reload(async () => { await wait; return store.state })
+  })
   await page.keyboard.press('Enter')
+  await page.evaluate(() => {
+    try {
+      if (!document.querySelector('.op-tasks').inert) throw new Error('Expected a pending insertion')
+      app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.render()
+    } finally { window.releaseInsert() }
+  })
   await waitSaved(page)
   await page.waitForSelector('.op-composer:focus')
   await page.keyboard.type('Next')

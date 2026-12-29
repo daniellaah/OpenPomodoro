@@ -1119,6 +1119,7 @@ export class PlannerView extends ItemView implements HoverParent {
     } else {
       // Plan met or not yet made: the next step is more plan.
       const add = press('', async () => this.addTask(), true)
+      add.disabled = this.planList.editingRow
       add.createSpan({ text: t('Add module', '添加模块') })
       drawIcon(add.createSpan({ cls: 'op-leading-icon' }), UI_ICONS.add)
       restButton()

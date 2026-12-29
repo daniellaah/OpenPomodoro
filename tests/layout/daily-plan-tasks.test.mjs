@@ -2131,9 +2131,17 @@ test('a missing module folder still accepts plain text from task history', async
 })
 
 test('the add command opens a visible picker even when the edit footer is offscreen', async t => {
-  const modules = Array.from({ length: 36 }, (_, index) => ({ ...module('Email', 5), id: 'id-' + index, title: 'Topic ' + index }))
+  const modules = Array.from({ length: 36 }, (_, index) => ({ ...module('Email', 0), id: 'id-' + index, title: 'Topic ' + index }))
   const { page } = await fixture(t, modules)
   await editMode(page, true)
+  await click(page, 'delete-id-0')
+  assert.ok(await page.$eval(key('expand-id-1'), el => el === document.activeElement && el.getBoundingClientRect().bottom <= innerHeight))
+  await click(page, 'edit-module-id-1')
+  assert.ok(await page.$(key('now-main') + ':disabled'))
+  await page.evaluate(() => app.commands.executeCommandById('open-pomodoro:add-task'))
+  await page.waitForFunction(() => [...document.querySelectorAll('.notice')].some(el => el.textContent.includes('Save or cancel')))
+  assert.equal(await page.$('.op-plan-picker'), null)
+  await click(page, 'cancel-module-id-1')
   assert.ok(await page.$eval(key('plan-add'), el => el.getBoundingClientRect().top > innerHeight))
   await page.evaluate(() => app.commands.executeCommandById('open-pomodoro:add-task'))
   await page.waitForSelector('.op-plan-picker .prompt', { visible: true })
@@ -2141,4 +2149,15 @@ test('the add command opens a visible picker even when the edit footer is offscr
     const rect = el.getBoundingClientRect()
     return rect.top >= 0 && rect.bottom <= innerHeight
   }))
+})
+
+test('disabled module handles cannot reorder the plan during a row edit', async t => {
+  const { page } = await fixture(t, [module('Email', 15), module('Writing', 30), module('Research', 45)])
+  await editMode(page, true)
+  await click(page, 'edit-module-Email')
+  assert.ok(await page.$(key('grip-Writing') + ':disabled'))
+  await drag(page, 'Writing', 'Research')
+  await settled(page)
+  assert.deepEqual(await order(page), ['Email', 'Writing', 'Research'])
+  assert.ok(await page.$(key('module-name-Email')))
 })

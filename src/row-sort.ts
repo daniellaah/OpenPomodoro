@@ -14,7 +14,7 @@ export function bindRowSort(body: HTMLElement, scroll: HTMLElement, move: (sourc
     if (event.button !== 0 || !event.isPrimary || saving || cancel) return
     const target = event.target as Element
     const row = target.closest<HTMLElement>('[data-sort-id]')
-    if (!row || row.parentElement !== body || !target.closest('.op-grip')) return
+    if (!row || row.parentElement !== body || !target.closest('.op-grip:not(:disabled)')) return
     const rows = Array.from(body.querySelectorAll<HTMLElement>(':scope > [data-sort-id]'))
       .filter(item => item.dataset.done === row.dataset.done)
     if (rows.length < 2) return
