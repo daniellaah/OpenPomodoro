@@ -84,7 +84,7 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
     iconButton(field, 'clipboard-list', t('Paste checklist · ', '粘贴清单 · ') + parent.title, target.pasteChecklist, 'op-paste-checklist')
       .dataset.opFocus = 'paste-checklist-' + parent.id
   }
-  const save = textButton(field, target.cancelEdit ? t('Save', '保存') : t('Add', '添加'), () => void submit('close'), 'mod-cta')
+  const save = textButton(field, target.cancelEdit ? t('Apply', '确认') : t('Add', '添加'), () => void submit('close'), 'mod-cta')
   drawIcon(save.createSpan({ attr: { 'aria-hidden': 'true' } }), 'corner-down-left')
   const sources = new Map<Source, HTMLButtonElement>()
   const source = (kind: Source, title: string, icon: string) => {

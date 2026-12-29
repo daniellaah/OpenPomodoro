@@ -152,8 +152,7 @@ function timeLeftText(left: number) {
 }
 
 /** Today's headline compares live focus with the plan and the same-time weekly average. */
-export function renderTodaySummary(page: HTMLElement, state: Plan, day: string, rows: Task[], goal: number, week: WeekAverage) {
-  const panel = page.createEl('section', { cls: 'op-panel op-today-summary', attr: { 'aria-label': t('Daily totals', '当日汇总') } })
+export function renderTodaySummary(panel: HTMLElement, state: Plan, day: string, rows: Task[], goal: number, week: WeekAverage) {
   const records = recordsOn(state, day)
   const recorded = totals(records)
   const timer = state.timer?.kind === 'focus' && timerDay(state, state.timer) === day ? state.timer : null

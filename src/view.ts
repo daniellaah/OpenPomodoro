@@ -285,7 +285,7 @@ export class PlannerView extends ItemView implements HoverParent {
       this.scope.register([], key, event => {
         const target = this.contentEl.ownerDocument.activeElement
         if (!target?.matches('.op-grip') || !this.contentEl.contains(target)) return
-        const handled = this.planList.move((target as HTMLElement).dataset.opFocus, key === 'ArrowUp' ? -1 : 1)
+        const handled = this.planList.move(target, key === 'ArrowUp' ? -1 : 1)
         if (handled) { event.preventDefault(); return false }
       })
     }
@@ -307,6 +307,7 @@ export class PlannerView extends ItemView implements HoverParent {
     // the record form closes, the gap's suggested labels collapse and the Later panel shuts. Menus, dialogs, pickers and
     // tooltips opened from them don't count, nor does the pane's own scrollbar.
     const onPress = (event: PointerEvent) => {
+      this.planList.holdMinuteRefresh(event, () => afterClick(this.contentEl.doc))
       const target = event.target as Node | null
       if (!target?.instanceOf(Element) || target.closest(overlay)) return
       // The pane's empty margins count as outside; only its scrollbar doesn't.
@@ -577,7 +578,16 @@ export class PlannerView extends ItemView implements HoverParent {
     return suggestedModule(state, today, this.plugin.moduleAvailable)
   }
 
+  editingPlan(day: string) { return this.planList.isEditing(day) }
+
+  private canNavigate(day: string | null) {
+    if (day === this.day || !this.planList.dirty) return true
+    new Notice(t('Save or cancel the plan before changing days.', '请先保存或取消计划修改，再切换日期。'))
+    return false
+  }
+
   private async locateRecord(record: TimeRecord) {
+    if (!this.canNavigate(recordDay(this.plugin.store!.state, record))) return
     // Saving may change this record's owning day.
     if (this.editor?.dirty() && !await this.releaseEditor()) return
     const state = this.plugin.store!.state
@@ -586,7 +596,7 @@ export class PlannerView extends ItemView implements HoverParent {
       new Notice(t('Record no longer available.', '这条记录已被移除。'))
       return
     }
-    if (!await this.show(recordDay(state, current), 'timeline', current.id)) return
+    if (!await this.show(recordDay(state, current), 'timeline', current.id)) { this.render(); return }
     const target = this.focusControl('record-summary-' + current.id) ?? this.focusControl('timeline-record-' + current.id)
     if (target?.hasClass('op-record')) target.tabIndex = -1
     target?.focus({ preventScroll: true })
@@ -610,7 +620,12 @@ export class PlannerView extends ItemView implements HoverParent {
   }
 
   private async show(day: string | null, detail?: 'timeline' | 'plan', recordId?: string) {
-    if (this.editor?.dirty() && !await this.releaseEditor()) return false
+    if (!this.canNavigate(day)) return false
+    if (this.editor?.dirty()) {
+      if (!await this.releaseEditor()) return false
+      // A record write can be queued while the user starts to edit this plan.
+      if (!this.canNavigate(day)) { this.render(); return false }
+    }
     if (day !== this.day) this.planList.endEditing()
     if (!day || !this.day) this.historyDetail = undefined
     this.addingHistoryModule = false
@@ -630,6 +645,7 @@ export class PlannerView extends ItemView implements HoverParent {
     const day = this.day ?? activePlanDay(state, Date.now())
     const changed = (path?: string | null) => !!path && paths.has(path)
     if (this.planList.defaultEditor?.references(paths)
+      || this.planList.draftLinksChanged(paths)
       || dailyPlan(state, day).some(row => changed(row.folder) || changed(row.note) || row.children?.some(task => pathsOf(task).some(changed) || task.subtasks?.some(item => pathsOf(item).some(changed))))
       || recordsOn(state, day).some(record => changed(record.folder) || record.tasks?.some(task => pathsOf(task).some(changed) || (task.parent && pathsOf(task.parent).some(changed)))
         || [...recordLinkedItems(record).keys()].some(changed))) this.render()
@@ -673,6 +689,7 @@ export class PlannerView extends ItemView implements HoverParent {
     if (state.timer?.kind !== 'focus') this.focusThought = ''
     if (this.editor && (this.editor.day !== day || dayLocked(state, day, now))) this.editor = undefined
     this.editor?.refreshLabels()
+    this.planList.prepare(state, day, now)
     const page = root.createDiv({ cls: 'op-page' })
     this.renderToolbar(page, state, day, today, now)
     if (this.later) this.renderLater(page, state)
@@ -681,7 +698,15 @@ export class PlannerView extends ItemView implements HoverParent {
       const averages = focusAverages(state, day)
       const rows = dailyPlan(state, day)
       const planned = planDuration(rows)
-      const updateFocus = renderTodaySummary(page, state, day, rows, planned, averages.recent)
+      // Only the progress preview follows a draft. The timer and recorded timeline use the saved plan.
+      const panel = page.createEl('section', { cls: 'op-panel op-today-summary', attr: { 'aria-label': t('Daily totals', '当日汇总') } })
+      const summary = (items: Task[]) => renderTodaySummary(panel, state, day, items, planDuration(items), averages.recent)
+      let updateFocus = summary(this.planList.previewRows(state, day))
+      this.planList.updatePreview = items => {
+        panel.empty()
+        updateFocus = summary(items)
+        updateFocus(Date.now())
+      }
       const columns = page.createDiv({ cls: 'op-columns' })
       this.renderTasks(columns, state, day, today, now)
       let lastUpdate: number
@@ -760,6 +785,9 @@ export class PlannerView extends ItemView implements HoverParent {
     const { selection } = kept
     const focus = () => {
       target.focus({ preventScroll: true })
+      // A newly synced minutes value needs a fresh select-all, not the old digit range.
+      if (target.instanceOf(HTMLInputElement) && kept.active?.instanceOf(HTMLInputElement)
+        && target.matches('.op-plan-minutes input') && target.value !== kept.active.value) return
       if (selection && (target.instanceOf(HTMLInputElement) || target.instanceOf(HTMLTextAreaElement)) && target.selectionStart !== null) {
         target.setSelectionRange(...selection)
       }
@@ -1165,7 +1193,11 @@ export class PlannerView extends ItemView implements HoverParent {
     if (!rows.length) {
       menu.addItem(item => item.setTitle(t('No modules planned for this date.', '当天尚未安排模块。')).setIsLabel(true))
       if (day <= today && !dayLocked(state, day, Date.now())) menu.addItem(item => item.setTitle(t('Add module', '添加模块')).onClick(async () => {
-        if (this.editor?.dirty() && this.editor.day !== day && !await this.releaseEditor()) return
+        if (!this.canNavigate(day === today ? null : day)) return
+        if (this.editor?.dirty() && this.editor.day !== day) {
+          if (!await this.releaseEditor()) return
+          if (!this.canNavigate(day === today ? null : day)) { this.render(); return }
+        }
         this.day = day === today ? null : day
         this.addingHistoryModule = day < today
         this.historyDetail = 'plan'

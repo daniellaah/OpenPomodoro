@@ -985,13 +985,12 @@ test("Today's summary follows the running focus, saved records and editable esti
   }
   for (const width of [1024, 360]) await checkWidth(width, true)
   await page.$eval('.op-view', pane => pane.style.removeProperty('width'))
-  // Only the chosen module exposes a field. Escape discards the draft.
+  // Escape restores the current minute field without leaving the plan.
   await click('plan-edit')
-  await click('edit-module-Reading')
   await page.waitForSelector('[data-op-focus="minutes-Reading"]')
   await page.locator('[data-op-focus="minutes-Reading"]').fill('90')
   await page.keyboard.press('Escape')
-  assert.equal(await page.$('[data-op-focus="minutes-Reading"]'), null)
+  assert.equal(await page.$eval('[data-op-focus="minutes-Reading"]', el => el.value), '60')
   await check(baseline, 77)
   await click('plan-edit')
   await page.waitForSelector('[data-op-focus="minutes-Reading"]', { hidden: true })
@@ -1891,14 +1890,13 @@ test('pending plan, Later and time zone changes survive redraw, failure and retr
   const press = id => page.$eval(key(id), el => el.click())
   const activate = async id => { await page.focus(key(id)); await page.keyboard.press('Enter') }
   const focused = () => page.evaluate(() => document.activeElement.dataset.opFocus)
-  // Planned minutes are edited in the plan's edit mode; Enter commits the typed value.
+  // Planned minutes are edited in the plan's edit mode; Save & exit commits the typed value.
   await activate('plan-edit')
-  await activate('edit-module-Reading')
   await page.waitForSelector(key('minutes-Reading'))
   await page.focus(key('minutes-Reading'))
   await page.$eval(key('minutes-Reading'), el => el.select())
   await page.keyboard.type('90')
-  await page.keyboard.press('Enter')
+  await activate('plan-edit')
   await page.waitForFunction(() => window.uiCalls.length > 0)
   await redraw()
   assert.equal(await calls(), 1)
@@ -1908,13 +1906,13 @@ test('pending plan, Later and time zone changes survive redraw, failure and retr
   await page.focus(key('minutes-Reading'))
   await page.$eval(key('minutes-Reading'), el => el.select())
   await page.keyboard.type('90')
-  await page.keyboard.press('Enter')
+  await activate('plan-edit')
   await page.waitForFunction(() => window.uiCalls.length > 1)
   await press('later')
   await page.type(key('later-add'), 'keep typing')
   await redraw()
   await finish('save')
-  await page.waitForSelector(key('edit-module-Reading'))
+  await page.waitForSelector('.op-plan-editing', { hidden: true })
   // A finished write must not pull focus back from the field the user moved to.
   assert.equal(await focused(), 'later-add')
   assert.equal(await page.$eval(key('later-add'), el => el.value), 'keep typing')
@@ -3447,6 +3445,8 @@ test('direct folder selection scopes task files and follows renames after reload
   await page.focus('.op-module-budget input[type=number]')
   await page.keyboard.press('Enter')
   assert.equal(await page.$('.op-tasks .op-task-detail'), null)
+  await page.evaluate(() => document.querySelector('.op-plan-editing .op-plan-edit')?.click())
+  await page.waitForSelector('.op-plan-editing', { hidden: true })
   // A focus record's task files come from the new module's folder only, not from a similarly named sibling.
   await openCodingTaskFiles(page, 'System Design')
   await page.waitForSelector('.op-path-result')

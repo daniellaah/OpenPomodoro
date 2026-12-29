@@ -1823,8 +1823,30 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
   transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 .op-view .op-tasks button.op-plan-edit:hover { border-color: color-mix(in srgb, var(--op-accent) 45%, var(--op-border)); background: var(--op-selection); color: var(--op-accent); }
-.op-view .op-tasks button.op-plan-edit.op-solid { padding: 0 16px; border-color: var(--op-btn-line); background: var(--op-btn-bg); color: var(--op-btn-ink); }
-.op-view .op-tasks button.op-plan-edit.op-solid:hover { background: var(--op-btn-hover); color: var(--op-btn-ink); }
+.op-tasks.op-plan-editing {
+  --op-edit-line: color-mix(in srgb, var(--interactive-accent) 48%, var(--op-border));
+  border-color: var(--op-edit-line);
+}
+.op-plan-editing .op-plan-header {
+  position: sticky; top: 0; z-index: 5; border-color: var(--op-edit-line);
+  background: color-mix(in srgb, var(--interactive-accent) 9%, var(--op-surface));
+}
+.op-view .op-plan-editing .op-plan-heading { align-items: center; gap: 12px; }
+.op-plan-status {
+  display: inline-flex; align-items: center; gap: 5px; padding: 5px 8px; border-radius: 6px;
+  font-size: var(--font-ui-smaller); font-weight: 600; color: color-mix(in srgb, var(--text-accent) 70%, var(--op-ink));
+  background: color-mix(in srgb, var(--interactive-accent) 13%, transparent);
+}
+.op-plan-status svg, .op-plan-editing .op-plan-total svg { display: block; width: 14px; height: 14px; }
+.op-view .op-tasks button.op-plan-cancel { border: 0; color: var(--op-ink); background: transparent; box-shadow: none; }
+.op-view .op-tasks button.op-plan-cancel:hover { background: var(--background-modifier-hover); }
+.op-view .op-tasks button.op-plan-edit.mod-cta {
+  height: 33px; padding-inline: 14px; background: color-mix(in srgb, var(--interactive-accent) 82%, var(--op-ink)); border-color: transparent; color: var(--text-on-accent);
+}
+.op-view .op-tasks button.op-plan-edit.mod-cta:hover { background: var(--interactive-accent-hover); }
+.op-plan-editing .op-plan-total { align-items: center; }
+.op-plan-editing .op-plan-total strong { color: var(--text-accent); }
+.op-budget-icon { margin-inline-start: 6px; padding-inline-start: 10px; border-inline-start: 1px solid var(--op-border); }
 .op-view .op-tasks button.op-plan-edit:focus-visible { outline: 2px solid var(--op-accent); outline-offset: 1px; }
 .op-plan-edit .op-button-icon { display: inline-flex; }
 .op-plan-edit svg { width: 14px; height: 14px; }
@@ -1837,15 +1859,21 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 
 .op-plan-actions { display: flex; align-items: center; gap: 8px; }
 
-.op-plan-minutes { display: inline-flex; align-items: center; gap: 6px; color: var(--op-muted); font-size: var(--font-ui-small); cursor: text; }
-.op-view .op-tasks .op-plan-minutes input[type="number"] {
-  width: 72px; height: 30px; padding: 0 8px; border: 1px solid var(--op-border); border-radius: 8px;
-  background: var(--op-surface); color: var(--op-ink); font-size: var(--font-ui-medium); font-weight: 600;
-  font-variant-numeric: tabular-nums; text-align: end; -moz-appearance: textfield;
+.op-budget { flex: none; cursor: default; }
+.op-budget small { display: block; width: 105px; margin-top: 4px; color: var(--text-error); font-size: var(--font-ui-smaller); }
+.op-budget small[hidden] { display: none; }
+.op-plan-minutes {
+  display: inline-flex; align-items: center; gap: 7px; color: var(--op-muted); font-size: var(--font-ui-smaller);
+  cursor: text; padding-inline: 8px 10px; height: 34px; border-radius: 7px;
+  background: var(--op-surface); border: 1px solid var(--op-edit-line);
 }
-.op-plan-minutes input[type="number"]::-webkit-inner-spin-button,
-.op-plan-minutes input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
-.op-view .op-tasks .op-plan-minutes input[type="number"]:focus { border-color: var(--op-accent); outline: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--op-accent) 20%, transparent); }
+.op-view .op-tasks .op-plan-minutes input[type="text"] {
+  width: 6ch; height: 30px; padding: 0; border: 0; box-shadow: none; outline: none;
+  background: transparent; color: var(--op-ink); font-size: var(--font-ui-medium); font-weight: 600;
+  font-variant-numeric: tabular-nums; text-align: end;
+}
+.op-plan-minutes:focus-within { border-color: var(--interactive-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--interactive-accent) 17%, transparent); }
+.op-plan-minutes:has([aria-invalid=true]) { border-color: var(--text-error); }
 
 .op-module-line.op-module-editor {
   display: flex; flex-wrap: wrap; gap: 8px; cursor: default; background: var(--op-selection);
@@ -1862,14 +1890,9 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-plan-footer > .op-plan-add { margin-inline-start: auto; }
 .op-plan-footer .op-plan-total { color: var(--op-muted); font-size: var(--font-ui-small); }
 
-@container op-modules (max-width: 540px) {
-  .op-view .op-tasks .op-plan-minutes input[type="number"] { width: 60px; }
-}
-
 .op-tasks > .op-plan-footer { margin-block-start: auto; padding: 10px 14px 10px 18px; }
 /* Plan buttons share the timer buttons' 7px corners. */
-.op-view .op-tasks :is(button.op-plan-add, button.op-plan-edit, button.op-plan-empty-add),
-.op-view .op-tasks .op-plan-minutes input[type="number"] { border-radius: 7px; }
+.op-view .op-tasks :is(button.op-plan-add, button.op-plan-edit, button.op-plan-empty-add) { border-radius: 7px; }
 
 .op-plan-picker .prompt { display: flex; flex-direction: column; overflow: hidden; }
 .op-plan-picker .prompt-results { flex: 1 1 auto; }
@@ -2368,8 +2391,8 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
 .op-item-actions :is(time, .op-task-carry) { order: -1; margin-inline-end: 4px; }
 .op-subtask-controls { flex: none; border-radius: 6px; background: color-mix(in srgb, var(--interactive-accent) 10%, transparent); }
 .op-subtask-controls:empty { display: none; }
-.op-plan-editing .op-module-line :is(.op-plan-poms, .op-target-track, .op-plan-delta, .op-plan-over) { display: none; }
-.op-plan-editing .op-module-line .op-plan-amount:has(.op-plan-spent) { display: flex; min-width: 0; }
+.op-tasks.op-plan-editing .op-module-line { background: color-mix(in srgb, var(--interactive-accent) 4%, var(--op-surface)); }
+.op-plan-editing button.op-edit-item:disabled { opacity: .4; }
 .op-plan-editing .op-module-line .op-item-actions { margin-inline-start: 4px; }
 .op-plan-editing :is(.op-child-line:not(.op-child-add), .op-subtask) { padding-inline-end: 0; }
 @container op-modules (width < 440px) {
@@ -2388,7 +2411,7 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
 @container op-modules (width < 360px) {
   .op-plan-editing .op-module-line:not(.op-module-editor) { display: grid; grid-template-columns: 20px 20px minmax(0, 1fr) auto; }
   .op-plan-editing .op-module-line > .op-plan-label { grid-column: 3 / -1; }
-  .op-plan-editing .op-module-line > .op-plan-amount { grid-column: 1 / 4; }
+  .op-plan-editing .op-module-line > .op-budget { grid-column: 1 / 4; justify-self: end; }
   .op-module-editor .op-plan-actions { gap: 4px; }
 }
 .op-view .op-tasks button.op-subtask-progress {

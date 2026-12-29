@@ -1,5 +1,5 @@
 import { assignmentKey } from './plan-list.ts'
-import { pathsOf } from './task-content.ts'
+import { bindingKey, pathsOf } from './task-content.ts'
 import { CATEGORIES, sessionTitle } from './catalog.ts'
 import { errorText, t } from './locale.ts'
 import { addIcon, debounce, type Modal, Notice, Plugin, type TAbstractFile, TFolder } from 'obsidian'
@@ -12,6 +12,8 @@ import { focusModuleKey, isObject, readStoredPlan, dailyPlan, defaultPlanOn, day
 import { LONG_OTHER_MINUTES, SettingsTab } from './settings.ts'
 import { clockText, drawIcon, overText } from './ui.ts'
 import { PlannerView, VIEW_TYPE } from './view.ts'
+
+type PlanBindings = Map<string, { path: string; file: TAbstractFile | null }>
 
 export default class OpenPomodoro extends Plugin {
   readonly notes = new NoteIndex(() => [...this.app.vault.getAllFolders(), ...this.app.vault.getMarkdownFiles()])
@@ -249,9 +251,9 @@ export default class OpenPomodoro extends Plugin {
   }
 
   /** Make the change and show why when it is refused. */
-  async act(action: Action): Promise<boolean> {
+  async act(action: Action, bindings?: PlanBindings): Promise<boolean> {
     try {
-      await this.run(action)
+      await this.run(action, bindings)
       return true
     } catch (error) {
       new Notice(error instanceof Error ? errorText(error.message) : t('Could not save OpenPomodoro.', '无法保存每日计划。'))
@@ -260,13 +262,12 @@ export default class OpenPomodoro extends Plugin {
   }
 
   /** Make the change; throws the sentence to show when it is refused or not saved. */
-  async run(action: Action): Promise<void> {
+  async run(action: Action, bindings: PlanBindings = new Map()): Promise<void> {
     if (!this.store) throw new Error(this.loadError || t('OpenPomodoro is not ready.', '每日计划尚未就绪。'))
     // A previous write can hold the queue while a note is deleted and replaced at the same path.
-    const bindings = this.newBindings(action, this.store.state)
     await this.store.dispatch(action, state => {
       this.validateSelection(action, state)
-      for (const [path, file] of bindings) {
+      for (const { path, file } of bindings.values()) {
         if (!file || this.app.vault.getAbstractFileByPath(path) !== file)
           throw new Error(t('The selected file changed. Choose it again.', '所选文件已变更，请重新选择。'))
       }
@@ -276,21 +277,22 @@ export default class OpenPomodoro extends Plugin {
   }
 
   /** Only check new links. Missing notes on older checklist items must not block edits. */
-  private newBindings(action: Action, state: Plan) {
-    const bindings = new Map<string, TAbstractFile | null>()
-    if (action.type !== 'save-plan' || !action.addedTaskModule) return bindings
-    const row = action.rows.find(item => item.id === action.addedTaskModule)
-    if (!row) return bindings
-    const prior = dailyPlan(state, action.day).find(item => item.id === row.id && item.folder === row.folder)
-    const existing = new Map(prior?.children?.map(task => [task.id, task]))
-    const remember = (path: string) => bindings.set(path, this.app.vault.getAbstractFileByPath(path))
-    for (const task of row.children ?? []) {
-      const old = existing.get(task.id)
-      const priorPaths = new Set(old && pathsOf(old))
-      for (const path of pathsOf(task)) if (!priorPaths.has(path)) remember(path)
-      if (task.subtasks === old?.subtasks) continue
-      const links = new Map(old?.subtasks?.map(item => [item.id, new Set(pathsOf(item))]))
-      for (const item of task.subtasks ?? []) for (const path of pathsOf(item)) if (!links.get(item.id)?.has(path)) remember(path)
+  planBindings(rows: Task[], previous: Task[], staged: PlanBindings) {
+    const bindings: PlanBindings = new Map()
+    const remember = (key: string, path: string) => bindings.set(key, staged.get(key) ?? { path, file: this.app.vault.getAbstractFileByPath(path) })
+    for (const row of rows) {
+      const prior = previous.find(item => item.id === row.id && item.folder === row.folder)
+      if (row.children === prior?.children) continue
+      const existing = new Map(prior?.children?.map(task => [task.id, task]))
+      for (const task of row.children ?? []) {
+        const old = existing.get(task.id)
+        const priorPaths = new Set(old && pathsOf(old))
+        for (const path of pathsOf(task)) if (!priorPaths.has(path)) remember(bindingKey(row.id, task.id, undefined, path), path)
+        if (task.subtasks === old?.subtasks) continue
+        const links = new Map(old?.subtasks?.map(item => [item.id, new Set(pathsOf(item))]))
+        for (const item of task.subtasks ?? []) for (const path of pathsOf(item)) if (!links.get(item.id)?.has(path))
+          remember(bindingKey(row.id, task.id, item.id, path), path)
+      }
     }
     return bindings
   }
@@ -333,6 +335,10 @@ export default class OpenPomodoro extends Plugin {
     if (!state || !folder) return
     const day = activePlanDay(state, Date.now())
     const rows = dailyPlan(state, day)
+    if (this.views().some(view => view.editingPlan(day))) {
+      new Notice(t('Save or cancel the plan before adding a module from a note.', '请先保存或取消计划修改，再从笔记添加模块。'))
+      return
+    }
     if (rows.some(row => row.folder === folder)) return
     const row = { id: crypto.randomUUID(), folder, note: null, title: '', day, estimate: 25, completedAt: null }
     if (await this.act({ type: 'save-plan', day, basis: planBasis(state, day),

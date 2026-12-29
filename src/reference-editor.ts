@@ -25,13 +25,13 @@ export function inspectReference(panel: HTMLElement, plugin: OpenPomodoro, atom:
     attr: { 'aria-label': t('Replace reference', '重新关联'), 'data-op-focus': 'reference-search' } })
   search.value = draft.search
   const list = host.createDiv({ cls: 'op-ref-matches' })
-  const finish = (target: TAbstractFile) => {
+  const finish = (target: TAbstractFile, selected = atom.selected) => {
     if (vault.getAbstractFileByPath(target.path) !== target) {
       new Notice(t('File changed. Search again.', '文件已变更，请重新搜索。'))
       return
     }
     const name = draft.alias.trim()
-    apply({ file: target, ref: { ...reference(target), ...(name && { alias: name }) } })
+    apply({ file: target, selected, ref: { ...reference(target), ...(name && { alias: name }) } })
   }
   let active = 0
   const highlight = (index: number) => {
@@ -48,7 +48,7 @@ export function inspectReference(panel: HTMLElement, plugin: OpenPomodoro, atom:
     for (const candidate of plugin.notes.find('/', draft.search.trim(), 20)) {
       const target = vault.getAbstractFileByPath(candidate)
       if (!target) continue
-      const button = textButton(list, candidate, () => finish(target))
+      const button = textButton(list, candidate, () => finish(target, true))
       button.title = candidate
     }
     highlight(0)

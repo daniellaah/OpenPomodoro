@@ -173,7 +173,7 @@ type SelectedGap = { day: string; start: number; end: number }
 export type Action =
   | { type: 'remove-module-suggestion'; name: string }
   | { type: 'set-focus-hours'; day: string; hours: FocusHours | null }
-  | { type: 'save-plan'; day: string; basis: string; rows: Task[]; asDefault?: boolean; historical?: boolean; addedTaskModule?: string; restoredModule?: Task; restoreModulePosition?: { id: string; indexInGroup: number }; laterTransfer?: LaterTransfer }
+  | { type: 'save-plan'; day: string; basis: string; rows: Task[]; asDefault?: boolean; historical?: boolean; restoredModule?: Task; reorderedModules?: string[]; restoreModulePosition?: { id: string; indexInGroup: number }; laterTransfer?: LaterTransfer }
   | { type: 'save-default-plan'; day: string; basis: string; rows: Task[]; fromPlan?: string }
   | { type: 'park'; id: string; text: string }
   | { type: 'edit-park'; id: string; expected: string; text: string }
@@ -1456,7 +1456,7 @@ export function reduce(state: Plan, action: Action, now: number, available = all
   if (action.type === 'save-plan') freezePlan(next, action.day)
   // Undoing a Later move supplies the original module order, including its place among completed modules.
   if (action.type === 'save-plan' && action.laterTransfer?.restoreAt === undefined)
-    next = orderChangedDay(state, next, action.day, action.restoreModulePosition)
+    next = orderChangedDay(state, next, action.day, action.restoreModulePosition, action.reorderedModules)
   if (action.type === 'edit-record' || action.type === 'add-record' || action.type === 'delete-record') {
     const before = state.records.find(record => record.id === action.id)
     const after = next.records.find(record => record.id === action.id)
@@ -1793,8 +1793,8 @@ function otherModuleKeys(rows: Task[]) {
 }
 
 /** Names from earlier saved plans, newest day first. A folder with the same name is a separate module. */
-export function recentOtherModuleNames(state: Plan, day: string): string[] {
-  const seen = otherModuleKeys(dailyPlan(state, day))
+export function recentOtherModuleNames(state: Plan, day: string, rows = dailyPlan(state, day)): string[] {
+  const seen = otherModuleKeys(rows)
   for (const key of state.settings.hiddenModuleNames ?? []) seen.add(key)
   const names: string[] = []
   for (const date of Object.keys(state.days).filter(date => date < day).sort().reverse()) {
@@ -1907,7 +1907,7 @@ export function moduleDone(row: Task, stats: ReturnType<typeof moduleStats>, run
   return moduleCompletion(row, stats, runningId) !== undefined
 }
 
-function orderChangedDay(previous: Plan, next: Plan, day: string, restore?: { id: string; indexInGroup: number }): Plan {
+function orderChangedDay(previous: Plan, next: Plan, day: string, restore?: { id: string; indexInGroup: number }, reorderedModules?: string[]): Plan {
   const rows = next.days[day]
   if (!rows?.length) return next
   const stats = moduleStats(recordsOn(next, day))
@@ -1925,7 +1925,9 @@ function orderChangedDay(previous: Plan, next: Plan, day: string, restore?: { id
   if (rows.length === 1) return next
   const changed = (row: Task) => wasDone.has(row.id) && wasDone.get(row.id) !== done(row)
   if (previous.days[day] === rows && !rows.some(changed)) return next
-  let sorted = groupRows(rows, done, changed)
+  // The user may have moved a reopened module after changing its checklist in the same draft.
+  const placed = new Set(reorderedModules)
+  let sorted = groupRows(rows, done, row => changed(row) && (done(row) || !placed.has(row.id)))
   const restored = restore && sorted.find(row => row.id === restore.id)
   if (restore && restored) sorted = restoreRow(sorted.filter(row => row !== restored), restored, restore.indexInGroup, done)
   return sorted.every((row, i) => row === rows[i]) ? next : { ...next, days: { ...next.days, [day]: sorted } }

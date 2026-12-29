@@ -121,6 +121,7 @@ test('command settlement drops removed choices and a locked day rejects an open 
   // Another planner can remove a task while the first window has the prompt open.
   await page.$eval(key('plan-edit'), button => button.click())
   await page.$eval(key('remove-' + outline), button => button.click())
+  await page.$eval(key('plan-edit'), button => button.click())
   await page.waitForSelector(round + ' .op-task-action[value="' + outline + '"]', { hidden: true })
   await page.click(round + ' .mod-cta')
   await page.waitForSelector(round, { hidden: true })
@@ -520,8 +521,9 @@ test('the start command follows the reordered queue, reports an ended queue and 
   await press(page, 'plan-edit')
   await page.focus(key('grip-Writing'))
   await page.keyboard.press('ArrowUp')
-  await page.waitForFunction(() => document.querySelector('.op-now-title').textContent.includes('Writing'))
+  assert.equal(await heading(page), 'Research')
   await press(page, 'plan-edit')
+  await page.waitForFunction(() => document.querySelector('.op-now-title').textContent.includes('Writing'))
   await command()
   await page.waitForSelector('[data-face="focus"]')
   const timer = (await read(page)).timer

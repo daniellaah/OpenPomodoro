@@ -15,7 +15,11 @@ const record = (id, module, minutes, planTask) => ({ id, kind: 'focus', type: nu
   title: module.id, note: null, planned: null, start: now - 3 * 60 * MINUTE, end: now - (180 - minutes) * MINUTE,
   ...(planTask ? { tasks: [{ id: planTask.id, title: planTask.title }] } : {}) })
 const read = page => page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state)
-const rows = async page => (await read(page)).days[day]
+// Some interactions (undo, sequential entry, sorting) inspect the draft before Save & exit.
+const rows = page => page.evaluate(day => {
+  const planner = app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.planList
+  return planner.previewRows(app.plugins.plugins['open-pomodoro'].store.state, day)
+}, day)
 // Saved and drawn: the plan is not waiting on a write, and no fold or unfold is still running in the view.
 const settled = page => page.waitForFunction(() => !document.querySelector('.op-tasks')?.inert
   && !document.getAnimations().some(animation => animation.playState === 'running'
@@ -72,7 +76,6 @@ async function editMode(page, on) {
 }
 async function typeMinutes(page, id, value) {
   await editMode(page, true)
-  await click(page, 'edit-module-' + id)
   const field = key('minutes-' + id)
   await page.focus(field)
   await page.$eval(field, el => el.select())
@@ -80,8 +83,7 @@ async function typeMinutes(page, id, value) {
 }
 async function setTarget(page, id, value, end = 'Enter') {
   await typeMinutes(page, id, value)
-  if (end === 'save') await click(page, 'save-module-' + id)
-  else await page.keyboard.press(end)
+  if (end !== 'save') await page.keyboard.press(end)
   await settled(page)
   await editMode(page, false)
 }
@@ -101,6 +103,7 @@ async function addModule(page, name, minutes = 25) {
   await page.waitForSelector('.op-plan-picker', { hidden: true })
   const title = name === 'Other' ? 'Email' : name
   await page.waitForFunction(title => [...document.querySelectorAll('.op-module-line .op-task-title')].some(el => el.textContent === title), {}, title)
+  await editMode(page, false)
   return (await rows(page)).find(row => (row.folder ?? row.title) === title).id
 }
 async function switchToSingle(page) {
@@ -123,12 +126,14 @@ async function addChild(page, moduleId, name, kind) {
     await page.locator('.op-path-result[data-path="' + name + '"]').click()
     if (kind === 'folder') await page.locator('.op-path-use').click()
   }
+  await editMode(page, false)
   await page.waitForFunction((id, n, day) => app.plugins.plugins['open-pomodoro'].store.state.days[day].find(row => row.id === id).children?.length === n + 1, {}, moduleId, before, day)
   return (await rows(page)).find(row => row.id === moduleId).children.find(child => child.path === name || child.title === name).id
 }
 async function drag(page, from, to) {
   await editMode(page, true)
-  const a = await page.$(key('grip-' + from)), b = await page.$(key('grip-' + to))
+  const grip = id => page.$('[data-sort-id="' + id + '"] .op-grip')
+  const a = await grip(from), b = await grip(to)
   await b.scrollIntoView()
   const start = await a.boundingBox(), end = await b.boundingBox()
   await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2)
@@ -140,8 +145,7 @@ const order = page => page.$$eval('.op-plan-module', els => els.map(el => el.dat
 const childOrder = page => page.$$eval('.op-child-line:not(.op-child-add)', els => els.map(el => el.dataset.sortId))
 async function remove(page, id, kind = 'task') {
   await editMode(page, true)
-  if (kind === 'task') return click(page, 'remove-' + id)
-  await click(page, 'delete-' + id)
+  await click(page, (kind === 'task' ? 'remove-' : 'delete-') + id)
   if (await page.$(key('plan-edit'))) await editMode(page, false)
 }
 const setKindField = async (page, name, value) => page.$eval('.op-record-form input[aria-label="' + name + '"]',
@@ -309,6 +313,7 @@ test('a restored folder follows manual queue order after another module had a tu
   await page.keyboard.press('ArrowUp')
   await settled(page)
   assert.deepEqual(await order(page), ['Research', 'Reading'])
+  await editMode(page, false)
   assert.equal(await page.$eval('.op-now-title', el => el.textContent), 'Research')
   await run(page, { type: 'refresh-module-availability' })
   assert.deepEqual(await order(page), ['Research', 'Reading'])
@@ -491,6 +496,7 @@ test('folder batches keep selection order across searches, commit once, and leav
   await click(page, 'add-task-' + deep)
   await page.keyboard.type('Outline next steps')
   await page.keyboard.press('Enter')
+  await editMode(page, false)
   await page.waitForFunction((day, deep) => app.plugins.plugins['open-pomodoro'].store.state.days[day]
     .find(row => row.id === deep).children?.length === 1, {}, day, deep)
   await click(page, 'now-main')
@@ -698,6 +704,7 @@ test('single and batch pickers distinguish matching note names, and keep legacy 
     ['Array','Array/0001 Two Sum.md','Hash/0001 Two Sum.md'])
   await page.click('.op-batch-submit')
   await settled(page)
+  await editMode(page, false)
   await openPlanner(page, vault, 'en', when)
   assert.deepEqual((await current()).map(task => task.path), [existing, 'Coding/Array', array, hash, existing])
   await open()
@@ -723,6 +730,7 @@ test('single and batch pickers distinguish matching note names, and keep legacy 
     await page.click(result('Coding/Array')); await page.click('.op-path-use')
     await settled(page)
   }
+  await editMode(page, false)
   assert.deepEqual((await current()).map(task => task.path ?? task.title),
     [existing, 'Coding/Array', array, hash, nested, 'Read notes', 'Coding/Array', 'Read notes', 'Coding/Array', existing])
 })
@@ -779,7 +787,8 @@ test('Edit plan reveals aligned, persistent row tools and only the selected edit
   assert.equal(await page.$('.op-grip, .op-plan-add-task, .op-edit-item, .op-plan-remove, .op-add-lesson, .op-plan-delete'), null)
   assert.ok(await page.$('.op-item-start'))
   await editMode(page, true)
-  assert.equal(await page.$('.op-plan-minutes, .op-composer, .op-item-start'), null)
+  assert.equal(await page.$('.op-composer, .op-item-start'), null)
+  assert.equal((await page.$$('.op-plan-minutes')).length, 2)
   const columns = () => page.$$eval('.op-module-line > *', els => els.map(el => el.offsetLeft))
   const opacity = id => page.$eval(key('add-task-' + id), button => getComputedStyle(button).opacity)
   await page.hover('.op-plan-heading')
@@ -791,9 +800,9 @@ test('Edit plan reveals aligned, persistent row tools and only the selected edit
   assert.equal(await opacity('Writing'), '1')
   assert.equal(await opacity('Email'), '1')
   assert.deepEqual(await columns(), before)
-  assert.ok(await page.$('.op-plan-amount + .op-item-actions > ' + add + ' + .op-edit-item + .op-plan-delete'))
+  assert.ok(await page.$('.op-budget + .op-item-actions > ' + add + ' + .op-edit-item + .op-plan-delete'))
   await click(page, 'edit-module-Email')
-  assert.equal((await page.$$('.op-plan-minutes')).length, 1)
+  assert.equal((await page.$$('.op-plan-minutes')).length, 2)
   await page.locator(key('module-name-Email')).fill('Inbox')
   await page.locator(key('minutes-Email')).fill('45')
   await click(page, 'save-module-Email')
@@ -942,6 +951,7 @@ test('plain text stays unlinked, Enter continues entry and Add closes it', async
   assert.equal(await page.$(key('browse-Email')), null)
   await click(page, 'add-task-Email')
   assert.equal(await page.$eval(input, el => el.textContent), '')
+  await editMode(page, false)
   await openPlanner(page, vault, 'en', now)
   assert.deepEqual((await rows(page))[0].children.map(({ title, path, done }) => [title, path, done]),
     [['整理读书笔记', null, false], [outline, null, false], ['done', null, true]])
@@ -966,29 +976,27 @@ test('adding to a long editable historical plan keeps the focused editor in view
   }))
 })
 
-test('a failed inline save keeps the draft and retry reveals the new task below the sticky field', async t => {
-  const tasks = Array.from({ length: 18 }, (_, i) => child('item-' + i))
-  const { page } = await fixture(t, [module('Writing', 60, tasks)])
-  await expand(page, 'Writing')
-  await editMode(page, true)
+test('a failed plan write keeps the staged task and minutes for retry', async t => {
+  const { page } = await fixture(t, [module('Writing', 60)])
+  await typeMinutes(page, 'Writing', 90)
   await click(page, 'add-task-Writing')
   await page.keyboard.type('Next chapter')
+  await page.click('.op-plan-task-entry button.mod-cta')
+  await settled(page)
   await page.evaluate(() => {
     const plugin = app.plugins.plugins['open-pomodoro']
     const act = plugin.act
     plugin.act = async () => { plugin.act = act; return false }
   })
-  await page.click('.op-plan-task-entry button.mod-cta')
-  await settled(page)
-  assert.equal(await page.$eval('.op-plan-task-entry .op-composer:focus', el => el.textContent), 'Next chapter')
-  assert.equal((await rows(page))[0].children.length, tasks.length)
-  await page.keyboard.press('Enter')
-  await settled(page)
-  assert.equal((await rows(page))[0].children.length, tasks.length + 1)
-  assert.ok(await page.$eval('.op-child-add', el => {
-    const item = el.parentElement.lastElementChild.getBoundingClientRect()
-    return item.top >= el.getBoundingClientRect().bottom - 1 && item.bottom <= el.parentElement.getBoundingClientRect().bottom + 1
-  }))
+  await click(page, 'plan-edit')
+  assert.equal(await editing(page), true)
+  assert.equal(await page.$eval(key('minutes-Writing'), input => input.value), '90')
+  assert.equal((await rows(page))[0].children[0].title, 'Next chapter')
+  assert.equal((await read(page)).days[day][0].children?.length ?? 0, 0)
+  await editMode(page, false)
+  const saved = (await read(page)).days[day][0]
+  assert.equal(saved.children[0].title, 'Next chapter')
+  assert.equal(saved.estimate, 90)
 })
 
 test('inline targets, typed/file/folder tasks, persistent pointer and keyboard order, and cutoff', async t => {
@@ -1009,6 +1017,7 @@ test('inline targets, typed/file/folder tasks, persistent pointer and keyboard o
   await settled(page)
   await page.focus(key('grip-' + research)); await page.keyboard.press('ArrowUp')
   await page.waitForFunction(id => document.querySelector('.op-plan-module').dataset.sortId === id, {}, research)
+  await editMode(page, false)
   await openPlanner(page, vault, 'en', now)
   await expand(page, writing)
   assert.deepEqual(await order(page), [research, writing, email])
@@ -1224,11 +1233,12 @@ test('editing a legacy default in the planner preserves a recorded day and its 1
   const input = key('minutes-Writing')
   await typeMinutes(page, 'Writing', 1500)
   await page.keyboard.press('Enter')
+  await editMode(page, false)
   await page.waitForSelector(input, { hidden: true })
   assert.equal((await read(page)).days[tomorrow][0].estimate, 1500)
   await typeMinutes(page, 'Writing', 1501)
   await page.keyboard.press('Enter')
-  assert.equal(await page.$eval(input, el => el.validity.rangeOverflow), true)
+  assert.equal(await page.$eval(input, el => el.ariaInvalid), 'true')
   assert.equal((await read(page)).days[tomorrow][0].estimate, 1500)
   await page.keyboard.press('Escape')
   await setTarget(page, 'Writing', 600)
@@ -1240,6 +1250,7 @@ test('fresh plan handles first/last targets, automatic and manual completion, an
   const reply = await addChild(page, 'Email', 'Reply to review comments', 'other')
   assert.equal((await rows(page))[1].estimate, 15)
   assert.deepEqual(await page.$$eval('.op-plan-module[data-sort-id="Email"] .op-plan-amount', els => els.map(el => el.textContent)), ['0 / 15m15m left'])
+  await editMode(page, true)
   assert.ok(await page.$(key('grip-Email')))
   await editMode(page, false)
   await click(page, 'done-' + reply)
@@ -1285,7 +1296,7 @@ test('drag and keyboard respect group boundaries, and removal preserves recorded
   const { page } = await fixture(t,[writing,module('Research',30),reading],[evidence, readRecord])
   await expand(page,'Writing')
   await drag(page,'C','A')
-  await page.focus(key('grip-B')); await page.keyboard.press('ArrowDown')
+  await page.focus('.op-child-line[data-sort-id="B"] .op-grip'); await page.keyboard.press('ArrowDown')
   assert.deepEqual(await childOrder(page), ['A','B','C'])
   const added = await addChild(page,'Writing','New task','text')
   assert.deepEqual(await childOrder(page), ['A','B',added,'C'])
@@ -1312,7 +1323,7 @@ test('removing a module or task offers an undo at the bottom of the pane that re
   const evidence = record('focus-A', writing, 25, writing.children[0])
   const { page } = await fixture(t, [writing, module('Research', 30), module('Reading', 25)], [evidence])
   const toast = '.workspace-leaf-content[data-type="open-pomodoro-plan"] > .op-undo-toast'
-  // The prompt appears once the removal has saved; a fading one is inert.
+  // The prompt appears once the row is removed from the draft; a fading one is inert.
   const text = async () => {
     await page.waitForSelector(toast + ':not([inert])')
     return page.$eval(toast + ':not([inert]) .op-undo-toast-text', el => el.textContent)
@@ -1974,6 +1985,7 @@ test('rollover without a timer, inline recommendations and batch history reuse s
   await page.keyboard.press('Enter')
   await page.keyboard.up('Control')
   await page.waitForSelector('.op-task-history', { hidden: true })
+  await editMode(page, false)
   await openPlanner(page, vault, 'zh', now)
   const tasks = (await rows(page))[0].children
   assert.deepEqual(tasks.map(task => task.title), ['Draft introduction', 'Review examples', 'Rev', 'Outline', 'Check sources'])
@@ -2009,6 +2021,7 @@ test('an Other module can reuse a linked file promoted from a previous focus', a
   await click(page, 'add-task-Email')
   await page.locator('.op-recent-tasks [role=option]').click()
   await page.waitForSelector('.op-plan-task-link')
+  await editMode(page, false)
   await openPlanner(page, vault, 'en', now)
   const [item] = (await rows(page))[0].children
   assert.equal(item.path, outline)
@@ -2124,6 +2137,7 @@ test('a missing module folder still accepts plain text from task history', async
   await editMode(page, true)
   await click(page, 'add-task-Missing')
   await page.locator('.op-recent-tasks [role=option]').click()
+  await editMode(page, false)
   await page.waitForFunction(date => app.plugins.plugins['open-pomodoro'].store.state.days[date][0].children.length, {}, day)
   const [item] = (await rows(page))[0].children
   assert.equal(item.title, 'Outline')
@@ -2160,4 +2174,316 @@ test('disabled module handles cannot reorder the plan during a row edit', async 
   await settled(page)
   assert.deepEqual(await order(page), ['Email', 'Writing', 'Research'])
   assert.ok(await page.$(key('module-name-Email')))
+})
+
+test('direct minutes preview, field navigation, invalid input and whole-plan cancel', async t => {
+  const { page } = await fixture(t, [module('Writing', 60, [child('Outline')]), module('Email', 240)])
+  const original = await read(page)
+  const toggle = key('plan-edit')
+  const writing = key('minutes-Writing'), email = key('minutes-Email')
+  const focused = () => page.evaluate(() => document.activeElement.dataset.opFocus)
+  assert.equal(await page.$eval(toggle, el => el.textContent), 'Edit plan')
+  assert.equal(await page.$('.op-plan-minutes, .op-plan-status, .op-plan-cancel'), null)
+  await editMode(page, true)
+  assert.equal(await page.$eval('.op-plan-status', el => el.textContent), 'Editing')
+  assert.equal(await page.$eval(toggle + '.mod-cta', el => el.textContent), 'Save & exit')
+  assert.equal(await page.$(key('default-tab')), null)
+  assert.equal(await page.$eval(key('edit-module-Writing'), el => el.disabled), true)
+  await page.click(writing)
+  await page.keyboard.type('90')
+  await budget(page, '5h 30m')
+  assert.match(await page.$eval('.op-plan-total', el => el.textContent), /5h → 5h 30m/)
+  await page.evaluate(() => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.render())
+  await page.keyboard.press('Escape')
+  assert.equal(await page.$eval(writing, el => el.value), '60')
+  await typeMinutes(page, 'Writing', 90)
+  await page.keyboard.press('Tab')
+  assert.equal(await focused(), 'add-task-Writing')
+  await page.focus(writing)
+  await page.keyboard.press('Enter')
+  assert.equal(await focused(), 'minutes-Email')
+  await page.keyboard.down('Shift')
+  await page.keyboard.press('Enter')
+  await page.keyboard.up('Shift')
+  assert.equal(await focused(), 'minutes-Writing')
+  await page.keyboard.press('Enter')
+  assert.equal(await focused(), 'minutes-Email')
+  await page.keyboard.type('1.5')
+  await click(page, 'plan-edit')
+  assert.equal(await focused(), 'minutes-Email')
+  assert.ok(await page.$(email + '[aria-invalid=true]'))
+  await page.keyboard.press('Escape')
+  assert.equal(await page.$eval(email, el => el.value), '240')
+  await click(page, 'edit-module-Email')
+  await page.locator(key('module-name-Email')).fill('Inbox')
+  await click(page, 'save-module-Email')
+  await expand(page, 'Writing')
+  await click(page, 'remove-Outline')
+  assert.equal(await page.$(key('remove-Outline')), null)
+  assert.deepEqual((await read(page)).days, original.days)
+  await click(page, 'plan-cancel')
+  await budget(page, '5h')
+  assert.equal(await page.$(key('removal-undo') + ':enabled:not([inert] *)'), null)
+  assert.ok(await page.$(key('done-Outline')))
+  assert.deepEqual((await read(page)).days, original.days)
+  assert.equal(await page.$('.op-plan-minutes, .op-plan-status'), null)
+})
+
+test('manual order survives reopening a finished module and note commands cannot bypass a plan draft', async t => {
+  const { page } = await fixture(t, [module('Reading', 30), module('Email', 0)])
+  await editMode(page, true)
+  await click(page, 'add-task-Email')
+  await page.keyboard.type('Reply')
+  await page.keyboard.press('Enter')
+  await settled(page)
+  await page.keyboard.press('Escape')
+  await page.focus(key('grip-Email'))
+  await page.keyboard.press('ArrowUp')
+  await settled(page)
+  assert.deepEqual(await order(page), ['Email', 'Reading'])
+  await page.evaluate(path => app.plugins.plugins['open-pomodoro'].planNote(app.vault.getFileByPath(path)), outline)
+  assert.deepEqual((await read(page)).days[day].map(row => row.id), ['Reading', 'Email'])
+  await editMode(page, false)
+  assert.deepEqual((await read(page)).days[day].map(row => row.id), ['Email', 'Reading'])
+})
+
+test('a dirty plan blocks navigation first and cancel on a different day keeps unfinished task text', async t => {
+  const { page } = await fixture(t, [module('Writing', 60)])
+  const yesterday = '2026-12-01'
+  await page.evaluate(async ({ day, yesterday }) => {
+    const store = app.plugins.plugins['open-pomodoro'].store
+    const state = structuredClone(store.state)
+    state.days[yesterday] = [{ ...state.days[day][0], day: yesterday }]
+    await store.replace(state)
+  }, { day, yesterday })
+  const show = date => page.evaluate(date => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.show(date), date)
+  await typeMinutes(page, 'Writing', 80)
+  assert.equal(await show(yesterday), false)
+  assert.equal(await page.$eval(key('minutes-Writing'), el => el.value), '80')
+  await click(page, 'add-task-Writing')
+  await page.keyboard.type('Unfinished')
+  await page.click('.op-plan-heading')
+  await page.waitForSelector('.op-composer', { hidden: true })
+  await editMode(page, false)
+  assert.equal(await show(yesterday), true)
+  await click(page, 'show-daily-plan')
+  await editMode(page, true)
+  await click(page, 'plan-cancel')
+  assert.equal(await show(null), true)
+  await editMode(page, true)
+  await click(page, 'add-task-Writing')
+  assert.equal(await page.$eval('.op-composer', el => el.textContent), 'Unfinished')
+})
+
+const syncFirstBudget = (page, estimate) => page.evaluate(async (day, estimate) => {
+  const store = app.plugins.plugins['open-pomodoro'].store
+  const state = structuredClone(store.state)
+  state.days[day][0].estimate = estimate
+  await store.replace(state)
+}, day, estimate)
+
+test('Escape after a pristine field sync keeps the externally saved budget', async t => {
+  const { page } = await fixture(t, [module('Writing', 60)])
+  await editMode(page, true)
+  await page.focus(key('minutes-Writing'))
+  await syncFirstBudget(page, 90)
+  assert.equal(await page.$eval(key('minutes-Writing') + ':focus', el => el.value), '90')
+  await page.keyboard.press('Escape')
+  assert.equal(await page.$eval(key('minutes-Writing'), el => el.value), '90')
+  await typeMinutes(page, 'Writing', 0)
+  await syncFirstBudget(page, 120)
+  assert.equal(await page.$eval(key('minutes-Writing') + ':focus', el => el.value), '0')
+  await page.keyboard.press('Escape')
+  assert.equal(await page.$eval(key('minutes-Writing'), el => el.value), '120')
+  await setTarget(page, 'Writing', 75)
+  assert.equal((await read(page)).days[day][0].estimate, 75)
+})
+
+test('replacing a different reference with the same path cannot approve a stale link', async t => {
+  const { page } = await fixture(t, [module('Writing', 60)])
+  await page.evaluate(() => app.vault.create('Writing/Appendix.md', '').then(() => {}))
+  await editMode(page, true)
+  await click(page, 'add-task-Writing')
+  for (const query of ['[[Chapter 3', ' and [[Appendix']) {
+    await page.keyboard.type(query)
+    await page.waitForSelector('.op-recent-tasks [aria-selected=true]')
+    await page.keyboard.press('Enter')
+  }
+  await page.locator('.op-plan-task-entry .mod-cta').click()
+  await settled(page)
+  const task = (await rows(page))[0].children[0]
+  await page.evaluate(async path => {
+    await app.vault.delete(app.vault.getFileByPath(path))
+    await app.vault.create(path, 'new')
+  }, outline)
+  await click(page, 'edit-task-' + task.id)
+  const replaceLink = async index => {
+    await page.$$eval('.op-composer .op-atom', (atoms, index) => atoms[index].click(), index)
+    await page.type('.op-inspection input[type=search]', outline)
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Enter')
+    await settled(page)
+  }
+  await replaceLink(1)
+  assert.ok(await page.$('.op-composer'))
+  assert.equal((await rows(page))[0].children[0].title, task.title)
+  await replaceLink(0)
+  await page.waitForSelector('.op-composer', { hidden: true })
+  await editMode(page, false)
+  const saved = (await read(page)).days[day][0].children[0]
+  assert.deepEqual(saved.content.filter(part => part.type === 'file').map(part => part.path), [outline, outline])
+})
+
+test('minute changes refresh pointer and keyboard sorting and undo preserves the underlying module order', async t => {
+  const { page } = await fixture(t, [module('Writing', 30, [child('Outline')]), module('Reading', 60), module('Email', 0)])
+  await editMode(page, true)
+  assert.equal(await page.$(key('grip-Email')), null)
+  await typeMinutes(page, 'Email', 45)
+  assert.equal(await page.$eval(key('minutes-Email') + ':focus', el => el.value), '45')
+  assert.ok(await page.$(key('grip-Email')))
+  assert.equal(await page.$eval('[data-sort-id="Email"]', el => el.dataset.done), 'false')
+  await drag(page, 'Email', 'Reading')
+  assert.deepEqual(await order(page), ['Writing', 'Email', 'Reading'])
+  await page.focus(key('grip-Email'))
+  await page.keyboard.press('ArrowDown')
+  await settled(page)
+  assert.deepEqual(await order(page), ['Writing', 'Reading', 'Email'])
+  await typeMinutes(page, 'Email', 0)
+  assert.equal(await page.$(key('grip-Email')), null)
+  assert.equal(await page.$eval('[data-sort-id="Email"]', el => el.dataset.done), 'true')
+  await typeMinutes(page, 'Writing', 0)
+  await expand(page, 'Writing')
+  await click(page, 'remove-Outline')
+  assert.equal((await order(page))[0], 'Reading')
+  await click(page, 'removal-undo')
+  assert.equal((await order(page))[0], 'Writing')
+  await editMode(page, false)
+  assert.deepEqual((await read(page)).days[day].map(row => row.id), ['Writing', 'Reading', 'Email'])
+})
+
+test('minute-field native undo survives group changes and removal undo preserves a concurrent rotation', async t => {
+  const { page } = await fixture(t, [module('Writing', 60), module('Research', 60)])
+  await typeMinutes(page, 'Writing', 0)
+  assert.deepEqual(await order(page), ['Research', 'Writing'])
+  // Dispatch the browser editing command for Cmd/Ctrl+Z, independent of the test host's key mapping.
+  await page.keyboard.press('KeyZ', { text: '', commands: ['undo'] })
+  assert.equal(await page.$eval(key('minutes-Writing') + ':focus', el => el.value), '60')
+  assert.deepEqual(await order(page), ['Writing', 'Research'])
+  await openModulePicker(page)
+  await page.locator('.prompt-input').fill('Reading')
+  await page.keyboard.press('Enter')
+  await page.locator('.op-path-use').click()
+  await page.locator('.op-module-budget input[type=number]').fill('30')
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('.op-plan-picker', { hidden: true })
+  const added = (await order(page)).at(-1)
+  await click(page, 'delete-' + added)
+  // A timer rotation publishes existing row objects in a new order, leaving the undo receipt valid.
+  await page.evaluate(async day => {
+    const store = app.plugins.plugins['open-pomodoro'].store
+    const state = store.state
+    await store.reload(async () => ({ ...state, days: { ...state.days, [day]: state.days[day].slice().reverse() } }))
+  }, day)
+  assert.deepEqual(await order(page), ['Research', 'Writing'])
+  await click(page, 'removal-undo')
+  await editMode(page, false)
+  assert.deepEqual((await read(page)).days[day].map(row => row.id), ['Research', 'Writing', added])
+})
+
+test('a finished module sharing a task ID leaves the task keyboard grip active', async t => {
+  const writing = module('Writing', 60, [child('Reading'), child('Notes')])
+  const { page } = await fixture(t, [writing, module('Reading', 0)])
+  await expand(page, 'Writing')
+  await editMode(page, true)
+  await page.focus('.op-child-line[data-sort-id="Reading"] .op-grip')
+  await page.keyboard.press('ArrowDown')
+  await settled(page)
+  assert.deepEqual(await childOrder(page), ['Notes', 'Reading'])
+  assert.deepEqual(await order(page), ['Writing', 'Reading'])
+})
+
+test('a typed prefix matching the old budget keeps the pending sync deferred until blur', async t => {
+  const { page } = await fixture(t, [module('Writing', 5)])
+  await typeMinutes(page, 'Writing', 7)
+  await syncFirstBudget(page, 8)
+  await typeMinutes(page, 'Writing', 5)
+  await syncFirstBudget(page, 9)
+  await page.keyboard.type('0')
+  assert.equal(await page.$eval(key('minutes-Writing') + ':focus', el => el.value), '50')
+  await typeMinutes(page, 'Writing', 5)
+  await page.keyboard.press('Enter')
+  await page.waitForFunction(sel => document.querySelector(sel).value === '9', {}, key('minutes-Writing'))
+})
+
+test('consecutive arrow keys stay on a child sharing its module ID after redraw', async t => {
+  const writing = module('Writing', 60, [child('Writing'), child('Notes'), child('End')])
+  const { page } = await fixture(t, [writing, module('Reading', 30)])
+  await expand(page, 'Writing')
+  await editMode(page, true)
+  await page.focus('.op-child-line[data-sort-id="Writing"] .op-grip')
+  for (let i = 0; i < 2; i++) {
+    await page.keyboard.press('ArrowDown')
+    await settled(page)
+  }
+  assert.deepEqual(await childOrder(page), ['Notes', 'End', 'Writing'])
+  assert.deepEqual(await order(page), ['Writing', 'Reading'])
+})
+
+test('a deferred sync selects all new digits on Enter and lets a held Cancel click land', async t => {
+  const { page } = await fixture(t, [module('Writing', 5), module('Research', 5)])
+  await typeMinutes(page, 'Writing', 7)
+  await page.evaluate(async day => {
+    const store = app.plugins.plugins['open-pomodoro'].store
+    const state = structuredClone(store.state)
+    state.days[day][1].estimate = 120
+    await store.replace(state)
+  }, day)
+  await typeMinutes(page, 'Writing', 5)
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('6')
+  assert.equal(await page.$eval(key('minutes-Research') + ':focus', el => el.value), '6')
+  await syncFirstBudget(page, 9)
+  await typeMinutes(page, 'Research', 120)
+  await page.click(key('plan-cancel'), { delay: 150 })
+  await settled(page)
+  assert.equal(await editing(page), false)
+  assert.deepEqual((await rows(page)).map(row => row.estimate), [9, 120])
+})
+
+test('a pending sync follows an unrelated row removal and a minutes field focused on pointer down', async t => {
+  const { page } = await fixture(t, [module('Writing', 5), module('Research', 30)])
+  await typeMinutes(page, 'Writing', 7)
+  await syncFirstBudget(page, 9)
+  await typeMinutes(page, 'Writing', 5)
+  await page.hover(key('minutes-Research'))
+  await page.mouse.down()
+  await page.keyboard.type('6')
+  await page.mouse.up()
+  await editMode(page, false)
+  assert.deepEqual((await rows(page)).map(row => row.estimate), [9, 6])
+  await typeMinutes(page, 'Writing', 7)
+  await syncFirstBudget(page, 11)
+  await typeMinutes(page, 'Writing', 9)
+  await page.click(key('delete-Research'), { delay: 100 })
+  await editMode(page, false)
+  assert.deepEqual((await rows(page)).map(row => row.estimate), [11])
+})
+
+test('a minutes field removed during sync cannot redirect typing to the previous module', async t => {
+  const { page } = await fixture(t, [module('Writing', 5), module('Research', 30)])
+  await typeMinutes(page, 'Writing', 7)
+  await page.evaluate(async day => {
+    const store = app.plugins.plugins['open-pomodoro'].store
+    const state = structuredClone(store.state)
+    state.days[day].pop()
+    await store.replace(state)
+  }, day)
+  await typeMinutes(page, 'Writing', 5)
+  await page.hover(key('minutes-Research'))
+  await page.mouse.down()
+  await page.keyboard.type('6')
+  await page.mouse.up()
+  assert.equal(await page.$('.op-plan-minutes input:focus'), null)
+  await editMode(page, false)
+  assert.deepEqual((await rows(page)).map(row => row.estimate), [5])
 })
