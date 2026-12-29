@@ -352,7 +352,7 @@ test('expanding a tall plan grows the page without stretching or moving the time
   await page.waitForSelector('.op-task-viewport > :last-child [data-op-focus="done-chapter-0"]:checked:focus')
   assert.ok(await page.$eval('.op-task-viewport', list => {
     const box = list.querySelector(':focus').getBoundingClientRect()
-    const viewport = list.getBoundingClientRect()
+    const viewport = list.closest('.op-view').getBoundingClientRect()
     return box.top >= viewport.top && box.bottom <= viewport.bottom
   }))
 })

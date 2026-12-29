@@ -312,7 +312,9 @@ test('task suggestions float past the plan, flip on resize and keep the last res
       && last.top > el.closest('.op-tasks').getBoundingClientRect().bottom
       && !!document.elementFromPoint(last.left + 16, last.top + 12)?.closest('[role=option]:last-child')
   }))
-  await page.setViewport({ width: 1560, height: 690 })
+  // The input sits higher now that progress is beside the plan. Leave less room below than above.
+  const height = await page.$eval('.op-plan-task-entry', el => Math.ceil(el.getBoundingClientRect().bottom) + 80)
+  await page.setViewport({ width: 1560, height })
   await page.waitForFunction(selector => {
     const rect = document.querySelector(selector)?.getBoundingClientRect()
     return rect?.top > 0 && rect.bottom <= document.querySelector('.op-plan-task-entry').getBoundingClientRect().top
