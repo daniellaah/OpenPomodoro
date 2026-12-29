@@ -1,6 +1,5 @@
-import { hasPlanItem } from './related-records.ts'
 import { openTaskReference, openNote } from './open-reference.ts'
-import { assignmentGroups, assignmentKey, inPlanOrder, type TaskAssignment } from './plan-list.ts'
+import { assignmentGroups, assignmentKey, hasPlanItem, inPlanOrder, type TaskAssignment } from './plan-list.ts'
 import { partText, pathsOf } from './task-content.ts'
 import type { OpenModuleMenu } from './record-fields.ts'
 import { DailyPlanList } from './daily-plan-list.ts'
@@ -273,7 +272,7 @@ export class PlannerView extends ItemView implements HoverParent {
       this.later = false
       this.render()
     }, (path, event) => openTaskReference(this.app, path, event),
-    (day, module, item) => void this.startFocus({ day, id: module.id, item }), record => void this.locateRecord(record))
+    (day, module, item) => void this.startFocus({ day, id: module.id, item }))
     this.scope = new Scope(this.app.scope)
     // Cmd/Ctrl+Z undoes the latest removal from the plan while its prompt shows; text fields keep their own undo.
     this.scope.register(['Mod'], 'z', event => {

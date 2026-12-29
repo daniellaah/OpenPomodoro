@@ -110,6 +110,12 @@ export function snapshotKey(task: TaskSnapshot) {
   return JSON.stringify([task.id, task.title, task.path, parts, task.customTitle])
 }
 
+export function hasPlanItem(module: { children?: PlanTask[] }, item: TaskAssignment) {
+  if (item.standalone) return false
+  const task = module.children?.find(task => task.id === (item.parent?.id ?? item.id))
+  return !!task && (!item.parent || !!task.subtasks?.some(lesson => lesson.id === item.id))
+}
+
 export function sameAssignment(a: TaskAssignment, b: TaskAssignment) {
   return snapshotKey(a) === snapshotKey(b) && (a.parent && snapshotKey(a.parent)) === (b.parent && snapshotKey(b.parent))
 }

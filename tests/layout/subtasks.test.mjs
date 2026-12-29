@@ -197,7 +197,7 @@ test('editing lessons leaves the focus timer intact and respects the day cutoff'
     plugin.tick()
   })
   await page.waitForSelector('.op-subtask input:disabled')
-  assert.equal(await page.$('.op-add-lesson, .op-item-actions button:not(.op-review-task)'), null)
+  assert.equal(await page.$('.op-add-lesson, .op-item-actions button'), null)
   assert.equal((await state(page)).records.filter(record => record.kind === 'focus').length, 1)
 })
 
@@ -924,8 +924,8 @@ test('a fluid planner gives extra width to the checklist and keeps linked titles
   const buttons = selector => page.$$eval(selector + ' .op-item-actions button', nodes =>
     nodes.map(node => node.ariaLabel.split(' · ')[0]))
   assert.deepEqual(await buttons('.op-task-branch[data-sort-id=course] > .op-child-line'),
-    ['专注此项', '相关记录'])
-  assert.deepEqual(await buttons('.op-subtask[data-sort-id=chapter]'), ['专注此项', '相关记录'])
+    ['专注此项'])
+  assert.deepEqual(await buttons('.op-subtask[data-sort-id=chapter]'), ['专注此项'])
   const capture = async name => {
     if (process.env.OP_ROW_SHOTS)
       await (await page.$('.op-tasks')).screenshot({ path: join(process.env.OP_ROW_SHOTS, name + '.png') })
@@ -1049,6 +1049,28 @@ test('narrow lessons keep distinguishing words, keyboard titles and direct actio
   await page.waitForSelector('.op-composer', { visible: true })
   await page.keyboard.press('Escape')
   await page.waitForSelector('.op-subtask .op-edit-item:focus')
+})
+
+test('a carried task without subtasks hides its resume shortcut while the timer is busy', async t => {
+  const { page, vault } = await fixture(t)
+  await click(page, 'plan-edit')
+  await page.evaluate(async day => {
+    const plugin = app.plugins.plugins['open-pomodoro']
+    const module = plugin.store.state.days[day][0]
+    const { id, title, path } = module.children[0]
+    const end = window.plannerTestTime
+    await plugin.run({ type: 'add-record', id: 'focus', record: { id: 'focus', kind: 'focus', type: null, planDay: day,
+      taskId: module.id, folder: module.folder, title: module.folder, start: end - 17 * 60000, end, planned: null,
+      tasks: [{ id, title, path, comment: 'Review examples' }] } })
+  }, day)
+  await openPlanner(page, vault, 'en', at(next))
+  await click(page, 'expand-study')
+  await page.waitForSelector('.op-resume-task')
+  assert.match(await page.$eval('.op-resume-task', el => el.title), /Resume focus.*Review examples/)
+  await page.locator('.op-resume-task').click()
+  await page.waitForSelector('[data-face="focus"]')
+  await page.waitForSelector('.op-child-line.op-in-focus')
+  assert.equal(await page.$('.op-resume-task, .op-child-line .op-item-actions button'), null)
 })
 
 test('carried chapter resumes the last open lesson with its note without touching yesterday', async t => {
