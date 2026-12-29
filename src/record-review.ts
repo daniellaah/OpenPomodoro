@@ -1,9 +1,9 @@
 import { sessionTitle } from './catalog.ts'
 import { type App, Modal } from 'obsidian'
 import { t } from './locale.ts'
-import { MINUTE, type Plan, type TimeRecord } from './model.ts'
+import { MINUTE, planModuleForFocus, type Plan, type TimeRecord } from './model.ts'
 import { openTaskReference } from './open-reference.ts'
-import { assignmentGroups, type TaskAssignment } from './plan-list.ts'
+import { assignmentGroups, inPlanOrder, type TaskAssignment } from './plan-list.ts'
 import type { RelatedRecord } from './related-records.ts'
 import { partText } from './task-content.ts'
 import { dayClock, textButton } from './ui.ts'
@@ -70,7 +70,9 @@ export function showRelated(app: App, state: Plan, name: string, records: Relate
     : t('No focus records linked yet.', '还没有关联的专注记录。') })
   const list = root.createEl('ul', { cls: 'op-review-list' })
   for (const { source, duration, day, items } of records) {
-    const row = reviewEntry(modal, list, state, day, source, items, focusTime(duration), () => locate(source))
+    const module = planModuleForFocus(state.days[day] ?? [], source)
+    const ordered = inPlanOrder(items, module?.children ?? [])
+    const row = reviewEntry(modal, list, state, day, source, ordered, focusTime(duration), () => locate(source))
     if (duration < source.end - source.start) row.createDiv({ cls: 'op-review-comment', text: t('Overlapping time excluded', '已扣除重叠用时') })
   }
   if (resume) textButton(root, t('Continue focus', '继续专注'), () => { modal.close(); resume() }, 'mod-cta')
