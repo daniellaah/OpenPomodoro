@@ -2,8 +2,8 @@ import { moveContent, validContent } from './task-content.ts'
 /** The planner's rules, with no Obsidian in them: what a day is, what a timer means at a moment, and every change
  *  a user can make. `reduce` answers with the next state or throws the sentence the user is shown. */
 
-import { withSubtasks, legacyPath, noteBase, specificTask, groupRows, markPlanTask, restoreRow, bindSessionTask, addRecordTasksToPlan, assignmentKey, sameAssignment, planAssignments, taskForPath, sessionFile, type PlanTask, type TaskAssignment } from './plan-list.ts'
-import { mergeChecklists } from './task-history.ts'
+import { taskSnapshot, withSubtasks, legacyPath, noteBase, specificTask, groupRows, markPlanTask, restoreRow, bindSessionTask, addRecordTasksToPlan, assignmentKey, sameAssignment, planAssignments, taskForPath, sessionFile, type PlanTask, type TaskAssignment } from './plan-list.ts'
+import { matchingModule, mergeChecklists } from './task-history.ts'
 import { isGapLabel } from './activity-types.ts'
 
 export const MINUTE = 60_000
@@ -1393,8 +1393,38 @@ function completeSelected(state: Plan, record: TimeRecord, requested: TaskAssign
         ? { ...lesson, completed: { day, at: now } } : lesson), now)
   })
   const updated = { ...module, children: groupRows(children, task => task.done) }
-  return { ...state, days: { ...state.days, [day]: rows.map(row => row === module ? updated : row) },
-    tasks: day === activePlanDay(state, now) ? state.tasks.map(row => row.id === module.id ? updated : row) : state.tasks }
+  const days = { ...state.days, [day]: rows.map(row => row === module ? updated : row) }
+  const today = activePlanDay(state, now)
+  let active: Task | undefined = day === today ? updated : undefined
+
+  // The store may already have carried the open work before prompting for
+  // settlement. Only mirror new marks to a direct copy with unchanged labels.
+  const peers = days[today]
+  const target = day < today && peers && !dayLocked(state, today, now) && matchingModule(peers, module, rows)
+  if (target && target.children && matchingModule(rows, target, peers) === module) {
+    const copies = target.children.map(copy => {
+      const carry = copy.carry
+      if (copy.done || carry?.from !== day) return copy
+      const originals = module.children!.filter(old => (old.carry?.first ?? day) === carry.first &&
+        (old.carry?.origin ?? old.id) === carry.origin)
+      if (originals.length !== 1) return copy
+      const old = originals[0]
+      if (old.done || !sameAssignment({ ...taskSnapshot(copy), id: old.id }, taskSnapshot(old))) return copy
+      if (!copy.subtasks) return keys.has(assignmentKey(old)) ? markPlanTask(copy, true, now) : copy
+      const lessons = copy.subtasks.map(item => {
+        if (item.completed || !keys.has(assignmentKey({ ...item, parent: old }))) return item
+        const prior = old.subtasks?.find(lesson => lesson.id === item.id)
+        return prior && !prior.completed && sameAssignment(item, prior) ? { ...item, completed: { day, at: now } } : item
+      })
+      return lessons.some((item, i) => item !== copy.subtasks![i]) ? withSubtasks(copy, lessons, now) : copy
+    })
+    if (copies.some((task, i) => task !== target.children![i])) {
+      const carried = { ...target, children: groupRows(copies, task => task.done) }
+      days[today] = peers.map(row => row === target ? carried : row)
+      active = carried
+    }
+  }
+  return { ...state, days, tasks: active ? state.tasks.map(row => row.id === active.id ? active : row) : state.tasks }
 }
 
 function saveTimelineRecord(state: Plan, record: TimeRecord & { planDay: string }, today: string, input: RecordInput, previous?: TimeRecord): Plan {

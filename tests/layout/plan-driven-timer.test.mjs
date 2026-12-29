@@ -567,6 +567,44 @@ test('the start command follows the reordered queue, reports an ended queue and 
   await page.waitForSelector('.op-plan-picker .prompt-input', { visible: true })
 })
 
+for (const save of [true, false]) test('early overnight settlement ' + (save ? 'advances resume' : 'dismissal leaves lesson open'), async t => {
+  const chapter = { ...task('Ch07', 60), subtasks: [
+    { id: 'one', title: '01 Intro', completed: { day, at: at('20:00') } },
+    { id: 'two', title: '02 Features' }, { id: 'three', title: '03 Model' }, { id: 'four', title: '04 Test' },
+  ] }
+  const desktop = await fixture(t, [row('Study', 90, [chapter])], '23:40', (_, state) => {
+    state.focusHoursChanges = []
+    state.settings.carryDay = day
+    state.defaults[day] = [row('Study', 90)]
+  })
+  const { page } = desktop
+  await start(page)
+  await press(page, 'focus-items')
+  await select(page, round, 'two')
+  await page.locator(round + ' .mod-cta').click()
+  await page.waitForSelector(round, { hidden: true })
+  await record(page, 22, 'early')
+  await page.waitForSelector(round)
+  if (save) {
+    await page.locator(round + ' .op-complete-choice input').click()
+    await page.locator(round + ' .op-round-note input').fill('Finished 02')
+    await page.locator(round + ' .mod-cta').click()
+  } else await page.keyboard.press('Escape')
+  await page.waitForSelector(round, { hidden: true })
+  await endBreak(page)
+  const reopened = await restartAtCurrentTime(desktop)
+  const state = await read(reopened)
+  for (const date of [day, '2026-12-01']) {
+    const lessons = state.days[date][0].children[0].subtasks
+    assert.deepEqual(lessons.map(item => !!item.completed), [true, save, false, false])
+    if (save) assert.equal(lessons[1].completed.day, day)
+  }
+  await press(reopened, 'expand-Study')
+  await reopened.locator('.op-resume-task').click()
+  await reopened.waitForSelector('[data-face="focus"]')
+  assert.equal((await read(reopened)).timer.tasks[0].id, save ? 'three' : 'two')
+})
+
 test('a midnight settlement without a cutoff stays editable on the original plan day', async t => {
   const desktop = await fixture(t, [writing()], '23:00', (_page, state) => { state.focusHoursChanges = [] })
   const { page } = desktop
