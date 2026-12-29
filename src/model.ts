@@ -136,7 +136,8 @@ export type Timer = FocusTimer | BreakTimer
 export type LaterNote = { id: string; text: string; state: 'open' | 'done' | 'dropped' }
 export type LaterTransfer = { note: LaterNote; moduleId: string; restoreAt?: number }
 type DayPlans = Record<string, Task[]>
-export type FocusHours = { start: string; end: string }
+export type FocusHours = { start: string; end: string; nextDay?: true }
+type Extension = { until: number; finished?: true }
 type FocusHoursChange = { from: string; hours: FocusHours | null; timeZone: string }
 export type Plan = {
   version: 11
@@ -150,6 +151,8 @@ export type Plan = {
   carryBaseline?: Record<string, string[]>
   days: DayPlans
   stops: Record<string, number>
+  /** One-off decisions are absolute instants. Keep them for historical locks and day ownership. */
+  extensions?: Record<string, Extension>
   defaults: DayPlans
   later: LaterNote[]
   tasks: Task[]
@@ -173,6 +176,8 @@ type SelectedGap = { day: string; start: number; end: number }
 export type Action =
   | { type: 'remove-module-suggestion'; name: string }
   | { type: 'set-focus-hours'; day: string; hours: FocusHours | null }
+  | { type: 'extend-deadline'; day: string; until: number }
+  | { type: 'finish-day'; day: string; expected: number }
   | { type: 'save-plan'; day: string; basis: string; rows: Task[]; asDefault?: boolean; historical?: boolean; restoredModule?: Task; reorderedModules?: string[]; restoreModulePosition?: { id: string; indexInGroup: number }; laterTransfer?: LaterTransfer }
   | { type: 'save-default-plan'; day: string; basis: string; rows: Task[]; fromPlan?: string }
   | { type: 'park'; id: string; text: string }
@@ -309,10 +314,11 @@ export function focusHoursOn(state: Plan, day: string): FocusHours | null {
   return hoursChangeOn(state, day)?.hours ?? null
 }
 
-function focusBoundary(state: Plan, day: string, boundary: keyof FocusHours): number | null {
+function focusBoundary(state: Plan, day: string, boundary: 'start' | 'end'): number | null {
   const change = hoursChangeOn(state, day)
   if (!change?.hours) return null
-  return focusTimeOnDate(day, change.hours[boundary], change)
+  const date = boundary === 'end' && change.hours.nextDay ? shiftDay(day, 1) : day
+  return focusTimeOnDate(date, change.hours[boundary], change)
 }
 
 export function focusOpensAt(state: Plan, day: string) {
@@ -320,7 +326,7 @@ export function focusOpensAt(state: Plan, day: string) {
 }
 
 export function dayDeadline(state: Plan, day: string): number | null {
-  return state.stops[day] ?? focusBoundary(state, day, 'end')
+  return state.extensions?.[day]?.until ?? state.stops[day] ?? focusBoundary(state, day, 'end')
 }
 
 export function nextOpenFocusHoursDay(state: Plan, day: string, now: number) {
@@ -387,8 +393,9 @@ export function restoreSystemFocusHours(state: Plan, now: number): Plan {
 
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/
 
-export function focusHoursIssue({ start, end }: FocusHours) {
+export function focusHoursIssue({ start, end, nextDay }: FocusHours) {
   if (!CLOCK.test(start) || !CLOCK.test(end)) return 'Enter both a start and an end time.'
+  if (nextDay) return end > start ? 'End no later than the next focus start.' : null
   if (end <= start || end >= '23:59') return 'The end time must be later than the start time and before 23:59.'
   return null
 }
@@ -398,7 +405,7 @@ export function validateFocusHours(hours: FocusHours) {
   if (issue) throw new Error(issue)
 }
 
-/** Both endpoints use this calendar date, including the hours just after midnight. */
+/** Resolve a clock on the specified calendar date in the planner's zone. */
 export function focusTimeOnDate(day: string, clock: string, zone: Pick<Settings, 'timeZone'>): number {
   if (!CLOCK.test(clock)) throw new Error('Enter a time as HH:MM.')
   const [hour, minute] = clock.split(':').map(Number)
@@ -409,7 +416,58 @@ export function focusTimeOnDate(day: string, clock: string, zone: Pick<Settings,
 export function activePlanDay(state: Plan, time: number): string {
   const date = localDateTime(time, state.settings).slice(0, 10)
   const previous = shiftDay(date, -1)
-  return time < (state.stops[previous] ?? -Infinity) ? previous : date
+  const until = state.extensions?.[previous]?.until ?? state.stops[previous]
+    ?? (focusHoursOn(state, previous)?.nextDay ? focusBoundary(state, previous, 'end') : null)
+  return until !== null && time < until ? previous : date
+}
+
+/** One picker serves the current day and, before opening, an untouched morning after a same-day cutoff. */
+export function extensionWindow(state: Plan, now: number) {
+  if (state.timer) return null
+  const today = activePlanDay(state, now)
+  const waiting = now < (focusOpensAt(state, today) ?? -Infinity)
+  const day = waiting ? shiftDay(today, -1) : today
+  const next = shiftDay(day, 1)
+  const cutoff = dayDeadline(state, day)
+  const latest = focusOpensAt(state, next)
+  if (cutoff === null || latest === null || state.stops[day] !== undefined || state.extensions?.[day]?.finished
+    || latest <= Math.max(now, cutoff)) return null
+  if (waiting) {
+    if (cutoff >= midnight(today, state.settings) || state.extensions?.[today]
+      || state.records.some(record => recordDay(state, record) === today)) return null
+    // A skipped day or travel can bring in tasks from a different source. Never discard those.
+    if (state.days[today] && (!state.automaticDays?.includes(today) || state.settings.carryDay !== today
+      || state.days[today].some(row => row.children?.some(task => task.carry && task.carry.from !== day)))) return null
+  }
+  return { day, after: Math.max(now, cutoff), latest }
+}
+
+export type ExtensionWindow = NonNullable<ReturnType<typeof extensionWindow>>
+
+export function extensionTime(range: ExtensionWindow, clock: string, settings: Settings) {
+  let until = focusTimeOnDate(range.day, clock, settings)
+  if (until <= range.after) until = focusTimeOnDate(shiftDay(range.day, 1), clock, settings)
+  if (wallClock(until, settings) !== clock) throw new Error('That local time does not exist on this day. Choose another time.')
+  if (until <= range.after || until > range.latest) throw new Error('Choose a later deadline no later than the next focus start.')
+  return until
+}
+
+function extendDeadline(state: Plan, day: string, until: number, now: number): Plan {
+  const range = extensionWindow(state, now)
+  if (!range || day !== range.day || !isTime(until) || until <= range.after || until > range.latest)
+    throw new Error('The deadline changed. Reopen the time picker.')
+  const result = { ...state, extensions: { ...state.extensions, [day]: { until } } }
+  const today = activePlanDay(state, now)
+  if (day !== today && state.settings.carryDay === today) {
+    // Undo only the untouched automatic copy. Carry the final checklist once when the new deadline arrives.
+    result.settings = { ...state.settings, carryDay: day }
+    if (state.automaticDays?.includes(today)) {
+      result.days = { ...state.days }
+      delete result.days[today]
+      freezePlan(result, today)
+    }
+  }
+  return result
 }
 
 export function recordDay(state: Plan, record: Pick<TimeRecord, 'planDay' | 'kind' | 'type' | 'start' | 'end'>): string {
@@ -776,9 +834,15 @@ function readSnapshot(value: unknown): StoredPlan {
         || typeof entry.timeZone !== 'string' || !isZone(entry.timeZone)) return false
       const hours = entry.hours
       return hours === null || (isObject(hours) && typeof hours.start === 'string' && CLOCK.test(hours.start)
-        && typeof hours.end === 'string' && CLOCK.test(hours.end) && hours.start < hours.end)
+        && typeof hours.end === 'string' && CLOCK.test(hours.end)
+        && (hours.nextDay === true ? hours.end <= hours.start : hours.nextDay === undefined && hours.start < hours.end))
     })) throw new Error(UNREADABLE)
     state.focusHoursChanges = changes
+  }
+  if (value.extensions !== undefined) {
+    if (!isObject(value.extensions) || !Object.entries(value.extensions).every(([day, item]) =>
+      isDay(day) && isObject(item) && isTime(item.until) && (item.finished === undefined || item.finished === true))) throw new Error(UNREADABLE)
+    state.extensions = value.extensions as Record<string, Extension>
   }
   // An older recurring cutoff still governs a timer already in progress.
   if (value.version < 6 && state.timer) {
@@ -1481,10 +1545,21 @@ function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-modul
     throw new Error('This record changed. Reopen the editor.')
   }
   switch (action.type) {
+    case 'extend-deadline':
+      return extendDeadline(state, action.day, action.until, now)
+    case 'finish-day': {
+      const extension = state.extensions?.[today]
+      if (timer || action.day !== today || !extension || action.expected !== extension.until || extension.until <= now)
+        throw new Error('The deadline changed. Reopen the time picker.')
+      return advance({ ...state, extensions: { ...state.extensions, [today]: { until: now, finished: true } } }, now, available)
+    }
     case 'set-focus-hours': {
       if (action.day !== today) throw new Error('Choose a valid plan date.')
       if (action.hours) validateFocusHours(action.hours)
       const next = setDailyFocusHours(state, today, action.hours, now)
+      const extension = state.extensions?.[today]
+      if (extension && !extension.finished && extension.until > (focusOpensAt(next, shiftDay(today, 1)) ?? Infinity))
+        throw new Error('The next focus start overlaps the extended deadline.')
       const cutoff = dayDeadline(next, today)
       if (state.stops[today] === undefined && timer && timerDay(state, timer) === today && cutoff !== null && cutoff <= now) {
         return settle(next, timer, timer.kind === 'focus' ? Math.min(now, deadline(timer)) : now)

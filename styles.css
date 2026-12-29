@@ -1694,6 +1694,25 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-phase { gap: 7px; padding: 0 11px 0 10px; }
 .op-phase .op-phase-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 .op-now-later { align-self: end; min-block-size: var(--input-height, 30px); }
+.op-deadline-links, .op-extended-until {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--op-muted);
+  font-size: var(--font-ui-smaller);
+}
+.op-extended-until { grid-area: 2 / 1; align-self: start; height: var(--input-height, 30px); }
+.op-view .op-deadline-links button.op-deadline-link {
+  --op-btn-bg: transparent;
+  --op-btn-line: transparent;
+  --op-btn-ink: var(--op-muted);
+  padding-inline: 4px;
+  font-size: inherit;
+}
+.modal:has(.op-deadline-form) { width: min(390px, 94vw); }
+.op-deadline-form input[type="time"] { font-size: var(--font-ui-medium); font-variant-numeric: tabular-nums; }
+.op-deadline-form:has([aria-invalid="true"]) .op-hint { color: var(--text-error); }
 .op-now-later form { margin: 0; }
 .op-now-later form input { width: 100%; height: var(--input-height, 30px); }
 /* Reserved rows (no thought input, nothing to press) hold their place without showing anything. */

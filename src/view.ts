@@ -15,9 +15,9 @@ import { recordedPeriod } from './chart-range.ts'
 import { focusAverages, type FocusAverages, dayShape } from './day-shape.ts'
 import { registerAverageTooltipDismissal, renderHistoryHeadline, renderTodaySummary } from './focus-summary.ts'
 import { renderFocusCurve } from './focus-curve.ts'
-import { addSleep, confirm, renderRecordForm, promptFocusTasks } from './modals.ts'
+import { addSleep, confirm, extendLabel, promptDeadline, renderRecordForm, promptFocusTasks } from './modals.ts'
 import {
-  accountedSpans, availableFocusMinutes, BREAK_OPTIONS, EARLY_FINISH_MS, MAX_RECORD_MS, MINUTE, suggestRecordRange, dayLocked, floorMinute, dayDeadline, focusOpensAt, dayGaps, gapLabelDefaults, phase,
+  accountedSpans, availableFocusMinutes, BREAK_OPTIONS, EARLY_FINISH_MS, MAX_RECORD_MS, MINUTE, suggestRecordRange, dayLocked, extensionWindow, floorMinute, dayDeadline, focusOpensAt, dayGaps, gapLabelDefaults, phase,
   LATER_TEXT_LIMIT, isManualRecord, recordsOn, shiftDay, sleepOn, dailyPlan, hasFocusBudget, suggestedModule, moduleCompletion, totals, wallClock, activePlanDay, nearestRecordedDay, timerDay,
   planModuleKey, planModuleForFocus, recordDay, recordLinkedItems, type LaterNote, type Timer, type TimeRecord, type DailyRecord, type Plan, type RecordKind, type RecordLink, type Task,
 } from './model.ts'
@@ -1003,11 +1003,22 @@ export class PlannerView extends ItemView implements HoverParent {
       }
     }
 
-    // Every state keeps the rows below the dial at the same height, so the dial and buttons never move when a phase changes:
-    // the thought input appears mid-focus in a slot kept empty otherwise, and states with nothing to press keep an empty button row.
-    const reserveRows = (later = true) => {
-      if (later) card.createDiv({ cls: 'op-now-later', attr: { 'aria-hidden': 'true' } })
-      card.createDiv({ cls: 'op-now-actions', attr: { 'aria-hidden': 'true' } })
+    // The deadline controls share the reserved thought and action rows to keep the dial steady.
+    const range = extensionWindow(state, now)
+    const extension = state.extensions?.[today]
+    const extend = (row: HTMLElement, primary: boolean) => {
+      if (!range) return
+      const control = textButton(row, extendLabel, () => runUiAction(async () => {
+        if (range.day !== today && (!this.canNavigate(range.day) || (this.editor?.dirty() && !await this.releaseEditor()))) return
+        promptDeadline(this.app, range, settings, until => this.plugin.run({ type: 'extend-deadline', day: range.day, until }))
+      }), primary ? 'op-now-button op-solid' : 'op-deadline-link')
+      control.dataset.opFocus = 'extend-deadline'
+    }
+    const inactiveRows = () => {
+      const hint = card.createDiv({ cls: 'op-now-later op-deadline-links' })
+      if (range) hint.setText(waiting ? t('Previous plan · ', '上一份计划 · ') + range.day
+        : t('Ended at ', '已截止 ') + dayClock(cutoff!, today, settings))
+      extend(card.createDiv({ cls: 'op-now-actions' }), true)
     }
     const dial = card.createDiv({ cls: 'op-clock' })
     const face = dial.createDiv({ cls: 'op-dial' })
@@ -1023,7 +1034,7 @@ export class PlannerView extends ItemView implements HoverParent {
       card.addClass('op-now-closed')
       const trail = face.createSvg('svg', { cls: 'op-sleep-trail', attr: { viewBox: '0 0 264 264', 'aria-hidden': 'true' } })
       for (let i = 0; i < 3; i++) trail.createSvg('path', { attr: { d: 'M195 81h9l-9 9h9' } })
-      reserveRows()
+      inactiveRows()
       return
     }
     this.ring = art.createSvg('circle', { cls: 'op-dial-progress', attr: { cx: '132', cy: '132', r: '109', pathLength: '1' } })
@@ -1090,12 +1101,27 @@ export class PlannerView extends ItemView implements HoverParent {
       })
       preview()
     }
-    // A thought parked mid-focus goes below the dial, where the stepper sits before the focus starts.
-    if (running) this.renderFocusLater(card.createDiv({ cls: 'op-now-later' }))
-    else card.createDiv({ cls: 'op-now-later', attr: { 'aria-hidden': 'true' } })
-
-    // Before focus hours open there is nothing to press.
-    if (waiting) { reserveRows(false); this.paintTimer(now); return }
+    if (waiting) { inactiveRows(); this.paintTimer(now); return }
+    if (extension && !extension.finished) {
+      card.createDiv({ cls: 'op-extended-until', text: t('Extended until ', '已延长至 ') + dayClock(extension.until, today, settings) })
+    }
+    const later = card.createDiv({ cls: 'op-now-later' })
+    if (running) this.renderFocusLater(later)
+    else if (!resting) {
+      later.addClass('op-deadline-links')
+      if (appearance !== 'near') extend(later, false)
+      if (extension && !extension.finished) {
+        const finish = t('Finish early', '提前收工')
+        const control = textButton(later, finish, () => runUiAction(async () => {
+          if (!this.canNavigate(today) || (this.editor?.dirty() && !await this.releaseEditor())) return
+          if (await confirm(this.app, { title: finish, action: finish, keep: t('Cancel', '取消'),
+            message: t('End the extension and lock the plan and records for ', '结束本次延长，锁定计划和记录 · ') + today })) {
+            await this.plugin.act({ type: 'finish-day', day: today, expected: extension.until })
+          }
+        }), 'op-deadline-link')
+        control.dataset.opFocus = 'finish-day'
+      }
+    }
     const actions = card.createDiv({ cls: 'op-now-actions' })
     const press = (label: string, run: () => Promise<unknown>, solid = false) => {
       const control = textButton(actions, label, () => inFlight(control, run), 'op-now-button' + (solid ? ' op-solid' : ''))
@@ -1136,7 +1162,8 @@ export class PlannerView extends ItemView implements HoverParent {
       if (task && available.length) startButton(t('Next Pomodoro', '开始下一个番茄'))
       this.stop = press(t('End break', '结束休息'), () => this.plugin.act({ type: 'end-break', id: timer.id }), !(task && available.length))
     } else if (appearance === 'near') {
-      restButton(true)
+      extend(actions, true)
+      restButton(!range)
     } else if (task && available.length) {
       startButton(t(`Start ${Math.min(this.nextFocusMinutes ?? settings.focusMinutes, available.at(-1)!)}m`,
         `开始 ${Math.min(this.nextFocusMinutes ?? settings.focusMinutes, available.at(-1)!)}m`))

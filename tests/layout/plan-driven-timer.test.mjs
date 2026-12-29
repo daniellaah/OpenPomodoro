@@ -432,9 +432,10 @@ test('before opening previews the queue head, and no session fits near cutoff', 
   assert.equal(await page.$eval(key('longer'), el => el.disabled), true)
   assert.match(await panel(page), /Start 30m/)
   await tick(page, 6)
-  // No session fits: the dial counts down to the cutoff and a break is the only thing left to start.
+  // When no session fits, extend the deadline or take a break.
   await page.waitForSelector('.op-now[data-face="near"]')
-  assert.equal(await page.$eval(key('now-main'), el => el.textContent), 'Break')
+  assert.equal(await page.$eval(key('extend-deadline'), el => el.textContent), 'Extend deadline')
+  assert.equal(await page.$eval(key('now-other'), el => el.textContent), 'Break')
   for (const id of ['shorter','longer']) assert.equal(await page.$(key(id)), null)
   assert.equal(await page.$('.op-start-label'), null)
 })
@@ -932,4 +933,84 @@ test('a saved shared round still locates the exact lesson and the planner offers
   await page.locator(lesson + ' .op-item-start').click()
   await page.waitForSelector('[data-face="focus"]')
   assert.equal((await read(page)).timer.tasks[0].id, 'two')
+})
+
+test('one deadline picker reopens the plan, keeps midnight focus on it and switches at the extended cutoff', async t => {
+  const desktop = await fixture(t, [writing()], '22:45', async (_page, state) => {
+    state.settings.carryDay = day
+    state.focusHoursChanges[0].hours.end = '23:00'
+  })
+  const { page } = desktop
+  const extend = key('extend-deadline')
+  const picker = '.op-deadline-form'
+  const time = picker + ' input'
+  const screenshot = async (selector, name) => {
+    if (process.env.OP_DEADLINE_SCREENSHOTS) await (await page.$(selector)).screenshot({
+      path: join(process.env.OP_DEADLINE_SCREENSHOTS, name + '.png'),
+    })
+  }
+  assert.equal(await page.$eval(extend, el => el.textContent), 'Extend deadline')
+  await tick(page, 30)
+  await page.waitForSelector('.op-now-closed')
+  await page.click(extend)
+  await page.waitForSelector(time)
+  assert.deepEqual(await page.$$eval(picker + ' :is(input,select)', fields => fields.map(el => el.type)), ['time'])
+  const setTime = value => page.$eval(time, (el, value) => {
+    el.value = value
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+    return el.closest('.op-deadline-form').querySelector('.mod-cta').disabled
+  }, value)
+  assert.equal(await setTime('12:00'), true)
+  assert.equal(await setTime('03:00'), false)
+  assert.match(await page.$eval(picker, el => el.textContent), /2026-12-01 03:00/)
+  await painted(page)
+  await screenshot('.modal:has(.op-deadline-form)', 'extend-deadline')
+  await page.click(picker + ' .mod-cta')
+  await page.waitForSelector('.op-extended-until')
+  await tick(page, 35)
+  await page.setViewport({ width: 1280, height: 960 })
+  await painted(page)
+  await screenshot('.op-now', 'extended-timer')
+  const timer = await start(page)
+  await tick(page, 15)
+  const reopened = await restartAtCurrentTime(desktop)
+  assert.equal((await read(reopened)).timer.planDay, day)
+  assert.match(await panel(reopened), /Next day 03:00/)
+  await tick(reopened, 175)
+  await reopened.waitForFunction(() => !app.plugins.plugins['open-pomodoro'].store.state.timer)
+  const state = await read(reopened)
+  assert.deepEqual(state.records.map(r => [r.id, r.planDay, r.end-r.start]), [[timer.id, day, 25*MINUTE]])
+  assert.equal(state.settings.carryDay, '2026-12-01')
+  assert.equal(state.focusHoursChanges[0].hours.end, '23:00')
+  assert.equal(await reopened.$(extend), null)
+  await reopened.$eval(key('previous-day'), button => button.click())
+  await openHistoryTimeline(reopened)
+  await reopened.waitForSelector(key('timeline-record-' + timer.id))
+  assert.equal(await reopened.$(key('record-' + timer.id)), null)
+})
+
+test('Chinese morning recovery, repeat extension and early finish share one deadline control', async t => {
+  const { page, vault } = await fixture(t, [writing()], '21:00', async (_page, state) => {
+    state.settings.carryDay = day
+  })
+  await openPlanner(page, vault, 'zh', at('23:30') + 60 * MINUTE)
+  const extend = key('extend-deadline')
+  for (const time of ['03:00', '04:00']) {
+    await shown(page, 'extend-deadline')
+    assert.equal(await page.$eval(extend, el => el.textContent), '延长 deadline')
+    await page.click(extend)
+    await page.waitForSelector('.op-deadline-form')
+    await page.$eval('.op-deadline-form input', (el, time) => {
+      el.value = time
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+    }, time)
+    await page.keyboard.press('Enter')
+    await page.waitForFunction(time => document.querySelector('.op-extended-until')?.textContent.includes('次日 ' + time), {}, time)
+  }
+  await press(page, 'finish-day')
+  await page.waitForSelector('.op-form .mod-warning')
+  await page.click('.op-form .mod-warning')
+  await page.waitForSelector('.op-now[data-face=waiting]')
+  assert.equal(await page.$(extend), null)
+  assert.equal((await read(page)).extensions[day].finished, true)
 })
