@@ -7,6 +7,7 @@ export class PlanDraft {
   original: Task[]
   private minutes = new Map<string, string>()
   rows: Task[]
+  manualOrder = false
 
   constructor(state: Plan, day: string) {
     this.day = day
@@ -48,8 +49,9 @@ export class PlanDraft {
   }
 
   /** Check row operations against the same rules as the final write, without touching the store. */
-  stage(state: Plan, rows: Task[], now: number) {
+  stage(state: Plan, rows: Task[], now: number, reordered = false) {
     reduce(state, { type: 'save-plan', day: this.day, basis: this.basis, rows, historical: true }, now)
     this.rows = rows
+    if (reordered) this.manualOrder = true
   }
 }

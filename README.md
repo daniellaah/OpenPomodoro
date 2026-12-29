@@ -61,7 +61,7 @@ Choose **Save & exit** to save all changes together. **Cancel** in the header di
 
 ![Edit plan with the three actions on modules, tasks and subtasks.](docs/images/plan-edit.png)
 
-In **Edit plan**, type directly into any module’s minutes field. Enter or Tab moves to the next field, Shift+Tab goes back, and Esc restores the value you started editing. The footer previews the total and today’s progress updates as you type. Enter a whole number from 0 to 1,440. Use the pencil to rename a custom module. Folder names follow the vault. A zero-minute module stays in the plan and becomes eligible for focus when it has time budgeted and work left.
+In **Edit plan**, type directly into any module’s minutes field. Enter moves to the next minutes field, Shift+Enter goes back, and Esc restores the value you started editing. Tab and Shift+Tab reach all row controls. The footer previews the total and today’s progress updates as you type. Enter a whole number from 0 to 1,440. Use the pencil to rename a custom module. Folder names follow the vault. A zero-minute module stays in the plan and becomes eligible for focus when it has time budgeted and work left.
 
 The trash button removes a row and its children from the plan. While editing, choose **Undo** within seven seconds or press Cmd+Z on macOS or Ctrl+Z on Windows and Linux to put the row back where it was. The countdown pauses while you hover over the prompt or focus it.
 

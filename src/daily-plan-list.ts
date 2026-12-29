@@ -1,9 +1,9 @@
 import { recordLookup, resumePoint } from './related-records.ts'
 import { showRelated } from './record-review.ts'
 import { compose, contentOf, partsOf } from './task-composer.ts'
-import { partText, pathsOf, type TaskLabel } from './task-content.ts'
+import { bindingKey, partText, pathsOf, type TaskLabel } from './task-content.ts'
 import { DefaultPlanEditor } from './default-plan-editor.ts'
-import { displayTooltip, Menu, Modal, Notice } from 'obsidian'
+import { displayTooltip, Menu, Modal, Notice, type TAbstractFile } from 'obsidian'
 import type OpenPomodoro from './main.ts'
 import { CategoryPicker } from './module-picker.ts'
 import { openPlanPicker } from './modals.ts'
@@ -145,7 +145,18 @@ export class DailyPlanList {
     return this.draft?.day === day ? this.draft.preview() : dailyPlan(state, day)
   }
 
-  rowsFor(state: Plan, day: string) {
+  // Vault events are debounced. A new link can already show the right file by the time the event arrives.
+  private shownLinks = new Map<string, TAbstractFile | null>()
+
+  draftLinksChanged(paths: ReadonlySet<string>) {
+    if (!this.draft) return false
+    for (const path of paths) {
+      if (this.shownLinks.has(path) && this.shownLinks.get(path) !== this.plugin.app.vault.getAbstractFileByPath(path)) return true
+    }
+    return false
+  }
+
+  private rowsFor(state: Plan, day: string) {
     return this.draft?.day === day ? this.draft.rows : dailyPlan(state, day)
   }
 
@@ -154,6 +165,8 @@ export class DailyPlanList {
   private picker?: CategoryPicker
   private childPicker?: TaskPathPicker
   private history?: Modal
+  private sessionEntries = new Set<string>()
+  private minuteFocus?: { id: string; before: string }
   private taskDrafts = new Map<string, EntryDraft>()
   private entryParent?: string
   private entryItem?: string
@@ -178,6 +191,8 @@ export class DailyPlanList {
 
   endEditing() {
     this.draft = undefined
+    this.minuteFocus = undefined
+    this.sessionEntries.clear()
     this.bindings = new Map()
     this.forgetRemoval()
     this.editingTask = undefined
@@ -185,6 +200,11 @@ export class DailyPlanList {
   }
 
   reset() {
+    // Replacing a focused field during a redraw is not the end of its editing session.
+    const field = this.root.querySelector<HTMLInputElement>('.op-plan-minutes input:focus')
+    if (field) field.onblur = null
+    else this.minuteFocus = undefined
+    this.shownLinks.clear()
     this.updatePreview = undefined
     this.updateRunning = undefined
     this.dismissSubtasks = undefined
@@ -277,13 +297,13 @@ export class DailyPlanList {
   }
 
   private async save(state: Plan, day: string, rows: Task[], options: Pick<Extract<Action, { type: 'save-plan' }>,
-    'restoredModule' | 'laterTransfer' | 'historical'> = {}) {
+    'restoredModule' | 'laterTransfer' | 'historical' | 'manualOrder'> = {}) {
     if (this.pending) return false
     const draft = this.draft
     if (draft) {
       if (draft.day !== day || options.laterTransfer) return false
       try {
-        draft.stage(this.plugin.store!.state, rows, Date.now())
+        draft.stage(this.plugin.store!.state, rows, Date.now(), options.manualOrder)
         this.bindings = this.plugin.planBindings(rows, draft.original, this.bindings)
         this.forgetRemoval()
         this.redraw()
@@ -318,9 +338,9 @@ export class DailyPlanList {
       return
     }
     if (keep && draft.dirty) {
-      if (!await this.write({ type: 'save-plan', day: draft.day, rows: draft.preview(), basis: draft.basis, historical: true }, draft)) return
+      if (!await this.write({ type: 'save-plan', day: draft.day, rows: draft.preview(), basis: draft.basis, historical: true, manualOrder: draft.manualOrder }, draft)) return
     } else {
-      if (!keep) this.taskDrafts.clear()
+      if (!keep) for (const key of this.sessionEntries) this.taskDrafts.delete(key)
       this.endEditing()
       this.redraw()
     }
@@ -448,9 +468,10 @@ export class DailyPlanList {
       }
     }
     validate()
-    let before = String(row.estimate ?? 0)
+    input.onblur = () => { this.minuteFocus = undefined }
     input.onfocus = () => {
-      if (draft.valid(row)) before = draft.value(row)
+      if (this.minuteFocus?.id !== row.id)
+        this.minuteFocus = { id: row.id, before: draft.valid(row) ? draft.value(row) : String(row.estimate ?? 0) }
       input.select()
     }
     const change = () => {
@@ -464,15 +485,14 @@ export class DailyPlanList {
       if (event.isComposing) return
       if (event.key === 'Escape') {
         event.preventDefault()
-        input.value = before
+        input.value = this.minuteFocus?.before ?? String(row.estimate ?? 0)
         change()
         input.blur()
-      } else if (event.key === 'Enter' || event.key === 'Tab') {
+      } else if (event.key === 'Enter') {
         const fields = Array.from(this.root.querySelectorAll<HTMLInputElement>('.op-plan-minutes input'))
         const next = fields[fields.indexOf(input) + (event.shiftKey ? -1 : 1)]
-        if (!next && event.key === 'Tab') return
         event.preventDefault()
-        if (!draft.valid(row) && event.key === 'Enter') input.select()
+        if (!draft.valid(row)) input.select()
         else if (next) next.focus()
         else input.blur()
       }
@@ -587,6 +607,7 @@ export class DailyPlanList {
     else if (after) key = JSON.stringify([key, 'after', after])
     const draft = this.taskDrafts.get(key)
     if (!draft) return
+    this.sessionEntries.add(key)
     const line = details.createDiv({ cls: 'op-child-line op-child-add', attr: { role: 'listitem' } })
     if (edit && draft.restored) {
       const notice = line.createDiv({ cls: 'op-draft-restored', attr: { role: 'status' } })
@@ -654,6 +675,13 @@ export class DailyPlanList {
         const ok = await this.save(state, day, rows.map(item => item === module ? withTasks(module, next) : item),
           { historical: !today })
         if (ok) {
+          // Only a deliberate replacement may rebind a staged reference at the same path.
+          for (const atom of draft.atoms ?? []) {
+            if (!atom.selected || !atom.file) continue
+            const path = atom.file.path
+            const id = bindingKey(module.id, task?.id ?? edit.id, task && edit.id, path)
+            if (this.bindings.has(id)) this.bindings.set(id, { path, file: atom.file })
+          }
           this.taskDrafts.delete(key)
           this.editingTask = undefined
           this.redraw()
@@ -830,7 +858,9 @@ export class DailyPlanList {
     for (const part of partsOf(item, vault)) {
       if (part.type === 'text') { host.appendText(part.text); continue }
       const name = partText(part)
-      const missing = !vault.getAbstractFileByPath(part.path)
+      const file = vault.getAbstractFileByPath(part.path)
+      if (this.draft) this.shownLinks.set(part.path, file)
+      const missing = !file
       const position = index
       const open = (event: MouseEvent) => {
         event.preventDefault()
@@ -1139,7 +1169,7 @@ export class DailyPlanList {
     const list = panel.createDiv({ cls: 'op-plan-modules', attr: { role: 'list', 'aria-label': t('Modules', '模块') } })
     const targetDigits = rows.reduce((width, row) => Math.max(width, String(row.estimate ?? 0).length), 1)
     list.setCssProps({ '--op-plan-target-width': targetDigits + 'ch' })
-    const move = editing && this.sortable(list, rows, done, next => this.save(state, day, next))
+    const move = editing && this.sortable(list, rows, done, next => this.save(state, day, next, { manualOrder: true }))
     if (!rows.length) {
       const empty = list.createDiv({ cls: 'op-plan-empty' })
       drawIcon(empty.createDiv({ cls: 'op-plan-empty-icon' }), 'list-plus', 'plus')
@@ -1213,6 +1243,7 @@ export class DailyPlanList {
         const label = line.createDiv({ cls: 'op-plan-label' })
         const titleLine = label.createDiv({ cls: 'op-plan-title-line' })
         titleLine.createSpan({ cls: 'op-task-title', text: name, attr: { title: name } })
+        if (editing && row.folder) this.shownLinks.set(row.folder, this.plugin.app.vault.getAbstractFileByPath(row.folder))
         if (!this.plugin.moduleAvailable(row)) {
           titleLine.createSpan({ cls: 'op-folder-missing', text: t('Missing folder', '目录缺失'), attr: { title: row.folder! } })
         }

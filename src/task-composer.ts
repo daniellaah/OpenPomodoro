@@ -3,7 +3,7 @@ import { t } from './locale.ts'
 import { partText, type Part, type Reference, type TaskLabel } from './task-content.ts'
 import { drawIcon } from './ui.ts'
 
-export type Atom = { ref: Reference; file: TAbstractFile | null }
+export type Atom = { ref: Reference; file: TAbstractFile | null; selected?: boolean }
 export type Composition = { text: string; atoms?: Atom[]; caret?: number }
 const marker = '\uFFFC'
 
@@ -174,7 +174,7 @@ export function composer(field: HTMLElement, draft: Composition, multiline: bool
     input, caret,
     insert: () => replace(caret(), caret(), '[['),
     link: (from: number, to: number, file: TAbstractFile, alias?: string) =>
-      replace(from, to, marker, { ref: { ...reference(file), ...(alias && { alias }) }, file }),
+      replace(from, to, marker, { ref: { ...reference(file), ...(alias && { alias }) }, file, selected: true }),
     update: (index: number, atom: Atom) => {
       if (!draft.atoms?.[index]) return
       draft.atoms[index] = atom

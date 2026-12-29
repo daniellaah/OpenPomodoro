@@ -13,6 +13,11 @@ export function references(content: Part[]) {
   return content.filter((part): part is Reference => part.type !== 'text')
 }
 
+/** A path may be linked independently by several rows in one plan draft. */
+export function bindingKey(module: string, task: string, lesson: string | undefined, path: string) {
+  return JSON.stringify([module, task, lesson, path])
+}
+
 export function pathsOf(task: TaskLabel): string[] {
   return task.content ? references(task.content).map(ref => ref.path) : task.path ? [task.path] : []
 }

@@ -577,7 +577,16 @@ export class PlannerView extends ItemView implements HoverParent {
     return suggestedModule(state, today, this.plugin.moduleAvailable)
   }
 
+  editingPlan(day: string) { return this.planList.isEditing(day) }
+
+  private canNavigate(day: string | null) {
+    if (day === this.day || !this.planList.dirty) return true
+    new Notice(t('Save or cancel the plan before changing days.', '请先保存或取消计划修改，再切换日期。'))
+    return false
+  }
+
   private async locateRecord(record: TimeRecord) {
+    if (!this.canNavigate(recordDay(this.plugin.store!.state, record))) return
     // Saving may change this record's owning day.
     if (this.editor?.dirty() && !await this.releaseEditor()) return
     const state = this.plugin.store!.state
@@ -610,11 +619,8 @@ export class PlannerView extends ItemView implements HoverParent {
   }
 
   private async show(day: string | null, detail?: 'timeline' | 'plan', recordId?: string) {
+    if (!this.canNavigate(day)) return false
     if (this.editor?.dirty() && !await this.releaseEditor()) return false
-    if (day !== this.day && this.planList.dirty) {
-      new Notice(t('Save or cancel the plan before changing days.', '请先保存或取消计划修改，再切换日期。'))
-      return false
-    }
     if (day !== this.day) this.planList.endEditing()
     if (!day || !this.day) this.historyDetail = undefined
     this.addingHistoryModule = false
@@ -634,7 +640,8 @@ export class PlannerView extends ItemView implements HoverParent {
     const day = this.day ?? activePlanDay(state, Date.now())
     const changed = (path?: string | null) => !!path && paths.has(path)
     if (this.planList.defaultEditor?.references(paths)
-      || this.planList.rowsFor(state, day).some(row => changed(row.folder) || changed(row.note) || row.children?.some(task => pathsOf(task).some(changed) || task.subtasks?.some(item => pathsOf(item).some(changed))))
+      || this.planList.draftLinksChanged(paths)
+      || dailyPlan(state, day).some(row => changed(row.folder) || changed(row.note) || row.children?.some(task => pathsOf(task).some(changed) || task.subtasks?.some(item => pathsOf(item).some(changed))))
       || recordsOn(state, day).some(record => changed(record.folder) || record.tasks?.some(task => pathsOf(task).some(changed) || (task.parent && pathsOf(task.parent).some(changed)))
         || [...recordLinkedItems(record).keys()].some(changed))) this.render()
   }
@@ -1178,11 +1185,8 @@ export class PlannerView extends ItemView implements HoverParent {
     if (!rows.length) {
       menu.addItem(item => item.setTitle(t('No modules planned for this date.', '当天尚未安排模块。')).setIsLabel(true))
       if (day <= today && !dayLocked(state, day, Date.now())) menu.addItem(item => item.setTitle(t('Add module', '添加模块')).onClick(async () => {
+        if (!this.canNavigate(day === today ? null : day)) return
         if (this.editor?.dirty() && this.editor.day !== day && !await this.releaseEditor()) return
-        if (day !== (this.day ?? today) && this.planList.dirty) {
-          new Notice(t('Save or cancel the plan before changing days.', '请先保存或取消计划修改，再切换日期。'))
-          return
-        }
         this.day = day === today ? null : day
         this.addingHistoryModule = day < today
         this.historyDetail = 'plan'
