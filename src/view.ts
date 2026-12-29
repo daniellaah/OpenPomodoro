@@ -1,3 +1,4 @@
+import { planIcon } from './plan-tooltip.ts'
 import { hasPlanItem } from './related-records.ts'
 import { openTaskReference, openNote } from './open-reference.ts'
 import { assignmentGroups, assignmentKey, inPlanOrder, type TaskAssignment } from './plan-list.ts'
@@ -964,10 +965,10 @@ export class PlannerView extends ItemView implements HoverParent {
       if (first || planned.length) {
         const names = assigned.map(item => (item.parent ? item.parent.title + ' › ' : '') + item.title)
         const label = t('Change focus tasks', '更改本轮任务')
-        const change = iconButton(first ? heading : header, 'list-checks', label + (first ? ' · ' + names.join(' · ') : ''),
+        const change = planIcon(first ? heading : header, 'list-checks', label,
           () => promptFocusTasks(this.app, planned, assigned, tasks => this.plugin.run({
             type: 'set-focus-tasks', id: timer.id, expected: assigned, tasks,
-          })), 'op-focus-items')
+          })), 'op-focus-items', names.join(' · '))
         change.dataset.opFocus = 'focus-items'
         if (first) {
           if (first.parent) change.createSpan({ cls: 'op-focus-parent', text: first.parent.title })
@@ -1441,8 +1442,8 @@ export class PlannerView extends ItemView implements HoverParent {
         continue
       }
       const neighbor = notes[index + 1] ?? notes[index - 1]
-      const done = iconButton(row, 'circle', t('Mark as done', '标记完成') + ' · ' + note.text, () =>
-        this.changeLater(done, { id: note.id, expected: 'done' }, 'done', neighbor ? 'later-done-' + neighbor.id : 'later-undo'), 'op-later-done')
+      const done = planIcon(row, 'circle', t('Mark as done', '标记完成'), () =>
+        this.changeLater(done, { id: note.id, expected: 'done' }, 'done', neighbor ? 'later-done-' + neighbor.id : 'later-undo'), 'op-later-done', note.text)
       done.dataset.opFocus = 'later-done-' + note.id
       row.createSpan({ cls: 'op-later-text', text: note.text })
       this.planList.laterItem(row, state, day, modules, note, (menu, trigger) => {

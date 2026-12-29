@@ -1,3 +1,4 @@
+import { clippedTip, pathTip, planTip } from './plan-tooltip.ts'
 import { Modal, type App } from 'obsidian'
 import { dayText, t } from './locale.ts'
 import { shiftDay } from './model.ts'
@@ -12,8 +13,10 @@ export function dateLabel(day: string, today: string) {
 
 function title(parent: HTMLElement, { task }: HistoryItem) {
   const label = parent.createSpan({ cls: 'op-history-task-title', text: task.title })
-  if (task.path) label.createEl('small', { text: task.path })
-  label.title = task.path ?? task.title
+  if (task.path) {
+    label.createEl('small', { text: task.path })
+    pathTip(label, task.path)
+  } else clippedTip(label)
 }
 
 export function historyPicker(app: App, name: string, day: string, items: HistoryItem[],
@@ -23,7 +26,8 @@ export function historyPicker(app: App, name: string, day: string, items: Histor
   const body = modal.contentEl
   body.addClass('op-task-history')
   const placeholder = t('Search all past tasks', '搜索全部历史任务')
-  const search = body.createEl('input', { type: 'search', placeholder, attr: { 'aria-label': placeholder } })
+  const search = body.createEl('input', { type: 'search', placeholder })
+  planTip(search, placeholder)
   const list = body.createDiv({ cls: 'op-history-choices' })
   const error = body.createDiv({ attr: { role: 'alert' } })
   const actions = body.createDiv({ cls: 'modal-button-container' })

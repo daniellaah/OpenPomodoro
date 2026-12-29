@@ -126,7 +126,7 @@ test('lesson progress survives restart, rolls forward once, and keeps the origin
   await page.$eval('.op-view', el => { el.style.width = '260px' })
   assert.ok(await page.$$eval('.op-subtask:has(time)', (rows, day) => rows.length === 2 && rows.every(row => {
     const label = row.querySelector('.op-rich-label')
-    return label.clientWidth > 0 && row.scrollWidth <= row.clientWidth && row.querySelector('time').title.includes(day)
+    return label.clientWidth > 0 && row.scrollWidth <= row.clientWidth && row.querySelector('time').ariaLabel.includes(day)
   }), day))
   await click(page, 'earlier-' + task.id)
   await page.setViewport({ width: 530, height: 900 })
@@ -349,7 +349,7 @@ test('inline reference search ranks names before history and only searches paren
   assert.equal(await selected(), course)
   if (process.env.OP_SEARCH_SHOT) await (await page.$('.op-child-add')).screenshot({ path: process.env.OP_SEARCH_SHOT })
   await page.keyboard.press('Enter')
-  assert.equal(await page.$eval('.op-atom', el => el.title), course)
+  assert.equal(await page.$eval('.op-atom', el => el.ariaDescription ?? el.ariaLabel), course)
   await page.keyboard.type(' [[ch02/')
   assert.deepEqual(await paths(), notes.slice(0, 8))
   assert.equal(await page.$eval(options + ' small mark', el => el.textContent), 'ch02/')
@@ -367,7 +367,7 @@ test('inline reference search ranks names before history and only searches paren
   assert.deepEqual(await paths(), ['Elsewhere/EDU.md', course, partial])
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')
-  assert.equal(await page.$eval('.op-atom', el => el.title), course)
+  assert.equal(await page.$eval('.op-atom', el => el.ariaDescription ?? el.ariaLabel), course)
   await page.keyboard.type(' [[edu-no-such-match')
   assert.deepEqual(await paths(), [])
   assert.ok(await page.$('.op-recent-tasks .op-entry-empty'))
@@ -386,7 +386,7 @@ test('inline lesson links prioritize chapter references, preserve a custom title
   if (process.env.OP_SUGGEST_SCREENSHOT) await (await page.$('.op-tasks')).screenshot({ path: process.env.OP_SUGGEST_SCREENSHOT })
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')
-  assert.equal(await page.$eval('.op-atom', el => el.title), lesson('Lesson 03'))
+  assert.equal(await page.$eval('.op-atom', el => el.ariaDescription ?? el.ariaLabel), lesson('Lesson 03'))
   assert.equal((await tasks(page))[0].subtasks, undefined)
   await page.keyboard.press('Enter')
   await page.waitForSelector('.op-subtask .op-plan-task-link')
@@ -411,7 +411,7 @@ test('inline lesson links prioritize chapter references, preserve a custom title
   assert.equal(await page.$eval('.op-composer', el => el.textContent), 'Unfinished lesson')
   await page.keyboard.press('Escape')
   await page.evaluate(async path => app.vault.rename(app.vault.getFileByPath(path), 'Elsewhere/Revised.md'), first.path)
-  await page.waitForSelector('.op-subtask button[title="Elsewhere/Revised.md"]')
+  await page.waitForSelector('.op-subtask button[aria-label="Elsewhere/Revised.md"]')
   await openPlanner(page, vault, 'zh', at(next))
   const chapter = (await state(page)).days[next][0].children[0]
   assert.deepEqual(chapter.subtasks[0], { ...first, title: 'Review Revised', path: 'Elsewhere/Revised.md',
@@ -454,7 +454,7 @@ test('task input links across folders, allows unlinking and keeps custom names o
   assert.equal(task.title, 'Read Lesson 03')
   assert.equal(task.path, 'Elsewhere/Lesson 03.md')
   await page.evaluate(async path => app.vault.rename(app.vault.getFileByPath(path), 'Elsewhere/Revised.md'), task.path)
-  await page.waitForSelector('.op-plan-task-link[title="Elsewhere/Revised.md"]')
+  await page.waitForSelector('.op-plan-task-link[aria-label="Elsewhere/Revised.md"]')
   assert.equal((await tasks(page))[1].title, 'Read Revised')
   await click(page, 'browse-study')
   await page.click('.op-dir-all')
@@ -532,7 +532,7 @@ test('mixed references stay inline through editing, folder reveal, rename and ro
   await page.keyboard.press('Enter')
   await waitSaved(page)
   await page.evaluate(async path => app.vault.rename(app.vault.getFileByPath(path), 'Elsewhere/Overview.md'), lesson('Lesson 2'))
-  await page.waitForSelector('.op-subtask button[title="Elsewhere/Overview.md"]')
+  await page.waitForSelector('.op-subtask button[aria-label="Elsewhere/Overview.md"]')
   await openPlanner(page, vault, 'en', at(next))
   const carried = (await state(page)).days[next][0].children.find(item => item.carry.origin === task.id)
   assert.equal(carried.title, 'Review educative mlsd and Overview today!')
@@ -597,6 +597,7 @@ test('parent folders open inline with source tabs, natural ordering, drill-down 
   await page.click(boxes)
   await page.click('.op-folder-back')
   assert.equal(await page.$eval('.op-entry-actions .mod-cta', el => el.textContent), 'Add 5 subtasks')
+  assert.equal(await page.$('.op-entry-actions .mod-cta[title]'), null)
   await page.$eval('.op-view', el => { el.style.width = '340px' })
   assert.ok(await page.$eval('.op-task-viewport', el => el.scrollWidth <= el.clientWidth))
   await page.$eval('.op-entry-actions .mod-cta', el => el.click())
@@ -675,7 +676,7 @@ test('batch format preview, vault-local recent formats and note renames work tog
   assert.equal(rows[0].title, title)
   assert.equal(rows[0].content[1].path, lesson('Lesson 2'))
   await page.evaluate(async path => app.vault.rename(app.vault.getFileByPath(path), 'New.md'), rows[0].path)
-  await page.waitForSelector('.op-subtask button[title="New.md"]')
+  await page.waitForSelector('.op-subtask button[aria-label="New.md"]')
   await openPlanner(page, vault, 'zh', at(day))
   assert.equal((await tasks(page))[0].subtasks[0].title, '完成 New 学习和初步的笔记')
   await click(page, 'add-task-study')
@@ -732,7 +733,7 @@ test('Backspace removes the keyboard-focused reference independently of the old 
   await page.keyboard.press('Enter')
   await page.focus('.op-atom')
   await page.keyboard.press('Backspace')
-  assert.deepEqual(await page.$$eval('.op-atom', els => els.map(el => el.title)), [lesson('Lesson 10')])
+  assert.deepEqual(await page.$$eval('.op-atom', els => els.map(el => el.ariaDescription ?? el.ariaLabel)), [lesson('Lesson 10')])
 })
 
 test('Add closes the editor and leaves a visual gap before a folder without changing the title', async t => {
@@ -885,7 +886,7 @@ test('a fluid planner gives extra width to the checklist and keeps linked titles
   await page.mouse.move(0, 0)
   assert.equal(await page.$('.op-child-list [aria-haspopup=menu], .op-child-list .lucide-ellipsis'), null)
   const buttons = selector => page.$$eval(selector + ' .op-item-actions button', nodes =>
-    nodes.map(node => node.ariaLabel.split(' · ')[0]))
+    nodes.map(node => node.ariaLabel))
   assert.deepEqual(await buttons('.op-task-branch[data-sort-id=course] > .op-child-line'),
     ['专注此项', '编辑任务', '相关记录', '粘贴清单', '移除任务'])
   assert.deepEqual(await buttons('.op-subtask[data-sort-id=chapter]'), ['专注此项', '编辑子任务', '相关记录', '移除子任务'])
@@ -905,7 +906,7 @@ test('a fluid planner gives extra width to the checklist and keeps linked titles
         const gap = (controls ?? actions).getBoundingClientRect().left - label.getBoundingClientRect().right
         const mid = node => node.getBoundingClientRect().top + node.getBoundingClientRect().height / 2
         return {
-          width: label.clientWidth, overflow: label.scrollWidth > label.clientWidth, tooltip: label.title === label.textContent,
+          width: label.clientWidth, overflow: label.scrollWidth > label.clientWidth, labelled: main.querySelector('input').getAttribute('aria-labelledby') === label.id && !label.title,
           single: label.clientHeight <= Math.ceil(parseFloat(getComputedStyle(label).lineHeight)),
           close: (!controls && tasks.width < 520) || (gap >= 0 && gap <= 8),
           visible: [...row.querySelectorAll('button.clickable-icon')].every(button => button.offsetWidth > 0 && getComputedStyle(button).opacity !== '0'),
@@ -928,7 +929,7 @@ test('a fluid planner gives extra width to the checklist and keeps linked titles
     const info = sizes[i] + 'px ' + JSON.stringify(layout)
     assert.equal(layout.stacked, sizes[i] <= 1000, info)
     assert.ok(layout.fits && layout.labels.length === 5, info)
-    assert.ok(layout.labels.every(label => label.width > 0 && label.tooltip && label.single && label.aligned && label.fits && label.close && label.visible), info)
+    assert.ok(layout.labels.every(label => label.width > 0 && label.labelled && label.single && label.aligned && label.fits && label.close && label.visible), info)
   }
   assert.equal(layouts[1].tasks - layouts[0].tasks, 660)
   assert.equal(layouts[1].page, 1900)
@@ -1018,7 +1019,7 @@ test('carried chapter resumes the last open lesson with its note without touchin
   await click(page, 'expand-study')
   await page.waitForSelector('.op-resume-task')
   await page.mouse.move(10, 10)
-  assert.match(await page.$eval('.op-resume-task', el => el.title), /Resume focus.*03 Evaluation.*Compare recall at K/)
+  assert.match(await page.$eval('.op-resume-task', el => el.textContent), /Resume focus.*03 Evaluation.*Compare recall at K/)
   assert.equal(await page.$eval('.op-subtask-progress', el => el.textContent), '1/3')
   await page.$eval('.op-view', el => { el.style.width = '360px' })
   assert.ok(await page.$eval('.op-task-viewport', el => el.scrollWidth <= el.clientWidth))
@@ -1034,4 +1035,62 @@ test('carried chapter resumes the last open lesson with its note without touchin
   assert.equal(result.timer.tasks[0].parent.id, result.days[next][0].children[0].id)
   assert.deepEqual(result.days[day], before.days[day])
   assert.deepEqual(result.records, before.records)
+})
+
+test('planner tooltips separate short actions, clipped titles and individual references', async t => {
+  const { page } = await fixture(t, false, 'zh')
+  await page.setViewport({ width: 1600, height: 940 })
+  const long = '对照面试框架复盘一次系统设计练习，记录面试官的追问和当时的回答，补充需求澄清、数据采集、特征工程与模型评估的笔记，并为下次练习列出三个需要优先验证的假设。'
+  await page.evaluate(async (day, long) => {
+    document.body.classList.remove('theme-dark')
+    document.body.classList.add('theme-light')
+    const { store } = app.plugins.plugins['open-pomodoro']
+    const { days } = store.state
+    const module = days[day][0]
+    const dir = 'Study/' + 'machine-learning-system-design/'.repeat(3) + 'ch01'
+    await app.vault.createFolder(dir)
+    const path = dir + '/01-framework.md'
+    await app.vault.create(path, '')
+    const title = '完成面试框架笔记，整理沟通要点'
+    const task = { id: 'lesson', title, path: null, done: false, subtasks: [
+      { id: 'outline', title: '复习第一章并整理框架', content: [
+        { type: 'text', text: '复习' }, { type: 'folder', path: dir, alias: '第一章' },
+        { type: 'text', text: '并整理' }, { type: 'file', path, alias: '框架' },
+      ] },
+      { id: 'long', title: long },
+    ] }
+    await store.replace({ ...store.state, days: { [day]: [{ ...module, children: [task] }] } })
+  }, day, long)
+  await click(page, 'subtasks-lesson')
+  const hint = async (selector, text) => {
+    await page.hover(selector)
+    await page.waitForFunction(text => [...document.querySelectorAll('.tooltip.op-plan-tip')].some(tip => tip.textContent === text), {}, text)
+    const tip = await page.$eval('.tooltip.op-plan-tip', el => {
+      const style = getComputedStyle(el)
+      return { height: el.offsetHeight, line: parseFloat(style.lineHeight), width: el.offsetWidth, events: style.pointerEvents }
+    })
+    assert.ok(tip.width <= 300 && tip.height <= tip.line * 3 + 13, JSON.stringify(tip))
+    assert.equal(tip.events, 'none')
+  }
+  await page.evaluate(() => document.activeElement.blur())
+  await hint(key('subtasks-lesson'), '收起子任务')
+  if (process.env.OP_TIP_DIR) await (await page.$('.op-plan-modules')).screenshot({ path: join(process.env.OP_TIP_DIR, 'planner-tip.png') })
+  await hint(key('add-subtasks-lesson'), '添加子任务')
+  await hint(key('edit-subtask-long'), '编辑子任务')
+  assert.equal(await page.$eval(key('edit-subtask-long'), el => el.ariaDescription), long)
+  await page.evaluate(() => {
+    document.body.classList.remove('theme-light')
+    document.body.classList.add('theme-dark')
+  })
+  await hint(key('open-subtask-outline-1'), '…/ch01/01-framework.md')
+  if (process.env.OP_TIP_DIR) await (await page.$('.op-plan-modules')).screenshot({ path: join(process.env.OP_TIP_DIR, 'planner-path-dark.png') })
+  await hint('.op-subtask[data-sort-id=long] .op-rich-label', long)
+  await page.hover('.op-child-line .op-rich-label')
+  await page.waitForSelector('.tooltip', { hidden: true })
+  assert.equal(await page.$('.op-child-line .op-rich-label[aria-label]'), null)
+  assert.equal(await page.$('.op-child-list [title]'), null)
+  await page.hover(key('subtasks-lesson'))
+  await page.click('.op-plan-heading')
+  await page.waitForSelector('.op-subtasks', { hidden: true })
+  await hint(key('subtasks-lesson'), '展开子任务')
 })

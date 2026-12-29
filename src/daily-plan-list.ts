@@ -1,9 +1,10 @@
+import { clippedTip, pathTip, planIcon, planTip } from './plan-tooltip.ts'
 import { recordLookup, resumePoint } from './related-records.ts'
 import { showRelated } from './record-review.ts'
 import { compose, contentOf, partsOf } from './task-composer.ts'
 import { partText, pathsOf, type TaskLabel } from './task-content.ts'
 import { DefaultPlanEditor } from './default-plan-editor.ts'
-import { displayTooltip, Menu, Modal, Notice } from 'obsidian'
+import { Menu, Modal, Notice } from 'obsidian'
 import type OpenPomodoro from './main.ts'
 import { CategoryPicker } from './module-picker.ts'
 import { openPlanPicker } from './modals.ts'
@@ -24,7 +25,7 @@ import {
 import { assignmentKey, taskSnapshot, type TaskAssignment, groupRows, markPlanTask, moveRow, restoreRow, withSubtasks, withTasks, type PlanTask, type Subtask } from './plan-list.ts'
 import { openSubtaskEditor } from './subtask-editor.ts'
 import { UndoToast } from './undo-toast.ts'
-import { dayClock, drawIcon, iconButton, minutesText, planTaskLabel, textButton } from './ui.ts'
+import { dayClock, drawIcon, minutesText, planTaskLabel, textButton } from './ui.ts'
 
 type UndoMove = {
   day: string
@@ -257,7 +258,7 @@ export class DailyPlanList {
   laterItem(element: HTMLElement, state: Plan, day: string, rows: Task[], note: LaterNote,
     noteActions: (menu: Menu, trigger: HTMLButtonElement) => void) {
     const editable = () => day === activePlanDay(state, Date.now()) && !dayLocked(state, day, Date.now())
-    const menuButton = iconButton(element, 'ellipsis', t('Later note options', '稍后条目选项'), () => menuAt(menuButton, menu => {
+    const menuButton = planIcon(element, 'ellipsis', t('Later note options', '稍后条目选项'), () => menuAt(menuButton, menu => {
       menu.addItem(item => item.setTitle(t('Move to module…', '移至模块…')).setDisabled(!editable() || !rows.length).onClick(() =>
         menuAt(menuButton, choices => {
           for (const row of rows) choices.addItem(item => item.setTitle(planTaskLabel(this.plugin.app, row)).onClick(() =>
@@ -613,7 +614,7 @@ export class DailyPlanList {
     this.cancelSort.push(bindRowSort(parent, scroll, move))
     return (line: HTMLElement, row: T, name: string) => {
       const key = 'grip-' + row.id
-      const grip = iconButton(line, 'grip-vertical', t('Reorder · ', '调整顺序 · ') + name, () => {}, 'op-grip')
+      const grip = planIcon(line, 'grip-vertical', t('Reorder', '调整顺序'), () => {}, 'op-grip', name)
       grip.dataset.opFocus = key
       grip.setAttribute('aria-keyshortcuts', 'ArrowUp ArrowDown')
       this.moves.set(key, step => {
@@ -628,7 +629,7 @@ export class DailyPlanList {
     }
   }
 
-  private taskLabel(host: HTMLElement, item: TaskLabel, key: string, edit?: (index?: number) => void, compact?: string) {
+  private taskLabel(host: HTMLElement, check: HTMLInputElement, item: TaskLabel, key: string, edit?: (index?: number) => void, compact?: string) {
     host.addClass('op-rich-label')
     const { vault } = this.plugin.app
     let index = 0
@@ -648,15 +649,12 @@ export class DailyPlanList {
       button.dataset.opFocus = key + (index ? '-' + index : '')
       index++
       button.toggleClass('is-missing', missing)
-      button.title = (missing ? t('Missing · ', '已失效 · ') : '') + part.path
-      button.setAttribute('aria-label', (missing && edit ? t('Repair ', '重新关联 ') : t('Open ', '打开 ')) + part.path)
+      pathTip(button, part.path, missing ? (edit ? t('Repair · ', '重新关联 · ') : t('Missing · ', '已失效 · ')) : '')
       drawIcon(button.createSpan(), missing ? 'alert-triangle' : part.type === 'folder' ? 'folder' : 'file-text')
       button.appendText(name)
       button.addEventListener('auxclick', event => { if (event.button === 1) open(event) })
     }
-    host.title = host.textContent ?? item.title
-    const path = pathsOf(item)
-    if (compact && path.length <= 1) {
+    if (compact && index <= 1) {
       const link = host.querySelector('button')
       if (!link || host.textContent === link.textContent) {
         const target = link ?? host
@@ -665,19 +663,9 @@ export class DailyPlanList {
         for (const node of Array.from(target.childNodes)) if (node.nodeType === 3) full.appendChild(node)
       }
     }
-    const hint = [host.title, ...path].join('\n')
-    const show = (target: HTMLElement) => displayTooltip(target, hint, { placement: 'top', classes: ['op-full-title'] })
-    host.addEventListener('mouseenter', () => {
-      if (host.scrollWidth > host.clientWidth || compact) show(host)
-    })
-    host.addEventListener('focusin', event => {
-      const target = event.target as HTMLElement
-      if (target.matches(':focus-visible')) show(target)
-    })
-    const check = host.parentElement?.querySelector('input')
-    if (check) check.addEventListener('focus', () => {
-      if (check.matches(':focus-visible') && (compact || host.scrollWidth > host.clientWidth)) show(check)
-    })
+    host.id = 'op-title-' + crypto.randomUUID()
+    check.setAttribute('aria-labelledby', host.id)
+    clippedTip(host, check)
     if (edit) host.ondblclick = event => { if (event.target === host) edit() }
   }
 
@@ -689,9 +677,9 @@ export class DailyPlanList {
       return
     }
     if (!hasFocusBudget(module) || !this.plugin.moduleAvailable(module)) return
-    const label = (state.timer ? t('End break and focus', '结束休息并专注') : t('Focus on this', '专注此项'))
-      + ' · ' + (lesson ? task.title + ' › ' : '') + item.title
-    const start = iconButton(actions, 'play', label, () => this.startItem(day, module, item), 'op-item-start')
+    const label = state.timer ? t('End break and focus', '结束休息并专注') : t('Focus on this', '专注此项')
+    const start = planIcon(actions, 'play', label, () => this.startItem(day, module, item), 'op-item-start',
+      lesson ? task.title + ' › ' + item.title : item.title)
     start.dataset.opFocus = 'focus-item-' + JSON.stringify([module.id, task.id, lesson?.id])
   }
 
@@ -727,10 +715,10 @@ export class DailyPlanList {
       if (currentDay && editable) this.focusItem(host, state, day, module, task, lesson)
       if (editable) {
         const label = lesson ? t('Edit subtask', '编辑子任务') : t('Edit task', '编辑任务')
-        iconButton(host, 'pencil', label + ' · ' + item.title, edit, 'op-edit-item')
+        planIcon(host, 'pencil', label, edit, 'op-edit-item', item.title)
           .dataset.opFocus = (lesson ? 'edit-subtask-' : 'edit-task-') + item.id
       }
-      iconButton(host, 'history', related + ' · ' + item.title, () => review(lesson), 'op-review-task')
+      planIcon(host, 'history', related, () => review(lesson), 'op-review-task', item.title)
         .dataset.opFocus = (lesson ? 'review-subtask-' : 'review-task-') + item.id
     }
     const controls = line.createSpan({ cls: 'op-subtask-controls' })
@@ -748,16 +736,16 @@ export class DailyPlanList {
       }, 'op-subtask-progress')
       toggle.dataset.opFocus = 'subtasks-' + task.id
       toggle.setAttribute('aria-expanded', String(expanded))
-      toggle.setAttribute('aria-label', t('Subtasks · ', '子任务 · ') + name + ' · ' + progress)
+      planTip(toggle, expanded ? t('Collapse subtasks', '收起子任务') : t('Expand subtasks', '展开子任务'), name + ' · ' + progress)
       drawIcon(toggle.createSpan(), 'chevron-right')
     }
     if (editable) {
-      const add = iconButton(controls, 'plus', t('Add subtasks · ', '添加子任务 · ') + name, begin, 'op-add-lesson', { placement: 'top' })
+      const add = planIcon(controls, 'plus', t('Add subtasks', '添加子任务'), begin, 'op-add-lesson', name)
       add.dataset.opFocus = 'add-subtasks-' + task.id
     }
     itemActions(actions, () => this.beginEntry(day, module, undefined, task))
     if (editable) {
-      iconButton(actions, 'clipboard-list', t('Paste checklist · ', '粘贴清单 · ') + name, paste, 'op-paste-checklist')
+      planIcon(actions, 'clipboard-list', t('Paste checklist', '粘贴清单'), paste, 'op-paste-checklist', name)
         .dataset.opFocus = 'paste-checklist-' + task.id
     }
     if ((!items.length && !entering) || !expanded) return
@@ -772,14 +760,18 @@ export class DailyPlanList {
       if (entering) return
       if (afterPress) await afterPress()
       if (!body.isConnected) return
-      line.querySelector('.op-subtask-progress')?.setAttribute('aria-expanded', 'false')
+      const toggle = controls.querySelector<HTMLElement>('.op-subtask-progress')
+      if (toggle) {
+        toggle.setAttribute('aria-expanded', 'false')
+        planTip(toggle, t('Expand subtasks', '展开子任务'))
+      }
       body.inert = true
       void closeMotion(body, () => body.remove())
     }
     const earlier = items.filter(item => item.completed && item.completed.day !== day)
     const hidden = new Set(this.showEarlier.has(key) ? [] : earlier)
     const visible = items.filter(item => !hidden.has(item))
-    const list = body.createDiv({ attr: { role: 'list', 'aria-label': t('Subtasks · ', '子任务 · ') + name } })
+    const list = body.createDiv({ attr: { role: 'list', 'aria-labelledby': line.querySelector('.op-rich-label')!.id } })
     if (editable && entering && !this.entryItem) this.renderTaskEntry(list, module, day, key, task)
     // Reorder only visible slots. Older completions stay in place when collapsed.
     const grip = editable && visible.length > 1 && this.sortable(list, visible, () => false, ordered => {
@@ -793,12 +785,12 @@ export class DailyPlanList {
       row.dataset.sortId = item.id
       const main = row.createDiv({ cls: 'op-item-main' })
       if (grip) grip(main, item, item.title)
-      const check = main.createEl('input', { type: 'checkbox', attr: { 'aria-label': item.title } })
+      const check = main.createEl('input', { type: 'checkbox' })
       check.checked = !!item.completed
       check.disabled = !editable
       check.dataset.opFocus = 'subtask-' + item.id
       const editItem = (index?: number) => this.beginEntry(day, module, task, item, index)
-      this.taskLabel(main.createSpan(), item, 'open-subtask-' + item.id, editable ? editItem : undefined, compact.get(item))
+      this.taskLabel(main.createSpan(), check, item, 'open-subtask-' + item.id, editable ? editItem : undefined, compact.get(item))
       check.onchange = () => {
         const changed: Subtask = { ...item }
         delete changed.completed
@@ -812,8 +804,8 @@ export class DailyPlanList {
       itemActions(tools, () => editItem(), item)
       if (item.completed) {
         const { at, day: marked } = item.completed
-        tools.createEl('time', { text: dayClock(at, day, state.settings),
-          attr: { datetime: new Date(at).toISOString(), title: marked + ' · ' + dayClock(at, marked, state.settings) } })
+        const time = tools.createEl('time', { text: dayClock(at, day, state.settings), attr: { datetime: new Date(at).toISOString() } })
+        planTip(time, marked + ' · ' + dayClock(at, marked, state.settings))
       }
       if (!editable) continue
       const remove = async () => {
@@ -827,7 +819,7 @@ export class DailyPlanList {
           }) }, item.title, item.title)
         this.focus(items.length === 1 ? 'add-subtasks-' + task.id : 'subtasks-' + task.id)
       }
-      iconButton(tools, 'trash-2', t('Remove subtask · ', '移除子任务 · ') + item.title, () => void remove(), 'op-plan-remove')
+      planIcon(tools, 'trash-2', t('Remove subtask', '移除子任务'), () => void remove(), 'op-plan-remove', item.title)
         .dataset.opFocus = 'remove-subtask-' + item.id
     }
     if (earlier.length) {
@@ -865,12 +857,14 @@ export class DailyPlanList {
     panel.inert = this.pending
     const header = panel.createDiv({ cls: 'op-plan-header' })
     const heading = header.createDiv({ cls: 'op-plan-heading' })
+    const headingId = 'op-plan-' + crypto.randomUUID()
     if (day === today) {
       const redraw = (key?: string) => {
         this.redraw()
         if (key) this.focus(key, false)
       }
       const current = textButton(heading, t("Today's plan", '今日计划'), () => this.defaultEditor?.cancel(), 'op-plan-tab')
+      current.id = headingId
       current.dataset.opFocus = 'today-tab'
       current.setAttribute('aria-pressed', String(!this.defaultEditor))
       const defaults = textButton(heading, t('Default plan', '默认计划'), () => {
@@ -888,9 +882,10 @@ export class DailyPlanList {
           this.sortable(list, items, () => false, async next => { reorder(next); return true }))
         return
       }
-    } else heading.createEl('h2', { text: t('Daily plan', '每日计划') })
+    } else heading.createEl('h2', { text: t('Daily plan', '每日计划'), attr: { id: headingId } })
     const addButton = (parent: HTMLElement, cls: string) => {
-      const button = parent.createEl('button', { cls: 'op-add-category ' + cls, attr: { type: 'button', 'aria-label': t('Add module', '添加模块') } })
+      const button = parent.createEl('button', { cls: 'op-add-category ' + cls, attr: { type: 'button' } })
+      planTip(button, t('Add module', '添加模块'))
       drawIcon(button.createSpan({ cls: 'op-button-icon' }), 'plus')
       button.createSpan({ cls: 'op-add-label', text: t('Add module', '添加模块') })
       button.onclick = () => this.addModule(state, day, button)
@@ -904,10 +899,9 @@ export class DailyPlanList {
     if (editable) {
       const add = addButton(header, 'op-plan-add')
       add.dataset.opFocus = 'plan-add'
-      add.title = t('Add module', '添加模块')
     }
     else header.createSpan({ cls: 'op-plan-locked', text: t('Read-only', '只读') })
-    const list = panel.createDiv({ cls: 'op-plan-modules', attr: { role: 'list', 'aria-label': t('Modules', '模块') } })
+    const list = panel.createDiv({ cls: 'op-plan-modules', attr: { role: 'list', 'aria-labelledby': headingId } })
     const targetDigits = rows.reduce((width, row) => Math.max(width, String(row.estimate ?? 0).length), 1)
     list.setCssProps({ '--op-plan-target-width': targetDigits + 'ch' })
     const move = editable && this.sortable(list, rows, done, next => this.save(state, day, next))
@@ -932,11 +926,12 @@ export class DailyPlanList {
       line.toggleClass('op-expanded', expanded)
       // A finished module shows a check where the grip would be.
       if (done(row)) {
-        const check = line.createSpan({ cls: 'op-plan-lead op-plan-check', attr: { role: 'img', 'aria-label': t('Finished', '已结束') } })
+        const check = line.createSpan({ cls: 'op-plan-lead op-plan-check', attr: { role: 'img' } })
+        planTip(check, t('Finished', '已结束'))
         drawIcon(check, 'check')
       } else if (move) move(line, row, name)
       else line.createSpan({ cls: 'op-plan-lead', attr: { 'aria-hidden': 'true' } })
-      const expand = iconButton(line, 'chevron-right', t('Show tasks · ', '显示任务 · ') + name, () => {
+      const expand = planIcon(line, 'chevron-right', expanded ? t('Collapse tasks', '收起任务') : t('Show tasks', '显示任务'), () => {
         const own = block.querySelector<HTMLElement>(':scope > .op-child-list')
         if (expanded) {
           if (own && isClosing(own)) return
@@ -967,10 +962,9 @@ export class DailyPlanList {
         const tasks = opened?.querySelector<HTMLElement>(':scope > .op-child-list')
         turnChevron(opened?.querySelector<HTMLElement>('.op-plan-expand'), true)
         if (opened && tasks) openMotion(tasks, 0, opened)
-      })
+      }, 'op-plan-expand', name)
       expand.dataset.opFocus = 'expand-' + row.id
       expand.setAttribute('aria-expanded', String(expanded))
-      expand.addClass('op-plan-expand')
       // The whole row toggles its tasks; buttons and fields inside it keep their own clicks.
       line.addEventListener('click', event => {
         if ((event.target as Element).closest('button, input, a, textarea')) return
@@ -980,15 +974,18 @@ export class DailyPlanList {
       // Title, task tally and status share one line, so rows keep one height with or without tasks.
       const label = line.createDiv({ cls: 'op-plan-label' })
       const titleLine = label.createDiv({ cls: 'op-plan-title-line' })
-      titleLine.createSpan({ cls: 'op-task-title', text: name, attr: { title: name } })
+      const moduleTitle = titleLine.createSpan({ cls: 'op-task-title', text: name })
+      moduleTitle.id = 'op-module-' + crypto.randomUUID()
+      clippedTip(moduleTitle)
       if (!this.plugin.moduleAvailable(row)) {
-        titleLine.createSpan({ cls: 'op-folder-missing', text: t('Missing folder', '目录缺失'), attr: { title: row.folder! } })
+        const missing = titleLine.createSpan({ cls: 'op-folder-missing', text: t('Missing folder', '目录缺失') })
+        pathTip(missing, row.folder!)
       }
       const updateRow = (next: Task) => this.save(state, day, rows.map(item => item.id === row.id ? next : item))
       if (editing && !row.folder) {
         // A module typed by name (no folder) can be renamed while editing.
-        const rename = iconButton(titleLine, 'pencil', t('Rename · ', '重命名 · ') + name, () =>
-          this.askName(t('Other module name', '其他模块名称'), title => void updateRow({ ...row, title }), name), 'op-plan-rename')
+        const rename = planIcon(titleLine, 'pencil', t('Rename', '重命名'), () =>
+          this.askName(t('Other module name', '其他模块名称'), title => void updateRow({ ...row, title }), name), 'op-plan-rename', name)
         rename.dataset.opFocus = 'rename-' + row.id
       }
       const actual = stats.get(planModuleKey(row))
@@ -996,9 +993,9 @@ export class DailyPlanList {
       // Pomodoros get their own column between the title and the minutes, so the counts line up row to row.
       tomatoCount(line, actual?.pomodoros ?? 0, 'op-plan-poms')
       if (editable) {
-        const add = iconButton(line, 'plus', t('Add task · ', '添加任务 · ') + name, () => {
+        const add = planIcon(line, 'plus', t('Add task', '添加任务'), () => {
           this.beginEntry(day, row)
-        }, 'op-plan-add-task', { placement: 'top' })
+        }, 'op-plan-add-task', name)
         add.dataset.opFocus = 'add-task-' + row.id
       }
       const amount = line.createDiv({ cls: 'op-plan-amount' })
@@ -1006,8 +1003,9 @@ export class DailyPlanList {
         // Planned minutes are typed straight in; the value is saved when the field is left or Enter is pressed.
         const field = amount.createEl('label', { cls: 'op-plan-minutes' })
         const input = field.createEl('input', { type: 'number', attr: {
-          min: 0, max: 1440, step: 1, inputmode: 'numeric', 'aria-label': t('Planned minutes · ', '计划分钟 · ') + name,
+          min: 0, max: 1440, step: 1, inputmode: 'numeric',
         } })
+        planTip(input, t('Planned minutes', '计划分钟'), name)
         input.value = String(row.estimate ?? 0)
         input.dataset.opFocus = 'minutes-' + row.id
         field.createSpan({ text: 'm' })
@@ -1044,7 +1042,7 @@ export class DailyPlanList {
       if (editing) {
         // In edit mode each module ends with a trash button that removes it from the day.
         // Inside the minutes block, whose width is fixed, so nothing else on the row moves when edit mode toggles.
-        const remove = iconButton(amount, 'trash-2', t('Remove module · ', '移除模块 · ') + name, () => {
+        const remove = planIcon(amount, 'trash-2', t('Remove module', '移除模块'), () => {
           const index = rows.filter(item => done(item) === done(row)).indexOf(row)
           void this.save(state, day, rows.filter(item => item !== row)).then(ok => {
             if (!ok) return
@@ -1052,7 +1050,7 @@ export class DailyPlanList {
               name, children.length ? name + t(' · ', ' · ') + t(`${children.length} ${children.length === 1 ? 'task' : 'tasks'}`, `${children.length} 项任务`) : name)
             this.focus('plan-add')
           })
-        }, 'op-plan-delete')
+        }, 'op-plan-delete', name)
         remove.dataset.opFocus = 'delete-' + row.id
       }
       if (!expanded) continue
@@ -1060,7 +1058,7 @@ export class DailyPlanList {
       const currentDay = day === today
       const details = currentDay ? childList.createDiv({ cls: 'op-task-viewport' }) : childList
       details.setAttribute('role', 'list')
-      details.setAttribute('aria-label', name + t(' tasks', '任务'))
+      details.setAttribute('aria-labelledby', moduleTitle.id)
       if (currentDay) details.dataset.taskViewport = expandedKey
       if (this.editingTask === expandedKey && !this.entryParent && !this.entryItem) this.renderTaskEntry(details, row, day, expandedKey)
       const ordered = currentDay ? groupRows(children, childDone) : children
@@ -1079,12 +1077,12 @@ export class DailyPlanList {
         line.toggleClass('op-task-done', child.done)
         const main = line.createDiv({ cls: 'op-item-main' })
         if (grip) grip(main, child, child.title)
-        const checkbox = main.createEl('input', { type: 'checkbox', attr: { 'aria-label': child.title } })
+        const checkbox = main.createEl('input', { type: 'checkbox' })
         checkbox.checked = child.done
         checkbox.disabled = !editable || !!child.subtasks
         if (child.subtasks) {
           checkbox.indeterminate = !child.done && child.subtasks.some(item => item.completed)
-          checkbox.title = t('Complete all subtasks to finish this task', '完成所有子任务后自动勾选')
+          planTip(checkbox, t('Checked when all subtasks are done', '子任务全部完成后自动勾选'))
         }
         checkbox.dataset.opFocus = 'done-' + child.id
         checkbox.onchange = () => {
@@ -1097,7 +1095,7 @@ export class DailyPlanList {
               this.focus('done-' + child.id, !keyboard)
           })
         }
-        this.taskLabel(main.createDiv({ cls: 'op-plan-label' }), child, 'open-' + child.id,
+        this.taskLabel(main.createDiv({ cls: 'op-plan-label' }), checkbox, child, 'open-' + child.id,
           editable ? index => this.beginEntry(day, row, undefined, child, index) : undefined, compact.get(child))
         const actions = line.createDiv({ cls: 'op-item-actions' })
         if (point) {
@@ -1112,13 +1110,8 @@ export class DailyPlanList {
             else if (lesson) this.reveal(day, row, item)
             else showRelated(this.plugin.app, state, child.title, this.linked(state)(day, row, child), this.locateRecord)
           }, 'op-resume-task')
-          hint.createSpan({ text: label })
-          if (note) hint.createSpan({ text: note })
-          hint.title = [label, note].filter(Boolean).join(' · ')
-          hint.setAttribute('aria-label', hint.title)
-          hint.onfocus = () => {
-            if (hint.matches(':focus-visible')) displayTooltip(hint, hint.title, { placement: 'top', classes: ['op-full-title'] })
-          }
+          clippedTip(hint.createSpan({ text: label }), hint)
+          if (note) clippedTip(hint.createSpan({ text: note }))
         }
         this.renderSubtasks(branch, main, actions, currentDay ? details : this.root, state, day, currentDay, editable, row, child, next => {
           const changed = children.map(item => item === child ? next : item)
@@ -1128,16 +1121,18 @@ export class DailyPlanList {
         if (child.carry) {
           const { first, from } = child.carry
           const hint = t('Carried from ' + from + ' · Created ' + first, '继承自 ' + from + ' · 首次创建于 ' + first)
-          drawIcon(actions.createSpan({ cls: 'op-task-carry', attr: { title: hint, 'aria-label': hint } }), 'corner-down-right')
+          const carry = actions.createSpan({ cls: 'op-task-carry' })
+          drawIcon(carry, 'corner-down-right')
+          planTip(carry, hint)
         }
         if (child.done && child.completedAt !== undefined) {
           const time = dayClock(child.completedAt, day, state.settings)
           actions.createEl('time', { cls: 'op-plan-reason', text: time, attr: {
-            datetime: new Date(child.completedAt).toISOString(), title: time, 'aria-label': t('Completed at ', '完成于 ') + time,
+            datetime: new Date(child.completedAt).toISOString(), 'aria-description': t('Completed at ', '完成于 ') + time,
           } })
         }
         if (editable) {
-          const remove = iconButton(actions, 'trash-2', t('Remove task · ', '移除任务 · ') + child.title, () => {
+          const remove = planIcon(actions, 'trash-2', t('Remove task', '移除任务'), () => {
             const index = children.filter(item => childDone(item) === childDone(child)).indexOf(child)
             const title = child.title.replace(/\.md$/i, '')
             void update(children.filter(item => item !== child)).then(ok => {
@@ -1146,7 +1141,7 @@ export class DailyPlanList {
                 ? withTasks(item, restoreRow(item.children ?? [], child, index, childDone)) : item) }, title, t('task “', '任务「') + title + t('”', '」'))
               this.focus('add-task-' + row.id)
             })
-          }, 'op-plan-remove')
+          }, 'op-plan-remove', child.title)
           remove.dataset.opFocus = 'remove-' + child.id
         }
       }
@@ -1170,7 +1165,8 @@ export class DailyPlanList {
     if (!rows.length) return
     if (!editable) {
       // After the cutoff the plan is read-only: the edit button stays, disabled, so the plan keeps its height.
-      const locked = footer.createEl('button', { cls: 'op-plan-edit', attr: { type: 'button', title: t('Read-only', '只读') } })
+      const locked = footer.createEl('button', { cls: 'op-plan-edit', attr: { type: 'button' } })
+      planTip(locked, t('Read-only', '只读'))
       drawIcon(locked.createSpan({ cls: 'op-button-icon' }), 'pencil')
       locked.createSpan({ text: t('Edit plan', '编辑计划') })
       locked.disabled = true
