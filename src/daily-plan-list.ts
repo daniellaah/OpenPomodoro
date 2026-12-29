@@ -166,7 +166,7 @@ export class DailyPlanList {
   private childPicker?: TaskPathPicker
   private history?: Modal
   private sessionEntries = new Set<string>()
-  private minuteFocus?: { id: string; before: string; typing?: boolean }
+  private minuteFocus?: { id: string; before: string; typing?: boolean; press?: Promise<void> }
   private taskDrafts = new Map<string, EntryDraft>()
   private entryParent?: string
   private entryItem?: string
@@ -448,6 +448,10 @@ export class DailyPlanList {
     }
   }
 
+  holdMinuteRefresh(afterClick: () => Promise<void>) {
+    if (this.minuteFocus && this.draft?.refreshPending) this.minuteFocus.press = afterClick()
+  }
+
   private minuteField(line: HTMLElement, row: Task, name: string, refreshGroup: () => void) {
     const draft = this.draft!
     const group = line.createDiv({ cls: 'op-budget' })
@@ -470,14 +474,16 @@ export class DailyPlanList {
       }
     }
     validate()
-    input.onblur = () => {
+    input.onblur = async () => {
+      const press = this.minuteFocus?.press
       this.minuteFocus = undefined
-      if (draft.refreshPending && !draft.dirty) {
-        // Let Tab or Enter finish moving focus before replacing the fields.
-        this.root.win.requestAnimationFrame(() => {
-          if (this.draft === draft && draft.refreshPending && !draft.dirty && !this.minuteFocus?.typing) this.redraw()
-        })
-      }
+      if (!draft.refreshPending || draft.dirty) return
+      // A pressed button or grip needs to stay mounted until the click or drop lands.
+      if (press) await press
+      if (this.draft !== draft || !this.root.isConnected) return
+      this.root.win.requestAnimationFrame(() => {
+        if (this.draft === draft && draft.refreshPending && !draft.dirty && !this.minuteFocus?.typing) this.redraw()
+      })
     }
     input.onfocus = () => {
       if (this.minuteFocus?.id !== row.id)
@@ -510,7 +516,12 @@ export class DailyPlanList {
         const next = fields[fields.indexOf(input) + (event.shiftKey ? -1 : 1)]
         event.preventDefault()
         if (!draft.valid(row)) input.select()
-        else if (next) next.focus()
+        else if (draft.refreshPending && !draft.dirty) {
+          // Select the destination's new value, even if it has a different number of digits.
+          input.blur()
+          this.redraw()
+          if (next) this.focus(next.dataset.opFocus!, false)
+        } else if (next) next.focus()
         else input.blur()
       }
     }

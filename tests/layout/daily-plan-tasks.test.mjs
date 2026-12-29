@@ -2428,3 +2428,24 @@ test('consecutive arrow keys stay on a child sharing its module ID after redraw'
   assert.deepEqual(await childOrder(page), ['Notes', 'End', 'Writing'])
   assert.deepEqual(await order(page), ['Writing', 'Reading'])
 })
+
+test('a deferred sync selects all new digits on Enter and lets a held Cancel click land', async t => {
+  const { page } = await fixture(t, [module('Writing', 5), module('Research', 5)])
+  await typeMinutes(page, 'Writing', 7)
+  await page.evaluate(async day => {
+    const store = app.plugins.plugins['open-pomodoro'].store
+    const state = structuredClone(store.state)
+    state.days[day][1].estimate = 120
+    await store.replace(state)
+  }, day)
+  await typeMinutes(page, 'Writing', 5)
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('6')
+  assert.equal(await page.$eval(key('minutes-Research') + ':focus', el => el.value), '6')
+  await syncFirstBudget(page, 9)
+  await typeMinutes(page, 'Research', 120)
+  await page.click(key('plan-cancel'), { delay: 150 })
+  await settled(page)
+  assert.equal(await editing(page), false)
+  assert.deepEqual((await rows(page)).map(row => row.estimate), [9, 120])
+})
