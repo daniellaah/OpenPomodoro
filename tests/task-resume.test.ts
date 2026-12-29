@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { emptyPlan, MINUTE, type Task, type TimeRecord } from '../src/model.ts'
-import { hasPlanItem, recordLookup, resumePoint } from '../src/related-records.ts'
+import { hasPlanItem } from '../src/plan-list.ts'
+import { resumeHistory, resumePoint } from '../src/task-resume.ts'
 import { mergeChecklists } from '../src/task-history.ts'
 
 const from = '2026-12-26', day = '2026-12-27', next = '2026-12-28'
@@ -16,7 +17,7 @@ const session: TimeRecord = {
   start: 0, end: 17 * MINUTE, planned: 25,
 }
 
-test('related records count shared lessons once and follow only the carried chapter across days', () => {
+test('resume groups lessons by round and follows only the carried chapter through the selected day', () => {
   const state = emptyPlan()
   state.days[from] = [module]
   const renamed = { ...module, id: 'new', day, children: [] }
@@ -34,41 +35,37 @@ test('related records count shared lessons once and follow only the carried chap
     { ...session, id: 'latest', taskId: current.id, planDay: next, end: 80 * MINUTE,
       tasks: [{ ...first, parent: { ...parent, id: carried.id } }] },
   ]
-  const lookup = recordLookup(state)
+  const lookup = resumeHistory(state)
   assert.deepEqual(lookup(next, current, carried).map(r => r.source.id), ['latest', 'one'])
-  assert.deepEqual(lookup(from, module, chapter, '1').map(r => r.source.id), ['latest', 'one'])
-  assert.deepEqual(lookup(next, current, carried, '2').map(r => r.source.id), ['one'])
+  assert.deepEqual(lookup(from, module, chapter).map(r => r.source.id), ['one'])
   assert.deepEqual(lookup(from, module, other).map(r => r.source.id), ['other chapter'])
-  assert.equal(lookup(from, module, chapter)[1].items.length, 2)
+  assert.equal(lookup(from, module, chapter)[0].items.length, 2)
   assert.equal(hasPlanItem(module, { ...first, parent }), true)
   assert.equal(hasPlanItem(module, { ...first, parent: { ...parent, id: other.id } }), false)
   assert.equal(hasPlanItem(module, { ...parent, standalone: true }), false)
 })
 
-test('related time subtracts overlaps across all sessions before selecting task links', () => {
+test('resume ignores accidental timers and keeps manual focus records', () => {
   const state = emptyPlan()
   state.records = [
-    { ...session, id: 'late', start: 10 * MINUTE, end: 30 * MINUTE },
-    { ...session, id: 'early', start: 0, end: 20 * MINUTE },
+    { ...session, id: 'manual', planned: null, end: 30000 },
+    { ...session, id: 'accidental', end: 45000 },
   ]
-  const linked = () => recordLookup(state)(from, module, chapter).map(record => record.duration / MINUTE)
-  assert.deepEqual(linked(), [10, 20])
-  state.records[1] = { ...state.records[1], tasks: [] }
-  assert.deepEqual(linked(), [10])
+  assert.deepEqual(resumeHistory(state)(from, module, chapter).map(r => r.source.id), ['manual'])
 })
 
 test('resume skips completed or deleted lessons, follows plan order, and uses only the relevant note', () => {
   const carried = { ...chapter, carry: { first: from, from, origin: chapter.id } }
-  const record = { day: from, duration: 17 * MINUTE, source: { ...session, comment: 'Round' }, items: session.tasks! }
-  assert.deepEqual(resumePoint(day, carried, [record]), { lesson: first, note: 'Round' })
+  const record = { day: from, source: { ...session, comment: 'Round' }, items: session.tasks! }
+  assert.deepEqual(resumePoint(carried, [record]), { lesson: first, note: 'Round' })
   const partly = { ...carried, subtasks: [{ ...first, completed: { day: from, at: 1 } }, second] }
-  assert.deepEqual(resumePoint(day, partly, [record]), { lesson: second, note: 'Next page' })
+  assert.deepEqual(resumePoint(partly, [record]), { lesson: second, note: 'Next page' })
   const latest = { ...record, source: session, items: [{ ...second, parent }] }
-  assert.deepEqual(resumePoint(day, carried, [latest, record]), { lesson: second, note: 'Next page' })
-  assert.deepEqual(resumePoint(day, carried, [latest, { ...record, items: [{ ...first, parent }] }]),
+  assert.deepEqual(resumePoint(carried, [latest, record]), { lesson: second, note: 'Next page' })
+  assert.deepEqual(resumePoint(carried, [latest, { ...record, items: [{ ...first, parent }] }]),
     { lesson: second, note: undefined })
   const removed = { ...record, items: [{ ...first, parent, id: 'removed', comment: 'unrelated' }] }
-  assert.deepEqual(resumePoint(day, partly, [removed]), { lesson: second, note: undefined })
-  assert.equal(resumePoint(day, { ...carried, done: true }, [record]), undefined)
-  assert.equal(resumePoint(day, chapter, [record]), undefined)
+  assert.deepEqual(resumePoint(partly, [removed]), { lesson: second, note: undefined })
+  assert.equal(resumePoint({ ...carried, done: true }, [record]), undefined)
+  assert.equal(resumePoint(chapter, [record]), undefined)
 })

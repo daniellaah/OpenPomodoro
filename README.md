@@ -53,7 +53,7 @@ The note command adds the note’s immediate parent folder to today’s plan. On
 
 At the vault root, the picker also offers **History** suggestions and **Other**. Select a suggestion to reuse a name with a fresh budget and an empty checklist. To remove a suggestion, hover over its row and click **×** on the right. Past plans and focus records stay intact. Adding the name again through **Other** makes it available for future plans.
 
-Use the regular view to check off work, open notes and start focus. Hover over a task or move keyboard focus to it to see **Related records**. Choose **Edit plan** to open a draft. The highlighted header shows **Editing**. Use the row buttons to add, rename or remove items. **Apply** confirms a single name change in the draft.
+Use the regular view to check off work, open notes and start focus. Choose **Edit plan** to open a draft. The highlighted header shows **Editing**. Use the row buttons to add, rename or remove items. **Apply** confirms a single name change in the draft.
 
 Choose **Save & exit** to save all changes together. **Cancel** in the header discards the whole draft. The timer follows the saved plan until you save. Finish editing before changing days or moving a Later note into the plan. Drafts are temporary. Save before closing the view or reaching the daily cutoff.
 
@@ -167,11 +167,11 @@ The module receives the full session time once, even if you link multiple tasks 
 
 ![A 25-minute focus record with two linked lessons under one chapter.](docs/images/record-lesson-timeline.png)
 
-Click the history icon (**Related records**) on a task or lesson to see its rounds across carried plans. A round shared by two lessons contributes once to the chapter. **View record** takes you to the original timeline. Use **Locate in daily plan** beside a linked task to return to its saved plan when the task still exists.
+Use **Locate in daily plan** beside a linked task to return to its saved plan when the task still exists.
 
 In History, the seven bars show the daily focus totals. Select a day to compare its focus with its saved plan budget and the previous day's recorded focus. **0m** means the day has activity with no focus, and **—** means it has no records. Use the arrows beside the date range to browse another seven days.
 
-**Plan & tasks** opens the saved daily plan. Switch to **Timeline** to inspect or correct a record and review the module breakdown. Dates without a saved plan open on their records. Locked dates remain available for review. In the breakdown, expand a module’s counts to see task completion times. Plans with lessons show separate parent and subtask totals. Select the module name to review the recorded chapters, lessons and notes, open a linked file or folder, or jump to the original record.
+**Plan & tasks** opens the saved daily plan. Switch to **Timeline** to inspect or correct a record and review the module breakdown. Dates without a saved plan open on their records. Locked dates remain available for review. In the breakdown, expand a module’s counts to see task completion times. Plans with lessons show separate parent and subtask totals. Select the module name to review the recorded chapters, lessons and notes, open a linked file or folder, or choose **View record** to jump to the original timeline entry.
 
 ![Seven days of focus above the selected day's 1h 40m of focus, its 2h plan, and the time spent on writing, reading and development.](docs/images/history-trends.png)
 

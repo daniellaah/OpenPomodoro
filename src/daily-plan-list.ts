@@ -1,5 +1,4 @@
-import { recordLookup, resumePoint } from './related-records.ts'
-import { showRelated } from './record-review.ts'
+import { resumeHistory, resumePoint } from './task-resume.ts'
 import { compose, contentOf, partsOf } from './task-composer.ts'
 import { bindingKey, partText, pathsOf, type TaskLabel } from './task-content.ts'
 import { DefaultPlanEditor } from './default-plan-editor.ts'
@@ -20,7 +19,7 @@ import { PlanDraft } from './plan-draft.ts'
 import {
   activePlanDay, hasFocusBudget, dailyPlan, dayDeadline, dayLocked, focusModuleKey, MINUTE, moduleDone,
   moduleStats, planBasis, planModuleKey, planProgress, recentOtherModuleNames, recordsOn, runningModuleId, timerDay, TITLE_LIMIT,
-  type Action, type DailyRecord, type LaterNote, type LaterTransfer, type Plan, type Task, type TimeRecord,
+  type Action, type DailyRecord, type LaterNote, type LaterTransfer, type Plan, type Task,
 } from './model.ts'
 import { assignmentKey, taskSnapshot, type TaskAssignment, groupRows, markPlanTask, moveRow, restoreRow, withSubtasks, withTasks, type PlanTask, type Subtask } from './plan-list.ts'
 import { openSubtaskEditor } from './subtask-editor.ts'
@@ -112,11 +111,11 @@ function moduleTimeDisplay(amount: HTMLElement, row: Task, today: boolean) {
 
 export class DailyPlanList {
   private expanded = new Set<string>()
-  private historyIndex?: { state: Plan; lookup: ReturnType<typeof recordLookup> }
+  private resumeIndex?: { state: Plan; lookup: ReturnType<typeof resumeHistory> }
 
-  private linked(state: Plan) {
-    if (this.historyIndex?.state !== state) this.historyIndex = { state, lookup: recordLookup(state) }
-    return this.historyIndex.lookup
+  private resumeRounds(state: Plan) {
+    if (this.resumeIndex?.state !== state) this.resumeIndex = { state, lookup: resumeHistory(state) }
+    return this.resumeIndex.lookup
   }
 
   private openSubtasks?: string
@@ -180,8 +179,7 @@ export class DailyPlanList {
 
   constructor(private plugin: OpenPomodoro, private root: HTMLElement, private redraw: () => void, private movedLater: () => void,
     private openNote: (path: string, event: MouseEvent) => void,
-    private startItem: (day: string, module: Task, item: TaskAssignment) => void,
-    private locateRecord: (record: TimeRecord) => void) {}
+    private startItem: (day: string, module: Task, item: TaskAssignment) => void) {}
 
   updateRunning?: (stamp: number) => void
 
@@ -977,15 +975,6 @@ export class DailyPlanList {
     const name = task.title.replace(/\.md$/i, '')
     const save = (next: Subtask[]) => update(withSubtasks(task, next, Date.now()))
     const entering = this.editingTask === day + '/' + module.id && this.entryParent === task.id
-    const review = (lesson?: Subtask) => {
-      const item = lesson ? { ...taskSnapshot(lesson), parent: taskSnapshot(task) } : taskSnapshot(task)
-      const title = lesson ? task.title + ' › ' + lesson.title : task.title
-      const resume = currentDay && editable && !state.timer && !(lesson ? lesson.completed : task.done)
-        && hasFocusBudget(module) && this.plugin.moduleAvailable(module)
-        ? () => this.startItem(day, module, item) : undefined
-      showRelated(this.plugin.app, state, title, this.linked(state)(day, module, task, lesson?.id), this.locateRecord, resume)
-    }
-    const related = t('Related records', '相关记录')
     const paste = () => {
       const snapshot = this.draft?.rows
       void this.dismissTaskEntry?.()
@@ -1014,8 +1003,6 @@ export class DailyPlanList {
         return
       }
       if (currentDay && editable) this.focusItem(host, state, day, module, task, lesson)
-      iconButton(host, 'history', related + ' · ' + item.title, () => review(lesson), 'op-review-task')
-        .dataset.opFocus = (lesson ? 'review-subtask-' : 'review-task-') + item.id
     }
     const controls = line.createSpan({ cls: 'op-subtask-controls' })
     if (items.length) {
@@ -1384,8 +1371,9 @@ export class DailyPlanList {
           continue
         }
         const point = !editing && currentDay && editable && child.carry && !child.done
-          ? resumePoint(day, child, this.linked(state)(day, row, child)) : undefined
-        const nested = point || child.subtasks || (this.editingTask === expandedKey && this.entryParent === child.id)
+          ? resumePoint(child, this.resumeRounds(state)(day, row, child)) : undefined
+        const canResume = point && !state.timer && hasFocusBudget(row) && this.plugin.moduleAvailable(row)
+        const nested = canResume || child.subtasks || (this.editingTask === expandedKey && this.entryParent === child.id)
         const branch = details.createDiv({ cls: nested ? 'op-task-branch' : 'op-child-line', attr: { role: 'listitem' } })
         branch.dataset.sortId = child.id
         branch.dataset.done = String(child.done)
@@ -1415,17 +1403,14 @@ export class DailyPlanList {
         this.taskLabel(main.createDiv({ cls: 'op-plan-label' }), child, 'open-' + child.id,
           editing ? index => this.beginEntry(day, row, undefined, child, index) : undefined, compact.get(child))
         const actions = line.createDiv({ cls: 'op-item-actions' })
-        if (point) {
+        if (point && (canResume || point.lesson)) {
           const { lesson, note } = point
           const item = lesson ? { ...taskSnapshot(lesson), parent: taskSnapshot(child) } : taskSnapshot(child)
-          const canStart = !state.timer && hasFocusBudget(row) && this.plugin.moduleAvailable(row)
-          const action = canStart ? t('Resume focus', '继续专注')
-            : lesson ? t('Locate lesson', '定位子任务') : t('Related records', '相关记录')
+          const action = canResume ? t('Resume focus', '继续专注') : t('Locate lesson', '定位子任务')
           const label = action + (lesson ? ' · ' + lesson.title : '')
           const hint = textButton(branch, '', () => {
-            if (canStart) this.startItem(day, row, item)
-            else if (lesson) this.reveal(day, row, item)
-            else showRelated(this.plugin.app, state, child.title, this.linked(state)(day, row, child), this.locateRecord)
+            if (canResume) this.startItem(day, row, item)
+            else this.reveal(day, row, item)
           }, 'op-resume-task')
           hint.createSpan({ text: label })
           if (note) hint.createSpan({ text: note })
