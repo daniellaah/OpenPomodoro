@@ -309,6 +309,8 @@ test('expanding a tall plan keeps both card edges aligned and the timer start bu
   assert.ok(after.aligned)
   assert.ok(before.startInView && after.startInView, JSON.stringify({ before, after }))
   assert.equal(await page.$$eval('.op-child-line[data-done="true"]', els => els.length), 8)
+  const toggleTools = () => page.$eval('[data-op-focus="plan-edit"]', button => button.click())
+  await toggleTools()
   const add = '[data-op-focus="add-task-Writing"]'
   const checkAdd = async () => {
     await page.hover('[data-sort-id="Writing"] .op-module-line .op-task-title')
@@ -330,14 +332,17 @@ test('expanding a tall plan keeps both card edges aligned and the timer start bu
   if (process.env.OPENPOMODORO_TASK_VIEWPORT_SCREENSHOT) {
     await (await page.$('.op-columns')).screenshot({ path: process.env.OPENPOMODORO_TASK_VIEWPORT_SCREENSHOT })
   }
+  await toggleTools()
   await page.$eval('[data-op-focus="done-chapter-21"]', box => box.click())
   await page.waitForFunction(() => !document.querySelector('.op-tasks').inert
     && document.querySelectorAll('.op-child-line[data-done="true"]').length === 9
     && document.querySelector('.op-task-viewport > :last-child').dataset.sortId === 'chapter-21')
+  await toggleTools()
   assert.equal(await page.$eval('.op-task-viewport', el => el.scrollTop), offset)
   await checkAdd()
   assert.deepEqual(await geometry(), original)
   assert.ok((await bounds()).aligned)
+  await toggleTools()
   await page.focus('[data-op-focus="done-chapter-0"]')
   await page.keyboard.press('Space')
   await page.waitForSelector('.op-task-viewport > :last-child [data-op-focus="done-chapter-0"]:checked:focus')
@@ -900,7 +905,8 @@ test("Today's summary follows the running focus, saved records and editable esti
   const baseline = ['1h20m', '/ 2h', 4, 'By 16:20 · 1h 10m ahead']
   await check(baseline, 77)
   assert.ok(await page.$('.op-toolbar + .op-today-summary + .op-columns'))
-  assert.equal(await page.$('.op-timeline .op-today-summary, .op-tasks :is(.op-plan-total, .op-plan-budget, .op-plan-remaining, .op-plan-warning)'), null)
+  assert.equal(await page.$('.op-timeline .op-today-summary, .op-tasks :is(.op-plan-budget, .op-plan-remaining, .op-plan-warning)'), null)
+  assert.equal(await page.$eval('.op-plan-footer .op-plan-total', el => el.textContent), '0/0 tasks · 2h')
   const rows = await page.$$eval('.op-module-line', rows => rows.map(row => [
     row.querySelector('.op-task-title').innerText, row.querySelector('.op-plan-amount').textContent.trim(),
     row.querySelector('.op-target-track > span').style.width,
@@ -979,12 +985,13 @@ test("Today's summary follows the running focus, saved records and editable esti
   }
   for (const width of [1024, 360]) await checkWidth(width, true)
   await page.$eval('.op-view', pane => pane.style.removeProperty('width'))
-  // Edit mode turns planned minutes into fields; Escape restores a typed value without saving it.
+  // Only the chosen module exposes a field. Escape discards the draft.
   await click('plan-edit')
+  await click('edit-module-Reading')
   await page.waitForSelector('[data-op-focus="minutes-Reading"]')
   await page.locator('[data-op-focus="minutes-Reading"]').fill('90')
   await page.keyboard.press('Escape')
-  assert.equal(await page.$eval('[data-op-focus="minutes-Reading"]', input => input.value), '60')
+  assert.equal(await page.$('[data-op-focus="minutes-Reading"]'), null)
   await check(baseline, 77)
   await click('plan-edit')
   await page.waitForSelector('[data-op-focus="minutes-Reading"]', { hidden: true })
@@ -1886,6 +1893,7 @@ test('pending plan, Later and time zone changes survive redraw, failure and retr
   const focused = () => page.evaluate(() => document.activeElement.dataset.opFocus)
   // Planned minutes are edited in the plan's edit mode; Enter commits the typed value.
   await activate('plan-edit')
+  await activate('edit-module-Reading')
   await page.waitForSelector(key('minutes-Reading'))
   await page.focus(key('minutes-Reading'))
   await page.$eval(key('minutes-Reading'), el => el.select())
@@ -1895,8 +1903,8 @@ test('pending plan, Later and time zone changes survive redraw, failure and retr
   await redraw()
   assert.equal(await calls(), 1)
   await finish('reject')
-  // The inline minutes field shows the saved value again after a failed write; retrying means typing it again.
-  assert.equal(await page.$eval(key('minutes-Reading'), el => [el.value, el.disabled].join()), '60,false')
+  // A failed write keeps the draft available for retry.
+  assert.equal(await page.$eval(key('minutes-Reading'), el => [el.value, el.disabled].join()), '90,false')
   await page.focus(key('minutes-Reading'))
   await page.$eval(key('minutes-Reading'), el => el.select())
   await page.keyboard.type('90')
@@ -1906,7 +1914,7 @@ test('pending plan, Later and time zone changes survive redraw, failure and retr
   await page.type(key('later-add'), 'keep typing')
   await redraw()
   await finish('save')
-  await page.waitForSelector(key('minutes-Reading'))
+  await page.waitForSelector(key('edit-module-Reading'))
   // A finished write must not pull focus back from the field the user moved to.
   assert.equal(await focused(), 'later-add')
   assert.equal(await page.$eval(key('later-add'), el => el.value), 'keep typing')
@@ -2175,6 +2183,7 @@ test('scoped menu and record styles preserve host, keyboard and accessibility be
     await page.waitForSelector('.op-record-form', { hidden: true })
   }
 
+  await page.evaluate(() => document.querySelector('.op-tasks:not(.op-plan-editing) .op-plan-edit')?.click())
   await page.click('[data-op-focus="plan-add"]')
   const backdrop = await page.waitForSelector('.op-anchored .modal-bg')
   assert.equal(await backdrop.evaluate(el => getComputedStyle(el).backgroundColor), 'rgba(0, 0, 0, 0)')
@@ -3427,6 +3436,7 @@ test('direct folder selection scopes task files and follows renames after reload
     await page.waitForFunction(label => [...document.querySelectorAll('.suggestion-item')].some(el => el.textContent === label), {}, label)
     await page.$$eval('.suggestion-item', (els, label) => els.find(el => el.textContent === label).click(), label)
   }
+  await page.evaluate(() => document.querySelector('.op-tasks:not(.op-plan-editing) .op-plan-edit')?.click())
   const addModule = await page.waitForSelector('[data-op-focus="plan-add"]')
   await addModule.evaluate(button => button.scrollIntoView({ block: 'center', behavior: 'instant' }))
   await addModule.click()

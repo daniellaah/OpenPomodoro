@@ -4,7 +4,7 @@ import { MOTION_EASING, MOTION_MS, motionAllowed } from './motion.ts'
 import { drawIcon, iconButton } from './ui.ts'
 
 /** How long the prompt stays up while nothing is hovering or focusing it. */
-export const UNDO_TOAST_MS = 6000
+export const UNDO_TOAST_MS = 7000
 
 /**
  * A short prompt at the bottom centre of the planner pane, above its scrolling content, offering to undo the latest

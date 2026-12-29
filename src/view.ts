@@ -611,6 +611,7 @@ export class PlannerView extends ItemView implements HoverParent {
 
   private async show(day: string | null, detail?: 'timeline' | 'plan', recordId?: string) {
     if (this.editor?.dirty() && !await this.releaseEditor()) return false
+    if (day !== this.day) this.planList.endEditing()
     if (!day || !this.day) this.historyDetail = undefined
     this.addingHistoryModule = false
     this.expandedRecords.clear()

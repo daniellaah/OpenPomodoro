@@ -139,8 +139,9 @@ test('overlap and midnight use saved task IDs, including zero targets and remove
   assert.equal(await page.evaluate(() => document.activeElement.dataset.opFocus), 'history-plan')
   await openModule(page)
   async function remove(id) {
+    await page.evaluate(() => document.querySelector('.op-tasks:not(.op-plan-editing) .op-plan-edit')?.click())
     await page.locator(key('remove-' + id)).click()
-    await page.waitForSelector(key('done-' + id), { hidden: true })
+    await page.waitForSelector(key('remove-' + id), { hidden: true })
   }
   await remove('active')
   await openHistoryTimeline(page)

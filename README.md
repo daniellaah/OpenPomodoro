@@ -28,7 +28,7 @@ Requires **Obsidian Desktop 1.9.10 or later**.
 
 ## Start your first Pomodoro
 
-1. **Open Daily Plan.** Click the timer ribbon icon or run **OpenPomodoro: Open daily plan** from the command palette. Click **+** in the plan header.
+1. **Open Daily Plan.** Click the timer ribbon icon or run **OpenPomodoro: Open daily plan** from the command palette. Click **Add module** in the empty plan.
 2. **Set a target.** Open a folder such as **Writing** and choose **Use this folder as module**, or choose **Other** to enter a name. Enter the planned minutes and click **Add module**.
 3. **Start focusing.** Choose **Start 25 min** to focus on the first unfinished item in your plan. The status bar shows the countdown while you work in other notes. When the timer rings, choose **Record & rest**. Your plan updates and the session appears on the timeline.
 
@@ -47,23 +47,29 @@ Requires **Obsidian Desktop 1.9.10 or later**.
 <details>
 <summary><strong>Tasks, targets, and default plans</strong></summary>
 
-Click **+** in Daily Plan to browse from the vault root. The root shows the current vault name and keeps the path `/`, even if you rename the vault. Each level shows only its immediate subfolders. Open a folder to go deeper or click an earlier folder in the path to go back. Choose **Use this folder as module** at the top, then set a budget from 0 to 1,440 whole minutes. You can still browse inside a folder that's already in the plan.
+Choose **Edit plan** in the header, then **Add module** at the bottom to browse from the vault root. The root shows the current vault name and keeps the path `/`, even if you rename the vault. Each level shows only its immediate subfolders. Open a folder to go deeper or click an earlier folder in the path to go back. Choose **Use this folder as module** at the top, then set a budget from 0 to 1,440 whole minutes. You can still browse inside a folder that's already in the plan.
 
 The note command adds the note’s immediate parent folder to today’s plan. On a folder, the context menu adds that folder. A missing folder stays visible with its budget and checklist. The timer skips it until the folder returns at the same path.
 
 At the vault root, the picker also offers **History** suggestions and **Other**. Select a suggestion to reuse a name with a fresh budget and an empty checklist. To remove a suggestion, hover over its row and click **×** on the right. Past plans and focus records stay intact. Adding the name again through **Other** makes it available for future plans.
 
-To change the minutes later, choose **Edit plan** at the bottom of the plan, type the new minutes and choose **Done**. In edit mode, the trash button at the end of a module removes it from the day. After you remove a module or task, a prompt at the bottom of the pane offers **Undo** for six seconds, or press Cmd+Z on macOS or Ctrl+Z on Windows and Linux. It pauses while the pointer is over it, and puts the row back where it was. A zero-minute module stays in the plan and becomes eligible for focus when it has time budgeted and work left.
+Use the regular view to check off work, open notes and start focus. Hover over a task or move keyboard focus to it to see **Related records**. Choose **Edit plan** to show the add, pencil and trash buttons on each row. Click a pencil to edit just that row. Choose **Save** or **Cancel**, then **Done** to return to your checklist.
 
-Hover over a module and click **+** between the tomato count and the minutes, or Tab to **Add task** and press Enter. The module opens with a task field above its checklist. Type a task name and click **Add** to save and close the field, or press Enter to save and keep typing. Leaving the row or folding the module closes the input. Choose **Add task** again in the same view to resume an unfinished draft. Esc closes suggestions first. Press Esc with the list closed to discard the draft. Plain text stays unlinked.
+![Daily Plan in the regular view with focus buttons.](docs/images/plan-execute.png)
 
-Daily Plan uses the width of its Obsidian pane. Widen the pane to give the checklist more room beside the timer. Task and subtask titles stay on one line. Hover over text to see the title or over a link to see its path. Scroll sideways within a long title or use Tab to reach later links. In narrow panes, similar filenames can show a chapter number and distinguishing words. Focus the checkbox or link to read the full title. The subtask count and **+** stay next to the task title. In narrow panes, the other buttons move below the title. [See the narrow layout](docs/images/inline-actions-narrow.png).
+![Edit plan with the three actions on modules, tasks and subtasks.](docs/images/plan-edit.png)
 
-![Daily Plan with inline task and subtask buttons beside the timer.](docs/images/fluid-planner.png)
+The module pencil changes its planned minutes. You can also rename a custom module here. Folder names follow the vault. A zero-minute module stays in the plan and becomes eligible for focus when it has time budgeted and work left.
+
+The trash button removes a row and its children from the plan. Choose **Undo** within seven seconds or press Cmd+Z on macOS or Ctrl+Z on Windows and Linux to put the row back where it was. The countdown pauses while you hover over the prompt or focus it.
+
+In **Edit plan**, click **+** on a module, or Tab to **Add task** and press Enter. The module opens with a task field above its checklist. Type a task name and click **Add** to save and close the field, or press Enter to save and keep typing. Leaving the row or folding the module closes the input. Choose **Add task** again in the same view to resume an unfinished draft. Esc closes suggestions first. Press Esc with the list closed to discard the draft. Plain text stays unlinked.
+
+Daily Plan uses the width of its Obsidian pane. Widen the pane to give the checklist more room beside the timer. Task and subtask titles stay on one line. Hover over text to see the title or over a link to see its path. Scroll sideways within a long title or use Tab to reach later links. In narrow panes, similar filenames can show a chapter number and distinguishing words. Focus the checkbox or link to read the full title. The subtask count stays next to the task title. In narrow panes, the row buttons move below the title.
 
 Tasks and subtasks share one editor. Type `[[` or use the link icon to search notes and folders. Type a name to match the file or folder itself. For example, `[[edu` finds `educative` without listing every lesson inside. Include a slash to search paths, as in `[[ch02/`. Exact names come first, followed by prefixes and then other matches. Pick a path with ↑/↓ and Enter. [See an example search for `edu`](docs/images/reference-search.png).
 
-Keep typing after the reference and insert as many as needed, then press Enter to save. Backspace removes a reference as a unit. The × turns it back into text. Double-click plain text or click the pencil on a task or subtask to edit it in place. Leaving an edit keeps a draft in this view. Reopen the editor to continue or choose **Discard draft**. Drafts are temporary and do not survive closing the view.
+Keep typing after the reference and insert as many as needed, then press Enter to save. Backspace removes a reference as a unit. The × turns it back into text. In **Edit plan**, click the pencil on a task or subtask to edit it in place. Leaving an edit keeps a draft in this view. Reopen the editor to continue or choose **Discard draft**. Drafts are temporary and do not survive closing the view.
 
 ![A task with a course folder and a note above a lesson with two references.](docs/images/task-references.png)
 
@@ -81,11 +87,11 @@ Use a short display name by typing a vertical bar after the search text (for exa
 
 In the full picker, press Enter on a note to select it. To add a folder as one task, open it and choose **Use this folder as task** beside its path. You can select the folder and individual notes together. Press Cmd+Enter on macOS or Ctrl+Enter on Windows and Linux to add the selection. Choose **Single selection** before selecting anything to add one file or folder immediately.
 
-Check a task to move it to the bottom of the checklist. Completed tasks stay visible. Uncheck one to put it after the other unfinished tasks. Click a folder reference to reveal it in File explorer. Click a note to open it, or Cmd-click or Ctrl-click for a new tab. Drag its handle or use the arrow keys to reorder it. The trash button removes the task from the plan. To move a **Later** note into the checklist, drag it onto the module or choose **Move to module…**.
+Check a task to move it to the bottom of the checklist. Completed tasks stay visible. Uncheck one to put it after the other unfinished tasks. Click a folder reference to reveal it in File explorer. Click a note to open it, or Cmd-click or Ctrl-click for a new tab. In **Edit plan**, drag the handle or use the arrow keys to reorder it. The trash button removes the task from the plan. To move a **Later** note into the checklist, drag it onto the module or choose **Move to module…**.
 
 ![The plus button on Writing opens a task field and From folder above its checklist.](docs/images/daily-plan-tasks.png)
 
-Click **+** beside a task title to enter lessons or steps below it. Clicking **Add** closes the editor and keeps the list open, including when you add subtasks from a folder or history. Press Enter to save and keep typing, or Shift+Enter for another line. You can paste a Markdown checklist directly or click the clipboard button (**Paste checklist**) for a larger editor. Checked lines count as completed now. Click the **2/4** count to expand or collapse the list. Check each lesson as you finish it. The parent completes automatically when all its subtasks are checked. Reopening one reopens the parent.
+In **Edit plan**, click **+** on a task to add lessons or steps. Click **+** on a subtask to insert another subtask immediately below it. Clicking **Add** closes the editor and keeps the list open, including when you add subtasks from a folder or history. Press Enter to save and keep typing, or Shift+Enter for another line. Paste a Markdown checklist directly, or use **Paste checklist** in the task’s add-subtask field for a larger editor. Checked lines count as completed now. Click the **2/4** count to expand or collapse the list. Exit **Edit plan** to check each lesson as you finish it. The parent completes automatically when all its subtasks are checked. Reopening one reopens the parent.
 
 One task’s subtasks are open at a time. Click outside the task or Tab to another control outside it to fold the list. The module stays open and the progress count remains visible. Click **+** on the same task to resume a new subtask draft in this view. Moving the pointer away alone keeps the list open.
 
@@ -107,7 +113,7 @@ For a chapter with subtasks, the next plan keeps the cumulative count and hides 
 
 Carried tasks use today's module budgets. A module outside the default plan returns with zero minutes. Give it a budget to make it runnable. Saving a default keeps today’s plan intact, including automatically carried tasks and their current budgets.
 
-To repeat a task you finished yesterday, click **+** on the module. If it has past tasks, choose **From history**. Check items and choose **Add**. On a task, **From history** shows only lessons from the same chapter. Choose **Search history…** for the full picker. Select several tasks or a whole day's results and click **Add to today** (Cmd+Enter or Ctrl+Enter). The list shows the last seven days. Search all dates by title or path, or choose **Show older tasks**. Repeated titles and file paths appear once with their latest date. Today's tasks and unavailable paths are disabled. Each selection creates a fresh unchecked task and retains its file or folder link. Repeated subtasks start unchecked, even if the original lesson was completed.
+To repeat a task you finished yesterday, choose **Edit plan** and click **+** on the module. If it has past tasks, choose **From history**. Check items and choose **Add**. On a task, **From history** shows only lessons from the same chapter. Choose **Search history…** for the full picker. Select several tasks or a whole day's results and click **Add to today** (Cmd+Enter or Ctrl+Enter). The list shows the last seven days. Search all dates by title or path, or choose **Show older tasks**. Repeated titles and file paths appear once with their latest date. Today's tasks and unavailable paths are disabled. Each selection creates a fresh unchecked task and retains its file or folder link. Repeated subtasks start unchecked, even if the original lesson was completed.
 
 ![Two tasks selected in the Writing module's history](docs/images/task-history.png)
 

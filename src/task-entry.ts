@@ -15,6 +15,7 @@ import { drawIcon, iconButton, textButton } from './ui.ts'
 
 export type Source = 'history' | 'folder'
 export type EntryDraft = Composition & {
+  insertAfter?: string
   inspection?: Inspection
   baseline?: Composition
   restored?: boolean
@@ -26,7 +27,8 @@ export type EntryDraft = Composition & {
 }
 
 export type EntryTarget = {
-  editing?: boolean
+  cancelEdit?: () => void
+  pasteChecklist?: () => void
   day: string
   id: string
   parent?: PlanTask
@@ -56,11 +58,11 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
   const live = (file: TAbstractFile) => vault.getAbstractFileByPath(file.path) === file
   if (!draft.initialized) {
     draft.initialized = true
-    if (!target.editing && linked.length && !draft.text) draft.panel = 'folder'
+    if (!target.cancelEdit && linked.length && !draft.text) draft.panel = 'folder'
   }
   const field = line.createDiv({ cls: 'op-plan-task-entry' })
   const label = parent ? t('Subtask name', '子任务名称') : t('Task name', '任务名称')
-  const editor = composer(field, draft, !!parent && !target.editing, () => {
+  const editor = composer(field, draft, !!parent && !target.cancelEdit, () => {
     draft.panel = undefined
     draft.selected = undefined
     draft.directory = undefined
@@ -77,7 +79,12 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
   input.dataset.opFocus = 'task-name-' + id
   const insert = iconButton(field, 'link-2', t('Insert reference', '插入引用'), editor.insert, 'op-insert-ref')
   insert.onmousedown = event => event.preventDefault()
-  const save = textButton(field, target.editing ? t('Save', '保存') : t('Add', '添加'), () => void submit('close'), 'mod-cta')
+  if (target.cancelEdit) textButton(field, t('Cancel', '取消'), target.cancelEdit, 'op-entry-cancel')
+  if (parent && target.pasteChecklist) {
+    iconButton(field, 'clipboard-list', t('Paste checklist · ', '粘贴清单 · ') + parent.title, target.pasteChecklist, 'op-paste-checklist')
+      .dataset.opFocus = 'paste-checklist-' + parent.id
+  }
+  const save = textButton(field, target.cancelEdit ? t('Save', '保存') : t('Add', '添加'), () => void submit('close'), 'mod-cta')
   drawIcon(save.createSpan({ attr: { 'aria-hidden': 'true' } }), 'corner-down-left')
   const sources = new Map<Source, HTMLButtonElement>()
   const source = (kind: Source, title: string, icon: string) => {
@@ -94,7 +101,7 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
     button.createSpan({ text: title })
     return button
   }
-  if (!target.editing) {
+  if (!target.cancelEdit) {
     if (past.length) source('history', t('From history', '从历史选'), 'history')
     source('folder', t('From folder', '从目录选'), 'folder-open').disabled = !roots.length
   }
@@ -265,7 +272,7 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
     start = prefix.lastIndexOf('[[')
     if (start <= prefix.lastIndexOf(']]') || /[\n\uFFFC]/.test(prefix.slice(start))) start = -1
     end = draft.text.startsWith(']]', caret) ? caret + 2 : caret
-    if (start < 0 && (target.editing || draft.atoms?.length)) return
+    if (start < 0 && (target.cancelEdit || draft.atoms?.length)) return
     const [query, ...custom] = prefix.slice(start + 2).split('|')
     alias = start < 0 ? '' : custom.join('|').trim()
     options = suggest(start < 0 ? draft.text : query, start >= 0)
@@ -309,7 +316,7 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
       new Notice(t('Choose a match for each reference and save one linked task at a time.', '请补全引用，一次保存一个带引用的任务。'))
       return
     }
-    const entries: Subtask[] = parent && !target.editing && !draft.atoms?.length ? parseSubtasks(draft.text, day, Date.now())
+    const entries: Subtask[] = parent && !target.cancelEdit && !draft.atoms?.length ? parseSubtasks(draft.text, day, Date.now())
       : [{ id: crypto.randomUUID(), ...labelOf(parts) }]
     if (!entries.length || entries.some(item => !item.title || (!item.content && item.title.length > TITLE_LIMIT))) {
       new Notice(t(`Enter 1–${TITLE_LIMIT} characters per title.`, `每项请输入 1 至 ${TITLE_LIMIT} 个字符。`))
@@ -338,7 +345,7 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
         event.preventDefault()
         const delta = event.key === 'ArrowUp' ? -1 : 1
         highlight(reopening || active < 0 ? delta > 0 ? 0 : options.length - 1 : (active + delta + options.length) % options.length)
-      } else if (event.key === 'Enter' && !(parent && !target.editing && event.shiftKey)) {
+      } else if (event.key === 'Enter' && !(parent && !target.cancelEdit && event.shiftKey)) {
         event.preventDefault()
         if (!menu.hidden && active >= 0) choose(options[active])
         else void submit('continue')

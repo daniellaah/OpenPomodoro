@@ -1616,8 +1616,7 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-plan-spent-number { color: var(--op-ink); font-size: var(--font-ui-medium); }
 .op-view .op-tasks button.op-plan-expand { color: var(--op-muted); }
 @media (hover: hover) {
-  .op-module-line:not(:hover, :focus-within) .op-grip { opacity: 0; }
-  .op-module-line .op-grip { transition: opacity 120ms ease; }
+  .op-module-line:not(:hover, :focus-within) .op-grip { color: var(--op-muted); }
 }
 .op-view .op-tasks button.op-plan-remove:hover { color: var(--text-error); }
 
@@ -1656,19 +1655,6 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-child-line { gap: 6px; }
 .op-view .op-tasks .op-child-line button.op-grip { flex: none; width: 24px; min-width: 24px; padding: 0; justify-content: center; }
 .op-child-line input[type="checkbox"] { width: 16px; height: 16px; margin: 0 4px; }
-/* Reserve the button's space so hovering never shifts the title, count or minutes. */
-.op-view .op-tasks button.op-plan-add-task {
-  flex: none; width: 26px; height: 26px; padding: 0; justify-content: center; color: var(--op-muted);
-}
-@media (hover: hover) {
-  .op-plan-module:not(:hover) .op-plan-add-task:not(:focus-visible) { opacity: 0; pointer-events: none; }
-}
-.op-view .op-tasks button.op-plan-add-task:is(:hover, :focus-visible),
-.op-view .op-plan-module:has(.op-child-add) button.op-plan-add-task {
-  background: var(--op-coral-track); color: var(--op-coral-ink);
-}
-.op-view .op-tasks button.op-plan-add-task:focus-visible { outline: 2px solid var(--op-accent); }
-
 /* Vault tasks read as links to their notes. */
 .op-view .op-tasks button.op-plan-task-link {
   display: inline-block; height: auto; max-width: none; margin: 0; padding: 0; border: 0; border-radius: 0;
@@ -1829,8 +1815,7 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
   .op-tomato-count.op-plan-poms { min-width: 48px; }
 }
 
-/* Daily plan, edit mode: the header toggles it; rows then show grips, a minutes field and a remove button,
-   and the list ends with a row that adds a module. Outside edit mode the list only reads and ticks off tasks. */
+/* Daily plan edit toggle and the selected module editor. */
 .op-view .op-tasks button.op-plan-edit {
   display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 12px 0 10px;
   border: 1px solid var(--op-border); border-radius: 999px; background: var(--op-surface);
@@ -1862,25 +1847,29 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-plan-minutes input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .op-view .op-tasks .op-plan-minutes input[type="number"]:focus { border-color: var(--op-accent); outline: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--op-accent) 20%, transparent); }
 
-.op-view .op-tasks button.op-plan-delete { flex: none; width: 28px; min-width: 28px; height: 28px; padding: 0; justify-content: center; color: var(--op-muted); }
-.op-view .op-tasks button.op-plan-delete:hover { color: var(--text-error); background: color-mix(in srgb, var(--text-error) 10%, transparent); }
-.op-view .op-tasks button.op-plan-rename { width: 22px; min-width: 22px; height: 22px; padding: 0; justify-content: center; color: var(--op-muted); }
-.op-view .op-tasks button.op-plan-rename:hover { color: var(--op-accent); }
-.op-plan-rename svg { width: 13px; height: 13px; }
+.op-module-line.op-module-editor {
+  display: flex; flex-wrap: wrap; gap: 8px; cursor: default; background: var(--op-selection);
+}
+.op-module-editor > :is(.op-module-name, .op-task-title) {
+  min-width: 0; max-width: 100%; flex: 1 1 10em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.op-module-editor .op-plan-actions { margin-inline-start: auto; }
+.op-view .op-tasks .op-module-editor button, .op-view .op-tasks button.op-entry-cancel {
+  padding-inline: 8px; height: 30px; font-size: var(--font-ui-small);
+}
+.op-view .op-tasks .op-entry-cancel { flex: none; }
+.op-tasks .op-plan-footer { flex-wrap: wrap; min-height: 51px; }
+.op-plan-footer > .op-plan-add { margin-inline-start: auto; }
+.op-plan-footer .op-plan-total { color: var(--op-muted); font-size: var(--font-ui-small); }
 
 @container op-modules (max-width: 540px) {
   .op-view .op-tasks .op-plan-minutes input[type="number"] { width: 60px; }
 }
 
-/* The edit toggle sits at the footer's right end, the footer pinned to the panel's bottom. */
 .op-tasks > .op-plan-footer { margin-block-start: auto; padding: 10px 14px 10px 18px; }
-.op-plan-footer > .op-plan-edit { margin-inline-start: auto; }
 /* Plan buttons share the timer buttons' 7px corners. */
 .op-view .op-tasks :is(button.op-plan-add, button.op-plan-edit, button.op-plan-empty-add),
 .op-view .op-tasks .op-plan-minutes input[type="number"] { border-radius: 7px; }
-/* The header's add button shows only its plus; the label stays for screen readers via aria-label. */
-.op-plan-header .op-plan-add .op-add-label { display: none; }
-.op-view .op-tasks .op-plan-header button.op-plan-add { width: 30px; min-width: 30px; padding: 0; justify-content: center; }
 
 .op-plan-picker .prompt { display: flex; flex-direction: column; overflow: hidden; }
 .op-plan-picker .prompt-results { flex: 1 1 auto; }
@@ -2122,7 +2111,7 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
   .op-tomato-count.op-plan-poms .op-tomato { width: 20px; height: 20px; margin-block: 0; }
 }
 
-/* Give the name and rename button a full line before the controls can crowd them out. */
+/* Give the module name a full line before the controls can crowd them out. */
 @container op-modules (width < 300px) {
   .op-module-line { display: grid; grid-template-columns: 20px 20px minmax(0, 1fr) auto auto; }
   .op-module-line > .op-plan-label { grid-column: 3 / -1; }
@@ -2372,25 +2361,35 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
   display: inline-flex; align-items: center; gap: 2px; height: auto; min-height: 26px; padding: 2px 6px;
   border: 0; box-shadow: none; background: transparent; font-size: var(--font-ui-smaller); color: var(--op-muted); cursor: pointer;
 }
-/* Keep the count and add button beside the title, even when the actions need another line. */
+/* Keep the count beside the title, even when the actions need another line. */
 .op-item-main, .op-item-actions, .op-subtask-controls { display: flex; align-items: center; }
 .op-item-main { min-width: 0; gap: 6px; }
-.op-item-actions { flex: none; gap: 3px; }
-.op-item-actions :is(time, .op-task-carry) { order: 1; margin-inline-start: 4px; }
-.op-item-actions .op-plan-remove, .op-item-actions .op-item-start { position: relative; }
-.op-item-actions .op-plan-remove { margin-inline-start: 7px; }
-.op-item-actions .op-item-start { margin-inline-end: 7px; }
-.op-item-actions .op-plan-remove::before, .op-item-actions .op-item-start::after {
-  content: ''; position: absolute; inset-block: 6px; border-inline-start: 1px solid var(--op-border);
-}
-.op-item-actions .op-plan-remove::before { inset-inline-start: -6px; }
-.op-item-actions .op-item-start::after { inset-inline-end: -6px; }
+.op-item-actions { flex: none; gap: 3px; margin-inline-start: auto; }
+.op-item-actions :is(time, .op-task-carry) { order: -1; margin-inline-end: 4px; }
 .op-subtask-controls { flex: none; border-radius: 6px; background: color-mix(in srgb, var(--interactive-accent) 10%, transparent); }
 .op-subtask-controls:empty { display: none; }
-.op-subtask-controls .op-subtask-progress + .op-add-lesson { position: relative; }
-.op-subtask-controls .op-subtask-progress + .op-add-lesson::before {
-  content: ''; position: absolute; inset-inline-start: 0; inset-block: 6px;
-  border-inline-start: 1px solid color-mix(in srgb, var(--interactive-accent) 25%, transparent);
+.op-plan-editing .op-module-line :is(.op-plan-poms, .op-target-track, .op-plan-delta, .op-plan-over) { display: none; }
+.op-plan-editing .op-module-line .op-plan-amount:has(.op-plan-spent) { display: flex; min-width: 0; }
+.op-plan-editing .op-module-line .op-item-actions { margin-inline-start: 4px; }
+.op-plan-editing :is(.op-child-line:not(.op-child-add), .op-subtask) { padding-inline-end: 0; }
+@container op-modules (width < 440px) {
+  .op-plan-editing .op-child-list { padding-inline-end: 8px; }
+}
+.op-view .op-tasks .op-item-actions button.clickable-icon { flex: none; width: 26px; min-width: 26px; height: 26px; padding: 2px; justify-content: center; }
+.op-view .op-tasks .op-item-actions button.clickable-icon svg { width: 16px; height: 16px; }
+.op-view .op-tasks .op-item-actions :is(.op-plan-add-task, .op-add-lesson, .op-edit-item) { color: var(--text-accent); }
+.op-view .op-tasks .op-item-actions :is(.op-plan-delete, .op-plan-remove):hover {
+  color: var(--text-error); background: color-mix(in srgb, var(--text-error) 10%, transparent);
+}
+.op-view .op-tasks .op-item-actions .op-review-task { order: -1; }
+@media (hover: hover) {
+  .op-tasks :is(.op-child-line, .op-subtask):not(:hover, :focus-within) .op-review-task { opacity: 0; }
+}
+@container op-modules (width < 360px) {
+  .op-plan-editing .op-module-line:not(.op-module-editor) { display: grid; grid-template-columns: 20px 20px minmax(0, 1fr) auto; }
+  .op-plan-editing .op-module-line > .op-plan-label { grid-column: 3 / -1; }
+  .op-plan-editing .op-module-line > .op-plan-amount { grid-column: 1 / 4; }
+  .op-module-editor .op-plan-actions { gap: 4px; }
 }
 .op-view .op-tasks button.op-subtask-progress {
   flex: none; font-variant-numeric: tabular-nums; color: var(--text-accent);
@@ -2406,7 +2405,7 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
 .op-subtask input[type=checkbox] { flex: none; width: 16px; height: 16px; margin: 0; }
 .op-subtask input:checked + span, .op-subtask time { color: var(--op-muted); }
 .op-subtask time { font-variant-numeric: tabular-nums; font-size: var(--font-ui-smaller); }
-.op-view .op-tasks :is(.op-subtask, .op-child-line) button.clickable-icon {
+.op-view .op-tasks :is(.op-subtask, .op-child-line) button.clickable-icon:not(.op-item-actions button) {
   flex: none; width: 24px; height: 26px; min-width: 24px; padding: 2px; justify-content: center;
 }
 .op-view .op-tasks :is(.op-subtask, .op-child-line) button.clickable-icon svg { width: 16px; height: 16px; }
@@ -2420,8 +2419,7 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
   :is(.op-child-line, .op-subtask):has(> .op-item-main) {
     flex-direction: column; align-items: stretch; gap: 0; padding-block: 3px;
   }
-  .op-item-actions { padding-inline-start: 22px; flex-wrap: wrap; }
-  .op-item-main:has(.op-grip) + .op-item-actions { padding-inline-start: 52px; }
+  .op-item-actions { justify-content: flex-end; flex-wrap: wrap; }
   .op-item-actions time { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .op-child-line:has(> .op-item-main)::after { top: 16px; }
   :is(.op-child-list, .op-task-viewport) > .op-child-line:last-child:has(> .op-item-main)::before,
@@ -2505,6 +2503,8 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
 .op-view .op-tasks .op-plan-task-entry button.op-insert-ref { color: var(--text-muted); }
 @container op-modules (width < 400px) {
   .op-composer:empty::before { content: '[['; }
+  .op-plan-task-entry { flex-wrap: wrap; justify-content: flex-end; }
+  .op-plan-task-entry .op-composer { flex-basis: 100%; }
   .op-child-add:has(.op-task-browse) .op-plan-task-entry { grid-column: 1 / -1; }
   .op-child-add:has(.op-task-browse) { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
   .op-child-add :is(.op-plan-task-entry, .op-entry-panel) { width: 100%; }

@@ -32,10 +32,12 @@ async function fixture(t, empty = false, language = 'en') {
   await writeFile(join(vault, '.obsidian/plugins/open-pomodoro/data.json'), JSON.stringify(plan))
   await openPlanner(page, vault, language, at(day))
   await click(page, 'expand-study')
+  await click(page, 'plan-edit')
   return { page, vault }
 }
 
 async function add(page, text) {
+  await click(page, 'add-subtasks-chapter')
   await page.locator(key('paste-checklist-chapter')).click()
   await page.waitForSelector('.op-subtask-editor textarea', { visible: true })
   await page.focus('.op-subtask-editor textarea')
@@ -55,9 +57,12 @@ test('subtasks fold on an outside click or Tab, preserving the module, progress 
     assert.equal(await page.$eval(toggle, button => button.ariaExpanded), 'false')
     assert.equal(await page.$eval(toggle, button => button.textContent), '1/2')
   }
+  await click(page, 'plan-edit')
   await page.click('.op-subtask input')
   await page.waitForFunction(() => document.querySelector('.op-subtask-progress').textContent === '1/2')
   await page.click('.op-subtask .op-rich-label')
+  await click(page, 'plan-edit')
+  await click(page, 'add-subtasks-chapter')
   await page.locator(key('paste-checklist-chapter')).click()
   await page.click('.op-subtask-editor button:not(.mod-cta)')
   await page.waitForSelector('.op-subtask-editor', { hidden: true })
@@ -65,7 +70,7 @@ test('subtasks fold on an outside click or Tab, preserving the module, progress 
   await page.focus('.op-subtask:last-child .op-plan-remove')
   await page.keyboard.press('Tab')
   const target = await page.evaluate(() => document.activeElement.dataset.opFocus)
-  assert.equal(target, 'plan-edit')
+  assert.equal(target, 'plan-add')
   await folded()
   assert.equal(await page.evaluate(() => document.activeElement.dataset.opFocus), target)
 
@@ -105,6 +110,7 @@ test('lesson progress survives restart, rolls forward once, and keeps the origin
   await add(page, '- [x] Lesson 01 · Introduction\nLesson 02 · Problem definition\nLesson 03 · Feature engineering\nLesson 04 · Model evaluation')
   const rows = async () => (await state(page)).days[day][0].children[0].subtasks
   const [, two, three, four] = await rows()
+  await click(page, 'plan-edit')
   await click(page, 'subtask-' + two.id)
   assert.equal(await page.$eval(key('done-chapter'), el => el.disabled && el.indeterminate), true)
   assert.equal(await page.$eval('.op-subtask-progress', el => el.textContent), '2/4')
@@ -159,7 +165,9 @@ test('subtask edit, keyboard reorder, undo, completion and global carry', async 
   await page.keyboard.press('Enter')
   await page.waitForSelector('.op-composer', { hidden: true })
   assert.equal((await task()).subtasks[1].title, 'Renamed')
+  await click(page, 'plan-edit')
   await click(page, 'subtask-' + second.id)
+  await click(page, 'plan-edit')
   await click(page, 'remove-subtask-' + first.id)
   assert.equal((await task()).done, true)
   await click(page, 'removal-undo')
@@ -178,6 +186,7 @@ test('editing lessons leaves the focus timer intact and respects the day cutoff'
   }, day)
   const before = (await state(page)).timer
   await add(page, 'Part A\nPart B')
+  await click(page, 'plan-edit')
   await page.click('.op-subtask input')
   await page.waitForFunction(() => document.querySelector('.op-subtask-progress').textContent === '1/2')
   assert.deepEqual((await state(page)).timer, before)
@@ -418,6 +427,7 @@ test('inline lesson links prioritize chapter references, preserve a custom title
     content: [{ type: 'text', text: 'Review ' }, { type: 'file', path: 'Elsewhere/Revised.md' }] })
   await click(page, 'expand-study')
   await click(page, 'subtasks-' + chapter.id)
+  await click(page, 'plan-edit')
   await click(page, 'remove-subtask-' + first.id)
   await click(page, 'add-subtasks-' + chapter.id)
   await click(page, 'history-sub-' + chapter.id)
@@ -677,6 +687,7 @@ test('batch format preview, vault-local recent formats and note renames work tog
   await page.evaluate(async path => app.vault.rename(app.vault.getFileByPath(path), 'New.md'), rows[0].path)
   await page.waitForSelector('.op-subtask button[title="New.md"]')
   await openPlanner(page, vault, 'zh', at(day))
+  await click(page, 'plan-edit')
   assert.equal((await tasks(page))[0].subtasks[0].title, '完成 New 学习和初步的笔记')
   await click(page, 'add-task-study')
   await click(page, 'browse-study')
@@ -773,6 +784,7 @@ test('Chinese course workflow adds chapter folders and formatted Markdown lesson
     for (const note of lessons) await app.vault.create(root + '/' + name + '/' + note + '.md', '')
   }, root, name, lessons)
   await openPlanner(page, vault, 'zh', at(day))
+  await click(page, 'plan-edit')
   const create = async (prefix, query, suffix) => {
     await click(page, 'add-task-study')
     await page.keyboard.type(prefix + '[[' + query)
@@ -819,6 +831,7 @@ test('Chinese course workflow adds chapter folders and formatted Markdown lesson
   assert.ok(await page.$(key('subtasks-' + parent.id) + '[aria-expanded=false]'))
   assert.ok(await page.$(second + '[aria-expanded=true]'))
   assert.equal((await page.$$('.op-subtasks')).length, 1)
+  await click(page, 'plan-edit')
   await click(page, 'subtask-' + items[0].id)
   await page.$eval('.op-subtask:last-child', el => el.scrollIntoView({ block: 'nearest' }))
   await page.mouse.move(10, 10)
@@ -887,8 +900,21 @@ test('a fluid planner gives extra width to the checklist and keeps linked titles
   const buttons = selector => page.$$eval(selector + ' .op-item-actions button', nodes =>
     nodes.map(node => node.ariaLabel.split(' · ')[0]))
   assert.deepEqual(await buttons('.op-task-branch[data-sort-id=course] > .op-child-line'),
-    ['专注此项', '编辑任务', '相关记录', '粘贴清单', '移除任务'])
-  assert.deepEqual(await buttons('.op-subtask[data-sort-id=chapter]'), ['专注此项', '编辑子任务', '相关记录', '移除子任务'])
+    ['专注此项', '相关记录'])
+  assert.deepEqual(await buttons('.op-subtask[data-sort-id=chapter]'), ['专注此项', '相关记录'])
+  const capture = async name => {
+    if (process.env.OP_ROW_SHOTS)
+      await (await page.$('.op-tasks')).screenshot({ path: join(process.env.OP_ROW_SHOTS, name + '.png') })
+  }
+  await page.$eval('.op-view', pane => { pane.style.width = '1320px' })
+  assert.equal(await page.$('.op-task-done .op-item-start, .op-subtask:has(:checked) .op-item-start'), null)
+  await capture('plan-execute')
+  await click(page, 'plan-edit')
+  await page.evaluate(() => document.activeElement.blur())
+  await capture('plan-edit')
+  assert.deepEqual(await buttons('.op-task-branch[data-sort-id=course] > .op-child-line'),
+    ['添加子任务', '编辑任务', '移除任务'])
+  assert.deepEqual(await buttons('.op-subtask[data-sort-id=chapter]'), ['在下方添加同级子任务', '编辑子任务', '移除子任务'])
   const measure = async width => {
     const result = await page.$eval('.op-view', async (pane, width) => {
       // Account for Obsidian's pane padding and scrollbar outside the query container.
@@ -907,7 +933,7 @@ test('a fluid planner gives extra width to the checklist and keeps linked titles
         return {
           width: label.clientWidth, overflow: label.scrollWidth > label.clientWidth, tooltip: label.title === label.textContent,
           single: label.clientHeight <= Math.ceil(parseFloat(getComputedStyle(label).lineHeight)),
-          close: (!controls && tasks.width < 520) || (gap >= 0 && gap <= 8),
+          close: !controls?.offsetWidth || (gap >= 0 && gap <= 8),
           visible: [...row.querySelectorAll('button.clickable-icon')].every(button => button.offsetWidth > 0 && getComputedStyle(button).opacity !== '0'),
           aligned: [...main.children].every(el => !el.offsetWidth || Math.abs(mid(el) - mid(label)) <= 1),
           fits: row.scrollWidth <= row.clientWidth + 1,
@@ -986,6 +1012,7 @@ test('narrow lessons keep distinguishing words, keyboard titles and direct actio
     if (width === 360 && process.env.OP_REVIEW_DIR)
       await (await page.$('.op-tasks')).screenshot({ path: join(process.env.OP_REVIEW_DIR, 'compact-lessons.png') })
   }
+  await click(page, 'plan-edit')
   await page.focus('.op-subtask input')
   await page.keyboard.press('Tab')
   await page.keyboard.down('Shift')
@@ -993,6 +1020,7 @@ test('narrow lessons keep distinguishing words, keyboard titles and direct actio
   await page.keyboard.up('Shift')
   await page.waitForSelector('.op-full-title')
   assert.match(await page.$eval('.op-full-title', el => el.textContent), /problem-framing/)
+  await click(page, 'plan-edit')
   await page.locator('.op-subtask .op-edit-item').click()
   await page.waitForSelector('.op-composer', { visible: true })
   await page.keyboard.press('Escape')
@@ -1002,6 +1030,7 @@ test('narrow lessons keep distinguishing words, keyboard titles and direct actio
 test('carried chapter resumes the last open lesson with its note without touching yesterday', async t => {
   const { page, vault } = await fixture(t)
   await add(page, '01 Requirements\n02 Data\n03 Evaluation')
+  await click(page, 'plan-edit')
   await page.click('.op-subtask input')
   await page.waitForFunction(() => document.querySelector('.op-subtask-progress').textContent === '1/3')
   await page.evaluate(async day => {
@@ -1034,4 +1063,31 @@ test('carried chapter resumes the last open lesson with its note without touchin
   assert.equal(result.timer.tasks[0].parent.id, result.days[next][0].children[0].id)
   assert.deepEqual(result.days[day], before.days[day])
   assert.deepEqual(result.records, before.records)
+})
+
+test('the plus on a subtask inserts a sibling and editing only replaces the selected row', async t => {
+  const { page } = await fixture(t)
+  await add(page, 'First\nLast')
+  const rows = async () => (await tasks(page))[0].subtasks
+  const [first, last] = await rows()
+  await page.click(key('add-after-' + first.id))
+  await page.waitForSelector('.op-composer:focus')
+  await page.keyboard.type('Middle')
+  await page.keyboard.press('Enter')
+  await waitSaved(page)
+  await page.waitForSelector('.op-composer:focus')
+  await page.keyboard.type('Next')
+  await page.click('.op-plan-task-entry .mod-cta')
+  await waitSaved(page)
+  const result = await rows()
+  assert.deepEqual(result.map(row => row.title), ['First', 'Middle', 'Next', 'Last'])
+  assert.deepEqual([result[0], result[3]], [first, last])
+  await click(page, 'edit-subtask-' + result[1].id)
+  assert.equal((await page.$$('.op-composer')).length, 1)
+  assert.equal(await page.$('.op-plan-remove:enabled, .op-add-lesson:enabled, .op-plan-edit:enabled'), null)
+  assert.deepEqual(await page.$$eval('.op-subtask .op-rich-label', els => els.map(el => el.textContent)), ['First', 'Next', 'Last'])
+  await page.keyboard.press('Escape')
+  await click(page, 'plan-edit')
+  assert.equal(await page.$('.op-edit-item, .op-plan-remove, .op-add-lesson, .op-grip'), null)
+  assert.deepEqual(await rows(), result)
 })
