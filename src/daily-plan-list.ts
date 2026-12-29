@@ -605,15 +605,7 @@ export class DailyPlanList {
         const row = { id: crypto.randomUUID(), folder, title, day, note: null, estimate, completedAt: null }
         this.expandModule(day, row.id)
         void this.save(state, day, [...(session?.rows ?? rows), row], { historical: !today })
-          .then(ok => {
-            if (!ok) return
-            // Commands can add a module while the task filter hides empty checklists.
-            if (this.unfinishedDay === day) {
-              this.unfinishedDay = undefined
-              this.redraw()
-            }
-            this.focus('expand-' + row.id, false)
-          })
+          .then(ok => { if (ok) this.focus('expand-' + row.id, false) })
       }, name => this.plugin.act({ type: 'remove-module-suggestion', name }), () => {
         if (this.picker === picker) this.picker = undefined
       })
@@ -1113,10 +1105,13 @@ export class DailyPlanList {
       const caption = hidden.size ? t(`Show ${earlier.length} completed earlier`, `查看此前完成的 ${earlier.length} 项`)
         : t('Hide earlier completions', '收起此前完成的子任务')
       const toggle = textButton(footer, caption, () => {
+        const keyboard = toggle.matches(':focus-visible')
         if (hidden.size) this.showEarlier.add(key)
         else this.showEarlier.delete(key)
         this.redraw()
-        this.focus('earlier-' + task.id, true, module.id)
+        const restored = this.findControl('earlier-' + task.id, module.id)
+        restored?.focus({ preventScroll: true })
+        if (keyboard) restored?.scrollIntoView({ block: 'nearest' })
       })
       toggle.dataset.opFocus = 'earlier-' + task.id
       toggle.setAttribute('aria-expanded', String(!hidden.size))
@@ -1199,6 +1194,12 @@ export class DailyPlanList {
     if (this.undoRemoval && !canUndoRemoval(this.undoRemoval, state, day)) this.forgetRemoval()
     // Completion groups are a display order. Only a module sort should change the draft order.
     const underlying = this.editing ? saved : rows
+    // A new module can come from the picker, a file menu or a note command.
+    // Clear the filter before rendering so the new empty checklist is visible.
+    if (this.unfinishedDay === day && this.drawn?.day === day) {
+      const previous = new Set(this.drawn.rows.map(row => row.id))
+      if (rows.some(row => !previous.has(row.id))) this.unfinishedDay = undefined
+    }
     this.drawn = { state, day, rows: underlying }
     const panel = parent.createEl('section', { cls: 'op-panel op-tasks' })
     panel.inert = this.pending

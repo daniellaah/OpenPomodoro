@@ -104,6 +104,27 @@ test('expand all and filter unfinished work across modules without changing the 
   assert.deepEqual((await read(page)).days[day].find(row => row.id === 'Writing'), original[0])
 })
 
+test('hiding several screens of earlier lessons keeps the keyboard toggle visible', async t => {
+  const subtasks = Array.from({ length: 40 }, (_, i) => ({
+    id: 'lesson-' + i, title: 'Lesson ' + i, completed: { day: earlier, at: Date.parse(earlier + 'T09:00Z') },
+  }))
+  const { page } = await fixture(t, [
+    module('Writing', 60, [{ ...child('course'), subtasks: [...subtasks, { id: 'last', title: 'Last lesson' }] }]),
+    module('Reading', 30, Array.from({ length: 60 }, (_, i) => child('chapter-' + i))),
+  ])
+  await page.setViewport({ width: 1450, height: 800 })
+  await click(page, 'expand-all')
+  const button = key('earlier-course')
+  await page.keyboard.press('Tab')
+  await page.focus(button)
+  await page.keyboard.press('Enter')
+  await page.waitForSelector(button + '[aria-expanded=false]:focus')
+  assert.ok(await page.$eval(button, el => {
+    const box = el.getBoundingClientRect(), pane = el.closest('.op-view').getBoundingClientRect()
+    return box.top >= pane.top && box.bottom <= pane.bottom
+  }))
+})
+
 test('keyboard completion stays in the right checklist when task and lesson IDs repeat', async t => {
   const chapters = () => ['A', 'B'].map(id => ({ ...child(id), subtasks: [{ id: 'one', title: 'First' }] }))
   const { page } = await fixture(t, [module('Writing', 60, chapters()), module('Research', 60, chapters())])
@@ -2225,6 +2246,16 @@ test('a missing module folder still accepts plain text from task history', async
   const [item] = (await rows(page))[0].children
   assert.equal(item.title, 'Outline')
   assert.equal(item.done, false)
+})
+
+test('adding a folder from the file menu reveals the new module under an unfinished filter', async t => {
+  const { page } = await fixture(t, [module('Writing', 60, [child('Outline')])])
+  await click(page, 'unfinished-only')
+  await page.evaluate(() => app.plugins.plugins['open-pomodoro'].planNote(app.vault.getFolderByPath('Reading')))
+  await settled(page)
+  const added = (await rows(page)).find(row => row.folder === 'Reading')
+  assert.ok(await page.$(key('expand-' + added.id)))
+  assert.equal(await page.$eval(key('unfinished-only'), el => el.checked), false)
 })
 
 test('the add command reveals the new empty module under an unfinished filter', async t => {
