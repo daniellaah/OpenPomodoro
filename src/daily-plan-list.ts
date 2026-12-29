@@ -152,6 +152,8 @@ export class DailyPlanList {
 
   updateRunning?: (stamp: number) => void
 
+  isEditing(day: string) { return this.editing && this.drawn?.day === day }
+
   endEditing() {
     this.editing = false
     this.editingTask = undefined
@@ -597,6 +599,15 @@ export class DailyPlanList {
       const close = ok && (parent ? entry !== 'continue' : entry === 'close')
       if (close) this.dismissTaskEntry?.()
       const doc = this.root.ownerDocument
+      if (ok && after && entry === 'continue') {
+        // The editor moves down after every insert, even if redraw restored focus.
+        const input = this.root.querySelector<HTMLElement>('.op-child-add .op-composer')
+        if (input && (doc.activeElement === doc.body || doc.activeElement === input)) {
+          input.focus({ preventScroll: true })
+          input.closest('.op-child-add')?.scrollIntoView({ block: 'nearest' })
+        }
+        return ok
+      }
       if (doc.activeElement !== doc.body) return ok
       this.focus(close ? trigger : 'task-name-' + id)
       if (ok && after && close && items.length) this.root.querySelector('.op-subtask[data-sort-id="' + CSS.escape(items[0].id) + '"]')?.scrollIntoView({ block: 'nearest' })
@@ -850,8 +861,10 @@ export class DailyPlanList {
       this.renderTaskEntry(list, module, day, key, task, undefined, paste)
     }
     const anchor = entering && this.entryAfter
-    const inserted = anchor && this.taskDrafts.get(JSON.stringify([key, 'after', anchor]))?.insertAfter
-    const insertAt = inserted && visible.some(item => item.id === inserted) ? inserted : anchor
+    const insertion = anchor ? this.taskDrafts.get(JSON.stringify([key, 'after', anchor])) : undefined
+    // A previous Enter insertion may have been deleted since this draft was last open.
+    if (insertion?.insertAfter && !visible.some(item => item.id === insertion.insertAfter)) delete insertion.insertAfter
+    const insertAt = insertion?.insertAfter ?? anchor
     // Reorder only visible slots. Older completions stay in place when collapsed.
     const grip = editing && visible.length > 1 && this.sortable(list, visible, () => false, ordered => {
       let index = 0

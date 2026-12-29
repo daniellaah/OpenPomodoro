@@ -1091,3 +1091,32 @@ test('the plus on a subtask inserts a sibling and editing only replaces the sele
   assert.equal(await page.$('.op-edit-item, .op-plan-remove, .op-add-lesson, .op-grip'), null)
   assert.deepEqual(await rows(), result)
 })
+
+test('continued sibling entry stays visible and a draft can resume after its last insertion is removed', async t => {
+  const { page } = await fixture(t)
+  await add(page, Array.from({ length: 30 }, (_, i) => 'Lesson ' + i).join('\n'))
+  const rows = async () => (await tasks(page))[0].subtasks
+  const anchor = (await rows()).at(-2).id
+  await click(page, 'add-after-' + anchor)
+  await page.keyboard.type('New one')
+  await page.keyboard.press('Enter')
+  await waitSaved(page)
+  await page.waitForFunction(() => {
+    const field = document.querySelector('.op-composer:focus')
+    if (!field) return false
+    const box = field.getBoundingClientRect(), viewport = field.closest('.op-task-viewport').getBoundingClientRect()
+    return box.top >= viewport.top && box.bottom <= viewport.bottom
+  })
+  const inserted = (await rows()).at(-2)
+  assert.equal(inserted.title, 'New one')
+  await page.keyboard.type('Unfinished')
+  await page.click('.op-plan-heading')
+  await page.waitForSelector('.op-composer', { hidden: true })
+  await click(page, 'subtasks-chapter')
+  await click(page, 'remove-subtask-' + inserted.id)
+  await click(page, 'add-after-' + anchor)
+  assert.equal(await page.$eval('.op-composer', el => el.textContent), 'Unfinished')
+  await page.click('.op-plan-task-entry .mod-cta')
+  await waitSaved(page)
+  assert.deepEqual((await rows()).slice(-3).map(row => row.title), ['Lesson 28', 'Unfinished', 'Lesson 29'])
+})

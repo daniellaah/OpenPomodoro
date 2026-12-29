@@ -1224,7 +1224,10 @@ test('editing a legacy default in the planner preserves a recorded day and its 1
   const input = key('minutes-Writing')
   await typeMinutes(page, 'Writing', 1500)
   await page.keyboard.press('Enter')
-  await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 50)))
+  await page.waitForSelector(input, { hidden: true })
+  assert.equal((await read(page)).days[tomorrow][0].estimate, 1500)
+  await typeMinutes(page, 'Writing', 1501)
+  await page.keyboard.press('Enter')
   assert.equal(await page.$eval(input, el => el.validity.rangeOverflow), true)
   assert.equal((await read(page)).days[tomorrow][0].estimate, 1500)
   await page.keyboard.press('Escape')
@@ -2125,4 +2128,17 @@ test('a missing module folder still accepts plain text from task history', async
   const [item] = (await rows(page))[0].children
   assert.equal(item.title, 'Outline')
   assert.equal(item.done, false)
+})
+
+test('the add command opens a visible picker even when the edit footer is offscreen', async t => {
+  const modules = Array.from({ length: 36 }, (_, index) => ({ ...module('Email', 5), id: 'id-' + index, title: 'Topic ' + index }))
+  const { page } = await fixture(t, modules)
+  await editMode(page, true)
+  assert.ok(await page.$eval(key('plan-add'), el => el.getBoundingClientRect().top > innerHeight))
+  await page.evaluate(() => app.commands.executeCommandById('open-pomodoro:add-task'))
+  await page.waitForSelector('.op-plan-picker .prompt', { visible: true })
+  assert.ok(await page.$eval('.op-plan-picker .prompt', el => {
+    const rect = el.getBoundingClientRect()
+    return rect.top >= 0 && rect.bottom <= innerHeight
+  }))
 })
