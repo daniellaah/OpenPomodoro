@@ -252,7 +252,7 @@ export class DailyPlanList {
       row.addClass('op-restored')
     }
     const control = task ? (this.editing ? 'remove-' : 'done-') + task : this.editing ? 'delete-' + module : 'expand-' + module
-    this.focus(control)
+    this.focus(control, true, module)
   }
 
   move(grip: Element, step: number) {
@@ -287,9 +287,15 @@ export class DailyPlanList {
     target.scrollIntoView({ block: 'center' })
   }
 
-  private focus(key: string, preventScroll = true) {
-    const control = this.root.querySelector<HTMLElement>('[data-op-focus="' + CSS.escape(key) + '"]')
-    control?.focus({ preventScroll })
+  // Task IDs are local to a module, and lesson IDs are local to a task.
+  findControl(key: string, module?: string, task?: string) {
+    const owner = module === undefined ? '' : '.op-plan-module[data-sort-id="' + CSS.escape(module) + '"] '
+    const branch = task === undefined ? '' : '.op-task-branch[data-sort-id="' + CSS.escape(task) + '"] '
+    return this.root.querySelector<HTMLElement>(owner + branch + '[data-op-focus="' + CSS.escape(key) + '"]')
+  }
+
+  private focus(key: string, preventScroll = true, module?: string, task?: string) {
+    this.findControl(key, module, task)?.focus({ preventScroll })
   }
 
   private async save(state: Plan, day: string, rows: Task[], options: Pick<Extract<Action, { type: 'save-plan' }>,
@@ -730,7 +736,7 @@ export class DailyPlanList {
           this.taskDrafts.delete(key)
           this.editingTask = undefined
           this.redraw()
-          this.focus(trigger, false)
+          this.focus(trigger, false, row.id, parent?.id)
         }
         return ok
       }
@@ -797,7 +803,7 @@ export class DailyPlanList {
         return ok
       }
       if (doc.activeElement !== doc.body) return ok
-      this.focus(close ? trigger : 'task-name-' + id)
+      this.focus(close ? trigger : 'task-name-' + id, true, row.id, parent?.id)
       if (ok && after && close && items.length) this.root.querySelector('.op-subtask[data-sort-id="' + CSS.escape(items[0].id) + '"]')?.scrollIntoView({ block: 'nearest' })
       if (ok && !task && items.length) this.root.querySelector('.op-task-viewport > [data-sort-id="' + CSS.escape(items[0].id) + '"]')?.scrollIntoView({ block: 'nearest' })
       return ok
@@ -807,7 +813,7 @@ export class DailyPlanList {
       draft.panel = undefined
       draft.selected = undefined
       this.dismissTaskEntry?.()
-      this.focus(trigger)
+      this.focus(trigger, true, row.id, parent?.id)
       if (kind === 'history') {
         this.history = historyPicker(app, title, day, past, items => add([], items))
         return
@@ -852,7 +858,7 @@ export class DailyPlanList {
     const discard = () => {
       this.taskDrafts.delete(key)
       void dismiss()
-      this.focus(trigger)
+      this.focus(trigger, true, row.id, parent?.id)
     }
     this.closeSuggestions = renderEntry(this.plugin, line, draft, {
       id, day, parent, folder, past, browse, add, pasteChecklist, cancelEdit: edit ? discard : undefined,
@@ -984,7 +990,7 @@ export class DailyPlanList {
         const next = [...items, ...additions]
         this.openSubtasks.add(key)
         const ok = await save(next)
-        if (ok) this.root.win.requestAnimationFrame(() => this.focus('edit-subtask-' + additions[0].id, false))
+        if (ok) this.root.win.requestAnimationFrame(() => this.focus('edit-subtask-' + additions[0].id, false, module.id, task.id))
         return ok
       })
     }
@@ -1013,7 +1019,7 @@ export class DailyPlanList {
         }
         else this.openSubtasks.add(key)
         this.redraw()
-        this.focus('subtasks-' + task.id, false)
+        this.focus('subtasks-' + task.id, false, module.id)
       }, 'op-subtask-progress')
       toggle.dataset.opFocus = 'subtasks-' + task.id
       toggle.setAttribute('aria-expanded', String(expanded))
@@ -1066,7 +1072,9 @@ export class DailyPlanList {
         if (check.checked) changed.completed = { day, at: Date.now() }
         const keyboard = check.matches(':focus-visible')
         void save(items.map(entry => entry === item ? changed : entry)).then(ok => {
-          if (ok && keyboard && this.root.doc.activeElement === this.root.doc.body) this.focus(unfinished ? 'unfinished-only' : 'subtask-' + item.id, false)
+          if (!ok || !keyboard || this.root.doc.activeElement !== this.root.doc.body) return
+          if (unfinished) this.focus('unfinished-only', false)
+          else this.focus('subtask-' + item.id, false, module.id, task.id)
         })
       }
       const tools = row.createDiv({ cls: 'op-item-actions' })
@@ -1086,7 +1094,7 @@ export class DailyPlanList {
             const index = module.children!.filter(entry => entry.done === task.done).indexOf(task)
             return withTasks(parent, restoreRow(siblings, task, index, entry => entry.done))
           }) }, item.title, item.title)
-        this.focus(items.length === 1 ? 'add-subtasks-' + task.id : 'subtasks-' + task.id)
+        this.focus((items.length === 1 ? 'add-subtasks-' : 'subtasks-') + task.id, true, module.id)
       }
       iconButton(tools, 'trash-2', t('Remove subtask · ', '移除子任务 · ') + item.title, () => void remove(), 'op-plan-remove')
         .dataset.opFocus = 'remove-subtask-' + item.id
@@ -1100,7 +1108,7 @@ export class DailyPlanList {
         if (hidden.size) this.showEarlier.add(key)
         else this.showEarlier.delete(key)
         this.redraw()
-        this.focus('earlier-' + task.id)
+        this.focus('earlier-' + task.id, true, module.id)
       })
       toggle.dataset.opFocus = 'earlier-' + task.id
       toggle.setAttribute('aria-expanded', String(!hidden.size))
@@ -1137,21 +1145,24 @@ export class DailyPlanList {
     const visible = filter.checked ? modules.filter(row => row.children!.some(task => !task.done)) : modules
     if (!visible.length) return
     const branches = visible.flatMap(row => row.children!.filter(task => task.subtasks?.length && (!filter.checked || !task.done))
-      .map(task => JSON.stringify([day, row.id, task.id])))
+      .map(task => ({
+        key: JSON.stringify([day, row.id, task.id]),
+        earlier: !filter.checked && task.subtasks!.some(item => item.completed && item.completed.day !== day),
+      })))
     const allOpen = visible.every(row => this.expanded.has(day + '/' + row.id))
-      && branches.every(key => this.openSubtasks.has(key))
+      && branches.every(({ key, earlier }) => this.openSubtasks.has(key) && (!earlier || this.showEarlier.has(key)))
     const toggle = textButton(controls, allOpen ? t('Collapse all', '全部收起') : t('Expand all', '全部展开'), () => {
       for (const row of filter.checked ? visible : rows) {
         if (allOpen) this.expanded.delete(day + '/' + row.id)
         else if (row.children?.length) this.expandModule(day, row.id)
       }
-      for (const key of branches) {
+      for (const { key, earlier } of branches) {
         if (allOpen) {
           this.openSubtasks.delete(key)
           this.showEarlier.delete(key)
         } else {
           this.openSubtasks.add(key)
-          this.showEarlier.add(key)
+          if (earlier) this.showEarlier.add(key)
         }
       }
       this.redraw()
@@ -1430,8 +1441,9 @@ export class DailyPlanList {
           const focused = checkbox.matches(':focus')
           const keyboard = checkbox.matches(':focus-visible')
           void update(groupRows(changed, childDone, item => item.id === child.id)).then(ok => {
-            if (ok && focused && this.root.ownerDocument.activeElement === this.root.ownerDocument.body)
-              this.focus(unfinished ? 'unfinished-only' : 'done-' + child.id, !keyboard)
+            if (!ok || !focused || this.root.doc.activeElement !== this.root.doc.body) return
+            if (unfinished) this.focus('unfinished-only', !keyboard)
+            else this.focus('done-' + child.id, !keyboard, row.id)
           })
         }
         this.taskLabel(main.createDiv({ cls: 'op-plan-label' }), child, 'open-' + child.id,

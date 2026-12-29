@@ -76,6 +76,11 @@ test('expand all and filter unfinished work across modules without changing the 
     await page.mouse.move(0, 0)
     await (await page.$('.op-columns')).screenshot({ path: process.env.OPENPOMODORO_EXPANDED_SCREENSHOT })
   }
+  await click(page, 'earlier-Draft chapter 3')
+  assert.equal(await count('.op-subtask'), 3)
+  assert.equal(await page.$eval(key('expand-all'), el => el.textContent), 'Expand all')
+  await click(page, 'expand-all')
+  assert.equal(await count('.op-subtask'), 4)
   await click(page, 'expand-Writing')
   assert.equal(await count('.op-subtask'), 2)
   await click(page, 'expand-Writing')
@@ -97,6 +102,25 @@ test('expand all and filter unfinished work across modules without changing the 
   await click(page, 'unfinished-only')
   assert.equal(await count('.op-subtask'), 4)
   assert.deepEqual((await read(page)).days[day].find(row => row.id === 'Writing'), original[0])
+})
+
+test('keyboard completion stays in the right checklist when task and lesson IDs repeat', async t => {
+  const chapters = () => ['A', 'B'].map(id => ({ ...child(id), subtasks: [{ id: 'one', title: 'First' }] }))
+  const { page } = await fixture(t, [module('Writing', 60, chapters()), module('Research', 60, chapters())])
+  await click(page, 'expand-all')
+  const target = '[data-sort-id="Research"] [data-sort-id="B"] ' + key('subtask-one')
+  await page.focus(target)
+  for (const checked of [true, false]) {
+    await page.keyboard.press('Space')
+    await settled(page)
+    assert.equal(await page.$eval(target, el => el.checked), checked)
+    assert.ok(await page.$(target + ':focus'))
+    assert.equal((await page.$$('.op-subtask input:checked')).length, Number(checked))
+  }
+  await page.focus('[data-sort-id="Research"] ' + key('subtasks-A'))
+  await page.keyboard.press('Enter')
+  await settled(page)
+  assert.ok(await page.$('[data-sort-id="Research"] ' + key('subtasks-A') + '[aria-expanded=false]:focus'))
 })
 
 test('editing shows filtered tasks again and retains both module scroll positions on redraw', async t => {

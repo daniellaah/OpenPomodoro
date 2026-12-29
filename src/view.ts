@@ -774,7 +774,9 @@ export class PlannerView extends ItemView implements HoverParent {
       if (row) root.scrollTop += row.getBoundingClientRect().top - root.getBoundingClientRect().top - kept.row.offset
     }
     const key = kept.active?.dataset.opFocus
-    const target = root.contains(kept.active) ? kept.active : key && this.focusControl(key)
+    const module = kept.active?.closest<HTMLElement>('.op-plan-module')?.dataset.sortId
+    const task = kept.active?.closest<HTMLElement>('.op-task-branch')?.dataset.sortId
+    const target = root.contains(kept.active) ? kept.active : key && this.planList.findControl(key, module, task)
     if (!target) return
     const doc = root.ownerDocument
     const { selection } = kept
