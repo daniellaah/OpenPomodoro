@@ -17,9 +17,9 @@ export class PlanDraft {
   }
 
   // Preserve the session identity held by open pickers. A changed draft keeps its original conflict guard.
-  refresh(state: Plan) {
+  refresh(state: Plan, typing = false) {
     const basis = planBasis(state, this.day)
-    this.refreshPending = basis !== this.basis && this.dirty
+    this.refreshPending = basis !== this.basis && (typing || this.dirty)
     if (basis === this.basis || this.refreshPending) return false
     this.basis = basis
     this.original = this.rows = dailyPlan(state, this.day)

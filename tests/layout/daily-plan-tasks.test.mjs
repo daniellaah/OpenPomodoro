@@ -132,7 +132,8 @@ async function addChild(page, moduleId, name, kind) {
 }
 async function drag(page, from, to) {
   await editMode(page, true)
-  const a = await page.$(key('grip-' + from)), b = await page.$(key('grip-' + to))
+  const grip = id => page.$('[data-sort-id="' + id + '"] .op-grip')
+  const a = await grip(from), b = await grip(to)
   await b.scrollIntoView()
   const start = await a.boundingBox(), end = await b.boundingBox()
   await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2)
@@ -1295,7 +1296,7 @@ test('drag and keyboard respect group boundaries, and removal preserves recorded
   const { page } = await fixture(t,[writing,module('Research',30),reading],[evidence, readRecord])
   await expand(page,'Writing')
   await drag(page,'C','A')
-  await page.focus(key('grip-B')); await page.keyboard.press('ArrowDown')
+  await page.focus('.op-child-line[data-sort-id="B"] .op-grip'); await page.keyboard.press('ArrowDown')
   assert.deepEqual(await childOrder(page), ['A','B','C'])
   const added = await addChild(page,'Writing','New task','text')
   assert.deepEqual(await childOrder(page), ['A','B',added,'C'])
@@ -2274,22 +2275,23 @@ test('a dirty plan blocks navigation first and cancel on a different day keeps u
   assert.equal(await page.$eval('.op-composer', el => el.textContent), 'Unfinished')
 })
 
+const syncFirstBudget = (page, estimate) => page.evaluate(async (day, estimate) => {
+  const store = app.plugins.plugins['open-pomodoro'].store
+  const state = structuredClone(store.state)
+  state.days[day][0].estimate = estimate
+  await store.replace(state)
+}, day, estimate)
+
 test('Escape after a pristine field sync keeps the externally saved budget', async t => {
   const { page } = await fixture(t, [module('Writing', 60)])
   await editMode(page, true)
   await page.focus(key('minutes-Writing'))
-  const sync = estimate => page.evaluate(async (day, estimate) => {
-    const store = app.plugins.plugins['open-pomodoro'].store
-    const state = structuredClone(store.state)
-    state.days[day][0].estimate = estimate
-    await store.replace(state)
-  }, day, estimate)
-  await sync(90)
+  await syncFirstBudget(page, 90)
   assert.equal(await page.$eval(key('minutes-Writing') + ':focus', el => el.value), '90')
   await page.keyboard.press('Escape')
   assert.equal(await page.$eval(key('minutes-Writing'), el => el.value), '90')
   await typeMinutes(page, 'Writing', 0)
-  await sync(120)
+  await syncFirstBudget(page, 120)
   assert.equal(await page.$eval(key('minutes-Writing') + ':focus', el => el.value), '0')
   await page.keyboard.press('Escape')
   assert.equal(await page.$eval(key('minutes-Writing'), el => el.value), '120')
@@ -2393,9 +2395,36 @@ test('a finished module sharing a task ID leaves the task keyboard grip active',
   const { page } = await fixture(t, [writing, module('Reading', 0)])
   await expand(page, 'Writing')
   await editMode(page, true)
-  await page.focus('.op-child-line ' + key('grip-Reading'))
+  await page.focus('.op-child-line[data-sort-id="Reading"] .op-grip')
   await page.keyboard.press('ArrowDown')
   await settled(page)
   assert.deepEqual(await childOrder(page), ['Notes', 'Reading'])
+  assert.deepEqual(await order(page), ['Writing', 'Reading'])
+})
+
+test('a typed prefix matching the old budget keeps the pending sync deferred until blur', async t => {
+  const { page } = await fixture(t, [module('Writing', 5)])
+  await typeMinutes(page, 'Writing', 7)
+  await syncFirstBudget(page, 8)
+  await typeMinutes(page, 'Writing', 5)
+  await syncFirstBudget(page, 9)
+  await page.keyboard.type('0')
+  assert.equal(await page.$eval(key('minutes-Writing') + ':focus', el => el.value), '50')
+  await typeMinutes(page, 'Writing', 5)
+  await page.keyboard.press('Enter')
+  await page.waitForFunction(sel => document.querySelector(sel).value === '9', {}, key('minutes-Writing'))
+})
+
+test('consecutive arrow keys stay on a child sharing its module ID after redraw', async t => {
+  const writing = module('Writing', 60, [child('Writing'), child('Notes'), child('End')])
+  const { page } = await fixture(t, [writing, module('Reading', 30)])
+  await expand(page, 'Writing')
+  await editMode(page, true)
+  await page.focus('.op-child-line[data-sort-id="Writing"] .op-grip')
+  for (let i = 0; i < 2; i++) {
+    await page.keyboard.press('ArrowDown')
+    await settled(page)
+  }
+  assert.deepEqual(await childOrder(page), ['Notes', 'End', 'Writing'])
   assert.deepEqual(await order(page), ['Writing', 'Reading'])
 })

@@ -138,7 +138,7 @@ export class DailyPlanList {
   prepare(state: Plan, day: string, now: number) {
     if (!this.draft) return
     if (this.draft.day !== day || dayLocked(state, day, now)) this.endEditing()
-    else if (this.draft.refresh(state)) this.minuteFocus = undefined
+    else if (this.draft.refresh(state, this.minuteFocus?.typing)) this.minuteFocus = undefined
   }
 
   previewRows(state: Plan, day: string) {
@@ -166,7 +166,7 @@ export class DailyPlanList {
   private childPicker?: TaskPathPicker
   private history?: Modal
   private sessionEntries = new Set<string>()
-  private minuteFocus?: { id: string; before: string }
+  private minuteFocus?: { id: string; before: string; typing?: boolean }
   private taskDrafts = new Map<string, EntryDraft>()
   private entryParent?: string
   private entryItem?: string
@@ -470,16 +470,25 @@ export class DailyPlanList {
       }
     }
     validate()
-    input.onblur = () => { this.minuteFocus = undefined }
+    input.onblur = () => {
+      this.minuteFocus = undefined
+      if (draft.refreshPending && !draft.dirty) {
+        // Let Tab or Enter finish moving focus before replacing the fields.
+        this.root.win.requestAnimationFrame(() => {
+          if (this.draft === draft && draft.refreshPending && !draft.dirty && !this.minuteFocus?.typing) this.redraw()
+        })
+      }
+    }
     input.onfocus = () => {
       if (this.minuteFocus?.id !== row.id)
         this.minuteFocus = { id: row.id, before: draft.valid(row) ? draft.value(row) : String(row.estimate ?? 0) }
       input.select()
     }
-    const change = () => {
+    const change = (revert: boolean) => {
       draft.set(row, input.value)
-      // Reverting the last change lets prepare() pick up a deferred timer rotation or sync.
-      if (draft.refreshPending && !draft.dirty) {
+      // A matching prefix while typing (5 on the way to 50) is not an explicit revert.
+      if (this.minuteFocus) this.minuteFocus.typing = !revert
+      if (revert && draft.refreshPending && !draft.dirty) {
         this.redraw()
         return
       }
@@ -488,14 +497,14 @@ export class DailyPlanList {
       this.updateTotal?.()
       this.updatePreview?.(draft.preview())
     }
-    input.oninput = change
+    input.oninput = event => change((event as InputEvent).inputType === 'historyUndo')
     input.onkeydown = event => {
       if (event.isComposing) return
       if (event.key === 'Escape') {
         event.preventDefault()
         input.value = this.minuteFocus?.before ?? String(row.estimate ?? 0)
         input.blur()
-        change()
+        change(true)
       } else if (event.key === 'Enter') {
         const fields = Array.from(this.root.querySelectorAll<HTMLInputElement>('.op-plan-minutes input'))
         const next = fields[fields.indexOf(input) + (event.shiftKey ? -1 : 1)]
@@ -844,14 +853,14 @@ export class DailyPlanList {
   }
 
   private sortable<T extends { id: string }>(parent: HTMLElement, rows: T[], done: (row: T) => boolean,
-    save: (rows: T[]) => Promise<boolean>, scroll = this.root) {
+    save: (rows: T[]) => Promise<boolean>, scroll = this.root, ancestors: string[] = []) {
     const move = async (id: string, target: string) => {
       const next = moveRow(rows, id, target, done)
       if (next !== rows) await save(next)
     }
     this.cancelSort.push(bindRowSort(parent, scroll, move))
     return (line: HTMLElement, row: T, name: string) => {
-      const key = 'grip-' + row.id
+      const key = ancestors.length ? 'item-grip-' + JSON.stringify([...ancestors, row.id]) : 'grip-' + row.id
       const grip = iconButton(line, 'grip-vertical', t('Reorder · ', '调整顺序 · ') + name, () => {}, 'op-grip')
       grip.dataset.opFocus = key
       grip.setAttribute('aria-keyshortcuts', 'ArrowUp ArrowDown')
@@ -1037,7 +1046,7 @@ export class DailyPlanList {
     const grip = editing && visible.length > 1 && this.sortable(list, visible, () => false, ordered => {
       let index = 0
       return save(items.map(item => hidden.has(item) ? item : ordered[index++]))
-    }, scroll)
+    }, scroll, [module.id, task.id])
     const compact = compactTitles(visible)
     for (const item of visible) {
       if (editing && entering && this.entryItem === item.id) {
@@ -1343,7 +1352,7 @@ export class DailyPlanList {
       if (currentDay) details.dataset.taskViewport = expandedKey
       if (this.editingTask === expandedKey && !this.entryParent && !this.entryItem) this.renderTaskEntry(details, row, day, expandedKey)
       const ordered = currentDay ? groupRows(children, childDone) : children
-      const grip = editing && this.sortable(details, ordered, childDone, update, currentDay ? details : this.root)
+      const grip = editing && this.sortable(details, ordered, childDone, update, currentDay ? details : this.root, [row.id])
       const compact = compactTitles(ordered)
       for (const child of ordered) {
         if (this.editingTask === expandedKey && !this.entryParent && this.entryItem === child.id) {

@@ -156,7 +156,7 @@ test('subtask edit, keyboard reorder, undo, completion and global carry', async 
   await add(page, 'First\nSecond')
   const task = async () => (await tasks(page))[0]
   const [first, second] = (await task()).subtasks
-  await page.focus(key('grip-' + second.id))
+  await page.focus('.op-subtask[data-sort-id="' + second.id + '"] .op-grip')
   await page.keyboard.press('ArrowUp')
   await page.waitForFunction(() => document.querySelector('.op-subtask .op-rich-label').textContent === 'Second')
   await click(page, 'edit-subtask-' + first.id)
