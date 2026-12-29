@@ -54,6 +54,67 @@ async function fixture(t, modules, records = [], folders = ['Writing','Research'
   await page.evaluate(() => { if (app.setting.activeTab?.containerEl.isConnected) app.setting.close() })
   return { page, vault }
 }
+test('expand all and filter unfinished work across modules without changing the saved plan', async t => {
+  const chapter = (id, first, second) => ({ ...child(id), subtasks: [
+    { id: first, title: first, completed: { day: earlier, at: Date.parse(earlier + 'T09:00Z') } },
+    { id: second, title: second },
+  ] })
+  const writing = module('Writing', 90, [chapter('Draft chapter 3', 'Outline', 'Write the introduction'),
+    child('Check citations'), child('Review notes', true)])
+  const research = module('Research', 60, [chapter('Compare models', 'Pick a baseline', 'Run benchmarks'), child('Summarize findings')])
+  const { page } = await fixture(t, [writing, research, module('Reading', 30, [child('Read the abstract', true)])],
+    [record('session', writing, 25)])
+  await page.setViewport({ width: 1450, height: 1000 })
+  const original = (await read(page)).days[day]
+  const count = selector => page.$$eval(selector, els => els.length)
+  const totals = () => page.$$eval('.op-plan-overview strong', els => els.map(el => el.textContent))
+  await click(page, 'expand-all')
+  assert.deepEqual(await totals(), ['2/6', '2/4'])
+  assert.equal(await count('.op-child-list'), 3)
+  assert.equal(await count('.op-subtask'), 4)
+  if (process.env.OPENPOMODORO_EXPANDED_SCREENSHOT) {
+    await page.mouse.move(0, 0)
+    await (await page.$('.op-columns')).screenshot({ path: process.env.OPENPOMODORO_EXPANDED_SCREENSHOT })
+  }
+  await click(page, 'expand-Writing')
+  assert.equal(await count('.op-subtask'), 2)
+  await click(page, 'expand-Writing')
+  assert.equal(await count('.op-subtask'), 4)
+  await click(page, 'unfinished-only')
+  assert.equal(await count('.op-child-list'), 2)
+  assert.equal(await count('.op-subtask'), 2)
+  assert.equal(await count('.op-child-line[data-done=true]'), 0)
+  assert.deepEqual(await totals(), ['2/6', '2/4'])
+  await click(page, 'unfinished-only')
+  assert.equal(await count('.op-subtask'), 4)
+  await click(page, 'expand-all')
+  assert.equal(await count('.op-child-list'), 0)
+  assert.deepEqual((await read(page)).days[day], original)
+  await click(page, 'expand-all')
+  await click(page, 'unfinished-only')
+  await click(page, 'subtask-Run benchmarks')
+  assert.deepEqual(await totals(), ['3/6', '3/4'])
+  await click(page, 'unfinished-only')
+  assert.equal(await count('.op-subtask'), 4)
+  assert.deepEqual((await read(page)).days[day].find(row => row.id === 'Writing'), original[0])
+})
+
+test('editing shows filtered tasks again and retains both module scroll positions on redraw', async t => {
+  const tasks = name => Array.from({ length: 25 }, (_, i) => child(name + i, i === 24))
+  const { page } = await fixture(t, [module('Email', 60, tasks('chapter')), module('Research', 30, tasks('paper'))])
+  await click(page, 'unfinished-only')
+  await click(page, 'expand-all')
+  await click(page, 'plan-edit')
+  assert.equal((await page.$$('.op-child-line[data-done=true]')).length, 2)
+  const scroll = set => page.$$eval('.op-task-viewport', (lists, set) => lists.map((list, i) => {
+    if (set) list.scrollTop = 60 + i * 40
+    return list.scrollTop
+  }), set)
+  assert.deepEqual(await scroll(true), [60, 100])
+  await click(page, 'edit-module-Email')
+  assert.deepEqual(await scroll(false), [60, 100])
+})
+
 async function menu(page, selector, label) {
   await settled(page)
   await page.$eval(selector, el => el.click())
@@ -447,8 +508,8 @@ test('folder batches keep selection order across searches, commit once, and leav
     await page.locator('.op-batch-picker .prompt-input').fill(query)
     await page.waitForSelector(result(path), { visible: true })
   }
-  // One module shows its tasks at a time: adding Project-Deep-Dive folded Coding.
-  assert.equal(await page.$eval(key('expand-' + coding), el => el.getAttribute('aria-expanded')), 'false')
+  // Opening another module keeps Coding visible.
+  assert.equal(await page.$eval(key('expand-' + coding), el => el.getAttribute('aria-expanded')), 'true')
   assert.equal(await page.$eval(key('expand-' + deep), el => el.getAttribute('aria-expanded')), 'true')
   await addTasks(page, coding)
   await search('Sum', paths[0])
@@ -855,8 +916,8 @@ test('folding or switching modules hides inline entry until explicitly reopened'
   assert.ok(await page.$('button' + key('add-task-Writing')))
   await click(page, 'add-task-Writing')
   await page.keyboard.type('Unfinished')
-  // Switch modules without first moving keyboard focus.
-  await expand(page, 'Email')
+  await page.click(key('expand-Email'))
+  await settled(page)
   await expand(page, 'Writing')
   assert.equal(await page.$(input), null)
   await click(page, 'add-task-Writing')
@@ -1103,9 +1164,8 @@ test('extra minutes stay in actual focus when two modules still have time remain
   if (process.env.OPENPOMODORO_EVIDENCE_DIR) {
     await page.setViewport({ width: 1240, height: 1000 })
     const clip = await page.evaluate(() => {
-      const top = document.querySelector('.op-today-summary').getBoundingClientRect()
-      const bottom = document.querySelector('.op-tasks').getBoundingClientRect().bottom
-      return { x: top.x, y: top.y, width: top.width, height: bottom - top.y }
+      const { x, y, width, height } = document.querySelector('.op-columns').getBoundingClientRect()
+      return { x, y, width, height }
     })
     await page.screenshot({ clip, path: join(process.env.OPENPOMODORO_EVIDENCE_DIR, 'capped-plan-progress.png') })
   }
@@ -1302,8 +1362,7 @@ test('drag and keyboard respect group boundaries, and removal preserves recorded
   assert.deepEqual(await childOrder(page), ['A','B',added,'C'])
   const email = await addModule(page,'Other')
   assert.deepEqual(await order(page), ['Writing','Research',email,'Reading'])
-  // Adding Email opened its tasks and folded Writing's.
-  await expand(page, 'Writing')
+  assert.ok(await page.$(key('expand-Writing') + '[aria-expanded=true]'))
   await remove(page, added); await remove(page, 'B')
   await remove(page, 'A')
   assert.deepEqual(await order(page), ['Research',email,'Reading','Writing'])

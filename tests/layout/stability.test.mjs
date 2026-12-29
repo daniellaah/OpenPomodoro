@@ -242,12 +242,13 @@ test('stacking the timer card preserves its wide layout in every timer state', a
         return {
           pane: box('.op-page').width, face: view.querySelector('.op-now').dataset.face,
           stacked: card.bottom <= plan.top,
-          aligned: Math.abs(card.top - plan.top) <= 1 && Math.abs(card.bottom - plan.bottom) <= 1,
+          aligned: Math.abs(box('.op-today-summary').top - plan.top) <= 1 && plan.right < card.left,
+          progressAbove: box('.op-today-summary').bottom < card.top && box('.op-today-summary').left === card.left
+            && box('.op-today-summary').right === card.right,
           headerFits: title.top >= header.top && title.bottom <= header.bottom && title.right <= pill.left &&
             pill.top >= header.top && pill.bottom <= header.bottom && pill.right <= header.right,
           fullWidthDivider: header.left === card.left + 1 && header.right === card.right - 1 &&
             getComputedStyle(view.querySelector('.op-now-header')).borderBottomWidth === '1px',
-          dividerOffset: header.bottom - box('.op-plan-header').bottom,
           verticalOffset: (dial.top + dial.bottom - header.bottom - actions.top) / 2,
           ordered: header.bottom <= dial.top && dial.bottom <= actions.top,
           offset: (dial.left + dial.right - card.left - card.right) / 2,
@@ -265,7 +266,7 @@ test('stacking the timer card preserves its wide layout in every timer state', a
       assert.equal(layout.buttons === 0, face === 'closed' || face === 'waiting', context)
       assert.equal(layout.stacked, width <= 1000, context)
       assert.ok(layout.fullWidthDivider && Math.abs(layout.verticalOffset) <= 1, context)
-      if (!layout.stacked) assert.ok(layout.aligned && Math.abs(layout.dividerOffset) <= 1, context)
+      assert.ok(layout.progressAbove && (layout.stacked || layout.aligned), context)
       assert.ok(layout.headerFits && layout.ordered && Math.abs(layout.offset) <= 1, context)
       assert.ok(layout.adjustmentsReachable, context)
       wide ??= layout
@@ -279,7 +280,7 @@ test('stacking the timer card preserves its wide layout in every timer state', a
   }
 })
 
-test('expanding a tall plan keeps both card edges aligned and the timer start button in reach', async t => {
+test('expanding a tall plan grows the page without stretching or moving the timer', async t => {
   const { page, vault } = await openTestVault(t)
   await page.setViewport({ width: 1512, height: 900 })
   await openPlanner(page, vault, 'en', now)
@@ -292,9 +293,9 @@ test('expanding a tall plan keeps both card edges aligned and the timer start bu
   const bounds = () => page.evaluate(() => {
     const rect = selector => document.querySelector(selector).getBoundingClientRect()
     const plan = rect('.op-tasks'), timer = rect('.op-now')
-    const start = rect('[data-op-focus="now-main"]'), pane = rect('.op-view')
-    return { height: timer.height, startInView: start.top >= pane.top && start.bottom <= pane.bottom,
-      aligned: plan.right <= timer.left && Math.abs(plan.top - timer.top) <= 1 && Math.abs(plan.bottom - timer.bottom) <= 1 }
+    const summary = rect('.op-today-summary')
+    return { height: timer.height, top: timer.top, bottom: timer.bottom, planBottom: plan.bottom,
+      aligned: plan.right < timer.left && Math.abs(plan.top - summary.top) <= 1 && summary.bottom < timer.top }
   })
   const before = await bounds()
   assert.ok(before.aligned)
@@ -307,7 +308,10 @@ test('expanding a tall plan keeps both card edges aligned and the timer start bu
   })
   const after = await bounds()
   assert.ok(after.aligned)
-  assert.ok(before.startInView && after.startInView, JSON.stringify({ before, after }))
+  assert.equal(after.height, before.height)
+  assert.equal(after.top, before.top)
+  assert.ok(after.planBottom > after.bottom)
+  assert.ok(await page.$eval('.op-task-viewport', el => el.scrollHeight <= el.clientHeight + 1))
   assert.equal(await page.$$eval('.op-child-line[data-done="true"]', els => els.length), 8)
   const toggleTools = () => page.$eval('[data-op-focus="plan-edit"]', button => button.click())
   await toggleTools()
@@ -338,7 +342,7 @@ test('expanding a tall plan keeps both card edges aligned and the timer start bu
     && document.querySelectorAll('.op-child-line[data-done="true"]').length === 9
     && document.querySelector('.op-task-viewport > :last-child').dataset.sortId === 'chapter-21')
   await toggleTools()
-  assert.equal(await page.$eval('.op-task-viewport', el => el.scrollTop), offset)
+  assert.equal(await page.$eval('.op-task-viewport', el => el.scrollTop), 0)
   await checkAdd()
   assert.deepEqual(await geometry(), original)
   assert.ok((await bounds()).aligned)
@@ -904,7 +908,7 @@ test("Today's summary follows the running focus, saved records and editable esti
   }
   const baseline = ['1h20m', '/ 2h', 4, 'By 16:20 · 1h 10m ahead']
   await check(baseline, 77)
-  assert.ok(await page.$('.op-toolbar + .op-today-summary + .op-columns'))
+  assert.ok(await page.$('.op-toolbar + .op-columns > .op-focus-stack > .op-today-summary + .op-now'))
   assert.equal(await page.$('.op-timeline .op-today-summary, .op-tasks :is(.op-plan-budget, .op-plan-remaining, .op-plan-warning)'), null)
   assert.equal(await page.$eval('.op-plan-footer .op-plan-total', el => el.textContent), '0/0 tasks · 2h')
   const rows = await page.$$eval('.op-module-line', rows => rows.map(row => [

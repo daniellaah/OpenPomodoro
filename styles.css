@@ -936,27 +936,16 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-path-group { padding: 8px 12px 2px; color: var(--text-faint); font-size: var(--font-ui-smaller); font-weight: 600; }
 .op-path-group:not(:first-child) { margin-top: 4px; border-top: 1px solid var(--background-modifier-border); padding-top: 10px; }
 
+/* The plan grows with its tasks. Progress and timer keep their own heights. */
+.op-columns:has(> .op-focus-stack) { align-items: start; }
+.op-focus-stack { display: grid; min-width: 0; gap: 20px; container: op-focus-stack / inline-size; }
 @container op-planner (width > 1000px) {
-  /* Shared rows keep the headings aligned. */
-  .op-columns:has(> .op-now) { grid-template-rows: auto 1fr auto; row-gap: 0; }
-  .op-columns:has(> .op-now) > :is(.op-now, .op-tasks) {
-    display: grid;
-    grid-row: span 3;
-    grid-template-rows: subgrid;
-    row-gap: 0;
-  }
-  .op-columns > .op-now > .op-clock { margin-block: calc(var(--input-height, 30px) + 14px); }
-  .op-columns > .op-now > .op-now-later { margin-block-end: 14px; }
-  .op-columns > .op-now > .op-now-actions { align-self: start; }
-  .op-columns > .op-tasks > .op-plan-modules { align-self: start; }
   .op-columns .op-table th.op-pomodoros-head { width: 12%; }
   .op-columns .op-table th.op-spent-head { width: 35%; }
-  /* Beside a plan taller than the pane, the buttons stay in reach at the bottom of the screen while the card scrolls. */
-  .op-columns > .op-now:not(.op-day-card) > .op-now-actions { position: sticky; bottom: 12px; z-index: 1; }
 }
 @container op-planner (max-width: 1000px) {
   .op-columns { grid-template-columns: minmax(0,1fr); }
-  .op-columns > .op-now { order: -1; }
+  .op-columns > .op-focus-stack { order: -1; }
   .op-columns > .op-day-card { grid-template: auto / minmax(0,1fr); }
   .op-clock { container: op-clock / inline-size; }
   .op-dial { width: min(264px, 100%); }
@@ -967,7 +956,7 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 }
 @container op-planner (max-width: 600px) {
   .op-page { padding: 0 12px 16px; gap: 12px; }
-  .op-columns { gap: 12px; }
+  .op-columns, .op-focus-stack { gap: 12px; }
   .op-view .op-date { min-width: 0; font-size: 13px; padding: 0 2px; }
   .op-date-nav { gap: 0; }
   .op-date-long { display: none; }
@@ -980,7 +969,7 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
   .op-table :is(th,td) { padding-inline: 4px; }
   .op-table :is(th,td):first-child { padding-left: 6px; }
   .op-table :is(th,td):last-child { padding-right: 6px; }
-  .op-columns > .op-now { --op-timer-inset: 16px; padding-block-end: 16px; }
+  .op-focus-stack > .op-now { --op-timer-inset: 16px; padding-block-end: 16px; }
   .op-now-title { font-size: 17px; }
 
   .op-now-actions { justify-content: center; }
@@ -1762,6 +1751,17 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
   margin-inline-start: calc(6px - var(--op-tree-indent));
   padding-inline-start: calc(var(--op-tree-indent) - 6px);
 }
+.op-tasks:not(.op-plan-editing) .op-task-viewport { max-block-size: none; overflow: visible; }
+.op-plan-overview, .op-plan-filters, .op-plan-filters label {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px;
+  color: var(--op-muted); font-size: var(--font-ui-small);
+}
+.op-plan-overview { padding: 8px 14px 8px 18px; border-bottom: 1px solid var(--op-border); }
+.op-plan-overview strong { color: var(--op-ink); font-variant-numeric: tabular-nums; }
+.op-plan-filters { margin-inline-start: auto; }
+.op-plan-filters label { gap: 6px; cursor: pointer; }
+.op-plan-filters input[type="checkbox"] { margin: 0; }
+.op-view .op-tasks button.op-expand-all { font-size: var(--font-ui-small); height: 26px; }
 /* Keep the editor above the checklist while scrolling through a long module. */
 .op-task-viewport:has(.op-child-add) { scroll-padding-block-start: 50px; }
 .op-task-viewport > .op-child-add {
@@ -2145,7 +2145,7 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
   .op-tomato-row.op-summary-tomatoes .op-tomato { width: 24px; height: 24px; }
 }
 
-@container op-planner (max-width: 440px) {
+@container op-focus-stack (max-width: 440px) {
   .op-today-summary:has(> .op-goal-ring) { padding-inline: 12px; column-gap: 6px; }
   .op-goal-ring { width: 94px; height: 94px; }
   .op-goal-content .op-summary-figure { column-gap: 5px; }
