@@ -2487,3 +2487,65 @@ test('a minutes field removed during sync cannot redirect typing to the previous
   await editMode(page, false)
   assert.deepEqual((await rows(page)).map(row => row.estimate), [5])
 })
+
+test('plan actions stay coral in both themes while linked notes keep the vault accent', async t => {
+  const { page } = await fixture(t, [module('Writing', 60, [child('Outline', false, 25, outline)])])
+  await expand(page, 'Writing')
+  await editMode(page, true)
+  const style = (selector, property) => page.$eval(selector, (el, prop) => getComputedStyle(el)[prop], property)
+  const add = '.op-plan-task-entry .mod-cta'
+  const contrast = () => page.$eval(add, button => {
+    // Resolve CSS color-mix() to sRGB before measuring the rendered button colors.
+    const pixels = document.createElement('canvas').getContext('2d')
+    const luminance = color => {
+      pixels.fillStyle = color
+      pixels.fillRect(0, 0, 1, 1)
+      const [r, g, b] = Array.from(pixels.getImageData(0, 0, 1, 1).data, x => {
+        const s = x / 255
+        return s <= .04045 ? s / 12.92 : ((s + .055) / 1.055) ** 2.4
+      })
+      return .2126 * r + .7152 * g + .0722 * b
+    }
+    const css = getComputedStyle(button)
+    const ink = luminance(css.color), fill = luminance(css.backgroundColor)
+    return (Math.max(ink, fill) + .05) / (Math.min(ink, fill) + .05)
+  })
+  for (const [theme, coral] of [['light', 'rgb(180, 75, 45)'], ['dark', 'rgb(236, 132, 102)']]) {
+    await page.evaluate(theme => {
+      document.body.classList.remove('theme-light', 'theme-dark')
+      document.body.classList.add('theme-' + theme)
+      document.body.style.setProperty('--interactive-accent', '#008844')
+      document.body.style.setProperty('--text-accent', '#008844')
+    }, theme)
+    await page.mouse.move(0, 0)
+    await settled(page)
+    assert.equal(await style('.op-plan-edit', 'backgroundColor'), coral)
+    assert.equal(await style('.op-plan-status', 'color'), coral)
+    assert.equal(await style('.op-plan-task-link', 'color'), 'rgb(0, 136, 68)')
+    const muted = await style('.op-plan-minutes', 'color')
+    for (const action of ['.op-plan-add-task', '.op-add-lesson', '.op-edit-item', '.op-plan-delete', '.op-plan-remove'])
+      assert.equal(await style(action, 'color'), muted, action)
+    await page.focus(key('minutes-Writing'))
+    assert.equal(await style('.op-plan-minutes', 'borderColor'), coral)
+    await click(page, 'add-task-Writing')
+    await page.keyboard.type('Draft')
+    assert.equal(await style('.op-plan-task-entry', 'borderColor'), coral)
+    assert.equal(await style(add, 'color'), coral)
+    assert.notEqual(await style(add, 'backgroundColor'), coral)
+    assert.ok(await contrast() >= 4.5, theme + ' Add')
+    await page.hover(add)
+    await settled(page)
+    assert.ok(await page.$(add + ':enabled:hover'))
+    assert.ok(await contrast() >= 4.5, theme + ' Add hover')
+    await page.mouse.down()
+    await settled(page)
+    assert.ok(await page.$(add + ':active'))
+    assert.ok(await contrast() >= 4.5, theme + ' Add pressed')
+    await page.mouse.up()
+    await click(page, 'plan-cancel')
+    await click(page, 'default-tab')
+    assert.equal(await style('.op-default-save', 'backgroundColor'), coral)
+    await click(page, 'today-tab')
+    await editMode(page, true)
+  }
+})
