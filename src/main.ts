@@ -249,9 +249,9 @@ export default class OpenPomodoro extends Plugin {
   }
 
   /** Make the change and show why when it is refused. */
-  async act(action: Action): Promise<boolean> {
+  async act(action: Action, bindings?: Map<string, TAbstractFile | null>): Promise<boolean> {
     try {
-      await this.run(action)
+      await this.run(action, bindings)
       return true
     } catch (error) {
       new Notice(error instanceof Error ? errorText(error.message) : t('Could not save OpenPomodoro.', '无法保存每日计划。'))
@@ -260,10 +260,9 @@ export default class OpenPomodoro extends Plugin {
   }
 
   /** Make the change; throws the sentence to show when it is refused or not saved. */
-  async run(action: Action): Promise<void> {
+  async run(action: Action, bindings = new Map<string, TAbstractFile | null>()): Promise<void> {
     if (!this.store) throw new Error(this.loadError || t('OpenPomodoro is not ready.', '每日计划尚未就绪。'))
     // A previous write can hold the queue while a note is deleted and replaced at the same path.
-    const bindings = this.newBindings(action, this.store.state)
     await this.store.dispatch(action, state => {
       this.validateSelection(action, state)
       for (const [path, file] of bindings) {
@@ -276,21 +275,21 @@ export default class OpenPomodoro extends Plugin {
   }
 
   /** Only check new links. Missing notes on older checklist items must not block edits. */
-  private newBindings(action: Action, state: Plan) {
+  planBindings(rows: Task[], previous: Task[], staged: Map<string, TAbstractFile | null>) {
     const bindings = new Map<string, TAbstractFile | null>()
-    if (action.type !== 'save-plan' || !action.addedTaskModule) return bindings
-    const row = action.rows.find(item => item.id === action.addedTaskModule)
-    if (!row) return bindings
-    const prior = dailyPlan(state, action.day).find(item => item.id === row.id && item.folder === row.folder)
-    const existing = new Map(prior?.children?.map(task => [task.id, task]))
-    const remember = (path: string) => bindings.set(path, this.app.vault.getAbstractFileByPath(path))
-    for (const task of row.children ?? []) {
-      const old = existing.get(task.id)
-      const priorPaths = new Set(old && pathsOf(old))
-      for (const path of pathsOf(task)) if (!priorPaths.has(path)) remember(path)
-      if (task.subtasks === old?.subtasks) continue
-      const links = new Map(old?.subtasks?.map(item => [item.id, new Set(pathsOf(item))]))
-      for (const item of task.subtasks ?? []) for (const path of pathsOf(item)) if (!links.get(item.id)?.has(path)) remember(path)
+    const remember = (path: string) => bindings.set(path, staged.has(path) ? staged.get(path)! : this.app.vault.getAbstractFileByPath(path))
+    for (const row of rows) {
+      const prior = previous.find(item => item.id === row.id && item.folder === row.folder)
+      if (row.children === prior?.children) continue
+      const existing = new Map(prior?.children?.map(task => [task.id, task]))
+      for (const task of row.children ?? []) {
+        const old = existing.get(task.id)
+        const priorPaths = new Set(old && pathsOf(old))
+        for (const path of pathsOf(task)) if (!priorPaths.has(path)) remember(path)
+        if (task.subtasks === old?.subtasks) continue
+        const links = new Map(old?.subtasks?.map(item => [item.id, new Set(pathsOf(item))]))
+        for (const item of task.subtasks ?? []) for (const path of pathsOf(item)) if (!links.get(item.id)?.has(path)) remember(path)
+      }
     }
     return bindings
   }

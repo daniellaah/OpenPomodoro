@@ -611,6 +611,10 @@ export class PlannerView extends ItemView implements HoverParent {
 
   private async show(day: string | null, detail?: 'timeline' | 'plan', recordId?: string) {
     if (this.editor?.dirty() && !await this.releaseEditor()) return false
+    if (day !== this.day && this.planList.dirty) {
+      new Notice(t('Save or cancel the plan before changing days.', '请先保存或取消计划修改，再切换日期。'))
+      return false
+    }
     if (day !== this.day) this.planList.endEditing()
     if (!day || !this.day) this.historyDetail = undefined
     this.addingHistoryModule = false
@@ -630,7 +634,7 @@ export class PlannerView extends ItemView implements HoverParent {
     const day = this.day ?? activePlanDay(state, Date.now())
     const changed = (path?: string | null) => !!path && paths.has(path)
     if (this.planList.defaultEditor?.references(paths)
-      || dailyPlan(state, day).some(row => changed(row.folder) || changed(row.note) || row.children?.some(task => pathsOf(task).some(changed) || task.subtasks?.some(item => pathsOf(item).some(changed))))
+      || this.planList.rowsFor(state, day).some(row => changed(row.folder) || changed(row.note) || row.children?.some(task => pathsOf(task).some(changed) || task.subtasks?.some(item => pathsOf(item).some(changed))))
       || recordsOn(state, day).some(record => changed(record.folder) || record.tasks?.some(task => pathsOf(task).some(changed) || (task.parent && pathsOf(task.parent).some(changed)))
         || [...recordLinkedItems(record).keys()].some(changed))) this.render()
   }
@@ -673,6 +677,7 @@ export class PlannerView extends ItemView implements HoverParent {
     if (state.timer?.kind !== 'focus') this.focusThought = ''
     if (this.editor && (this.editor.day !== day || dayLocked(state, day, now))) this.editor = undefined
     this.editor?.refreshLabels()
+    this.planList.prepare(state, day, now)
     const page = root.createDiv({ cls: 'op-page' })
     this.renderToolbar(page, state, day, today, now)
     if (this.later) this.renderLater(page, state)
@@ -681,7 +686,15 @@ export class PlannerView extends ItemView implements HoverParent {
       const averages = focusAverages(state, day)
       const rows = dailyPlan(state, day)
       const planned = planDuration(rows)
-      const updateFocus = renderTodaySummary(page, state, day, rows, planned, averages.recent)
+      // Only the progress preview follows a draft. The timer and recorded timeline use the saved plan.
+      const panel = page.createEl('section', { cls: 'op-panel op-today-summary', attr: { 'aria-label': t('Daily totals', '当日汇总') } })
+      const summary = (items: Task[]) => renderTodaySummary(panel, state, day, items, planDuration(items), averages.recent)
+      let updateFocus = summary(this.planList.previewRows(state, day))
+      this.planList.updatePreview = items => {
+        panel.empty()
+        updateFocus = summary(items)
+        updateFocus(Date.now())
+      }
       const columns = page.createDiv({ cls: 'op-columns' })
       this.renderTasks(columns, state, day, today, now)
       let lastUpdate: number
@@ -1166,6 +1179,10 @@ export class PlannerView extends ItemView implements HoverParent {
       menu.addItem(item => item.setTitle(t('No modules planned for this date.', '当天尚未安排模块。')).setIsLabel(true))
       if (day <= today && !dayLocked(state, day, Date.now())) menu.addItem(item => item.setTitle(t('Add module', '添加模块')).onClick(async () => {
         if (this.editor?.dirty() && this.editor.day !== day && !await this.releaseEditor()) return
+        if (day !== (this.day ?? today) && this.planList.dirty) {
+          new Notice(t('Save or cancel the plan before changing days.', '请先保存或取消计划修改，再切换日期。'))
+          return
+        }
         this.day = day === today ? null : day
         this.addingHistoryModule = day < today
         this.historyDetail = 'plan'

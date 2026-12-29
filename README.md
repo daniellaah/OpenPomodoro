@@ -53,23 +53,25 @@ The note command adds the note’s immediate parent folder to today’s plan. On
 
 At the vault root, the picker also offers **History** suggestions and **Other**. Select a suggestion to reuse a name with a fresh budget and an empty checklist. To remove a suggestion, hover over its row and click **×** on the right. Past plans and focus records stay intact. Adding the name again through **Other** makes it available for future plans.
 
-Use the regular view to check off work, open notes and start focus. Hover over a task or move keyboard focus to it to see **Related records**. Choose **Edit plan** to show the add, pencil and trash buttons on each row. Click a pencil to edit just that row. Choose **Save** or **Cancel**, then **Done** to return to your checklist.
+Use the regular view to check off work, open notes and start focus. Hover over a task or move keyboard focus to it to see **Related records**. Choose **Edit plan** to open a draft. The highlighted header shows **Editing**. Use the row buttons to add, rename or remove items. **Apply** confirms a single name change in the draft.
+
+Choose **Save & exit** to save all changes together. **Cancel** in the header discards the whole draft. The timer follows the saved plan until you save. Finish editing before changing days or moving a Later note into the plan. Drafts are temporary. Save before closing the view or reaching the daily cutoff.
 
 ![Daily Plan in the regular view with focus buttons.](docs/images/plan-execute.png)
 
 ![Edit plan with the three actions on modules, tasks and subtasks.](docs/images/plan-edit.png)
 
-The module pencil changes its planned minutes. You can also rename a custom module here. Folder names follow the vault. A zero-minute module stays in the plan and becomes eligible for focus when it has time budgeted and work left.
+In **Edit plan**, type directly into any module’s minutes field. Enter or Tab moves to the next field, Shift+Tab goes back, and Esc restores the value you started editing. The footer previews the total and today’s progress updates as you type. Enter a whole number from 0 to 1,440. Use the pencil to rename a custom module. Folder names follow the vault. A zero-minute module stays in the plan and becomes eligible for focus when it has time budgeted and work left.
 
-The trash button removes a row and its children from the plan. Choose **Undo** within seven seconds or press Cmd+Z on macOS or Ctrl+Z on Windows and Linux to put the row back where it was. The countdown pauses while you hover over the prompt or focus it.
+The trash button removes a row and its children from the plan. While editing, choose **Undo** within seven seconds or press Cmd+Z on macOS or Ctrl+Z on Windows and Linux to put the row back where it was. The countdown pauses while you hover over the prompt or focus it.
 
-In **Edit plan**, click **+** on a module, or Tab to **Add task** and press Enter. The module opens with a task field above its checklist. Type a task name and click **Add** to save and close the field, or press Enter to save and keep typing. Leaving the row or folding the module closes the input. Choose **Add task** again in the same view to resume an unfinished draft. Esc closes suggestions first. Press Esc with the list closed to discard the draft. Plain text stays unlinked.
+In **Edit plan**, click **+** on a module, or Tab to **Add task** and press Enter. The module opens with a task field above its checklist. Type a task name and click **Add** to close the field, or press Enter to add the task and keep typing. Leaving the row or folding the module closes the input. Choose **Add task** again in the same view to resume an unfinished draft. Esc closes suggestions first. Press Esc with the list closed to discard the draft. Plain text stays unlinked.
 
 Daily Plan uses the width of its Obsidian pane. Widen the pane to give the checklist more room beside the timer. Task and subtask titles stay on one line. Hover over text to see the title or over a link to see its path. Scroll sideways within a long title or use Tab to reach later links. In narrow panes, similar filenames can show a chapter number and distinguishing words. Focus the checkbox or link to read the full title. The subtask count stays next to the task title. In narrow panes, the row buttons move below the title.
 
 Tasks and subtasks share one editor. Type `[[` or use the link icon to search notes and folders. Type a name to match the file or folder itself. For example, `[[edu` finds `educative` without listing every lesson inside. Include a slash to search paths, as in `[[ch02/`. Exact names come first, followed by prefixes and then other matches. Pick a path with ↑/↓ and Enter. [See an example search for `edu`](docs/images/reference-search.png).
 
-Keep typing after the reference and insert as many as needed, then press Enter to save. Backspace removes a reference as a unit. The × turns it back into text. In **Edit plan**, click the pencil on a task or subtask to edit it in place. Leaving an edit keeps a draft in this view. Reopen the editor to continue or choose **Discard draft**. Drafts are temporary and do not survive closing the view.
+Keep typing after the reference and insert as many as needed, then press Enter to add the task to the draft. Backspace removes a reference as a unit. The × turns it back into text. In **Edit plan**, click the pencil on a task or subtask to edit it in place. Leaving an edit keeps a draft in this view. Reopen the editor to continue or choose **Discard draft**. Drafts are temporary and do not survive closing the view.
 
 ![A task with a course folder and a note above a lesson with two references.](docs/images/task-references.png)
 
@@ -91,7 +93,7 @@ Check a task to move it to the bottom of the checklist. Completed tasks stay vis
 
 ![The plus button on Writing opens a task field and From folder above its checklist.](docs/images/daily-plan-tasks.png)
 
-In **Edit plan**, click **+** on a task to add lessons or steps. Click **+** on a subtask to insert another subtask immediately below it. Clicking **Add** closes the editor and keeps the list open, including when you add subtasks from a folder or history. Press Enter to save and keep typing, or Shift+Enter for another line. Paste a Markdown checklist directly, or use **Paste checklist** in the task’s add-subtask field for a larger editor. Checked lines count as completed now. Click the **2/4** count to expand or collapse the list. Exit **Edit plan** to check each lesson as you finish it. The parent completes automatically when all its subtasks are checked. Reopening one reopens the parent.
+In **Edit plan**, click **+** on a task to add lessons or steps. Click **+** on a subtask to insert another subtask immediately below it. Clicking **Add** closes the editor and keeps the list open, including when you add subtasks from a folder or history. Press Enter to add a subtask and keep typing, or Shift+Enter for another line. Paste a Markdown checklist directly, or use **Paste checklist** in the task’s add-subtask field for a larger editor. Checked lines count as completed now. Click the **2/4** count to expand or collapse the list. Exit **Edit plan** to check each lesson as you finish it. The parent completes automatically when all its subtasks are checked. Reopening one reopens the parent.
 
 One task’s subtasks are open at a time. Click outside the task or Tab to another control outside it to fold the list. The module stays open and the progress count remains visible. Click **+** on the same task to resume a new subtask draft in this view. Moving the pointer away alone keeps the list open.
 

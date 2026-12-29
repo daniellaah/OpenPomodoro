@@ -173,7 +173,7 @@ type SelectedGap = { day: string; start: number; end: number }
 export type Action =
   | { type: 'remove-module-suggestion'; name: string }
   | { type: 'set-focus-hours'; day: string; hours: FocusHours | null }
-  | { type: 'save-plan'; day: string; basis: string; rows: Task[]; asDefault?: boolean; historical?: boolean; addedTaskModule?: string; restoredModule?: Task; restoreModulePosition?: { id: string; indexInGroup: number }; laterTransfer?: LaterTransfer }
+  | { type: 'save-plan'; day: string; basis: string; rows: Task[]; asDefault?: boolean; historical?: boolean; restoredModule?: Task; restoreModulePosition?: { id: string; indexInGroup: number }; laterTransfer?: LaterTransfer }
   | { type: 'save-default-plan'; day: string; basis: string; rows: Task[]; fromPlan?: string }
   | { type: 'park'; id: string; text: string }
   | { type: 'edit-park'; id: string; expected: string; text: string }
@@ -1793,8 +1793,8 @@ function otherModuleKeys(rows: Task[]) {
 }
 
 /** Names from earlier saved plans, newest day first. A folder with the same name is a separate module. */
-export function recentOtherModuleNames(state: Plan, day: string): string[] {
-  const seen = otherModuleKeys(dailyPlan(state, day))
+export function recentOtherModuleNames(state: Plan, day: string, rows = dailyPlan(state, day)): string[] {
+  const seen = otherModuleKeys(rows)
   for (const key of state.settings.hiddenModuleNames ?? []) seen.add(key)
   const names: string[] = []
   for (const date of Object.keys(state.days).filter(date => date < day).sort().reverse()) {

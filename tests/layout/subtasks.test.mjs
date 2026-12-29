@@ -108,7 +108,7 @@ test('an expanded checklist follows the planner into a popout and folds there', 
 test('lesson progress survives restart, rolls forward once, and keeps the original daily plan', async t => {
   const { page, vault } = await fixture(t)
   await add(page, '- [x] Lesson 01 · Introduction\nLesson 02 · Problem definition\nLesson 03 · Feature engineering\nLesson 04 · Model evaluation')
-  const rows = async () => (await state(page)).days[day][0].children[0].subtasks
+  const rows = async () => (await tasks(page))[0].subtasks
   const [, two, three, four] = await rows()
   await click(page, 'plan-edit')
   await click(page, 'subtask-' + two.id)
@@ -154,7 +154,7 @@ test('lesson progress survives restart, rolls forward once, and keeps the origin
 test('subtask edit, keyboard reorder, undo, completion and global carry', async t => {
   const { page, vault } = await fixture(t)
   await add(page, 'First\nSecond')
-  const task = async () => (await state(page)).days[day][0].children[0]
+  const task = async () => (await tasks(page))[0]
   const [first, second] = (await task()).subtasks
   await page.focus(key('grip-' + second.id))
   await page.keyboard.press('ArrowUp')
@@ -203,7 +203,10 @@ test('editing lessons leaves the focus timer intact and respects the day cutoff'
 
 const folder = 'Machine Learning System Design'
 const lesson = name => folder + '/' + name + '.md'
-const tasks = async page => (await state(page)).days[day][0].children
+const tasks = page => page.evaluate(day => {
+  const planner = app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.planList
+  return planner.previewRows(app.plugins.plugins['open-pomodoro'].store.state, day)[0].children
+}, day)
 const waitSaved = page => page.waitForFunction(() => document.querySelector('.op-tasks')?.inert === false)
 async function seedNotes(page) {
   await page.evaluate(async folder => {
@@ -419,6 +422,7 @@ test('inline lesson links prioritize chapter references, preserve a custom title
   await click(page, 'add-subtasks-chapter')
   assert.equal(await page.$eval('.op-composer', el => el.textContent), 'Unfinished lesson')
   await page.keyboard.press('Escape')
+  await click(page, 'plan-edit')
   await page.evaluate(async path => app.vault.rename(app.vault.getFileByPath(path), 'Elsewhere/Revised.md'), first.path)
   await page.waitForSelector('.op-subtask button[title="Elsewhere/Revised.md"]')
   await openPlanner(page, vault, 'zh', at(next))
@@ -434,6 +438,7 @@ test('inline lesson links prioritize chapter references, preserve a custom title
   await page.click('.op-entry-choices input:enabled')
   await page.click('.op-entry-actions .mod-cta')
   await waitSaved(page)
+  await click(page, 'plan-edit')
   const repeated = (await state(page)).days[next][0].children[0].subtasks.at(-1)
   assert.equal(await page.$('.op-child-add'), null)
   assert.equal(repeated.path, 'Elsewhere/Revised.md')
@@ -463,9 +468,12 @@ test('task input links across folders, allows unlinking and keeps custom names o
   const task = (await tasks(page))[1]
   assert.equal(task.title, 'Read Lesson 03')
   assert.equal(task.path, 'Elsewhere/Lesson 03.md')
+  await click(page, 'plan-edit')
   await page.evaluate(async path => app.vault.rename(app.vault.getFileByPath(path), 'Elsewhere/Revised.md'), task.path)
   await page.waitForSelector('.op-plan-task-link[title="Elsewhere/Revised.md"]')
   assert.equal((await tasks(page))[1].title, 'Read Revised')
+  await click(page, 'plan-edit')
+  await click(page, 'add-task-study')
   await click(page, 'browse-study')
   await page.click('.op-dir-all')
   await page.click('.op-entry-actions .mod-cta')
@@ -480,13 +488,15 @@ test('replacing a bound lesson while its save is queued leaves the draft and pla
   await page.keyboard.type('[[Lesson 2')
   await page.keyboard.press('Enter')
   await page.waitForSelector('.op-atom .op-unlink')
+  await page.click('.op-plan-task-entry .mod-cta')
+  await waitSaved(page)
   await page.evaluate(async path => {
     const store = app.plugins.plugins['open-pomodoro'].store
     let release
     const wait = new Promise(resolve => { release = resolve })
     const blocked = store.reload(async () => { await wait; return store.state })
     try {
-      document.querySelector('.op-plan-task-entry .mod-cta').click()
+      document.querySelector('.op-plan-edit').click()
       await app.vault.delete(app.vault.getFileByPath(path))
       await app.vault.create(path, 'replacement')
     } finally {
@@ -495,9 +505,9 @@ test('replacing a bound lesson while its save is queued leaves the draft and pla
     }
   }, lesson('Lesson 2'))
   await waitSaved(page)
-  assert.equal((await tasks(page))[0].subtasks, undefined)
-  assert.equal(await page.$eval('.op-plan-task-entry .op-composer', el => el.textContent), 'Lesson 2')
-  assert.ok(await page.$('.op-atom .op-unlink'))
+  assert.equal((await state(page)).days[day][0].children[0].subtasks, undefined)
+  assert.equal((await tasks(page))[0].subtasks[0].title, 'Lesson 2')
+  assert.ok(await page.$('.op-plan-editing'))
 })
 
 test('mixed references stay inline through editing, folder reveal, rename and rollover', async t => {
@@ -541,6 +551,7 @@ test('mixed references stay inline through editing, folder reveal, rename and ro
   if (process.env.OP_RICH_SHOT) await (await page.$('.op-tasks')).screenshot({ path: process.env.OP_RICH_SHOT })
   await page.keyboard.press('Enter')
   await waitSaved(page)
+  await click(page, 'plan-edit')
   await page.evaluate(async path => app.vault.rename(app.vault.getFileByPath(path), 'Elsewhere/Overview.md'), lesson('Lesson 2'))
   await page.waitForSelector('.op-subtask button[title="Elsewhere/Overview.md"]')
   await openPlanner(page, vault, 'en', at(next))
@@ -652,6 +663,8 @@ test('a parent source edit clears hidden selections and navigation from the form
   await page.click('.op-directory-row input')
   await page.click('.op-plan-heading')
   await page.waitForSelector('.op-composer', { hidden: true })
+  await click(page, 'plan-edit')
+  await click(page, 'plan-edit')
   await page.evaluate(async day => {
     const store = app.plugins.plugins['open-pomodoro'].store
     const copy = JSON.parse(JSON.stringify(store.state))
@@ -684,6 +697,7 @@ test('batch format preview, vault-local recent formats and note renames work tog
   assert.equal(rows.length, 3)
   assert.equal(rows[0].title, title)
   assert.equal(rows[0].content[1].path, lesson('Lesson 2'))
+  await click(page, 'plan-edit')
   await page.evaluate(async path => app.vault.rename(app.vault.getFileByPath(path), 'New.md'), rows[0].path)
   await page.waitForSelector('.op-subtask button[title="New.md"]')
   await openPlanner(page, vault, 'zh', at(day))
@@ -1073,19 +1087,9 @@ test('the plus on a subtask inserts a sibling and editing only replaces the sele
   await page.click(key('add-after-' + first.id))
   await page.waitForSelector('.op-composer:focus')
   await page.keyboard.type('Middle')
-  // A redraw before the new sibling reaches the store must not reset the insertion point.
-  await page.evaluate(() => {
-    const store = app.plugins.plugins['open-pomodoro'].store
-    const wait = new Promise(resolve => { window.releaseInsert = resolve })
-    void store.reload(async () => { await wait; return store.state })
-  })
+  // A redraw before committing the plan must not reset the insertion point.
   await page.keyboard.press('Enter')
-  await page.evaluate(() => {
-    try {
-      if (!document.querySelector('.op-tasks').inert) throw new Error('Expected a pending insertion')
-      app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.render()
-    } finally { window.releaseInsert() }
-  })
+  await page.evaluate(() => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].view.render())
   await waitSaved(page)
   await page.waitForSelector('.op-composer:focus')
   await page.keyboard.type('Next')

@@ -15,7 +15,8 @@ import { renderMinutes } from './timeline-duration.ts'
 import { tomatoCount } from './tomato-count.ts'
 import { bindRowSort } from './row-sort.ts'
 import { closeMotion, isClosing, openMotion, turnChevron } from './motion.ts'
-import { t } from './locale.ts'
+import { errorText, t } from './locale.ts'
+import { PlanDraft } from './plan-draft.ts'
 import {
   activePlanDay, hasFocusBudget, dailyPlan, dayDeadline, dayLocked, focusModuleKey, MINUTE, moduleDone,
   moduleStats, planBasis, planModuleKey, planProgress, recentOtherModuleNames, recordsOn, runningModuleId, timerDay, TITLE_LIMIT,
@@ -128,8 +129,27 @@ export class DailyPlanList {
   /** What the plan last drew, so an undo from the prompt or the keyboard restores into the current rows. */
   private drawn?: { state: Plan; day: string; rows: Task[] }
   defaultEditor?: DefaultPlanEditor
-  private editing = false
-  private moduleDraft?: { row: Task; title: string; minutes: string }
+  private draft?: PlanDraft
+  private bindings: ReturnType<OpenPomodoro['planBindings']> = new Map()
+  private get editing() { return !!this.draft }
+  get dirty() { return this.draft?.dirty || this.editingRow }
+  updatePreview?: (rows: Task[]) => void
+
+  prepare(state: Plan, day: string, now: number) {
+    if (!this.draft) return
+    if (this.draft.day !== day || dayLocked(state, day, now)) this.endEditing()
+    else this.draft.refresh(state)
+  }
+
+  previewRows(state: Plan, day: string) {
+    return this.draft?.day === day ? this.draft.preview() : dailyPlan(state, day)
+  }
+
+  rowsFor(state: Plan, day: string) {
+    return this.draft?.day === day ? this.draft.rows : dailyPlan(state, day)
+  }
+
+  private moduleDraft?: { row: Task; title: string }
   private entryAfter?: string
   private picker?: CategoryPicker
   private childPicker?: TaskPathPicker
@@ -157,12 +177,15 @@ export class DailyPlanList {
   isEditing(day: string) { return this.editing && this.drawn?.day === day }
 
   endEditing() {
-    this.editing = false
+    this.draft = undefined
+    this.bindings = new Map()
+    this.forgetRemoval()
     this.editingTask = undefined
     this.moduleDraft = undefined
   }
 
   reset() {
+    this.updatePreview = undefined
     this.updateRunning = undefined
     this.dismissSubtasks = undefined
     this.dismissTaskEntry = undefined
@@ -184,7 +207,7 @@ export class DailyPlanList {
     this.toast?.hide()
   }
 
-  /** Keep a receipt for a removal that just saved and offer to undo it at the bottom of the pane. */
+  /** Keep a receipt for a staged removal and offer to undo it at the bottom of the pane. */
   private offerUndo(removal: Omit<UndoRemoval, 'days' | 'focusHours' | 'defaults'>, name: string, detail: string) {
     const saved = this.plugin.store!.state
     const receipt: UndoRemoval = { ...removal, days: saved.days, focusHours: saved.focusHoursChanges, defaults: saved.defaults }
@@ -254,21 +277,59 @@ export class DailyPlanList {
   }
 
   private async save(state: Plan, day: string, rows: Task[], options: Pick<Extract<Action, { type: 'save-plan' }>,
-    'addedTaskModule' | 'restoredModule' | 'laterTransfer' | 'historical'> = {}) {
+    'restoredModule' | 'laterTransfer' | 'historical'> = {}) {
     if (this.pending) return false
+    const draft = this.draft
+    if (draft) {
+      if (draft.day !== day || options.laterTransfer) return false
+      try {
+        draft.stage(this.plugin.store!.state, rows, Date.now())
+        this.bindings = this.plugin.planBindings(rows, draft.original, this.bindings)
+        this.forgetRemoval()
+        this.redraw()
+        return true
+      } catch (error) {
+        new Notice(error instanceof Error ? errorText(error.message) : t('Could not edit plan.', '无法编辑计划。'))
+        return false
+      }
+    }
+    return this.write({ type: 'save-plan', day, rows, basis: planBasis(state, day), historical: true, ...options })
+  }
+
+  private async write(action: Extract<Action, { type: 'save-plan' }>, draft?: PlanDraft) {
     this.pending = true
     const panel = this.root.querySelector<HTMLElement>('.op-tasks')
     if (panel) panel.inert = true
     try {
-      const ok = await this.plugin.act({ type: 'save-plan', day, rows, basis: planBasis(state, day), historical: true, ...options })
-      if (ok) this.undoMove = undefined
+      const ok = await this.plugin.act(action, draft ? this.bindings : undefined)
+      if (ok) {
+        this.undoMove = undefined
+        if (draft && this.draft === draft) this.endEditing()
+      }
       return ok
     } finally { this.pending = false; this.redraw() }
   }
 
+  private async finish(keep: boolean) {
+    const draft = this.draft
+    if (!draft || this.pending || (keep && this.editingRow)) return
+    if (keep && draft.invalid) {
+      this.focus('minutes-' + draft.invalid.id, false)
+      return
+    }
+    if (keep && draft.dirty) {
+      if (!await this.write({ type: 'save-plan', day: draft.day, rows: draft.preview(), basis: draft.basis, historical: true }, draft)) return
+    } else {
+      if (!keep) this.taskDrafts.clear()
+      this.endEditing()
+      this.redraw()
+    }
+    if (this.root.doc.activeElement === this.root.doc.body) this.focus('plan-edit')
+  }
+
   laterItem(element: HTMLElement, state: Plan, day: string, rows: Task[], note: LaterNote,
     noteActions: (menu: Menu, trigger: HTMLButtonElement) => void) {
-    const editable = () => day === activePlanDay(state, Date.now()) && !dayLocked(state, day, Date.now())
+    const editable = () => !this.editing && day === activePlanDay(state, Date.now()) && !dayLocked(state, day, Date.now())
     const menuButton = iconButton(element, 'ellipsis', t('Later note options', '稍后条目选项'), () => menuAt(menuButton, menu => {
       menu.addItem(item => item.setTitle(t('Move to module…', '移至模块…')).setDisabled(!editable() || !rows.length).onClick(() =>
         menuAt(menuButton, choices => {
@@ -365,6 +426,61 @@ export class DailyPlanList {
     }
   }
 
+  private minuteField(line: HTMLElement, row: Task, name: string) {
+    const draft = this.draft!
+    const group = line.createDiv({ cls: 'op-budget' })
+    const field = group.createEl('label', { cls: 'op-plan-minutes' })
+    const input = field.createEl('input', { type: 'text', attr: {
+      inputmode: 'numeric', autocomplete: 'off', 'aria-label': t('Planned minutes · ', '计划分钟 · ') + name,
+    } })
+    input.dataset.opFocus = 'minutes-' + row.id
+    input.value = draft.value(row)
+    field.createSpan({ text: t('min', '分钟') })
+    const error = group.createEl('small', { attr: { role: 'alert', id: crypto.randomUUID() } })
+    const validate = () => {
+      const valid = draft.valid(row)
+      input.setAttribute('aria-invalid', String(!valid))
+      error.hidden = valid
+      if (valid) input.removeAttribute('aria-describedby')
+      else {
+        error.setText(t('Enter a whole number from 0 to 1440', '请输入 0–1440 的整数'))
+        input.setAttribute('aria-describedby', error.id)
+      }
+    }
+    validate()
+    let before = String(row.estimate ?? 0)
+    input.onfocus = () => {
+      if (draft.valid(row)) before = draft.value(row)
+      input.select()
+    }
+    const change = () => {
+      draft.set(row, input.value)
+      validate()
+      this.updateTotal?.()
+      this.updatePreview?.(draft.preview())
+    }
+    input.oninput = change
+    input.onkeydown = event => {
+      if (event.isComposing) return
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        input.value = before
+        change()
+        input.blur()
+      } else if (event.key === 'Enter' || event.key === 'Tab') {
+        const fields = Array.from(this.root.querySelectorAll<HTMLInputElement>('.op-plan-minutes input'))
+        const next = fields[fields.indexOf(input) + (event.shiftKey ? -1 : 1)]
+        if (!next && event.key === 'Tab') return
+        event.preventDefault()
+        if (!draft.valid(row) && event.key === 'Enter') input.select()
+        else if (next) next.focus()
+        else input.blur()
+      }
+    }
+  }
+
+  private updateTotal?: () => void
+
   private editModule(line: HTMLElement, row: Task, update: (next: Task) => Promise<boolean>) {
     const draft = this.moduleDraft!
     const name = planTaskLabel(this.plugin.app, row)
@@ -380,15 +496,7 @@ export class DailyPlanList {
       title.value = draft.title
       title.oninput = () => { draft.title = title.value }
     }
-    const field = line.createEl('label', { cls: 'op-plan-minutes' })
-    const input = field.createEl('input', { type: 'number', attr: {
-      min: 0, max: 1440, step: 1, required: '', inputmode: 'numeric', 'aria-label': t('Planned minutes · ', '计划分钟 · ') + name,
-    } })
-    input.dataset.opFocus = 'minutes-' + row.id
-    input.value = draft.minutes
-    input.onfocus = () => input.select()
-    input.oninput = () => { draft.minutes = input.value }
-    field.createSpan({ text: 'm' })
+    this.minuteField(line, row, name)
     const close = () => {
       const doc = this.root.doc
       const focus = doc.activeElement === doc.body || !!doc.activeElement?.closest('.op-module-editor')
@@ -397,23 +505,21 @@ export class DailyPlanList {
       if (focus) this.focus('edit-module-' + row.id)
     }
     const save = async () => {
-      // Older plans can have an inherited aggregate above the manual budget limit.
-      if (this.pending || (input.valueAsNumber !== row.estimate && !input.reportValidity())) return
+      if (this.pending) return
       const title = row.folder ? row.title : draft.title.trim()
       if (!row.folder && !title && row.title) { this.focus('module-name-' + row.id); return }
       if (row.title !== draft.row.title || row.estimate !== draft.row.estimate || row.folder !== draft.row.folder) {
         new Notice(t('Module changed elsewhere. Cancel and reopen it.', '模块已在其他位置更改，请取消后重新打开。'))
         return
       }
-      const estimate = input.valueAsNumber
-      if (title === row.title && estimate === (row.estimate ?? 0)) return close()
-      if (await update({ ...row, title, estimate }) && draft === this.moduleDraft) close()
+      if (title === row.title) return close()
+      if (await update({ ...row, title }) && draft === this.moduleDraft) close()
     }
     const buttons = line.createDiv({ cls: 'op-plan-actions' })
     textButton(buttons, t('Cancel', '取消'), close).dataset.opFocus = 'cancel-module-' + row.id
-    textButton(buttons, t('Save', '保存'), () => void save(), 'mod-cta').dataset.opFocus = 'save-module-' + row.id
+    textButton(buttons, t('Apply', '确认'), () => void save(), 'mod-cta').dataset.opFocus = 'save-module-' + row.id
     line.onkeydown = event => {
-      if (event.isComposing || event.defaultPrevented) return
+      if (event.isComposing || event.defaultPrevented || (event.target as Element).closest('.op-plan-minutes')) return
       if (event.key === 'Escape') { event.preventDefault(); close() }
       else if (event.key === 'Enter' && (event.target as Element).matches('input')) { event.preventDefault(); void save() }
     }
@@ -425,15 +531,17 @@ export class DailyPlanList {
       new Notice(t('Save or cancel the current row first.', '请先保存或取消当前行的修改。'))
       return
     }
-    const rows = dailyPlan(state, day)
+    const rows = this.rowsFor(state, day)
+    const session = this.draft
     // A picker opened today must not silently become a history edit at midnight.
     const today = day === activePlanDay(state, Date.now())
     const planned = new Set(rows.flatMap(row => row.folder ? [row.folder] : []))
-    const picker = new CategoryPicker(this.plugin.app, planned, recentOtherModuleNames(state, day), state.settings.focusMinutes,
+    const picker = new CategoryPicker(this.plugin.app, planned, recentOtherModuleNames(state, day, rows), state.settings.focusMinutes,
       (folder, title, estimate) => {
+        if (session !== this.draft) return
         const row = { id: crypto.randomUUID(), folder, title, day, note: null, estimate, completedAt: null }
         this.expandOnly(day, row.id)
-        void this.save(state, day, [...rows, row], { historical: !today })
+        void this.save(state, day, [...(session?.rows ?? rows), row], { historical: !today })
           .then(ok => { if (ok) this.focus('expand-' + row.id) })
       }, name => this.plugin.act({ type: 'remove-module-suggestion', name }), () => {
         if (this.picker === picker) this.picker = undefined
@@ -472,6 +580,7 @@ export class DailyPlanList {
   }
 
   private renderTaskEntry(details: HTMLElement, row: Task, day: string, key: string, parent?: PlanTask, edit?: Subtask | PlanTask, pasteChecklist?: () => void) {
+    const session = this.draft
     const branchKey = key
     const after = this.entryAfter
     if (edit) key = JSON.stringify([key, edit.id])
@@ -499,11 +608,11 @@ export class DailyPlanList {
     const title = parent?.title ?? planTaskLabel(app, row)
     const history = (module: Task, task?: PlanTask) => {
       const state = this.plugin.store!.state
-      return taskHistory(state.days, day, module, dailyPlan(state, day), path => app.vault.getAbstractFileByPath(path), task)
+      return taskHistory(state.days, day, module, this.rowsFor(state, day), path => app.vault.getAbstractFileByPath(path), task)
     }
     const current = () => {
       const state = this.plugin.store!.state
-      const rows = dailyPlan(state, day)
+      const rows = this.rowsFor(state, day)
       const module = rows.find(item => item.id === row.id && item.folder === row.folder)
       const task = parent && module?.children?.find(item => item.id === parent.id)
       return { state, rows, module, task }
@@ -512,7 +621,7 @@ export class DailyPlanList {
       ? [...(task?.subtasks ?? []), ...(task ? [task] : [])] : module?.children ?? []
     const add: EntryTarget['add'] = async (items, reuse, entry) => {
       const { state, rows, module, task } = current()
-      if (!module || (parent && !task) || this.pending || (today && day !== activePlanDay(state, Date.now()))) return false
+      if (!session || session !== this.draft || !module || (parent && !task) || this.pending || (today && day !== activePlanDay(state, Date.now()))) return false
       if (reuse) {
         const offered = new Map(history(module, task).map(item => [item.key, item]))
         for (const item of reuse) {
@@ -543,7 +652,7 @@ export class DailyPlanList {
           return child
         })
         const ok = await this.save(state, day, rows.map(item => item === module ? withTasks(module, next) : item),
-          { historical: !today, addedTaskModule: module.id })
+          { historical: !today })
         if (ok) {
           this.taskDrafts.delete(key)
           this.editingTask = undefined
@@ -595,7 +704,7 @@ export class DailyPlanList {
       draft.suggestionsClosed = !draft.text
       draft.panel = draft.selected = draft.directory = undefined
       const ok = await this.save(state, day, rows.map(item => item === module ? withTasks(module, next) : item), {
-        historical: !today, addedTaskModule: module.id,
+        historical: !today,
       })
       if (this.taskDrafts.get(key) !== draft) return ok
       if (!ok) { Object.assign(draft, original); this.redraw() }
@@ -799,8 +908,13 @@ export class DailyPlanList {
     }
     const related = t('Related records', '相关记录')
     const paste = () => {
+      const snapshot = this.draft?.rows
       void this.dismissTaskEntry?.()
       this.subtaskEditor = openSubtaskEditor(this.plugin.app, day, name, async additions => {
+        if (!snapshot || snapshot !== this.draft?.rows) {
+          new Notice(t('The plan changed. Reopen the editor.', '计划已更改，请重新打开编辑器。'))
+          return false
+        }
         const next = [...items, ...additions]
         this.openSubtasks = key
         const ok = await save(next)
@@ -947,7 +1061,8 @@ export class DailyPlanList {
     else this.childPicker = undefined
     const editable = day <= today && !dayLocked(state, day, Date.now())
     if (!editable || this.drawn?.day !== day) this.endEditing()
-    const saved = dailyPlan(state, day)
+    this.updateTotal = undefined
+    const saved = this.rowsFor(state, day)
     const records = recordsOn(state, day)
     const stats = moduleStats(records)
     const timer = day === today && state.timer?.kind === 'focus' && timerDay(state, state.timer) === day ? state.timer : null
@@ -964,7 +1079,12 @@ export class DailyPlanList {
     panel.inert = this.pending
     const header = panel.createDiv({ cls: 'op-plan-header' })
     const heading = header.createDiv({ cls: 'op-plan-heading' })
-    if (day === today) {
+    if (this.editing) {
+      heading.createEl('h2', { text: day === today ? t("Today's plan", '今日计划') : t('Daily plan', '每日计划') })
+      const status = heading.createSpan({ cls: 'op-plan-status', attr: { role: 'status' } })
+      drawIcon(status.createSpan(), 'pencil')
+      status.createSpan({ text: t('Editing', '编辑中') })
+    } else if (day === today) {
       const redraw = (key?: string) => {
         this.redraw()
         if (key) this.focus(key, false)
@@ -980,7 +1100,6 @@ export class DailyPlanList {
         })
         redraw('default-tab')
       }, 'op-plan-tab')
-      defaults.disabled = this.editing
       defaults.dataset.opFocus = 'default-tab'
       defaults.setAttribute('aria-pressed', String(!!this.defaultEditor))
       if (this.defaultEditor) {
@@ -999,14 +1118,19 @@ export class DailyPlanList {
     const editing = this.editing
     panel.toggleClass('op-plan-editing', editing)
     if (rows.length || editing) {
-      const toggle = textButton(header, '', () => {
-        this.editing = !editing
-        this.editingTask = undefined
+      const controls = header.createDiv({ cls: 'op-plan-actions' })
+      if (editing) {
+        const cancel = textButton(controls, t('Cancel', '取消'), () => void this.finish(false), 'op-plan-cancel')
+        cancel.dataset.opFocus = 'plan-cancel'
+      }
+      const toggle = textButton(controls, '', () => {
+        if (editing) return void this.finish(true)
+        this.draft = new PlanDraft(state, day)
         this.redraw()
         this.focus('plan-edit')
-      }, 'op-plan-edit op-solid mod-cta')
+      }, editing ? 'op-plan-edit mod-cta' : 'op-plan-edit')
       drawIcon(toggle.createSpan({ cls: 'op-button-icon' }), editing ? 'check' : 'pencil')
-      toggle.createSpan({ text: editing ? t('Done', '完成') : t('Edit plan', '编辑计划') })
+      toggle.createSpan({ text: editing ? t('Save & exit', '保存并退出') : t('Edit plan', '编辑计划') })
       toggle.dataset.opFocus = 'plan-edit'
       toggle.setAttribute('aria-pressed', String(editing))
       toggle.disabled = !editable
@@ -1081,7 +1205,7 @@ export class DailyPlanList {
         expand.addClass('op-plan-expand')
         // The whole row toggles its tasks; buttons and fields inside it keep their own clicks.
         line.addEventListener('click', event => {
-          if ((event.target as Element).closest('button, input, a, textarea')) return
+          if ((event.target as Element).closest('button, input, a, textarea, .op-budget')) return
           expand.click()
         })
         const children = row.children ?? []
@@ -1092,27 +1216,32 @@ export class DailyPlanList {
         if (!this.plugin.moduleAvailable(row)) {
           titleLine.createSpan({ cls: 'op-folder-missing', text: t('Missing folder', '目录缺失'), attr: { title: row.folder! } })
         }
-        const actual = stats.get(planModuleKey(row))
-        const time = actual?.time ?? 0
-        // Pomodoros get their own column between the title and the minutes, so the counts line up row to row.
-        tomatoCount(line, actual?.pomodoros ?? 0, 'op-plan-poms')
-        const amount = line.createDiv({ cls: 'op-plan-amount' })
-        const showTime = moduleTimeDisplay(amount, row, day === today)
-        showTime(time)
-        if (timer && focusModuleKey(timer) === planModuleKey(row)) {
-          this.updateRunning = stamp => showTime(time + Math.max(0, stamp - timer.startedAt))
-        }
-        if (!row.estimate && editable) amount.createSpan({ cls: 'op-plan-over', text: t('No target', '未设时长') })
-        if (editing) {
+        if (!editing) {
+          const actual = stats.get(planModuleKey(row))
+          const time = actual?.time ?? 0
+          // Pomodoros get their own column between the title and the minutes, so the counts line up row to row.
+          tomatoCount(line, actual?.pomodoros ?? 0, 'op-plan-poms')
+          const amount = line.createDiv({ cls: 'op-plan-amount' })
+          const showTime = moduleTimeDisplay(amount, row, day === today)
+          showTime(time)
+          if (timer && focusModuleKey(timer) === planModuleKey(row)) {
+            this.updateRunning = stamp => showTime(time + Math.max(0, stamp - timer.startedAt))
+          }
+          if (!row.estimate && editable) amount.createSpan({ cls: 'op-plan-over', text: t('No target', '未设时长') })
+        } else {
+          this.minuteField(line, row, name)
           const actions = line.createDiv({ cls: 'op-item-actions' })
           iconButton(actions, 'plus', t('Add task · ', '添加任务 · ') + name, () => this.beginEntry(day, row),
             'op-plan-add-task', { placement: 'top' }).dataset.opFocus = 'add-task-' + row.id
-          iconButton(actions, 'pencil', t('Edit module · ', '编辑模块 · ') + name, () => {
+          const rename = iconButton(actions, 'pencil', row.folder ? t('Rename the folder in File explorer', '请在文件列表中重命名目录')
+            : t('Rename module · ', '重命名模块 · ') + name, () => {
             this.editingTask = undefined
-            this.moduleDraft = { row, title: row.title, minutes: String(row.estimate ?? 0) }
+            this.moduleDraft = { row, title: row.title }
             this.redraw()
-            this.focus((row.folder ? 'minutes-' : 'module-name-') + row.id, false)
-          }, 'op-edit-item').dataset.opFocus = 'edit-module-' + row.id
+            this.focus('module-name-' + row.id, false)
+          }, 'op-edit-item')
+          rename.dataset.opFocus = 'edit-module-' + row.id
+          rename.disabled = !!row.folder
           const remove = iconButton(actions, 'trash-2', t('Remove module · ', '移除模块 · ') + name, () => {
             const index = rows.filter(item => done(item) === done(row)).indexOf(row)
             void this.save(state, day, rows.filter(item => item !== row)).then(ok => {
@@ -1242,19 +1371,35 @@ export class DailyPlanList {
       return
     }
     // Keep the execution footer stable while the edit toggle stays in the header.
-    const undo = editable ? this.undoMove : undefined
-    if (!undo && !rows.length) return
+    const undo = editable && !editing ? this.undoMove : undefined
+    if (!undo && !rows.length && !editing) return
     const footer = panel.createEl('footer', { cls: 'op-plan-footer' })
     if (undo) {
       textButton(footer, t('Undo move', '撤销移动'), () => void this.save(state, day, undo.before, {
         restoredModule: undo.before.find(row => row.id === undo.transfer.moduleId), laterTransfer: undo.transfer,
       })).dataset.opFocus = 'plan-undo'
     }
-    if (!undo && rows.length) {
+    if (!undo) {
       const tasks = rows.flatMap(row => row.children ?? [])
       const count = tasks.filter(task => task.done).length + '/' + tasks.length
-      const target = rows.reduce((sum, row) => sum + (row.estimate ?? 0), 0)
-      footer.createSpan({ cls: 'op-plan-total', text: count + t(' tasks', ' 任务') + ' · ' + minutesText(target * MINUTE) })
+      const duration = (items: Task[]) => minutesText(items.reduce((sum, row) => sum + (row.estimate ?? 0), 0) * MINUTE)
+      const total = footer.createSpan({ cls: 'op-plan-total' })
+      const draft = this.draft
+      if (!draft) total.setText(count + t(' tasks', ' 任务') + ' · ' + duration(rows))
+      else {
+        const original = duration(draft.original)
+        drawIcon(total.createSpan(), 'list-checks')
+        total.createSpan({ text: count + t(' tasks', ' 任务') })
+        drawIcon(total.createSpan({ cls: 'op-budget-icon' }), 'clock')
+        const delta = total.createSpan({ attr: { 'aria-live': 'polite' } })
+        this.updateTotal = () => {
+          if (draft.invalid) return delta.setText(t('Check minutes', '时长待修改'))
+          const current = duration(draft.preview())
+          delta.setText(original)
+          if (current !== original) delta.createEl('strong', { text: ' → ' + current })
+        }
+        this.updateTotal()
+      }
     }
     if (editing && rows.length && !editingRow) addButton(footer, 'op-plan-add').dataset.opFocus = 'plan-add'
   }
