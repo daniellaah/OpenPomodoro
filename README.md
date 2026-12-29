@@ -130,7 +130,7 @@ The timer shows the next module and session length. Use the play button on a tas
 
 ![The timer offers a 25-minute focus for Writing, with 4 hours and 10 minutes left in its budget.](docs/images/plan-driven-timer.png)
 
-When you record a focus, the timer saves the interval and starts the break. Search the checklist by name, alias or path. Expand a chapter to select lessons individually. Linking the parent alone leaves its lessons unselected. Add notes for individual tasks or the whole round. Check **Mark complete on save** for each item you finished. Linking alone leaves completion unchanged. Closing the prompt preserves the original record and its existing links.
+When you record a focus, the timer saves the interval and starts the break. Search the checklist by name, alias or path. Expand a chapter to select lessons individually. Linking the parent alone leaves its lessons unselected. Add notes for individual tasks or the whole round. Check **Mark complete on save** for each item you finished. Linking alone leaves completion unchanged. Escape closes an untouched prompt. After changes, Escape offers **Keep editing** or **Discard changes**. **Keep original record** leaves the interval and its existing links unchanged.
 
 ![Saving a lesson link, a completion choice and notes for the round.](docs/images/round-tree.png)
 

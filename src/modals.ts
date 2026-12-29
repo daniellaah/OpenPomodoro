@@ -1,5 +1,5 @@
 import { errorText, t } from './locale.ts'
-import { type App, Modal, Setting, setTooltip } from 'obsidian'
+import { type App, Modal, Scope, Setting, setTooltip } from 'obsidian'
 import {
   MINUTE, NOTES_LIMIT, focusRecordDay, isTimelineRecord, localDateTime, recordDay, parseLocalDateTime, shiftDay, wallClock,
   type Plan, type RecordInput, type RecordKind, type Settings, type TimeRecord,
@@ -137,6 +137,31 @@ function promptTasks(app: App, candidates: PlanTask[], assigned: TaskAssignment[
       choices.querySelector<HTMLElement>('.op-task-action')?.focus()
     }
   }
+  if (record) {
+    const original = JSON.stringify([...draft.selected.values()])
+    // Obsidian handles Escape before DOM keydown reaches the input.
+    modal.scope = new Scope(modal.scope)
+    modal.scope.register([], 'Escape', event => {
+      if (event.isComposing || (event.target as HTMLElement)?.matches?.('.op-assignment-comment')) return true
+      if (!draft.complete.size && !recovery.childElementCount && note?.value === (record.comment ?? '')
+        && original === JSON.stringify([...draft.selected.values()])) {
+        modal.close()
+        return false
+      }
+      const previous = root.doc.activeElement as HTMLElement | null
+      void confirm(app, {
+        title: t('Discard round changes?', '放弃本轮修改？'),
+        message: t('The recorded time and original links will stay. Changes to notes, links and completion choices will be lost.',
+          '已记录的时间和原有关联会保留。本轮对备注、关联和完成状态的修改将丢失。'),
+        keep: t('Keep editing', '继续编辑'), action: t('Discard changes', '放弃修改'),
+      }).then(discard => {
+        if (discard) modal.close()
+        else if (previous?.isConnected) previous.focus()
+      })
+      return false
+    })
+  }
+
   const refresh = (tasks: PlanTask[]) => {
     if (tasks.length === candidates.length && tasks.every((task, i) => task === candidates[i])) return
     candidates = tasks
