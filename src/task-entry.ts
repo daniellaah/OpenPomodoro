@@ -1,3 +1,4 @@
+import { planIcon, planTip } from './plan-tooltip.ts'
 import { referenceOffset, referenceRank } from './note-index.ts'
 import { inspectReference, type Inspection } from './reference-editor.ts'
 import { contents, directoryContext, folderBatch, type DirectoryDraft } from './task-directory.ts'
@@ -11,7 +12,7 @@ import { parseSubtasks, type PlanTask, type Subtask } from './plan-list.ts'
 import { sameHistoryItem, searchHistory, type HistoryItem } from './task-history.ts'
 import { taskSuggestions } from './task-suggestions.ts'
 import { dateLabel } from './task-history-picker.ts'
-import { drawIcon, iconButton, textButton } from './ui.ts'
+import { drawIcon, textButton } from './ui.ts'
 
 export type Source = 'history' | 'folder'
 export type EntryDraft = Composition & {
@@ -72,10 +73,11 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
     panel.querySelector<HTMLInputElement>('.op-ref-path.is-missing ~ input, .op-ref-path:not(.is-missing) + label input')?.focus()
   })
   const { input } = editor
-  input.setAttrs({ 'aria-label': label, 'data-placeholder': label + t(' or [[ to link', '，输入 [[ 引用文件或目录'),
+  planTip(input, label)
+  input.setAttrs({ 'data-placeholder': label + t(' or [[ to link', '，输入 [[ 引用文件或目录'),
     'aria-keyshortcuts': 'Enter Escape ArrowUp ArrowDown' })
   input.dataset.opFocus = 'task-name-' + id
-  const insert = iconButton(field, 'link-2', t('Insert reference', '插入引用'), editor.insert, 'op-insert-ref')
+  const insert = planIcon(field, 'link-2', t('Insert reference', '插入引用'), editor.insert, 'op-insert-ref')
   insert.onmousedown = event => event.preventDefault()
   const save = textButton(field, target.editing ? t('Save', '保存') : t('Add', '添加'), () => void submit('close'), 'mod-cta')
   drawIcon(save.createSpan({ attr: { 'aria-hidden': 'true' } }), 'corner-down-left')
@@ -88,8 +90,7 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
     }, 'op-task-browse')
     sources.set(kind, button)
     button.dataset.opFocus = (kind === 'folder' ? 'browse-' : 'history-') + id
-    button.setAttribute('aria-label', title)
-    button.title = title
+    planTip(button, title)
     drawIcon(button.createSpan({ attr: { 'aria-hidden': 'true' } }), icon)
     button.createSpan({ text: title })
     return button

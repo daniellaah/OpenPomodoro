@@ -1,10 +1,11 @@
+import { clippedTip, pathTip, planIcon } from './plan-tooltip.ts'
 import { templateEditor, type TemplateDraft } from './template-editor.ts'
 import { formatTask, validFormat } from './task-template.ts'
 import { reference } from './task-composer.ts'
 import { Notice, TFile, TFolder, type TAbstractFile, type App, type Vault } from 'obsidian'
 import { t } from './locale.ts'
 import { pathsOf, type TaskLabel } from './task-content.ts'
-import { drawIcon, iconButton, textButton } from './ui.ts'
+import { drawIcon, textButton } from './ui.ts'
 import type { EntryTarget } from './task-entry.ts'
 
 type Filter = 'all' | 'folders' | 'files'
@@ -71,17 +72,17 @@ export function folderBatch(panel: HTMLElement, app: App, target: EntryTarget, r
     const source = (label: string, folder?: TFolder) => {
       const button = textButton(tabs, label, () => chooseFolder(folder))
       button.setAttribute('aria-pressed', String(folder ? stack[0]?.[0] === folder : !stack.length))
-      if (folder) button.title = folder.path
+      if (folder) pathTip(button, folder.path)
     }
     source(t('All sources', '全部来源'))
     for (const root of roots) source(roots.some(other => other !== root && other.name === root.name) ? root.path : root.name, root)
   }
 
   const head = panel.createDiv({ cls: 'op-entry-actions' })
-  if (stack.length) iconButton(head, 'arrow-left', t('Back', '返回上一级'), () => { stack.pop(); render() }, 'op-folder-back')
+  if (stack.length) planIcon(head, 'arrow-left', t('Back', '返回上一级'), () => { stack.pop(); render() }, 'op-folder-back')
   const path = folders.length === 1 ? folders[0].path : ''
   const location = head.createSpan({ cls: 'op-entry-location', text: path === '/' ? vault.getName() : path || t('All sources', '全部来源') })
-  location.title = path
+  clippedTip(location)
   const filters = head.createDiv({ cls: 'op-dir-filters' })
   const toggle = (key: Filter, title: string) => {
     const button = textButton(filters, title, () => { draft.filter = key; render() })
@@ -108,7 +109,8 @@ export function folderBatch(panel: HTMLElement, app: App, target: EntryTarget, r
   for (const file of choices) {
     const folder = file instanceof TFolder
     const row = list.createDiv({ cls: 'op-directory-row' })
-    const label = row.createEl('label', { attr: { title: file.path } })
+    const label = row.createEl('label')
+    pathTip(label, file.path)
     const box = label.createEl('input', { type: 'checkbox', attr: { 'data-path': file.path } })
     box.disabled = target.paths.has(file.path)
     checks.set(file, box)
@@ -117,10 +119,10 @@ export function folderBatch(panel: HTMLElement, app: App, target: EntryTarget, r
     if (folders.length > 1) title.createEl('small', { text: file.parent?.path })
     if (box.disabled) label.createEl('small', { text: t('Already added', '已添加') })
     box.onchange = () => { select(file, box.checked); sync() }
-    if (folder) iconButton(row, 'chevron-right', t('Browse ', '浏览 ') + file.path, () => {
+    if (folder) planIcon(row, 'chevron-right', t('Browse folder', '浏览目录'), () => {
       stack.push([file])
       render()
-    }, 'op-dir-open')
+    }, 'op-dir-open', file.path)
   }
   const chosen = () => [...picks.keys()].sort(natural)
   const template = templateEditor(panel, app, draft, chosen)
@@ -129,6 +131,7 @@ export function folderBatch(panel: HTMLElement, app: App, target: EntryTarget, r
   more.dataset.opFocus = 'more-folder-' + target.id
   const clear = textButton(footer, t('Clear', '清空'), () => { picks.clear(); sync() }, 'op-dir-clear')
   const status = footer.createSpan({ cls: 'op-batch-status', attr: { role: 'status' } })
+  clippedTip(status)
   const commit = textButton(footer, '', () => {
     const files = chosen()
     if (files.some(file => !inScope(file) || (file instanceof TFile && file.extension.toLowerCase() !== 'md')
@@ -157,8 +160,6 @@ export function folderBatch(panel: HTMLElement, app: App, target: EntryTarget, r
     commit.setText(t('Add ' + n + ' ' + what, '添加 ' + n + ' ' + what))
     const destination = target.parent?.title || target.folder
     status.setText(n ? t(n + ' selected → ', '已选 ' + n + ' 项 → ') + destination : '')
-    status.title = destination
-    commit.title = [...picks.keys()].map(file => file.path).join('\n')
   }
   sync()
 }

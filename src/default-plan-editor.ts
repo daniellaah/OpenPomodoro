@@ -1,9 +1,10 @@
+import { pathTip, planIcon, planTip } from './plan-tooltip.ts'
 import type OpenPomodoro from './main.ts'
 import { activePlanDay, dailyPlan, defaultPlanOn, defaultRows, MINUTE, planBasis, TITLE_LIMIT, type Plan, type Task } from './model.ts'
 import { t } from './locale.ts'
 import { folderSearch } from './folder-search.ts'
 import { confirm } from './modals.ts'
-import { displayCategory, drawIcon, iconButton, minutesText, planTaskLabel, runUiAction, textButton } from './ui.ts'
+import { displayCategory, drawIcon, minutesText, planTaskLabel, runUiAction, textButton } from './ui.ts'
 
 type Draft = { rows: Task[]; fromPlan?: string }
 type Sort = (list: HTMLElement, rows: Task[], reorder: (next: Task[]) => void) =>
@@ -145,23 +146,26 @@ export class DefaultPlanEditor {
       line.createSpan({ cls: 'op-default-dot' })
       const label = line.createDiv({ cls: 'op-default-name' })
       if (row.folder) {
-        label.title = row.folder
+        pathTip(label, row.folder)
         label.createEl('strong', { text: displayCategory(this.plugin.app, row) })
         if (!this.plugin.moduleAvailable(row)) label.createEl('small', { cls: 'op-default-warning', text: t('Missing folder · ', '目录缺失 · ') + row.folder })
         else if (row.folder.includes('/') && row.folder !== '/') label.createEl('small', { text: row.folder.slice(0, row.folder.lastIndexOf('/')) })
       } else {
         const prompt = t('Custom module name', '自定义模块名称')
-        const input = label.createEl('input', { type: 'text', placeholder: prompt, attr: { 'aria-label': prompt, maxlength: TITLE_LIMIT } })
+        const input = label.createEl('input', { type: 'text', placeholder: prompt, attr: { maxlength: TITLE_LIMIT } })
+        planTip(input, prompt)
         input.dataset.opFocus = 'default-name-' + row.id
         input.value = row.title
         input.oninput = () => { row.title = input.value; update() }
         label.createEl('small', { text: t('Custom module', '自定义模块') })
       }
-      const slider = line.createEl('input', { type: 'range', attr: { min: 0, step: 1, 'aria-label': t('Adjust minutes · ', '调整分钟 · ') + name } })
+      const slider = line.createEl('input', { type: 'range', attr: { min: 0, step: 1 } })
+      planTip(slider, t('Adjust minutes', '调整分钟'), name)
       slider.dataset.opFocus = 'default-slider-' + row.id
       const share = line.createSpan({ cls: 'op-default-share' })
       const budget = line.createEl('label', { cls: 'op-default-budget' })
-      const field = budget.createEl('input', { type: 'number', attr: { min: 0, max: 1440, step: 1, required: '', 'aria-label': t('Target minutes · ', '目标分钟 · ') + name } })
+      const field = budget.createEl('input', { type: 'number', attr: { min: 0, max: 1440, step: 1, required: '' } })
+      planTip(field, t('Target minutes', '目标分钟'), name)
       field.dataset.opFocus = 'default-minutes-' + row.id
       field.value = row.estimate?.toString() ?? ''
       budget.createSpan({ text: t('min', '分钟') })
@@ -190,11 +194,11 @@ export class DefaultPlanEditor {
         segment.setCssProps({ '--op-share-minutes': String(value) })
         slider.setCssProps({ '--op-filled': 100 * slider.valueAsNumber / Number(slider.max) + '%' })
       })
-      iconButton(line, 'trash-2', t('Remove · ', '移除 · ') + name, () => {
+      planIcon(line, 'trash-2', t('Remove module', '移除模块'), () => {
         rows.splice(index, 1)
         const next = rows[index] ?? rows.at(-1)
         this.redraw(next ? 'default-minutes-' + next.id : 'default-tab')
-      }, 'op-default-remove')
+      }, 'op-default-remove', name)
     })
     update()
   }

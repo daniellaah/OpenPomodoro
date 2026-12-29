@@ -447,7 +447,7 @@ test('folder batches keep selection order across searches, commit once, and leav
   for (const path of paths.slice(0, 2)) assert.equal(await page.$eval(result(path) + ' [role=checkbox]', el => el.ariaChecked), 'true')
   assert.equal(await page.$eval('.op-batch-footer details', el => el.open), false)
   await page.locator('.op-batch-footer summary').click()
-  await page.locator('.op-batch-footer button[aria-label="Remove · ' + paths[0] + '"]').click()
+  await page.locator('.op-batch-footer button[aria-label="Remove from selection"][aria-description="' + paths[0] + '"]').click()
   assert.equal(await page.$eval(result(paths[0]) + ' [role=checkbox]', el => el.ariaChecked), 'false')
   await page.keyboard.press('Escape')
   assert.deepEqual((await rows(page))[0].children ?? [], [])
@@ -468,7 +468,7 @@ test('folder batches keep selection order across searches, commit once, and leav
   await settled(page)
   const tasks = (await rows(page))[0].children
   assert.deepEqual(tasks.map(task => task.path), ordered)
-  assert.equal(await page.$eval(key('remove-' + tasks[0].id), el => el.ariaLabel), 'Remove task · ' + tasks[0].title)
+  assert.equal(await page.$eval(key('remove-' + tasks[0].id), el => el.ariaDescription), tasks[0].title)
   await click(page, 'remove-' + tasks.at(-1).id)
   assert.equal(await page.$(key('plan-undo')), null)
   assert.deepEqual((await rows(page))[0].children.map(task => task.path), ordered.slice(0, -1))
@@ -513,11 +513,11 @@ for (const matches of [true, false]) test('Enter activates focused batch control
   }
   await activate('.op-batch-footer summary')
   assert.equal(await page.$eval('.op-batch-footer details', el => el.open), true)
-  await activate('.op-batch-footer button[aria-label="Remove · ' + draft + '"]')
+  await activate('.op-batch-footer button[aria-label="Remove from selection"][aria-description="' + draft + '"]')
   assert.equal(await page.$eval('.op-batch-footer summary', el => el.textContent), '1 selected')
   assert.ok(await page.$('.op-batch-footer summary:focus'))
   if (matches) {
-    await activate('.op-batch-footer button[aria-label="Remove · ' + outline + '"]')
+    await activate('.op-batch-footer button[aria-label="Remove from selection"][aria-description="' + outline + '"]')
     assert.ok(await page.$(input + ':focus'))
     assert.ok(await page.$('.op-batch-single:not([hidden])'))
     await page.keyboard.press('Enter')
@@ -1008,7 +1008,7 @@ test('inline targets, typed/file/folder tasks, persistent pointer and keyboard o
     const label = line.querySelector('.op-plan-label')
     return [...line.children].filter(el => el.getClientRects().length).every(el => el.getBoundingClientRect().left >= pane.left && el.getBoundingClientRect().right <= pane.right)
       && label.offsetHeight <= Math.ceil(parseFloat(getComputedStyle(label).lineHeight))
-      && label.scrollWidth > label.clientWidth && label.title === label.textContent
+      && label.scrollWidth > label.clientWidth && !label.title && line.querySelector('input').getAttribute('aria-labelledby') === label.id
   })
   assert.equal(fits, true)
   if (process.env.OPENPOMODORO_PLAN_SCREENSHOT) await (await page.$('.op-tasks')).screenshot({ path: process.env.OPENPOMODORO_PLAN_SCREENSHOT })
@@ -1097,7 +1097,7 @@ test('plan rows keep long names and progress aligned as the card narrows', async
       const parts = ['.op-task-title', '.op-plan-poms', '.op-plan-spent', '.op-target-track', '.op-plan-delta'].map(rect)
       return {
         height: row.offsetHeight, overflow: row.scrollWidth > row.clientWidth,
-        clipped: title.scrollWidth > title.clientWidth, tooltip: title.title,
+        clipped: title.scrollWidth > title.clientWidth,
         columns: [rect('.op-plan-poms').left, rect('.op-plan-slash').left, track.left, rect('.op-plan-delta').right],
         centers: parts.map(r => r.top + r.height / 2 - row.getBoundingClientRect().top),
         track: track.width, deltaBelow: rect('.op-plan-delta').top >= rect('.op-plan-spent').bottom,
@@ -1116,13 +1116,15 @@ test('plan rows keep long names and progress aligned as the card narrows', async
   assert.ok(medium[1].deltaBelow && !medium[1].overflow)
   const narrow = await measure(320)
   assert.ok(narrow[1].clipped && !narrow[1].overflow && narrow[1].deltaBelow)
-  assert.equal(narrow[1].tooltip, name)
+  await page.hover('.op-plan-module[data-sort-id="' + name + '"] .op-task-title')
+  await page.waitForSelector('.tooltip.op-plan-tip')
+  assert.equal(await page.$eval('.tooltip.op-plan-tip', el => el.textContent), name)
   await page.focus(key('grip-' + name))
   await page.keyboard.press('Tab')
   const focused = await page.$eval('.op-module-line:focus-within .op-task-title', el => ({
-    name: el.textContent, tooltip: el.title, wrapping: getComputedStyle(el).whiteSpace,
+    name: el.textContent, wrapping: getComputedStyle(el).whiteSpace,
   }))
-  assert.deepEqual(focused, { name, tooltip: name, wrapping: 'nowrap' })
+  assert.deepEqual(focused, { name, wrapping: 'nowrap' })
 })
 
 test('a very narrow plan keeps the custom module name and edit controls usable', async t => {
@@ -1183,7 +1185,7 @@ test('editing a legacy default in the planner preserves a recorded day and its 1
   assert.equal(before.days[tomorrow][0].children, undefined)
 
   await click(page, 'default-tab')
-  const target = '.op-default-rows input[aria-label="Target minutes · Writing"]'
+  const target = '.op-default-rows input[aria-label="Target minutes"][aria-description="Writing"]'
   await page.$eval(target, input => {
     input.value = '60'
     input.dispatchEvent(new Event('input'))
@@ -1721,9 +1723,9 @@ test('today starts from defaults, updates its budget live, and moves Later by dr
     assert.deepEqual(await page.$$eval('.op-plan-header button', buttons =>
       buttons.map(button => [button.ariaLabel, button.textContent])), [[null, "Today's plan"], [null, 'Default plan'], ['Add module', 'Add module']])
     // Each module exposes its own task action even when collapsed.
-    const controls = await page.$$eval('.op-module-line button', buttons => buttons.map(button => button.ariaLabel ?? ''))
-    assert.ok(controls.includes('Show tasks · Writing'))
-    assert.deepEqual(controls.filter(label => label.startsWith('Add task')), ['Add task · Writing', 'Add task · Email'])
+    const controls = await page.$$eval('.op-module-line button', buttons => buttons.map(button => [button.ariaLabel, button.ariaDescription]))
+    assert.ok(controls.some(([label, name]) => label === 'Show tasks' && name === 'Writing'))
+    assert.deepEqual(controls.filter(([label]) => label === 'Add task'), [['Add task', 'Writing'], ['Add task', 'Email']])
     assert.equal(await page.$('.op-child-add'), null)
     await checkPrior(page, seed)
   }
@@ -1948,7 +1950,7 @@ test('rollover without a timer, inline recommendations and batch history reuse s
   assert.ok(tasks.every(task => !task.done && !task.completedAt))
   assert.equal((await read(page)).days['2026-12-01'][0].children.filter(task => task.done).length, 4)
   await click(page, 'add-task-Writing')
-  assert.equal(await page.$eval(key('history-Writing'), el => el.title), '从历史选')
+  assert.equal(await page.$eval(key('history-Writing'), el => el.ariaLabel), '从历史选')
   for (const width of [320, 440, 740]) {
     assert.ok(await page.$eval(input, (el, width) => {
       el.closest('.op-view').style.width = width + 'px'

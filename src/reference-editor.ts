@@ -1,3 +1,4 @@
+import { clippedTip, planTip } from './plan-tooltip.ts'
 import { Notice, type TAbstractFile } from 'obsidian'
 import { t } from './locale.ts'
 import { reference, type Atom } from './task-composer.ts'
@@ -22,7 +23,8 @@ export function inspectReference(panel: HTMLElement, plugin: OpenPomodoro, atom:
   alias.value = draft.alias
   alias.oninput = () => { draft.alias = alias.value }
   const search = host.createEl('input', { type: 'search', placeholder: t('Replace with a file or folder…', '搜索文件或目录以重新关联…'),
-    attr: { 'aria-label': t('Replace reference', '重新关联'), 'data-op-focus': 'reference-search' } })
+    attr: { 'data-op-focus': 'reference-search' } })
+  planTip(search, t('Replace reference', '重新关联'))
   search.value = draft.search
   const list = host.createDiv({ cls: 'op-ref-matches' })
   const finish = (target: TAbstractFile) => {
@@ -49,7 +51,7 @@ export function inspectReference(panel: HTMLElement, plugin: OpenPomodoro, atom:
       const target = vault.getAbstractFileByPath(candidate)
       if (!target) continue
       const button = textButton(list, candidate, () => finish(target))
-      button.title = candidate
+      clippedTip(button, button)
     }
     highlight(0)
     if (!list.childElementCount) list.setText(t('No matches', '没有匹配项'))

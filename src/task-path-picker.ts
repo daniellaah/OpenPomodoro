@@ -1,8 +1,9 @@
 import { type App, prepareFuzzySearch, SuggestModal, TFolder, type TAbstractFile, Vault } from 'obsidian'
+import { planIcon } from './plan-tooltip.ts'
 import { UI_ICONS } from './catalog.ts'
 import { RECENT_DAYS } from './recent-links.ts'
 import { t } from './locale.ts'
-import { allowPickerControls, displayFileTitle, drawIcon, iconButton, renderFolderTrail, textButton } from './ui.ts'
+import { allowPickerControls, displayFileTitle, drawIcon, renderFolderTrail, textButton } from './ui.ts'
 
 function taskParentPath(root: string | null, path: string | null) {
   if (!root || !path || (root !== '/' && !path.startsWith(root + '/'))) return ''
@@ -115,11 +116,11 @@ export class TaskPathPicker extends SuggestModal<Entry> {
         const path = file.path
         const item = list.createEl('li')
         item.createSpan({ text: this.root === '/' ? path : path.slice(this.root.length + 1) })
-        iconButton(item, 'x', t('Remove · ', '移除 · ') + path, () => {
+        planIcon(item, 'x', t('Remove from selection', '取消选择'), () => {
           this.toggleFile(file)
           if (details.hidden) this.inputEl.focus()
           else summary.focus()
-        })
+        }, undefined, path)
       }
     }
     this.reconcileSelection()
@@ -289,12 +290,14 @@ export class TaskPathPicker extends SuggestModal<Entry> {
         else queueMicrotask(place)
       }
     }
-    if (this.options.batch && !directory) {
-      el.createSpan({ cls: 'op-path-check', attr: { role: 'checkbox', 'aria-label': displayName(file) } })
+    const titleId = this.options.batch && !directory ? crypto.randomUUID() : undefined
+    if (titleId) {
+      el.createSpan({ cls: 'op-path-check', attr: { role: 'checkbox', 'aria-labelledby': titleId } })
       this.paintCheck(el, file)
     } else drawIcon(el.createSpan({ attr: { 'aria-hidden': 'true' } }), file instanceof TFolder ? UI_ICONS.folder : UI_ICONS.file)
     const text = el.createDiv()
-    text.createDiv({ text: displayName(file) })
+    const title = text.createDiv({ text: displayName(file) })
+    if (titleId) title.id = titleId
     const parent = this.options.plannedTasks && !directory && this.root !== file.parent?.path
       ? (this.root === '/' ? file.path : file.path.slice(this.root.length + 1))
       : taskParentPath(group && group !== 'browse' ? this.root : this.current, file.path)

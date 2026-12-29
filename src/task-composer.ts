@@ -1,3 +1,4 @@
+import { pathTip, planTip } from './plan-tooltip.ts'
 import { TFolder, type TAbstractFile, type Vault } from 'obsidian'
 import { t } from './locale.ts'
 import { partText, type Part, type Reference, type TaskLabel } from './task-content.ts'
@@ -86,7 +87,8 @@ export function composer(field: HTMLElement, draft: Composition, multiline: bool
     draft.text.split(marker).forEach((text, i) => {
       const atom = draft.atoms?.[i - 1]
       if (atom) {
-        const token = input.createSpan({ cls: 'op-atom', attr: { contenteditable: 'false', title: atom.file?.path ?? atom.ref.path } })
+        const token = input.createSpan({ cls: 'op-atom', attr: { contenteditable: 'false' } })
+        pathTip(token, atom.file?.path ?? atom.ref.path)
         atoms.set(token, atom)
         token.tabIndex = 0
         token.setAttribute('role', 'button')
@@ -112,7 +114,8 @@ export function composer(field: HTMLElement, draft: Composition, multiline: bool
         }
         drawIcon(token.createSpan(), atom.ref.type === 'folder' ? 'folder' : 'file-text')
         token.appendText(partText({ ...atom.ref, path: atom.file?.path ?? atom.ref.path }))
-        const unlink = token.createSpan({ cls: 'op-unlink', attr: { title: t('Unlink', '解除关联') } })
+        const unlink = token.createSpan({ cls: 'op-unlink' })
+        planTip(unlink, t('Unlink', '解除关联'))
         drawIcon(unlink, 'x')
         unlink.onmousedown = e => e.preventDefault()
         unlink.onclick = e => { e.stopPropagation(); token.replaceWith(doc.createTextNode(partText(atom.ref))); input.focus(); sync(); place(draft.text.length) }

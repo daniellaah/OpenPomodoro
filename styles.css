@@ -2653,7 +2653,28 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
 }
 .op-record-link-count[data-unit]::after { content: attr(data-unit); }
 .op-original-title { pointer-events: none; }
-.op-full-title { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Obsidian mounts tooltips outside the view. Style only planner hints. */
+.tooltip.op-plan-tip {
+  box-sizing: border-box;
+  max-width: min(300px, calc(100vw - 24px));
+  padding: 5px 9px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 7px;
+  background: var(--background-primary);
+  box-shadow: 0 1px 2px rgb(0 0 0 / .08), 0 3px 10px rgb(0 0 0 / .08);
+  color: var(--text-normal);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.45;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.tooltip.op-plan-tip .tooltip-arrow { display: none; }
 @container op-modules (width < 430px) {
   .op-view .op-tasks .op-original-title { display: none; }
   .op-rich-label[data-compact]::before, .op-rich-label button[data-compact]::after {
