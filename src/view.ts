@@ -1,3 +1,4 @@
+import { DailyReflection } from './daily-reflection.ts'
 import { openTaskReference, openNote } from './open-reference.ts'
 import { assignmentGroups, assignmentKey, hasPlanItem, inPlanOrder, type TaskAssignment } from './plan-list.ts'
 import { partText, pathsOf } from './task-content.ts'
@@ -235,6 +236,7 @@ export class PlannerView extends ItemView implements HoverParent {
   private readonly plugin: OpenPomodoro
   /** The day on show; null follows today. */
   private day: string | null = null
+  reflection?: DailyReflection
   private historyWeekEnd?: string
   private focusThought = ''
   private nextModule?: { day: string; id: string }
@@ -355,6 +357,7 @@ export class PlannerView extends ItemView implements HoverParent {
     this.deferredFocus?.cancel()
     this.stopTimelineTracking?.()
     this.planList.close()
+    await this.reflection?.leave()
     this.updateSummary = undefined
     this.resizeCurve = undefined
     this.contentEl.empty()
@@ -714,6 +717,15 @@ export class PlannerView extends ItemView implements HoverParent {
       this.renderNow(stack, state, now, today)
       this.renderTimeline(page, state, day, today, now, planned, averages)
     } else this.renderHistory(page, state, day, today, now)
+    if (this.reflection && (day > today || this.reflection.day !== day)) {
+      void this.reflection.leave()
+      this.removeChild(this.reflection)
+      this.reflection = undefined
+    }
+    if (day <= today) {
+      this.reflection ??= this.addChild(new DailyReflection(this.plugin, day, page))
+      this.reflection.attach(page)
+    }
     root.tabIndex = -1
     root.onkeydown = event => {
       if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey

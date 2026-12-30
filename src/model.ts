@@ -26,6 +26,7 @@ export type Settings = {
   /** Last processed plan day. Absent when automatic carry is disabled. */
   carryDay?: string
   autoBreakShortGaps?: boolean
+  reflectionPrompt?: string
   gapLabelDefaults?: string[]
   hiddenModuleNames?: string[]
   /** Minutes the dial offers first. */
@@ -157,6 +158,8 @@ export type Plan = {
   later: LaterNote[]
   tasks: Task[]
   records: TimeRecord[]
+  /** Missing dates offer the prompt. An empty string is an intentionally blank reflection. */
+  reflections?: Record<string, string>
   timer: Timer | null
   settings: Settings
 }
@@ -174,6 +177,7 @@ export type RecordInput = Pick<TimeRecord, 'tasks' | 'kind' | 'type' | 'addition
 type SelectedGap = { day: string; start: number; end: number }
 
 export type Action =
+  | { type: 'save-reflection'; day: string; expected: string | undefined; text: string }
   | { type: 'remove-module-suggestion'; name: string }
   | { type: 'set-focus-hours'; day: string; hours: FocusHours | null }
   | { type: 'extend-deadline'; day: string; until: number }
@@ -662,6 +666,7 @@ export function readSettings(value: unknown): Settings {
   const dayStartHour = whole('dayStartHour', 0, 12)
   return {
     ...(isDay(saved.carryDay) ? { carryDay: saved.carryDay } : {}),
+    ...(typeof saved.reflectionPrompt === 'string' ? { reflectionPrompt: saved.reflectionPrompt } : {}),
     ...(saved.autoBreakShortGaps === true ? { autoBreakShortGaps: true } : {}),
     ...(Array.isArray(saved.gapLabelDefaults) ? {
       gapLabelDefaults: [...new Set(saved.gapLabelDefaults.filter(isGapLabel))],
@@ -808,6 +813,11 @@ function readSnapshot(value: unknown): StoredPlan {
     throw new Error('OpenPomodoro data contains two entries with the same ID.')
   }
   const state: StoredPlan = { ...emptyPlan(), tasks: value.tasks, records: value.records, timer: value.timer, settings: readSettings(value.settings) }
+  if (value.reflections !== undefined) {
+    if (!isObject(value.reflections) || !Object.entries(value.reflections).every(([day, text]) =>
+      isDay(day) && typeof text === 'string')) throw new Error(UNREADABLE)
+    state.reflections = value.reflections as Record<string, string>
+  }
   function uniqueIds(value: unknown): value is string[] {
     return Array.isArray(value) && value.every(isText) && new Set(value).size === value.length
   }
@@ -1528,7 +1538,7 @@ export function reduce(state: Plan, action: Action, now: number, available = all
     const days = new Set([before && recordDay(state, before), after && recordDay(next, after)])
     for (const day of days) if (day) next = orderChangedDay(state, next, day)
   }
-  if (next === state || action.type === 'set-best-alignment') return next
+  if (next === state || action.type === 'set-best-alignment' || action.type === 'save-reflection') return next
   const day = activePlanDay(next, now)
   if (!next.settings.carryDay && next.carryBaseline) delete next.carryBaseline
   next = trackRevisitedDay(state, next, day)
@@ -1660,6 +1670,13 @@ function applyAction(state: Plan, request: Exclude<Action, { type: 'refresh-modu
       const text = action.text.trim()
       if (!text || text.length > LATER_TEXT_LIMIT || state.later.some(note => note.id === action.id)) throw new Error('Enter a thought of 1–300 characters.')
       return { ...state, later: [...state.later, { id: action.id, text, state: 'open' }] }
+    }
+    case 'save-reflection': {
+      if (!isDay(action.day)) throw new Error('Choose a valid plan date.')
+      const current = state.reflections?.[action.day]
+      if (action.text === current) return state
+      if (current !== action.expected) throw new Error('This reflection has changed.')
+      return { ...state, reflections: { ...state.reflections, [action.day]: action.text } }
     }
     case 'edit-park': {
       const current = state.later.find(note => note.id === action.id)
