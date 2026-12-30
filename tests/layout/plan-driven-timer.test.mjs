@@ -404,8 +404,10 @@ test('legacy removed, module-only and running links keep their IDs and metadata 
     assert.equal(await page.$(round), null)
   }
   for (const [id, choose, excluded] of [['module-only', review.id, outline], ['previous', outline, review.id]]) {
-    await page.$eval(key('record-' + id), button => button.click())
-    await page.waitForSelector('.op-record-form:not([inert])', { visible: true })
+    await page.locator(key('record-' + id)).click()
+    const form = await page.waitForSelector('.op-record-form:not([inert])', { visible: true })
+    // The first record after restarting can still be scrolling into view when Enter arrives.
+    await form.evaluate(el => Promise.allSettled(el.getAnimations().map(animation => animation.finished)))
     assert.equal(await page.$('.op-record-form .op-task-action[value="' + excluded + '"]'), null)
     await select(page, '.op-record-form', choose)
     await page.$eval('.op-record-form .mod-cta', button => button.click())
