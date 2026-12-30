@@ -48,15 +48,15 @@ Requires **Obsidian Desktop 1.9.10 or later**.
 <details>
 <summary><strong>Daily reflection</strong></summary>
 
-Write at the bottom of Daily Plan and select **Preview** to read the formatted Markdown. The editor expands with your text. You can edit a past day even if its time records are locked or it has no records.
+Daily reflections open in read-only mode at the bottom of the selected day. Select **Edit** to write Markdown. The editor expands with your text, and the eye button toggles a formatted preview. Choose **Save** to update the reflection or **Cancel** to discard the draft. You can edit a past day even if its time records are locked or it has no records.
 
 OpenPomodoro saves each date’s Markdown in the plugin’s `data.json` alongside your time records. Opening a date does not create an entry. Change **OpenPomodoro → Daily reflection → Default text** to customize the starting text or leave it blank. Changing this setting never replaces a saved reflection, including one you cleared.
 
 ![Daily reflection preview at the end of the timeline](docs/images/daily-reflection.png)
 
-[See the same reflection in a narrow dark pane](docs/images/daily-reflection-narrow.png).
+[See the editor](docs/images/daily-reflection-editing.png) or [the same reflection in a narrow dark pane](docs/images/daily-reflection-narrow.png).
 
-If a save fails, reopen the same date on this device and choose **Retry**. Unsaved drafts are kept temporarily on the device. If a synchronized version has changed, use **Copy draft & reload** to copy your text before reviewing the saved version.
+Switching dates or closing the pane keeps your unfinished draft on this device. Return to the same date and select **Edit** to resume. If a save fails, choose **Save** again. If a synchronized version has changed, use **Copy draft & reload** to copy your text before reviewing the saved version.
 
 </details>
 

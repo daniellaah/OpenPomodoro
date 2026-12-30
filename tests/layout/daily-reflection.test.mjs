@@ -9,7 +9,22 @@ const day = '2026-12-30'
 const yesterday = '2026-12-29'
 const at = time => Date.parse(day + 'T' + time + ':00Z')
 const field = '.op-reflection textarea'
+const edit = '.op-reflection-edit'
+const save = '.op-reflection-save'
+const cancel = '.op-reflection-cancel'
+const preview = '.op-reflection-preview'
 const mode = '.op-reflection-toggle'
+const click = (page, selector) => page.$eval(selector, el => el.click())
+const reading = async page => {
+  await page.waitForSelector(edit, { visible: true, timeout: 5000 })
+  assert.ok(await page.$eval(field, el => el.hidden && el.disabled))
+  assert.equal(await page.$eval('.op-reflection-head', el => /\d{4}-\d{2}-\d{2}/.test(el.textContent)), false)
+  assert.equal(await page.$eval('.op-reflection-actions', el => el.querySelectorAll('button:not([hidden])').length), 1)
+}
+const commit = async page => {
+  await click(page, save)
+  await reading(page)
+}
 const evidence = process.env.OPENPOMODORO_EVIDENCE_DIR
 
 async function capture(page, name, selector = '.op-reflection') {
@@ -23,7 +38,7 @@ async function capture(page, name, selector = '.op-reflection') {
   await page.screenshot({ path: join(evidence, 'reflection-' + name + '.png'), clip })
 }
 
-test('reflections autosave in plugin data, survive navigation and remain independent of the prompt', async t => {
+test('today and history require Edit and Save, preserve local drafts and let Cancel discard them', async t => {
   const { page, vault } = await openTestVault(t)
   const state = emptyPlan()
   state.settings.timeZone = 'UTC'
@@ -49,32 +64,44 @@ test('reflections autosave in plugin data, survive navigation and remain indepen
     const el = document.querySelector(field)
     return el && !el.disabled && el.value === text
   }, { timeout: 5000 }, field, text)
-  const saved = () => page.waitForFunction(() => document.querySelector('.op-reflection-status')?.textContent === '已保存', { timeout: 5000 })
   const read = async () => JSON.parse(await readFile(plan, 'utf8'))
-  const click = selector => page.$eval(selector, el => el.click())
   const prompt = '离当前目标还差多远？'
-  await loaded(prompt)
+  await reading(page)
+  await click(page, preview)
+  await reading(page)
   assert.equal((await read()).reflections, undefined)
   const files = await page.evaluate(() => app.vault.getMarkdownFiles().map(file => file.path))
   await page.setViewport({ width: 1200, height: 1060, deviceScaleFactor: evidence ? 2 : 1 })
   await page.$eval('.op-view', el => { el.style.width = '948px' })
   assert.ok(await page.$('.op-page > .op-timeline + .op-reflection:last-child'))
   await capture(page, 'new')
+  await click(page, edit)
+  await loaded(prompt)
   const draft = '**离当前目标还差多远？**\n\n第一章还差一个结尾。今天把开头从三段缩到一段，读起来顺了很多。\n\n- 保留访谈里的原话，删掉重复的解释。\n- 明早第一个番茄，先写完结尾，再回头润色。'
   await input(draft)
-  await saved()
+  await capture(page, 'editing')
+  await click(page, mode)
+  await page.waitForSelector('.op-reflection-preview strong', { visible: true, timeout: 4000 })
+  assert.equal((await read()).reflections, undefined)
+  await click(page, mode)
+  await loaded(draft)
+  await commit(page)
   assert.deepEqual((await read()).reflections, { [day]: draft })
   assert.deepEqual((await read()).records, state.records)
   const stamp = () => stat(plan, { bigint: true }).then(info => info.mtimeNs)
   const modified = await stamp()
+  await click(page, edit)
   await input('一段撤回的文字')
-  await input(draft)
-  await saved()
+  await page.$eval(field, el => el.blur())
+  // Wait past the former 600 ms autosave delay.
+  await new Promise(resolve => setTimeout(resolve, 750))
   assert.equal(await stamp(), modified)
-  await capture(page, 'editing')
-  await click(mode)
+  await click(page, cancel)
+  await reading(page)
+  assert.equal(await stamp(), modified)
   await page.waitForSelector('.op-reflection-preview strong', { visible: true, timeout: 4000 })
   if (evidence) {
+    await page.$eval(edit, el => el.blur())
     const clip = await page.$eval('.op-view', el => {
       el.scrollTop = el.scrollHeight
       const { x, width } = el.querySelector('.op-reflection').getBoundingClientRect()
@@ -88,8 +115,11 @@ test('reflections autosave in plugin data, survive navigation and remain indepen
     el.style.width = '360px'
     document.body.classList.replace('theme-light', 'theme-dark')
   })
+  // Let the button's theme transition finish before capturing the dark pane.
+  if (evidence) await new Promise(resolve => setTimeout(resolve, 250))
   await capture(page, 'narrow')
-  await click(mode)
+  await click(page, edit)
+  await loaded(draft)
   await input('很长的一段复盘。'.repeat(500))
   assert.ok(await page.$eval(field, el => el.clientHeight > 1000 && el.scrollHeight <= el.clientHeight + 1
     && el.closest('.op-reflection').scrollWidth <= el.closest('.op-reflection').clientWidth))
@@ -110,15 +140,28 @@ test('reflections autosave in plugin data, survive navigation and remain indepen
   })
   assert.equal(fallback, true)
   await input(draft + '\n继续写。')
-  await click('[data-op-focus="previous-day"]')
+  await click(page, '[data-op-focus="previous-day"]')
+  await reading(page)
+  assert.deepEqual((await read()).reflections, { [day]: draft })
+  await click(page, edit)
+  await loaded(prompt)
+  await input('历史记录的草稿')
+  await click(page, cancel)
+  await reading(page)
+  assert.deepEqual((await read()).reflections, { [day]: draft })
+  await click(page, edit)
   await loaded(prompt)
   await input('')
-  await saved()
-  assert.deepEqual((await read()).reflections, { [day]: draft + '\n继续写。', [yesterday]: '' })
-  await click('[data-op-focus="today"]')
+  await commit(page)
+  await click(page, '[data-op-focus="today"]')
+  await reading(page)
+  assert.ok(!(await page.$eval(preview, el => el.textContent)).includes('继续写。'))
+  assert.equal(await page.$eval('.op-reflection-status', el => el.textContent), '有未保存的草稿')
+  await click(page, edit)
   await loaded(draft + '\n继续写。')
-  await click('[data-op-focus="previous-day"]')
-  await loaded('')
+  await commit(page)
+  await click(page, '[data-op-focus="previous-day"]')
+  await reading(page)
   await page.$eval('.op-view', el => {
     el.style.width = '948px'
     document.body.classList.replace('theme-dark', 'theme-light')
@@ -136,11 +179,15 @@ test('reflections autosave in plugin data, survive navigation and remain indepen
   }
   await page.waitForFunction(() => app.plugins.plugins['open-pomodoro'].store.state.settings.reflectionPrompt === '明天，先做什么？', { timeout: 4000 })
   await page.evaluate(() => app.setting.close())
+  await click(page, edit)
   await loaded('')
-  await click('[data-op-focus="previous-day"]')
+  await click(page, cancel)
+  await click(page, '[data-op-focus="previous-day"]')
+  await reading(page)
+  await click(page, edit)
   await loaded('明天，先做什么？')
   await input('# 新的一天\n\n## 随想')
-  await saved()
+  await commit(page)
   assert.deepEqual((await read()).reflections, {
     [day]: draft + '\n继续写。', [yesterday]: '', '2026-12-28': '# 新的一天\n\n## 随想',
   })
@@ -166,28 +213,34 @@ test('a failed save and a concurrent change preserve drafts across close and res
   const wait = selector => page.waitForSelector(selector, { visible: true, timeout: 5000 })
   const reopen = async () => {
     await page.evaluate(() => app.workspace.getLeavesOfType('open-pomodoro-plan')[0].detach())
-    await page.waitForSelector(field, { hidden: true })
+    await page.waitForSelector(edit, { hidden: true })
     await page.evaluate(() => app.plugins.plugins['open-pomodoro'].open())
-    await wait(field)
+    await reading(page)
   }
   await open()
+  await reading(page)
+  await click(page, edit)
   assert.equal(await text(), 'Original')
   await page.evaluate(() => {
     const plugin = app.plugins.plugins['open-pomodoro']
     plugin.saveData = async () => { throw new Error('Test write failure') }
   })
   await input('Unsaved draft')
-  await wait(warning)
+  await click(page, save)
+  await wait('.op-reflection-warning:not(:empty)')
+  assert.equal(await text(), 'Unsaved draft')
   await reopen()
+  await click(page, edit)
   assert.equal(await text(), 'Unsaved draft')
   assert.equal(JSON.parse(await readFile(plan, 'utf8')).reflections[day], 'Original')
   page = await fixture.restart()
   await open()
-  await wait(warning)
+  await reading(page)
+  await click(page, edit)
   assert.equal(await text(), 'Unsaved draft')
-  await page.$eval(warning, el => el.click())
-  await page.waitForFunction(() => document.querySelector('.op-reflection-status').textContent === 'Saved')
+  await commit(page)
   assert.equal(JSON.parse(await readFile(plan, 'utf8')).reflections[day], 'Unsaved draft')
+  await click(page, edit)
   await input('My next draft')
   await page.evaluate(async day => {
     const plugin = app.plugins.plugins['open-pomodoro']
@@ -196,7 +249,9 @@ test('a failed save and a concurrent change preserve drafts across close and res
     await plugin.store.replace(next)
   }, day)
   await wait(warning)
+  assert.ok(await page.$eval(save, el => el.disabled))
   await reopen()
+  await click(page, edit)
   await wait(warning)
   assert.equal(await text(), 'My next draft')
   assert.equal(JSON.parse(await readFile(plan, 'utf8')).reflections[day], 'Changed elsewhere')
@@ -206,13 +261,15 @@ test('a failed save and a concurrent change preserve drafts across close and res
     if (navigator.clipboard.writeText !== copy) throw new Error('Clipboard is not stubbed')
   })
   await page.$eval(warning, el => el.click())
-  await page.waitForFunction(field => document.querySelector(field).value === 'Changed elsewhere', {}, field)
+  await reading(page)
+  await page.waitForFunction(preview => document.querySelector(preview).textContent === 'Changed elsewhere', {}, preview)
   assert.equal(await page.evaluate(() => window.copiedDraft), 'My next draft')
   await reopen()
+  await click(page, edit)
   assert.equal(await text(), 'Changed elsewhere')
 })
 
-test('typing through a slow save keeps the newest Markdown on its original day', async t => {
+test('a slow explicit save stays on its original day and never submits the next draft', async t => {
   const { page, vault } = await openTestVault(t)
   const state = emptyPlan()
   state.settings.timeZone = 'UTC'
@@ -227,29 +284,26 @@ test('typing through a slow save keeps the newest Markdown on its original day',
       await write(data)
     }
   })
+  await click(page, edit)
   await page.$eval(field, el => {
-    el.focus()
     el.value = 'First line'
     el.dispatchEvent(new Event('input'))
   })
+  await click(page, save)
   await page.waitForFunction(() => !!window.resumeWrite, { timeout: 5000 })
-  await page.$eval(field, el => {
-    el.value += '\nSecond line'
-    el.dispatchEvent(new Event('input'))
-    document.querySelector('[data-op-focus="previous-day"]').click()
-  })
-  await page.waitForFunction(date => document.querySelector('.op-reflection-date').textContent === date, {}, yesterday)
+  for (const selector of [save, cancel, field]) assert.ok(await page.$eval(selector, el => el.disabled))
+  await click(page, '[data-op-focus="previous-day"]')
+  await reading(page)
+  await click(page, edit)
   await page.$eval(field, el => {
     el.value = 'Yesterday'
     el.dispatchEvent(new Event('input'))
     window.resumeWrite()
   })
-  await page.waitForFunction(day => {
-    const saved = app.plugins.plugins['open-pomodoro'].store.state.reflections
-    return saved?.[day] === 'First line\nSecond line' && Object.keys(saved).length === 2
-  }, { timeout: 5000 }, day)
-  assert.deepEqual(JSON.parse(await readFile(plan, 'utf8')).reflections, {
-    [day]: 'First line\nSecond line', [yesterday]: 'Yesterday',
-  })
+  await page.waitForFunction(day => app.plugins.plugins['open-pomodoro'].store.state.reflections?.[day] === 'First line',
+    { timeout: 5000 }, day)
+  assert.deepEqual(JSON.parse(await readFile(plan, 'utf8')).reflections, { [day]: 'First line' })
   assert.equal(await page.$eval(field, el => el.value), 'Yesterday')
+  await commit(page)
+  assert.deepEqual(JSON.parse(await readFile(plan, 'utf8')).reflections, { [day]: 'First line', [yesterday]: 'Yesterday' })
 })

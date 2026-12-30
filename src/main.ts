@@ -78,7 +78,7 @@ export default class OpenPomodoro extends Plugin {
           return JSON.stringify({ ...raw, settings: { ...(isObject(raw.settings) ? raw.settings : {}), bestAlignment: action.value } }, null, 2)
         })
       }, (state, _previous, action) => {
-        // Autosave should not rebuild the planner or interrupt an active editor.
+        // The reflection editor refreshes its own controls after the write.
         if (action?.type === 'save-reflection') return
         this.planUpdated(state)
       }, Date.now, this.moduleAvailable)

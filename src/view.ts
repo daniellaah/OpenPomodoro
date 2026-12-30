@@ -357,7 +357,6 @@ export class PlannerView extends ItemView implements HoverParent {
     this.deferredFocus?.cancel()
     this.stopTimelineTracking?.()
     this.planList.close()
-    await this.reflection?.leave()
     this.updateSummary = undefined
     this.resizeCurve = undefined
     this.contentEl.empty()
@@ -718,7 +717,6 @@ export class PlannerView extends ItemView implements HoverParent {
       this.renderTimeline(page, state, day, today, now, planned, averages)
     } else this.renderHistory(page, state, day, today, now)
     if (this.reflection && (day > today || this.reflection.day !== day)) {
-      void this.reflection.leave()
       this.removeChild(this.reflection)
       this.reflection = undefined
     }
