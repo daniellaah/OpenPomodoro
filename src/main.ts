@@ -129,9 +129,9 @@ export default class OpenPomodoro extends Plugin {
         this.app.saveLocalStorage(pendingRoundKey, null)
         this.taskPrompt = undefined
       },
-    }, async (tasks, comment, complete) => {
+    }, async draft => {
       if (!dirty) return
-      await this.run({ type: 'edit-record', id: record.id, expected: record, record: { ...record, tasks, comment, complete } })
+      await this.run({ type: 'edit-record', id: record.id, expected: record, record: { ...record, ...draft, comment: draft.comment || undefined } })
     })
     this.taskPrompt = { host: prompt.host, close: prompt.close, refresh: next => prompt.refresh(roundTasks(next, record)) }
   }

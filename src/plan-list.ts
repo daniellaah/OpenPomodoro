@@ -98,6 +98,20 @@ export function markPlanTask(task: PlanTask, done: boolean, now: number): PlanTa
 export type TaskSnapshot = Pick<Subtask, 'id' | 'title' | 'customTitle' | 'content' | 'path'>
 export type TaskAssignment = TaskSnapshot & { parent?: TaskSnapshot; comment?: string; standalone?: true }
 
+/** Reopen only the completion seen by the user. Legacy checks have no timestamp. */
+export type ReopenTask = TaskAssignment & { completedAt: number | null }
+
+export function completionTimes(tasks: PlanTask[]) {
+  const done = new Map<string, number | null>()
+  for (const task of tasks) {
+    if (task.done) done.set(assignmentKey(task), task.completedAt ?? null)
+    for (const item of task.subtasks ?? []) {
+      if (item.completed) done.set(assignmentKey({ ...item, parent: task }), item.completed.at)
+    }
+  }
+  return done
+}
+
 // Lesson IDs are only unique within a chapter. A context snapshot isn't a second link.
 export function assignmentKey(task: { id: string; parent?: { id: string } }) {
   return JSON.stringify([task.parent?.id, task.id])

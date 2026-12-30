@@ -3,7 +3,7 @@ import { openTaskReference } from './open-reference.ts'
 import { partText, pathsOf } from './task-content.ts'
 import { t } from './locale.ts'
 import { NOTES_LIMIT } from './model.ts'
-import { inPlanOrder, legacyPath, bindSessionTask, assignmentKey, assignmentGroups, sameAssignment, planAssignments, type PlanTask, type TaskAssignment } from './plan-list.ts'
+import { inPlanOrder, legacyPath, bindSessionTask, assignmentKey, assignmentGroups, completionTimes, sameAssignment, planAssignments, type PlanTask, type ReopenTask, type TaskAssignment } from './plan-list.ts'
 import { UI_ICONS } from './catalog.ts'
 import { iconButton, textButton } from './ui.ts'
 
@@ -14,6 +14,7 @@ export class SessionTaskDraft {
   addToPlan = new Set<string>()
   editing = new Set<string>()
   complete = new Map<string, TaskAssignment>()
+  reopen = new Map<string, ReopenTask>()
   expanded = false
   branches = new Map<string, boolean>()
   lastRemoval?: { id: string; index: number; promote: boolean; editing: boolean }
@@ -45,6 +46,7 @@ export class SessionTaskDraft {
     this.addToPlan.delete(id)
     this.editing.delete(id)
     this.complete.delete(id)
+    this.reopen.delete(id)
   }
 
   undoRemoval() {
@@ -109,11 +111,7 @@ export function renderSessionPicker(parent: HTMLElement, draft: SessionTaskDraft
   const labels = taskLabels([...all.map(task => selected.get(assignmentKey(task)) ?? task), ...detached])
   const query = options.search?.trim().toLowerCase() ?? ''
   const live = new Map(all.map(item => [assignmentKey(item), item]))
-  const done = new Set<string>()
-  for (const task of tasks) {
-    if (task.done) done.add(assignmentKey(task))
-    for (const item of task.subtasks ?? []) if (item.completed) done.add(assignmentKey({ ...item, parent: task }))
-  }
+  const done = completionTimes(tasks)
   parent.empty()
 
   function title(info: HTMLElement, task: TaskAssignment, name: string) {
@@ -149,7 +147,7 @@ export function renderSessionPicker(parent: HTMLElement, draft: SessionTaskDraft
     const info = line.createDiv({ cls: 'op-session-task-info' })
     const path = task.path
     title(info, task, name)
-    if (!editor && plan && done.has(key)) {
+    if (!editor && !(linked && options.settlement) && done.has(key)) {
       line.addClass('op-task-done')
       info.setAttribute('aria-label', t('Completed', '已完成') + ' · ' + name)
     }
@@ -217,19 +215,27 @@ export function renderSessionPicker(parent: HTMLElement, draft: SessionTaskDraft
         line.insertBefore(label, info)
         const check = label.createEl('input', { type: 'checkbox' })
         const matches = current && sameAssignment(current, task) && !task.standalone
-        const finished = matches && done.has(key)
+        const completedAt = matches ? done.get(key) : undefined
+        const finished = completedAt !== undefined
         const parent = !task.parent && tasks.some(item => item.id === task.id && item.subtasks?.length)
-        check.disabled = !matches || !!finished || parent
-        check.checked = !!finished || draft.complete.has(key)
+        check.disabled = !matches || parent
+        check.checked = finished ? !draft.reopen.has(key) : draft.complete.has(key)
         check.indeterminate = !!matches && parent && !finished
-        const action = !matches ? t('No matching plan task', '没有对应的计划任务')
-          : finished ? t('Completed', '已完成') : parent ? t('Complete subtasks individually', '请逐项勾选子任务')
-          : t('Mark complete', '标记完成')
-        check.setAttribute('aria-label', action + ' · ' + name)
-        label.title = action
+        const updateAction = () => {
+          const action = !matches ? t('No matching plan task', '没有对应的计划任务')
+            : parent ? t('Complete subtasks individually', '请逐项勾选子任务')
+            : check.checked ? t('Reopen task', '取消完成') : t('Mark complete', '标记完成')
+          check.setAttribute('aria-label', action + ' · ' + name)
+          label.title = action
+        }
+        updateAction()
         check.onchange = () => {
-          if (check.checked) draft.complete.set(key, task)
+          if (finished) {
+            if (check.checked) draft.reopen.delete(key)
+            else draft.reopen.set(key, { ...task, completedAt })
+          } else if (check.checked) draft.complete.set(key, task)
           else draft.complete.delete(key)
+          updateAction()
           options.draftChanged?.()
         }
       }
