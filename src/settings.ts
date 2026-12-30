@@ -115,10 +115,10 @@ export class SettingsTab extends PluginSettingTab {
               const current = () => this.plugin.store!.state.settings.reflectionPrompt ?? reflectionPrompt()
               text.setValue(current())
               text.inputEl.rows = 3
-              text.inputEl.addEventListener('change', async () => {
+              text.inputEl.addEventListener('change', () => runUiAction(async () => {
                 const value = text.getValue()
                 if (!await this.set({ reflectionPrompt: value }) && text.getValue() === value) text.setValue(current())
-              })
+              }))
             })
           }),
       ]),

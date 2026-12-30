@@ -93,6 +93,22 @@ test('reflections autosave in plugin data, survive navigation and remain indepen
   await input('很长的一段复盘。'.repeat(500))
   assert.ok(await page.$eval(field, el => el.clientHeight > 1000 && el.scrollHeight <= el.clientHeight + 1
     && el.closest('.op-reflection').scrollWidth <= el.closest('.op-reflection').clientWidth))
+  // Exercise the older renderer's explicit-height fallback as well.
+  const fallback = await page.$eval(field, el => {
+    const supports = CSS.supports
+    CSS.supports = (...args) => args[0] === 'field-sizing: content' ? false : supports.apply(CSS, args)
+    try {
+      el.dispatchEvent(new Event('input'))
+      const tall = el.clientHeight > 1000 && el.scrollHeight <= el.clientHeight + 1
+      el.value = '短文'
+      el.dispatchEvent(new Event('input'))
+      return tall && el.clientHeight < 150 && !!el.style.getPropertyValue('--op-reflection-height')
+    } finally {
+      CSS.supports = supports
+      el.style.removeProperty('--op-reflection-height')
+    }
+  })
+  assert.equal(fallback, true)
   await input(draft + '\n继续写。')
   await click('[data-op-focus="previous-day"]')
   await loaded(prompt)

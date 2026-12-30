@@ -61,8 +61,8 @@ export class DailyReflection extends Component {
 
   private resize() {
     if (this.input.hidden || CSS.supports('field-sizing: content')) return
-    this.input.style.height = '0px'
-    this.input.style.height = this.input.scrollHeight + 'px'
+    this.input.setCssProps({ '--op-reflection-height': '0px' })
+    this.input.setCssProps({ '--op-reflection-height': this.input.scrollHeight + 'px' })
   }
 
   attach(page: HTMLElement) {
