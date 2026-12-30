@@ -1,4 +1,3 @@
-import { resumeHistory, resumePoint } from './task-resume.ts'
 import { compose, contentOf, partsOf } from './task-composer.ts'
 import { bindingKey, partText, pathsOf, type TaskLabel } from './task-content.ts'
 import { DefaultPlanEditor, renderDefaultPreview } from './default-plan-editor.ts'
@@ -112,13 +111,6 @@ function moduleTimeDisplay(amount: HTMLElement, row: Task, today: boolean) {
 
 export class DailyPlanList {
   private expanded = new Set<string>()
-  private resumeIndex?: { state: Plan; lookup: ReturnType<typeof resumeHistory> }
-
-  private resumeRounds(state: Plan) {
-    if (this.resumeIndex?.state !== state) this.resumeIndex = { state, lookup: resumeHistory(state) }
-    return this.resumeIndex.lookup
-  }
-
   private openSubtasks = new Set<string>()
   private unfinishedDay?: string
   private showEarlier = new Set<string>()
@@ -1519,10 +1511,7 @@ export class DailyPlanList {
           this.renderTaskEntry(details, row, day, expandedKey, undefined, child)
           continue
         }
-        const point = !editing && currentDay && editable && child.carry && !child.done
-          ? resumePoint(child, this.resumeRounds(state)(day, row, child)) : undefined
-        const canResume = point && !state.timer && hasFocusBudget(row) && this.plugin.moduleAvailable(row)
-        const nested = canResume || child.subtasks || (this.editingTask === expandedKey && this.entryParent === child.id)
+        const nested = child.subtasks || (this.editingTask === expandedKey && this.entryParent === child.id)
         const branch = details.createDiv({ cls: nested ? 'op-task-branch' : 'op-child-line', attr: { role: 'listitem' } })
         branch.dataset.sortId = child.id
         branch.dataset.done = String(child.done)
@@ -1553,23 +1542,6 @@ export class DailyPlanList {
         this.taskLabel(main.createDiv({ cls: 'op-plan-label' }), child, 'open-' + child.id,
           editing ? index => this.beginEntry(day, row, undefined, child, index) : undefined, compact.get(child))
         const actions = line.createDiv({ cls: 'op-item-actions' })
-        if (point && (canResume || point.lesson)) {
-          const { lesson, note } = point
-          const item = lesson ? { ...taskSnapshot(lesson), parent: taskSnapshot(child) } : taskSnapshot(child)
-          const action = canResume ? t('Resume focus', '继续专注') : t('Locate lesson', '定位子任务')
-          const label = action + (lesson ? ' · ' + lesson.title : '')
-          const hint = textButton(branch, '', () => {
-            if (canResume) this.startItem(day, row, item)
-            else this.reveal(day, row, item)
-          }, 'op-resume-task')
-          hint.createSpan({ text: label })
-          if (note) hint.createSpan({ text: note })
-          hint.title = [label, note].filter(Boolean).join(' · ')
-          hint.setAttribute('aria-label', hint.title)
-          hint.onfocus = () => {
-            if (hint.matches(':focus-visible')) displayTooltip(hint, hint.title, { placement: 'top', classes: ['op-full-title'] })
-          }
-        }
         this.renderSubtasks(branch, main, actions, currentDay ? details : this.root, state, day, currentDay, editable, row, child, next => {
           const changed = children.map(item => item === child ? next : item)
           const ordered = next.done === child.done ? changed : groupRows(changed, childDone, item => item === next)
