@@ -1,7 +1,7 @@
 import { resumeHistory, resumePoint } from './task-resume.ts'
 import { compose, contentOf, partsOf } from './task-composer.ts'
 import { bindingKey, partText, pathsOf, type TaskLabel } from './task-content.ts'
-import { DefaultPlanEditor } from './default-plan-editor.ts'
+import { DefaultPlanEditor, renderDefaultPreview } from './default-plan-editor.ts'
 import { displayTooltip, Menu, Modal, Notice, type TAbstractFile } from 'obsidian'
 import type OpenPomodoro from './main.ts'
 import { CategoryPicker } from './module-picker.ts'
@@ -128,7 +128,8 @@ export class DailyPlanList {
   private toast?: UndoToast
   /** What the plan last drew, so an undo from the prompt or the keyboard restores into the current rows. */
   private drawn?: { state: Plan; day: string; rows: Task[] }
-  defaultEditor?: DefaultPlanEditor
+  private defaultTab?: 'preview' | DefaultPlanEditor
+  get defaultEditor() { return this.defaultTab === 'preview' ? undefined : this.defaultTab }
   private draft?: PlanDraft
   private folderQuery = ''
   private bindings: ReturnType<OpenPomodoro['planBindings']> = new Map()
@@ -150,6 +151,10 @@ export class DailyPlanList {
   private shownLinks = new Map<string, TAbstractFile | null>()
 
   draftLinksChanged(paths: ReadonlySet<string>) {
+    if (this.defaultTab === 'preview' && this.drawn) {
+      const { state, day } = this.drawn
+      if (defaultPlanOn(state, day).some(row => row.folder && paths.has(row.folder))) return true
+    }
     if (!this.draft) return false
     for (const path of paths) {
       if (this.shownLinks.has(path) && this.shownLinks.get(path) !== this.plugin.app.vault.getAbstractFileByPath(path)) return true
@@ -270,6 +275,7 @@ export class DailyPlanList {
   }
 
   reveal(day: string, module: Task, item: TaskAssignment) {
+    if (this.defaultTab === 'preview') this.defaultTab = undefined
     this.unfinishedDay = undefined
     this.expandModule(day, module.id)
     const id = item.parent?.id ?? item.id
@@ -335,7 +341,7 @@ export class DailyPlanList {
         '将立即按默认计划重新设置模块、顺序和时长，保留今日任务和专注记录。默认计划外有任务或专注的模块将保留，时长设为 0 分钟，其余空模块将移除。'),
       action: t('Regenerate', '确认重新生成'), keep: t('Cancel', '取消'),
     })) return
-    if (this.pending || this.drawn?.day !== day || this.draft !== draft || this.defaultEditor || this.dirty) return
+    if (this.pending || this.drawn?.day !== day || this.draft !== draft || this.defaultTab || this.dirty) return
     if (await this.write({ type: 'regenerate-plan', day, basis }, draft))
       new Notice(t('Today’s plan regenerated.', '已按默认计划重新生成今日计划。'))
   }
@@ -1250,26 +1256,42 @@ export class DailyPlanList {
         this.redraw()
         if (key) this.focus(key, false)
       }
-      const current = textButton(heading, t("Today's plan", '今日计划'), () => this.defaultEditor?.cancel(), 'op-plan-tab')
+      const showToday = () => {
+        this.defaultTab = undefined
+        redraw('today-tab')
+      }
+      const editDefault = () => {
+        this.defaultTab = new DefaultPlanEditor(this.plugin, today, redraw, () => {
+          this.defaultTab = 'preview'
+          redraw('default-edit')
+        })
+        redraw('default-tab')
+      }
+      const current = textButton(heading, t("Today's plan", '今日计划'), () => {
+        if (this.defaultTab === 'preview') showToday()
+        else this.defaultTab?.cancel(showToday)
+      }, 'op-plan-tab')
       current.dataset.opFocus = 'today-tab'
-      current.setAttribute('aria-pressed', String(!this.defaultEditor))
+      current.setAttribute('aria-pressed', String(!this.defaultTab))
       const defaults = textButton(heading, t('Default plan', '默认计划'), () => {
-        if (this.defaultEditor) return
+        if (this.defaultTab) return
         if (this.dirty) {
           new Notice(t('Save or cancel today’s changes first.', '请先保存或取消今日计划的修改。'))
           return
         }
         this.endEditing()
-        this.defaultEditor = new DefaultPlanEditor(this.plugin, today, redraw, () => {
-          this.defaultEditor = undefined
-          redraw('today-tab')
-        })
+        if (!defaultPlanOn(state, today).length) return editDefault()
+        this.defaultTab = 'preview'
         redraw('default-tab')
       }, 'op-plan-tab')
       defaults.dataset.opFocus = 'default-tab'
-      defaults.setAttribute('aria-pressed', String(!!this.defaultEditor))
-      if (this.defaultEditor) {
-        this.defaultEditor.render(panel, header, state, today, (list, items, reorder) =>
+      defaults.setAttribute('aria-pressed', String(!!this.defaultTab))
+      if (this.defaultTab === 'preview') {
+        renderDefaultPreview(this.plugin, panel, header, defaultPlanOn(state, today), editDefault)
+        return
+      }
+      if (this.defaultTab) {
+        this.defaultTab.render(panel, header, state, today, (list, items, reorder) =>
           this.sortable(list, items, () => false, async next => { reorder(next); return true }))
         return
       }

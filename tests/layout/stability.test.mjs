@@ -3512,8 +3512,8 @@ test('default plan searches all vault paths, dismisses results and preserves mis
   await page.locator('.op-default-save').click()
   await page.waitForSelector('.op-default-editor', { hidden: true })
   await page.evaluate(() => app.vault.delete(app.vault.getFolderByPath('Two/Design'), true))
-  await page.locator('[data-op-focus=default-tab]').click()
   await page.waitForFunction(() => document.querySelector('.op-default-rows').textContent.includes('目录缺失'))
+  await page.locator('[data-op-focus=default-edit]').click()
   await page.$eval('.op-default-rows input[type=number]', input => {
     input.value = '45'
     input.dispatchEvent(new Event('input'))

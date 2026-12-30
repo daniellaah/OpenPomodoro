@@ -1,13 +1,57 @@
 import type OpenPomodoro from './main.ts'
-import { activePlanDay, dailyPlan, defaultPlanOn, defaultRows, planBasis, TITLE_LIMIT, type Plan, type Task } from './model.ts'
+import { activePlanDay, dailyPlan, defaultPlanOn, defaultRows, MINUTE, planBasis, TITLE_LIMIT, type Plan, type Task } from './model.ts'
 import { t } from './locale.ts'
 import { moduleTools, planAllocation } from './plan-allocation.ts'
 import { confirm } from './modals.ts'
-import { displayCategory, drawIcon, iconButton, planTaskLabel, runUiAction, textButton } from './ui.ts'
+import { drawIcon, iconButton, minutesText, planTaskLabel, runUiAction, textButton } from './ui.ts'
 
 type Draft = { rows: Task[]; fromPlan?: string }
 type Sort = (list: HTMLElement, rows: Task[], reorder: (next: Task[]) => void) =>
   (line: HTMLElement, row: Task, name: string) => void
+
+function moduleLabel(plugin: OpenPomodoro, line: HTMLElement, row: Task, name: string, update?: () => void) {
+  const label = line.createDiv({ cls: 'op-default-name' })
+  if (!row.folder && update) {
+    const prompt = t('Custom module name', '自定义模块名称')
+    const input = label.createEl('input', { type: 'text', placeholder: prompt, attr: { 'aria-label': prompt, maxlength: TITLE_LIMIT } })
+    input.dataset.opFocus = 'default-name-' + row.id
+    input.value = row.title
+    input.oninput = () => { row.title = input.value; update() }
+  } else label.createEl('strong', { text: name })
+  if (!row.folder) label.createEl('small', { text: t('Custom module', '自定义模块') })
+  else {
+    label.title = row.folder
+    if (!plugin.moduleAvailable(row)) label.createEl('small', { cls: 'op-default-warning', text: t('Missing folder · ', '目录缺失 · ') + row.folder })
+    else if (row.folder.includes('/') && row.folder !== '/') label.createEl('small', { text: row.folder.slice(0, row.folder.lastIndexOf('/')) })
+  }
+}
+
+function defaultFooter(panel: HTMLElement) {
+  panel.createDiv({ cls: 'op-default-footer', text: t('New days only. Today stays unchanged.', '用于新计划，不改动今天的安排。') })
+}
+
+export function renderDefaultPreview(plugin: OpenPomodoro, panel: HTMLElement, header: HTMLElement, rows: Task[], edit: () => void) {
+  panel.addClass('op-default-preview')
+  const button = textButton(header, '', edit, 'op-plan-edit')
+  button.dataset.opFocus = 'default-edit'
+  const editLabel = t('Edit plan', '编辑计划')
+  button.setAttribute('aria-label', editLabel)
+  button.title = editLabel
+  drawIcon(button.createSpan({ cls: 'op-button-icon' }), 'pencil')
+  button.createSpan({ cls: 'op-default-action-label', text: editLabel })
+  const body = panel.createDiv({ cls: 'op-default-body' })
+  const allocation = planAllocation(body, rows, row => row.estimate ?? 0)
+  const list = body.createDiv({ cls: 'op-default-rows', attr: { role: 'list', 'aria-label': t('Modules', '模块') } })
+  for (const row of rows) {
+    const line = list.createDiv({ cls: 'op-default-row', attr: { role: 'listitem' } })
+    allocation.identify(line, row)
+    moduleLabel(plugin, line, row, planTaskLabel(plugin.app, row))
+    allocation.showShare(line, row)
+    line.createSpan({ cls: 'op-default-duration', text: minutesText((row.estimate ?? 0) * MINUTE) })
+  }
+  allocation.update()
+  defaultFooter(panel)
+}
 
 /** A view-local draft survives timer redraws without mutating today's modules. */
 export class DefaultPlanEditor {
@@ -28,14 +72,16 @@ export class DefaultPlanEditor {
     return this.draft.rows.some(row => row.folder && paths.has(row.folder))
   }
 
-  cancel() {
+  private get dirty() { return this.basis !== JSON.stringify(this.draft.rows) }
+
+  cancel(close = this.close) {
     if (this.saving) return
     runUiAction(async () => {
-      if (this.basis === JSON.stringify(this.draft.rows) || await confirm(this.plugin.app, {
+      if (!this.dirty || await confirm(this.plugin.app, {
         title: t('Discard default plan changes?', '放弃默认计划的修改？'),
         message: t('Your saved default and today’s plan will stay unchanged.', '已保存的默认计划和今日计划会保持原样。'),
         action: t('Discard', '放弃修改'), keep: t('Keep editing', '继续编辑'),
-      })) this.close()
+      })) close()
     })
   }
 
@@ -74,15 +120,21 @@ export class DefaultPlanEditor {
   }
 
   render(panel: HTMLElement, header: HTMLElement, state: Plan, today: string, sort: Sort) {
-    panel.addClass('op-default-editor')
+    panel.addClass('op-default-editor', 'op-plan-editing')
     panel.inert = this.saving
     const { rows, fromPlan } = this.draft
     const stale = today !== this.day || this.basis !== JSON.stringify(defaultPlanOn(state, today))
     const changed = fromPlan !== undefined && fromPlan !== planBasis(state, today)
-    const copy = textButton(header, '', () => this.importToday(), 'op-default-import')
+    const actions = header.createDiv({ cls: 'op-plan-actions' })
+    const copy = textButton(actions, '', () => this.importToday(), 'op-default-import')
     drawIcon(copy.createSpan(), 'copy-plus', 'copy')
-    copy.createSpan({ text: t('Import from today', '从今日计划导入') })
+    const importLabel = t('Import from today', '从今日计划导入')
+    copy.setAttribute('aria-label', importLabel)
+    copy.title = importLabel
+    copy.createSpan({ cls: 'op-default-action-label', text: importLabel })
     copy.disabled = stale || !dailyPlan(state, today).length
+    textButton(actions, t('Cancel', '取消'), () => this.cancel(), 'op-default-cancel')
+    const save = textButton(actions, t('Save', '保存'), () => runUiAction(() => this.save()), 'op-default-save mod-cta')
     const body = panel.createDiv({ cls: 'op-default-body' })
     if (stale || changed) {
       const warning = body.createDiv({ cls: 'op-default-warning', attr: { role: 'alert' } })
@@ -108,14 +160,11 @@ export class DefaultPlanEditor {
       async path => add(path), () => add(null))
     search.dataset.opFocus = 'default-search'
     const list = body.createDiv({ cls: 'op-default-rows' })
-    const footer = panel.createDiv({ cls: 'op-default-footer' })
-    footer.createSpan({ text: t('New days only. Today stays unchanged.', '用于新计划，不改动今天的安排。') })
-    textButton(footer, t('Cancel', '取消'), () => this.cancel(), 'op-default-cancel')
-    const save = textButton(footer, t('Save default plan', '保存默认计划'), () => runUiAction(() => this.save()), 'op-default-save mod-cta')
+    defaultFooter(panel)
     const grip = sort(list, rows, next => { this.draft.rows = next; this.redraw() })
     const update = () => {
       allocation.update()
-      save.disabled = stale || changed || rows.some(row => row.estimate === null || (!row.folder && !row.title.trim()))
+      save.disabled = stale || changed || !this.dirty || rows.some(row => row.estimate === null || (!row.folder && !row.title.trim()))
     }
     rows.forEach((row, index) => {
       const name = planTaskLabel(this.plugin.app, row)
@@ -123,20 +172,7 @@ export class DefaultPlanEditor {
       line.dataset.sortId = row.id
       grip(line, row, name)
       allocation.identify(line, row)
-      const label = line.createDiv({ cls: 'op-default-name' })
-      if (row.folder) {
-        label.title = row.folder
-        label.createEl('strong', { text: displayCategory(this.plugin.app, row) })
-        if (!this.plugin.moduleAvailable(row)) label.createEl('small', { cls: 'op-default-warning', text: t('Missing folder · ', '目录缺失 · ') + row.folder })
-        else if (row.folder.includes('/') && row.folder !== '/') label.createEl('small', { text: row.folder.slice(0, row.folder.lastIndexOf('/')) })
-      } else {
-        const prompt = t('Custom module name', '自定义模块名称')
-        const input = label.createEl('input', { type: 'text', placeholder: prompt, attr: { 'aria-label': prompt, maxlength: TITLE_LIMIT } })
-        input.dataset.opFocus = 'default-name-' + row.id
-        input.value = row.title
-        input.oninput = () => { row.title = input.value; update() }
-        label.createEl('small', { text: t('Custom module', '自定义模块') })
-      }
+      moduleLabel(this.plugin, line, row, name, update)
       const slider = allocation.controls(line, row, name, 'default-slider-' + row.id)
       const budget = line.createEl('label', { cls: 'op-default-budget' })
       const field = budget.createEl('input', { type: 'number', attr: { min: 0, max: 1440, step: 1, required: '', 'aria-label': t('Target minutes · ', '目标分钟 · ') + name } })
