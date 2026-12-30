@@ -251,7 +251,7 @@ function promptTasks(app: App, candidates: PlanTask[], assigned: TaskAssignment[
   else render()
   checkAvailability()
   modal.open()
-  return { close, refresh: (next: PlanTask[]) => { refresh(next); checkAvailability() } }
+  return { host: modal.containerEl.win, close, refresh: (next: PlanTask[]) => { refresh(next); checkAvailability() } }
 }
 
 /** Resolves true when the user confirms. */

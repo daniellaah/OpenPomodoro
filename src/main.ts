@@ -32,7 +32,7 @@ export default class OpenPomodoro extends Plugin {
   private settling = false
   private lastWriteError = ''
   private opening?: Promise<void>
-  private taskPrompt?: { close: () => void; refresh: (state: Plan) => void }
+  private taskPrompt?: { host: Window; close: () => void; refresh: (state: Plan) => void }
 
   moduleAvailable = (row: Task) => !row.folder || !!this.app.vault.getFolderByPath(row.folder)
 
@@ -125,7 +125,7 @@ export default class OpenPomodoro extends Plugin {
       if (!dirty) return
       await this.run({ type: 'edit-record', id: record.id, expected: record, record: { ...record, tasks, comment, complete } })
     })
-    this.taskPrompt = { close: prompt.close, refresh: next => prompt.refresh(roundTasks(next, record)) }
+    this.taskPrompt = { host: prompt.host, close: prompt.close, refresh: next => prompt.refresh(roundTasks(next, record)) }
   }
 
   async retryLoad() {
@@ -418,6 +418,12 @@ export default class OpenPomodoro extends Plugin {
   }
 
   private tick() {
+    // Obsidian opens a modal in the active window, which can be a popout.
+    // Closing that window must neither accept the draft nor strand the timer.
+    if (this.taskPrompt?.host.closed) {
+      this.taskPrompt = undefined
+      this.resumeRound()
+    }
     const now = Date.now()
     const state = this.store?.state
     if (!state) return

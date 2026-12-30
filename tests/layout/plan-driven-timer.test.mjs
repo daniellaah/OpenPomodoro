@@ -1086,3 +1086,25 @@ test('unlinking the last inherited task clears its check and confirms an empty s
   assert.equal(state.records[0].taskId, 'Writing')
   assert.ok(state.days[day][0].children.every(item => !item.done))
 })
+
+test('closing the window that hosts settlement reopens the pending draft in the planner', async t => {
+  const { page } = await fixture(t, [writing()])
+  const timer = await start(page)
+  await tick(page, 25)
+  await page.evaluate(() => app.plugins.plugins['open-pomodoro'].openModuleSettings())
+  await page.waitForFunction(() => app.setting.activeTab?.containerEl.querySelector('.op-settings'))
+  // Desktop versions with inline settings have no secondary window to close.
+  if (await page.evaluate(() => app.setting.activeTab.containerEl.doc === document)) return t.skip('Inline settings')
+  await page.waitForFunction(() => activeDocument === app.setting.activeTab.containerEl.doc)
+  await page.evaluate(async id => {
+    await app.plugins.plugins['open-pomodoro'].run({ type: 'stop-focus', id, breakId: 'rest' })
+    const host = app.setting.activeTab.containerEl.doc
+    host.querySelector('.op-settlement .op-task-action').click()
+    host.querySelector('.op-settlement input[type=checkbox]').click()
+    app.setting.close()
+  }, timer.id)
+  await page.waitForSelector('.op-settlement input:checked')
+  assert.equal((await read(page)).days[day][0].children[0].done, false)
+  await confirmRound(page)
+  assert.deepEqual((await read(page)).records[0].tasks.map(item => item.id), [outline])
+})

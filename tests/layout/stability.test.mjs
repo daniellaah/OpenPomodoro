@@ -1480,8 +1480,11 @@ test('the focus button shows whole elapsed minutes in the saved record before an
 test('overtime commands keep the full focus and the menu can record just the planned time', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'en', now)
-  // The desktop-native menu lives outside the renderer that Puppeteer can inspect.
-  await page.evaluate(() => app.vault.setConfig('nativeMenus', false))
+  // Commands open settlement in the active window, including detached settings.
+  await page.evaluate(() => {
+    if (app.setting.activeTab?.containerEl.isConnected) app.setting.close()
+    app.vault.setConfig('nativeMenus', false)
+  })
   const state = fixture('focus overtime')
   for (const choice of ['stop-focus', 'start-break', 'planned']) {
     await page.evaluate(measure, state)
