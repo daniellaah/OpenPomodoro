@@ -30,14 +30,12 @@ export function planAllocation(body: HTMLElement, rows: Task[], minutes: (row: T
   const identify = (line: HTMLElement, row: Task) => {
     dots.set(row, line.createSpan({ cls: 'op-default-dot' }))
   }
-  const controls = (line: HTMLElement, row: Task, name: string, key: string) => {
-    const slider = line.createEl('input', { cls: 'op-minute-slider', type: 'range',
-      attr: { min: 0, step: 1, 'aria-label': t('Adjust minutes · ', '调整分钟 · ') + name } })
-    slider.dataset.opFocus = key
+  const showShare = (line: HTMLElement, row: Task, slider?: HTMLInputElement) => {
     const share = line.createSpan({ cls: 'op-default-share' })
     shares.set(row, (value, sum, i) => {
-      line.setCssProps({ '--op-share': color(i) })
       share.setText((sum ? Math.round(value * 100 / sum) : 0) + '%')
+      if (!slider) return
+      line.setCssProps({ '--op-share': color(i) })
       // Keep the scale stable during a drag, even when reducing a long target.
       if (slider.doc.activeElement !== slider || value > Number(slider.max))
         slider.max = String(Math.max(360, Math.ceil(value / 60) * 60))
@@ -45,9 +43,15 @@ export function planAllocation(body: HTMLElement, rows: Task[], minutes: (row: T
       slider.disabled = value > 1440
       slider.setCssProps({ '--op-filled': 100 * slider.valueAsNumber / Number(slider.max) + '%' })
     })
+  }
+  const controls = (line: HTMLElement, row: Task, name: string, key: string) => {
+    const slider = line.createEl('input', { cls: 'op-minute-slider', type: 'range',
+      attr: { min: 0, step: 1, 'aria-label': t('Adjust minutes · ', '调整分钟 · ') + name } })
+    slider.dataset.opFocus = key
+    showShare(line, row, slider)
     return slider
   }
-  return { summary, update, identify, controls }
+  return { summary, update, identify, showShare, controls }
 }
 
 export function moduleTools(app: App, body: HTMLElement, rows: Task[], query: string, onQuery: (value: string) => void,

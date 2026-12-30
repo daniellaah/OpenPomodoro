@@ -109,7 +109,11 @@ Today's plan progress counts focus up to each planned module’s target, includi
 
 **Start** uses the first runnable module by default. To choose a different module for one session, open the module menu in the timer heading. You can choose a module that has already met its budget and completed all its tasks. After the session, the timer follows the plan again. After at least 90 minutes of recorded timer focus on its turn, that module moves behind the other runnable modules. Three 25-minute sessions leave it first. The fourth moves it to the back. Breaks preserve the turn.
 
-To reuse module budgets and order on future days, open **Default plan** beside **Today's plan** in the planner. Search all vault folders by name or path, or add a custom name. Drag the handles or use their arrow keys to reorder modules. Adjust the sliders or type exact minutes. **Import from today** replaces the draft with today’s modules, order and budgets, leaving checklists and focus records behind. Save to apply the default to new days.
+Open **Default plan** beside **Today's plan** to review the module order, total time and each module’s share of the day. Choose **Edit plan** to make changes. An empty default opens directly in the editor.
+
+![Saved default plan showing each module’s duration and share.](docs/images/plan-default-preview.png)
+
+Search all vault folders by name or path, or add a custom name. Drag the handles or use their arrow keys to reorder modules. Adjust the sliders or type exact minutes. **Import from today** replaces the draft with today’s modules, order and budgets, leaving checklists and focus records behind. **Save** applies your changes to new days and returns to the preview. **Cancel** returns to the saved default. If you have unsaved changes, canceling or switching to **Today's plan** asks before discarding them.
 
 ![Default plan with the same allocation controls.](docs/images/plan-default-editor.png)
 
