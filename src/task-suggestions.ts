@@ -40,7 +40,14 @@ export function taskSuggestions(line: HTMLElement, field: HTMLElement, id: strin
     })
   }
 
+  let paneWidth = view?.clientWidth
   const resize = new ResizeObserver(() => {
+    // Narrow panes move the timer above the plan. Keep the active editor on screen
+    // through that reflow without pulling it back when the user scrolls away.
+    if (paneWidth !== view?.clientWidth) {
+      paneWidth = view?.clientWidth
+      if (field.contains(doc.activeElement)) line.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+    }
     position()
     menu.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' })
   })

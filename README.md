@@ -47,21 +47,21 @@ Requires **Obsidian Desktop 1.9.10 or later**.
 <details>
 <summary><strong>Tasks, targets, and default plans</strong></summary>
 
-Choose **Edit plan** in the header, then **Add module** at the bottom to browse from the vault root. The root shows the current vault name and keeps the path `/`, even if you rename the vault. Each level shows only its immediate subfolders. Open a folder to go deeper or click an earlier folder in the path to go back. Choose **Use this folder as module** at the top, then set a budget from 0 to 1,440 whole minutes. You can still browse inside a folder that's already in the plan.
+Choose **Edit plan** in the header. Search folders by name or path, choose **+ Custom module** to enter a name, or use **Browse modules** in the footer to browse from the vault root. The root shows the current vault name and keeps the path `/`, even if you rename the vault. Each level shows only its immediate subfolders. Open a folder to go deeper or click an earlier folder in the path to go back. Choose **Use this folder as module** at the top, then set a budget from 0 to 1,440 whole minutes. You can still browse inside a folder that's already in the plan.
 
 The note command adds the note’s immediate parent folder to today’s plan. On a folder, the context menu adds that folder. A missing folder stays visible with its budget and checklist. The timer skips it until the folder returns at the same path.
 
 At the vault root, the picker also offers **History** suggestions and **Other**. Select a suggestion to reuse a name with a fresh budget and an empty checklist. To remove a suggestion, hover over its row and click **×** on the right. Past plans and focus records stay intact. Adding the name again through **Other** makes it available for future plans.
 
-Use the regular view to check off work, open notes and start focus. Choose **Edit plan** to open a draft. The highlighted header shows **Editing**. Use the row buttons to add, rename or remove items. **Apply** confirms a single name change in the draft.
+Use the regular view to check off work, open notes and start focus. Choose **Edit plan** to open a draft. The summary shows the total and each module’s share of the plan. Use the row buttons to add, rename or remove items. **Apply** confirms a single name change in the draft.
 
-Choose **Save & exit** to save all changes together. **Cancel** in the header discards the whole draft. The timer follows the saved plan until you save. Finish editing before changing days or moving a Later note into the plan. Drafts are temporary. Save before closing the view or reaching the daily cutoff.
+Choose **Save today’s plan** in the footer to save all changes together. **Cancel** discards the whole draft. The timer follows the saved plan until you save. Finish editing before changing days or moving a Later note into the plan. Drafts are temporary. Save before closing the view or reaching the daily cutoff.
 
 ![Daily Plan in the regular view with focus buttons.](docs/images/plan-execute.png)
 
-![Edit plan with the three actions on modules, tasks and subtasks.](docs/images/plan-edit.png)
+![Today’s draft with sliders and editable minute targets.](docs/images/plan-edit.png)
 
-In **Edit plan**, type directly into any module’s minutes field. Enter moves to the next minutes field, Shift+Enter goes back, and Esc restores the value you started editing. Tab and Shift+Tab reach all row controls. The footer previews the total and today’s progress updates as you type. Enter a whole number from 0 to 1,440. Use the pencil to rename a custom module. Folder names follow the vault. A zero-minute module stays in the plan and becomes eligible for focus when it has time budgeted and work left.
+In **Edit plan**, drag a slider or type directly into a module’s minutes field. Enter moves to the next minutes field, Shift+Enter goes back, and Esc restores the value you started editing. Tab and Shift+Tab reach all row controls. The footer previews the total and today’s progress updates as you type. Enter a whole number from 0 to 1,440. Use the pencil to rename a custom module. Folder names follow the vault. A zero-minute module stays in the plan and becomes eligible for focus when it has time budgeted and work left.
 
 The trash button removes a row and its children from the plan. While editing, choose **Undo** within seven seconds or press Cmd+Z on macOS or Ctrl+Z on Windows and Linux to put the row back where it was. The countdown pauses while you hover over the prompt or focus it.
 
@@ -110,6 +110,12 @@ Today's plan progress counts focus up to each planned module’s target, includi
 **Start** uses the first runnable module by default. To choose a different module for one session, open the module menu in the timer heading. You can choose a module that has already met its budget and completed all its tasks. After the session, the timer follows the plan again. After at least 90 minutes of recorded timer focus on its turn, that module moves behind the other runnable modules. Three 25-minute sessions leave it first. The fourth moves it to the back. Breaks preserve the turn.
 
 To reuse module budgets and order on future days, open **Default plan** beside **Today's plan** in the planner. Search all vault folders by name or path, or add a custom name. Drag the handles or use their arrow keys to reorder modules. Adjust the sliders or type exact minutes. **Import from today** replaces the draft with today’s modules, order and budgets, leaving checklists and focus records behind. Save to apply the default to new days.
+
+![Default plan with the same allocation controls.](docs/images/plan-default-editor.png)
+
+To reapply saved defaults today, finish any pending edits and choose **Regenerate from default** on **Today's plan**. Confirm to apply the module order and targets immediately. **Cancel** leaves the plan unchanged. Regeneration preserves open and completed tasks, subtasks, focus records and the running timer. Modules outside the default with tasks or focus remain at zero minutes. Empty extras are removed. The button is disabled until the default contains at least one module.
+
+![Confirming regeneration of today's plan](docs/images/regenerate-plan.png)
 
 Enable **Carry over unfinished tasks** under **Day** to bring open checklist items into the next plan day. New vaults start with this enabled. Upgrades keep your existing setting. Enabling it starts with today's list. If you skip days, the next open plan gets the tasks once. A small arrow shows the source day and first planned date on hover. Checking or removing a task stops it from continuing. Earlier plans, focus time and session links stay on their original dates.
 
