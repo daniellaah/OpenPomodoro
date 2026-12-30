@@ -1,3 +1,4 @@
+import { ReflectionDrafts } from './reflection-drafts.ts'
 import { restoreRound, roundBase } from './pending-round.ts'
 import { bindingKey, pathsOf } from './task-content.ts'
 import { CATEGORIES, sessionTitle } from './catalog.ts'
@@ -19,6 +20,9 @@ type PlanBindings = Map<string, { path: string; file: TAbstractFile | null }>
 
 export default class OpenPomodoro extends Plugin {
   readonly notes = new NoteIndex(() => [...this.app.vault.getAllFolders(), ...this.app.vault.getMarkdownFiles()])
+  readonly reflections = new ReflectionDrafts(this, () => {
+    for (const view of this.views()) view.reflection?.refresh()
+  })
   store?: PlanStore
   loadError = ''
   private settingsTab?: SettingsTab
@@ -73,7 +77,11 @@ export default class OpenPomodoro extends Plugin {
           readStoredPlan(raw)
           return JSON.stringify({ ...raw, settings: { ...(isObject(raw.settings) ? raw.settings : {}), bestAlignment: action.value } }, null, 2)
         })
-      }, state => this.planUpdated(state), Date.now, this.moduleAvailable)
+      }, (state, _previous, action) => {
+        // Autosave should not rebuild the planner or interrupt an active editor.
+        if (action?.type === 'save-reflection') return
+        this.planUpdated(state)
+      }, Date.now, this.moduleAvailable)
     } catch (error) {
       this.loadError = error instanceof Error ? errorText(error.message) : 'OpenPomodoro data could not be loaded.'
     }

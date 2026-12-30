@@ -1,3 +1,4 @@
+import { reflectionPrompt } from './daily-reflection.ts'
 import { GapLabelSettings } from './gap-label-settings.ts'
 import { row, type SettingRow } from './settings-row.ts'
 import { errorText, t } from './locale.ts'
@@ -105,6 +106,21 @@ export class SettingsTab extends PluginSettingTab {
             }))
           }),
         ...gapLabelRows,
+      ]),
+      group(t('Daily reflection', '每日复盘'), [
+        row(t('Default text', '默认预填内容'),
+          t('Markdown supported. Only used for new reflections. Clear to start with a blank editor.',
+            '支持 Markdown，仅用于新复盘。留空即可从空白开始，已有复盘不受影响。'), setting => {
+            setting.setClass('op-reflection-setting').addTextArea(text => {
+              const current = () => this.plugin.store!.state.settings.reflectionPrompt ?? reflectionPrompt()
+              text.setValue(current())
+              text.inputEl.rows = 3
+              text.inputEl.addEventListener('change', async () => {
+                const value = text.getValue()
+                if (!await this.set({ reflectionPrompt: value }) && text.getValue() === value) text.setValue(current())
+              })
+            })
+          }),
       ]),
       group(t('Notifications', '通知'), [
         row(t('System notifications', '系统通知'), t('Notify when focus or break time is up while Obsidian is in the background.', 'Obsidian 在后台时，专注或休息时间到会发出通知。'),

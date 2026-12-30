@@ -42,7 +42,23 @@ Requires **Obsidian Desktop 1.9.10 or later**.
 | Plan | Set a focus target for each folder or standalone task. |
 | Timer | Choose a 25–60 minute session and optionally link a file or subfolder to it. |
 | Timeline | Review focus and breaks, fill gaps, and compare today with your plan and your best 7 days in the past 30. |
+| Daily reflection | Write or preview Markdown at the bottom of today’s plan or any past day, even without time records. |
 | Later | Capture thoughts while focusing. Move a note into today’s plan, mark it done, or remove it. |
+
+<details>
+<summary><strong>Daily reflection</strong></summary>
+
+Write at the bottom of Daily Plan and select **Preview** to read the formatted Markdown. The editor expands with your text. You can edit a past day even if its time records are locked or it has no records.
+
+OpenPomodoro saves each date’s Markdown in the plugin’s `data.json` alongside your time records. Opening a date does not create an entry. Change **OpenPomodoro → Daily reflection → Default text** to customize the starting text or leave it blank. Changing this setting never replaces a saved reflection, including one you cleared.
+
+![Daily reflection preview at the end of the timeline](docs/images/daily-reflection.png)
+
+[See the same reflection in a narrow dark pane](docs/images/daily-reflection-narrow.png).
+
+If a save fails, reopen the same date on this device and choose **Retry**. Unsaved drafts are kept temporarily on the device. If a synchronized version has changed, use **Copy draft & reload** to copy your text before reviewing the saved version.
+
+</details>
 
 <details>
 <summary><strong>Tasks, targets, and default plans</strong></summary>
