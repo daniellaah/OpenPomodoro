@@ -139,8 +139,6 @@ To reapply saved defaults, save or cancel any pending edits. In **Today's plan**
 
 Enable **Carry over unfinished tasks** under **Day** to bring open checklist items into the next plan day. New vaults start with this enabled. Upgrades keep your existing setting. Enabling it starts with today's list. If you skip days, the next open plan gets the tasks once. Checking or removing a task stops it from continuing. Earlier plans, focus time and session links stay on their original dates.
 
-A carried chapter offers **Resume focus** for the most recently linked unfinished lesson. The shortcut shows its last available note. When several lessons share that round, the first open one in plan order wins. With no matching round it offers the first unfinished lesson. If the timer is busy or the module lacks a budget, **Locate lesson** takes you to the row.
-
 For a chapter with subtasks, the next plan keeps the cumulative count and hides earlier completions. Expand the count and choose **Show … completed earlier** to see them. Each day keeps its own progress. The **Day** setting applies to all unfinished tasks, including those individually excluded in older versions.
 
 Carried tasks use today's module budgets. A module outside the default plan returns with zero minutes. Give it a budget to make it runnable. Saving a default keeps today’s plan intact, including automatically carried tasks and their current budgets.

@@ -2796,19 +2796,6 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
 }
 .op-review-list button.op-review-link:hover { text-decoration: underline; }
 
-.op-view .op-tasks button.op-resume-task {
-  display: flex; align-items: center; gap: 8px; justify-content: flex-start;
-  width: calc(100% - 32px); margin: 0 4px 6px 28px; border-radius: 5px; padding: 3px 6px;
-  background: var(--background-secondary); color: var(--text-accent); box-shadow: none;
-  height: auto; font-size: var(--font-ui-smaller); line-height: 1.6;
-}
-.op-view .op-tasks button.op-resume-task:hover { background: var(--background-modifier-hover); }
-.op-resume-task > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.op-resume-task > span + span { flex: 1 1 48%; color: var(--text-muted); text-align: start; }
-@container op-modules (width < 430px) {
-  .op-view .op-tasks button.op-resume-task { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; text-align: start; }
-}
-
 .op-view .op-record[tabindex="-1"]:focus {
   outline: 2px solid var(--interactive-accent); outline-offset: -2px;
 }
