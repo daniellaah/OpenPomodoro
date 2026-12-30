@@ -1139,3 +1139,46 @@ test('renaming onto a missing module never persists duplicate paths in a day or 
     assert.deepEqual(readPlan(store.state)[source][day], rows)
   }
 })
+
+test('regenerating today keeps completed and open work, focus, and the running timer in their original modules', () => {
+  const state = focus()
+  const row = state.days[day][0]
+  const coding = { ...row, id: 'code', title: '', folder: 'Coding', children: [
+    { id: 'one', title: 'Review', done: false, path: null, subtasks: [{ id: 'sub', title: 'Read' }] },
+    { id: 'two', title: 'Ship', done: true, path: null, completedAt: start - minute },
+  ] }
+  const extra = { ...row, id: 'extra', title: 'Other', children: [coding.children[1]] }
+  const logged = { ...row, id: 'logged', title: 'Logged' }
+  state.days[day] = [row, coding, extra, logged, { ...row, id: 'unused', title: 'Empty' }]
+  state.tasks = state.days[day]
+  state.records = [{ kind: 'focus', id: 'earlier', planDay: day, title: 'Logged', taskId: 'logged',
+    start: start - 30 * minute, end: start - 5 * minute, planned: 25, type: null, folder: null, note: null }]
+  state.defaults[day] = [
+    { ...row, id: 'new', title: 'New', estimate: 35 },
+    { ...row, id: 'template-code', title: '', folder: 'Coding', estimate: 120 },
+  ]
+  const before = structuredClone(state)
+  const regenerate = (state: Plan) => reduce(state, { type: 'regenerate-plan', day, basis: planBasis(state, day) }, start)
+  const next = regenerate(state)
+  assert.deepEqual(next.days[day], [state.defaults[day][0], { ...coding, estimate: 120 },
+    { ...row, estimate: 0 }, { ...extra, estimate: 0 }, { ...logged, estimate: 0 }])
+  assert.deepEqual(next.defaults, before.defaults)
+  assert.deepEqual(next.records, before.records)
+  assert.deepEqual(next.timer, before.timer)
+  assert.deepEqual(state, before)
+  assert.deepEqual(regenerate(next), next)
+  assert.deepEqual(readPlan(next).days[day], next.days[day])
+})
+
+test('regeneration matches unambiguous custom names and refuses stale, empty and past plans', () => {
+  const state = plan()
+  const original = state.days[day][0]
+  state.defaults[day] = [{ ...original, id: 'different', estimate: 80 }]
+  const action = { type: 'regenerate-plan', day, basis: planBasis(state, day) } as const
+  const next = reduce(state, action, start)
+  assert.deepEqual(next.days[day], [{ ...original, estimate: 80 }])
+  assert.throws(() => reduce(next, action, start), /changed/)
+  assert.throws(() => reduce(state, action, start + 24 * 60 * minute), /changed|locked/)
+  state.defaults[day] = []
+  assert.throws(() => reduce(state, { ...action, basis: planBasis(state, day) }, start), /changed/)
+})

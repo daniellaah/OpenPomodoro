@@ -5,7 +5,7 @@ import { DefaultPlanEditor } from './default-plan-editor.ts'
 import { displayTooltip, Menu, Modal, Notice, type TAbstractFile } from 'obsidian'
 import type OpenPomodoro from './main.ts'
 import { CategoryPicker } from './module-picker.ts'
-import { openPlanPicker } from './modals.ts'
+import { confirm, openPlanPicker } from './modals.ts'
 import { renderEntry, type EntryDraft, type EntryTarget, type Source } from './task-entry.ts'
 import { historyPicker } from './task-history-picker.ts'
 import { taskHistory, reuseTask, sameHistoryItem } from './task-history.ts'
@@ -15,16 +15,17 @@ import { tomatoCount } from './tomato-count.ts'
 import { bindRowSort } from './row-sort.ts'
 import { closeMotion, isClosing, openMotion, turnChevron } from './motion.ts'
 import { errorText, t } from './locale.ts'
+import { moduleTools, planAllocation } from './plan-allocation.ts'
 import { PlanDraft } from './plan-draft.ts'
 import {
-  activePlanDay, hasFocusBudget, dailyPlan, dayDeadline, dayLocked, focusModuleKey, MINUTE, moduleDone,
+  activePlanDay, hasFocusBudget, dailyPlan, defaultPlanOn, dayDeadline, dayLocked, focusModuleKey, MINUTE, moduleDone,
   moduleStats, planBasis, planModuleKey, planProgress, recentOtherModuleNames, recordsOn, runningModuleId, timerDay, TITLE_LIMIT,
   type Action, type DailyRecord, type LaterNote, type LaterTransfer, type Plan, type Task,
 } from './model.ts'
 import { assignmentKey, taskSnapshot, type TaskAssignment, groupRows, markPlanTask, moveRow, restoreRow, withSubtasks, withTasks, type PlanTask, type Subtask } from './plan-list.ts'
 import { openSubtaskEditor } from './subtask-editor.ts'
 import { UndoToast } from './undo-toast.ts'
-import { dayClock, drawIcon, iconButton, minutesText, planTaskLabel, textButton } from './ui.ts'
+import { dayClock, drawIcon, iconButton, minutesText, planTaskLabel, runUiAction, textButton } from './ui.ts'
 
 type UndoMove = {
   day: string
@@ -129,6 +130,7 @@ export class DailyPlanList {
   private drawn?: { state: Plan; day: string; rows: Task[] }
   defaultEditor?: DefaultPlanEditor
   private draft?: PlanDraft
+  private folderQuery = ''
   private bindings: ReturnType<OpenPomodoro['planBindings']> = new Map()
   private get editing() { return !!this.draft }
   get dirty() { return this.draft?.dirty || this.editingRow }
@@ -188,6 +190,7 @@ export class DailyPlanList {
   isEditing(day: string) { return this.editing && this.drawn?.day === day }
 
   endEditing() {
+    this.folderQuery = ''
     this.draft = undefined
     this.minuteFocus = undefined
     this.sessionEntries.clear()
@@ -319,7 +322,25 @@ export class DailyPlanList {
     return this.write({ type: 'save-plan', day, rows, basis: planBasis(state, day), historical: true, ...options })
   }
 
-  private async write(action: Extract<Action, { type: 'save-plan' }>, draft?: PlanDraft) {
+  private async regenerate(state: Plan, day: string) {
+    if (this.dirty) {
+      new Notice(t('Save or cancel your changes before regenerating.', '请先保存或取消修改，再重新生成。'))
+      return
+    }
+    const draft = this.draft
+    const basis = planBasis(state, day)
+    if (!await confirm(this.plugin.app, {
+      title: t('Regenerate today’s plan?', '重新生成今日计划？'),
+      message: t('Apply the default modules, order and minutes now. Today’s tasks and focus records will be kept. Extra modules with tasks or focus stay at zero minutes. Empty extras will be removed.',
+        '将立即按默认计划重新设置模块、顺序和时长，保留今日任务和专注记录。默认计划外有任务或专注的模块将保留，时长设为 0 分钟，其余空模块将移除。'),
+      action: t('Regenerate', '确认重新生成'), keep: t('Cancel', '取消'),
+    })) return
+    if (this.pending || this.drawn?.day !== day || this.draft !== draft || this.defaultEditor || this.dirty) return
+    if (await this.write({ type: 'regenerate-plan', day, basis }, draft))
+      new Notice(t('Today’s plan regenerated.', '已按默认计划重新生成今日计划。'))
+  }
+
+  private async write(action: Extract<Action, { type: 'save-plan' | 'regenerate-plan' }>, draft?: PlanDraft) {
     this.pending = true
     const panel = this.root.querySelector<HTMLElement>('.op-tasks')
     if (panel) panel.inert = true
@@ -467,7 +488,7 @@ export class DailyPlanList {
     this.minuteFocus.press = afterClick()
   }
 
-  private minuteField(line: HTMLElement, row: Task, name: string, refreshGroup: () => void) {
+  private minuteField(line: HTMLElement, row: Task, name: string, refreshGroup: () => void, slider?: HTMLInputElement) {
     const draft = this.draft!
     const group = line.createDiv({ cls: 'op-budget' })
     const field = group.createEl('label', { cls: 'op-plan-minutes' })
@@ -517,6 +538,10 @@ export class DailyPlanList {
       validate()
       this.updateTotal?.()
       this.updatePreview?.(draft.preview())
+    }
+    if (slider) slider.oninput = () => {
+      input.value = slider.value
+      change(false)
     }
     input.oninput = event => change((event as InputEvent).inputType === 'historyUndo')
     input.onkeydown = event => {
@@ -588,7 +613,7 @@ export class DailyPlanList {
     }
   }
 
-  addModule(state: Plan, day: string, anchor?: HTMLElement) {
+  addModule(state: Plan, day: string, anchor?: HTMLElement, custom = false) {
     if (this.picker || dayLocked(state, day, Date.now())) return
     if (this.editingRow) {
       new Notice(t('Save or cancel the current row first.', '请先保存或取消当前行的修改。'))
@@ -611,6 +636,7 @@ export class DailyPlanList {
       })
     this.picker = picker
     openPlanPicker(picker, anchor)
+    if (custom) picker.onChooseItem({ folder: null })
   }
 
   private beginEntry(day: string, row: Task, parent?: PlanTask, edit?: PlanTask | Subtask, inspect?: number, after?: string) {
@@ -1213,8 +1239,9 @@ export class DailyPlanList {
     panel.inert = this.pending
     const header = panel.createDiv({ cls: 'op-plan-header' })
     const heading = header.createDiv({ cls: 'op-plan-heading' })
-    if (this.editing) {
-      heading.createEl('h2', { text: day === today ? t("Today's plan", '今日计划') : t('Daily plan', '每日计划') })
+    const editingToday = this.editing && day === today
+    if (this.editing && !editingToday) {
+      heading.createEl('h2', { text: t('Daily plan', '每日计划') })
       const status = heading.createSpan({ cls: 'op-plan-status', attr: { role: 'status' } })
       drawIcon(status.createSpan(), 'pencil')
       status.createSpan({ text: t('Editing', '编辑中') })
@@ -1228,6 +1255,11 @@ export class DailyPlanList {
       current.setAttribute('aria-pressed', String(!this.defaultEditor))
       const defaults = textButton(heading, t('Default plan', '默认计划'), () => {
         if (this.defaultEditor) return
+        if (this.dirty) {
+          new Notice(t('Save or cancel today’s changes first.', '请先保存或取消今日计划的修改。'))
+          return
+        }
+        this.endEditing()
         this.defaultEditor = new DefaultPlanEditor(this.plugin, today, redraw, () => {
           this.defaultEditor = undefined
           redraw('today-tab')
@@ -1251,8 +1283,18 @@ export class DailyPlanList {
     }
     const editing = this.editing
     panel.toggleClass('op-plan-editing', editing)
+    const actions = header.createDiv({ cls: 'op-plan-actions' })
+    if (day === today) {
+      const regenerate = textButton(actions, '', () => runUiAction(() => this.regenerate(state, day)), 'op-plan-regenerate')
+      regenerate.dataset.opFocus = 'regenerate-plan'
+      drawIcon(regenerate.createSpan(), 'refresh-cw')
+      regenerate.createSpan({ text: t('Regenerate from default', '按默认计划重新生成') })
+      regenerate.disabled = !editable || !defaultPlanOn(state, day).length
+      if (!editable) regenerate.title = t('Read-only', '只读')
+      else if (regenerate.disabled) regenerate.title = t('Save a default plan first.', '请先保存默认计划。')
+    }
+    const controls = editingToday ? panel.createDiv({ cls: 'op-plan-actions' }) : actions
     if (rows.length || editing) {
-      const controls = header.createDiv({ cls: 'op-plan-actions' })
       if (editing) {
         const cancel = textButton(controls, t('Cancel', '取消'), () => void this.finish(false), 'op-plan-cancel')
         cancel.dataset.opFocus = 'plan-cancel'
@@ -1261,15 +1303,32 @@ export class DailyPlanList {
         if (editing) return void this.finish(true)
         this.draft = new PlanDraft(state, day)
         this.redraw()
-        this.focus('plan-edit')
+        this.focus(day === today ? 'today-tab' : 'plan-edit')
       }, editing ? 'op-plan-edit mod-cta' : 'op-plan-edit')
-      drawIcon(toggle.createSpan({ cls: 'op-button-icon' }), editing ? 'check' : 'pencil')
-      toggle.createSpan({ text: editing ? t('Save & exit', '保存并退出') : t('Edit plan', '编辑计划') })
+      if (!editingToday) drawIcon(toggle.createSpan({ cls: 'op-button-icon' }), editing ? 'check' : 'pencil')
+      toggle.createSpan({ text: editingToday ? t('Save today’s plan', '保存今日计划') : editing ? t('Save & exit', '保存并退出') : t('Edit plan', '编辑计划') })
       toggle.dataset.opFocus = 'plan-edit'
       toggle.setAttribute('aria-pressed', String(editing))
       toggle.disabled = !editable
       if (!editable) toggle.title = t('Read-only', '只读')
     } else if (!editable) header.createSpan({ cls: 'op-plan-locked', text: t('Read-only', '只读') })
+    let allocation: ReturnType<typeof planAllocation> | undefined
+    if (day === today && (rows.length || editing)) {
+      const body = panel.createDiv({ cls: 'op-default-body' })
+      const draft = this.draft
+      allocation = planAllocation(body, rows, row => (draft?.effective(row) ?? row).estimate ?? 0)
+      if (draft) {
+        const search = moduleTools(this.plugin.app, body, rows, this.folderQuery, value => { this.folderQuery = value },
+          async folder => {
+            if (draft !== this.draft || this.editingRow) return
+            const id = crypto.randomUUID()
+            this.folderQuery = ''
+            const row = { id, folder, title: '', day, note: null, estimate: state.settings.focusMinutes, completedAt: null }
+            if (await this.save(state, day, [...draft.rows, row])) this.focus('minutes-' + id, false)
+          }, () => this.addModule(state, day, undefined, true))
+        search.dataset.opFocus = 'plan-search'
+      }
+    }
     if (editing || day !== today || !rows.some(row => row.children?.length)) this.unfinishedDay = undefined
     if (!editing && day === today) this.renderOverview(panel, rows, day)
     const unfinished = this.unfinishedDay === day
@@ -1363,7 +1422,12 @@ export class DailyPlanList {
         // Title, task tally and status share one line, so rows keep one height with or without tasks.
         const label = line.createDiv({ cls: 'op-plan-label' })
         const titleLine = label.createDiv({ cls: 'op-plan-title-line' })
+        allocation?.identify(titleLine, row)
         titleLine.createSpan({ cls: 'op-task-title', text: name, attr: { title: name } })
+        if (editingToday) {
+          const path = row.folder ? row.folder.split('/').slice(0, -1).join('/') : t('Custom module', '自定义模块')
+          if (path) label.createEl('small', { cls: 'op-plan-path', text: path, attr: { title: path } })
+        }
         if (editing && row.folder) this.shownLinks.set(row.folder, this.plugin.app.vault.getAbstractFileByPath(row.folder))
         if (!this.plugin.moduleAvailable(row)) {
           titleLine.createSpan({ cls: 'op-folder-missing', text: t('Missing folder', '目录缺失'), attr: { title: row.folder! } })
@@ -1381,7 +1445,8 @@ export class DailyPlanList {
           }
           if (!row.estimate && editable) amount.createSpan({ cls: 'op-plan-over', text: t('No target', '未设时长') })
         } else {
-          this.minuteField(line, row, name, refreshGroup)
+          const slider = allocation?.controls(line, row, name, 'slider-' + row.id)
+          this.minuteField(line, row, name, refreshGroup, slider)
           const actions = line.createDiv({ cls: 'op-item-actions' })
           iconButton(actions, 'plus', t('Add task · ', '添加任务 · ') + name, () => this.beginEntry(day, row),
             'op-plan-add-task', { placement: 'top' }).dataset.opFocus = 'add-task-' + row.id
@@ -1515,8 +1580,10 @@ export class DailyPlanList {
       }
       if (!children.length) childList.createDiv({ cls: 'op-plan-no-tasks', text: t('No tasks', '没有任务') })
     }
+    if (!editing) allocation?.update()
     const editingRow = this.editingRow
     if (editingRow) {
+      panel.querySelectorAll<HTMLInputElement | HTMLButtonElement>('.op-default-tools input, .op-default-tools button').forEach(control => { control.disabled = true })
       const blocked = this.moduleDraft ? '.op-item-actions button' : '.op-item-actions button:not(.op-edit-item)'
       panel.querySelectorAll<HTMLButtonElement>(blocked + ', .op-grip, .op-plan-edit').forEach(button => { button.disabled = true })
     }
@@ -1526,7 +1593,6 @@ export class DailyPlanList {
         text: t('Plan progress ', '计划进度 ') + minutesText(focus) + ' / ' + (target ? minutesText(target) : t('No target', '未设目标')) })
       return
     }
-    // Keep the execution footer stable while the edit toggle stays in the header.
     const undo = editable && !editing ? this.undoMove : undefined
     if (!undo && !rows.length && !editing) return
     const footer = panel.createEl('footer', { cls: 'op-plan-footer' })
@@ -1544,19 +1610,33 @@ export class DailyPlanList {
       if (!draft) total.setText(count + t(' tasks', ' 任务') + ' · ' + duration(rows))
       else {
         const original = duration(draft.original)
-        drawIcon(total.createSpan(), 'list-checks')
-        total.createSpan({ text: count + t(' tasks', ' 任务') })
-        drawIcon(total.createSpan({ cls: 'op-budget-icon' }), 'clock')
+        if (!editingToday) {
+          drawIcon(total.createSpan(), 'list-checks')
+          total.createSpan({ text: count + t(' tasks', ' 任务') })
+          drawIcon(total.createSpan({ cls: 'op-budget-icon' }), 'clock')
+        }
         const delta = total.createSpan({ attr: { 'aria-live': 'polite' } })
         this.updateTotal = () => {
+          allocation?.update()
           if (draft.invalid) return delta.setText(t('Check minutes', '时长待修改'))
           const current = duration(draft.preview())
+          if (editingToday && current === original)
+            return delta.setText(t('Regeneration keeps today’s tasks and focus records.', '重新生成将保留今日任务和专注记录。'))
           delta.setText(original)
           if (current !== original) delta.createEl('strong', { text: ' → ' + current })
         }
         this.updateTotal()
       }
     }
-    if (editing && rows.length && !editingRow) addButton(footer, 'op-plan-add').dataset.opFocus = 'plan-add'
+    if (editing && rows.length && !editingRow) {
+      const browse = editingToday
+        ? iconButton(footer, 'folder-plus', t('Browse modules', '浏览并添加模块'), () => this.addModule(state, day, browse), 'op-plan-browse')
+        : addButton(footer, 'op-plan-add')
+      browse.dataset.opFocus = 'plan-add'
+    }
+    if (editingToday) {
+      footer.addClass('op-today-footer')
+      footer.append(controls)
+    }
   }
 }

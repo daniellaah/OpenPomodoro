@@ -1,9 +1,9 @@
 import type OpenPomodoro from './main.ts'
-import { activePlanDay, dailyPlan, defaultPlanOn, defaultRows, MINUTE, planBasis, TITLE_LIMIT, type Plan, type Task } from './model.ts'
+import { activePlanDay, dailyPlan, defaultPlanOn, defaultRows, planBasis, TITLE_LIMIT, type Plan, type Task } from './model.ts'
 import { t } from './locale.ts'
-import { folderSearch } from './folder-search.ts'
+import { moduleTools, planAllocation } from './plan-allocation.ts'
 import { confirm } from './modals.ts'
-import { displayCategory, drawIcon, iconButton, minutesText, planTaskLabel, runUiAction, textButton } from './ui.ts'
+import { displayCategory, drawIcon, iconButton, planTaskLabel, runUiAction, textButton } from './ui.ts'
 
 type Draft = { rows: Task[]; fromPlan?: string }
 type Sort = (list: HTMLElement, rows: Task[], reorder: (next: Task[]) => void) =>
@@ -89,60 +89,40 @@ export class DefaultPlanEditor {
       warning.createSpan({ text: stale ? t('The day or default changed. Reopen the default plan to continue.', '计划日或默认计划已变更，请重新打开默认计划。')
         : t('Today’s plan changed. Import again or reopen the default plan.', '今日计划已变更，请重新导入或重新打开默认计划。') })
     }
-    const summary = body.createDiv({ cls: 'op-default-summary' })
-    const total = summary.createEl('strong', { attr: { 'aria-live': 'polite' } })
-    summary.createSpan({ text: t('Total planned', '计划总时长') })
-    summary.createSpan({ text: rows.length + t(rows.length === 1 ? ' module' : ' modules', ' 个模块') })
+    const allocation = planAllocation(body, rows, row => row.estimate ?? 0)
     if (this.undo) {
-      const undo = textButton(summary, t('Undo import', '撤销导入'), () => {
+      const undo = textButton(allocation.summary, t('Undo import', '撤销导入'), () => {
         this.draft = this.undo!
         this.undo = undefined
         this.redraw('default-tab')
       }, 'op-default-undo')
       undo.dataset.opFocus = 'default-undo'
     }
-    const bar = summary.createDiv({ cls: 'op-default-bar', attr: { 'aria-hidden': 'true' } })
-    const tools = body.createDiv({ cls: 'op-default-tools' })
     const add = (folder: string | null) => {
       const id = crypto.randomUUID()
       rows.push({ id, day: this.day, folder, estimate: 25, title: '', note: null, completedAt: null })
       this.query = ''
       this.redraw((folder ? 'default-minutes-' : 'default-name-') + id)
     }
-    const vault = this.plugin.app.vault
-    const search = folderSearch(this.plugin.app.keymap, tools, () => {
-      const used = new Set(rows.map(row => row.folder))
-      return vault.getAllFolders(true).map(folder => folder.path).filter(path => !used.has(path))
-    }, async path => {
-      if (vault.getFolderByPath(path) && !rows.some(row => row.folder === path)) add(path)
-    }, path => path === '/' ? vault.getName() : path)
+    const search = moduleTools(this.plugin.app, body, rows, this.query, value => { this.query = value },
+      async path => add(path), () => add(null))
     search.dataset.opFocus = 'default-search'
-    search.value = this.query
-    search.addEventListener('input', () => { this.query = search.value })
-    textButton(tools, t('+ Custom module', '＋ 自定义模块'), () => add(null), 'op-default-add')
     const list = body.createDiv({ cls: 'op-default-rows' })
     const footer = panel.createDiv({ cls: 'op-default-footer' })
     footer.createSpan({ text: t('New days only. Today stays unchanged.', '用于新计划，不改动今天的安排。') })
     textButton(footer, t('Cancel', '取消'), () => this.cancel(), 'op-default-cancel')
     const save = textButton(footer, t('Save default plan', '保存默认计划'), () => runUiAction(() => this.save()), 'op-default-save mod-cta')
     const grip = sort(list, rows, next => { this.draft.rows = next; this.redraw() })
-    const shares: ((sum: number) => void)[] = []
     const update = () => {
-      const sum = rows.reduce((value, row) => value + (row.estimate ?? 0), 0)
-      total.setText(minutesText(sum * MINUTE))
-      shares.forEach(show => show(sum))
+      allocation.update()
       save.disabled = stale || changed || rows.some(row => row.estimate === null || (!row.folder && !row.title.trim()))
     }
     rows.forEach((row, index) => {
       const name = planTaskLabel(this.plugin.app, row)
-      const color = 'var(--op-share-' + (index % 6) + ')'
-      const segment = bar.createSpan()
-      segment.setCssProps({ '--op-share': color })
       const line = list.createDiv({ cls: 'op-default-row' })
       line.dataset.sortId = row.id
-      line.setCssProps({ '--op-share': color })
       grip(line, row, name)
-      line.createSpan({ cls: 'op-default-dot' })
+      allocation.identify(line, row)
       const label = line.createDiv({ cls: 'op-default-name' })
       if (row.folder) {
         label.title = row.folder
@@ -157,24 +137,16 @@ export class DefaultPlanEditor {
         input.oninput = () => { row.title = input.value; update() }
         label.createEl('small', { text: t('Custom module', '自定义模块') })
       }
-      const slider = line.createEl('input', { type: 'range', attr: { min: 0, step: 1, 'aria-label': t('Adjust minutes · ', '调整分钟 · ') + name } })
-      slider.dataset.opFocus = 'default-slider-' + row.id
-      const share = line.createSpan({ cls: 'op-default-share' })
+      const slider = allocation.controls(line, row, name, 'default-slider-' + row.id)
       const budget = line.createEl('label', { cls: 'op-default-budget' })
       const field = budget.createEl('input', { type: 'number', attr: { min: 0, max: 1440, step: 1, required: '', 'aria-label': t('Target minutes · ', '目标分钟 · ') + name } })
       field.dataset.opFocus = 'default-minutes-' + row.id
       field.value = row.estimate?.toString() ?? ''
       budget.createSpan({ text: t('min', '分钟') })
-      const sync = () => {
-        slider.max = String(Math.max(360, Math.ceil((row.estimate ?? 0) / 60) * 60))
-        slider.value = String(row.estimate ?? 0)
-        slider.disabled = (row.estimate ?? 0) > 1440
-      }
-      sync()
+      field.onfocus = () => field.select()
       field.oninput = () => {
         row.estimate = field.validity.valid ? field.valueAsNumber : null
         field.setAttribute('aria-invalid', String(!field.validity.valid))
-        sync()
         update()
       }
       slider.oninput = () => {
@@ -183,13 +155,6 @@ export class DefaultPlanEditor {
         row.estimate = slider.valueAsNumber
         update()
       }
-      shares.push(sum => {
-        const value = row.estimate ?? 0
-        share.setText((sum ? Math.round(value * 100 / sum) : 0) + '%')
-        segment.hidden = !value
-        segment.setCssProps({ '--op-share-minutes': String(value) })
-        slider.setCssProps({ '--op-filled': 100 * slider.valueAsNumber / Number(slider.max) + '%' })
-      })
       iconButton(line, 'trash-2', t('Remove · ', '移除 · ') + name, () => {
         rows.splice(index, 1)
         const next = rows[index] ?? rows.at(-1)

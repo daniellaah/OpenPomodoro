@@ -3,7 +3,7 @@ import { moveContent, validContent } from './task-content.ts'
  *  a user can make. `reduce` answers with the next state or throws the sentence the user is shown. */
 
 import { withSubtasks, legacyPath, noteBase, specificTask, groupRows, markPlanTask, restoreRow, bindSessionTask, addRecordTasksToPlan, assignmentKey, sameAssignment, planAssignments, taskForPath, sessionFile, type PlanTask, type TaskAssignment } from './plan-list.ts'
-import { mergeChecklists } from './task-history.ts'
+import { matchingModule, mergeChecklists } from './task-history.ts'
 import { isGapLabel } from './activity-types.ts'
 
 export const MINUTE = 60_000
@@ -180,6 +180,7 @@ export type Action =
   | { type: 'finish-day'; day: string; expected: number }
   | { type: 'save-plan'; day: string; basis: string; rows: Task[]; asDefault?: boolean; historical?: boolean; restoredModule?: Task; reorderedModules?: string[]; restoreModulePosition?: { id: string; indexInGroup: number }; laterTransfer?: LaterTransfer }
   | { type: 'save-default-plan'; day: string; basis: string; rows: Task[]; fromPlan?: string }
+  | { type: 'regenerate-plan'; day: string; basis: string }
   | { type: 'park'; id: string; text: string }
   | { type: 'edit-park'; id: string; expected: string; text: string }
   | { type: 'park-state'; id: string; expected: LaterNote['state']; value: LaterNote['state'] }
@@ -1517,7 +1518,7 @@ export function reduce(state: Plan, action: Action, now: number, available = all
   if (action.type === 'start-focus') state = restoreAvailableModules(state, activePlanDay(state, now), available)
   let next = applyAction(state, action, now, available)
   if (action.type === 'start-focus' && next.timer) freezePlan(next, timerDay(next, next.timer))
-  if (action.type === 'save-plan') freezePlan(next, action.day)
+  if (action.type === 'save-plan' || action.type === 'regenerate-plan') freezePlan(next, action.day)
   // Undoing a Later move supplies the original module order, including its place among completed modules.
   if (action.type === 'save-plan' && action.laterTransfer?.restoreAt === undefined)
     next = orderChangedDay(state, next, action.day, action.restoreModulePosition, action.reorderedModules)
@@ -1537,9 +1538,14 @@ export function reduce(state: Plan, action: Action, now: number, available = all
   return next
 }
 
-function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-module-availability' }>, now: number, available = allModules): Plan {
+function applyAction(state: Plan, request: Exclude<Action, { type: 'refresh-module-availability' }>, now: number, available = allModules): Plan {
   const { timer, settings } = state
   const today = activePlanDay(state, now)
+  // Resolve against the queued state so a newly started session is protected too.
+  const regenerate = request.type === 'regenerate-plan'
+  const action = regenerate
+    ? { ...request, type: 'save-plan' as const, rows: regeneratedRows(state, request.day) }
+    : request
   if ((action.type === 'edit-record' || action.type === 'delete-record') && action.expected &&
       JSON.stringify(action.expected) !== JSON.stringify(state.records.find(row => row.id === action.id))) {
     throw new Error('This record changed. Reopen the editor.')
@@ -1601,7 +1607,7 @@ function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-modul
           later.splice(transfer.restoreAt, 0, transfer.note)
         }
       }
-      if (action.rows.some(row => {
+      if (!regenerate && action.rows.some(row => {
         if (row.estimate! <= 1440) return false
         const prior = previousRows.find(item => item.id === row.id)
         // Undo may restore an inherited aggregate above the manual target limit.
@@ -1648,7 +1654,7 @@ function applyAction(state: Plan, action: Exclude<Action, { type: 'refresh-modul
           next.days = { ...next.days, [date]: mergeChecklists(next, base, days[date], date, date) }
         }
       }
-      return templateOnly ? next : syncPlanTitles(next)
+      return templateOnly || regenerate ? next : syncPlanTitles(next)
     }
     case 'park': {
       const text = action.text.trim()
@@ -1860,6 +1866,27 @@ function storedPlanOn(state: Plan, day: string): Task[] {
 
 export function dailyPlan(state: Plan, day: string): Task[] {
   return storedPlanOn(state, day).filter(row => row.folder !== null || specificTask(row).trim())
+}
+
+/** Reapply budgets in template order without copying or re-keying today's work. */
+function regeneratedRows(state: Plan, day: string): Task[] {
+  const defaults = defaultPlanOn(state, day)
+  if (!defaults.length) throw new Error('The plan changed. Reload the draft.')
+  const current = dailyPlan(state, day)
+  const active = new Set(state.records.filter(r => r.kind === 'focus' && recordDay(state, r) === day).map(focusModuleKey))
+  if (state.timer?.kind === 'focus' && timerDay(state, state.timer) === day) active.add(focusModuleKey(state.timer))
+  const remaining = new Set(current)
+  const rows = defaults.map(template => {
+    const row = matchingModule(current, template, defaults)
+    if (!row) return template
+    remaining.delete(row)
+    return { ...row, estimate: template.estimate }
+  })
+  for (const row of remaining) {
+    if (row.children?.length || row.note || (row.title && row.folder) || active.has(planModuleKey(row)))
+      rows.push({ ...row, estimate: 0 })
+  }
+  return rows
 }
 
 const moduleNameKey = (name: string) => name.trim().toLowerCase()
