@@ -89,7 +89,7 @@ Use a short display name by typing a vertical bar after the search text (for exa
 
 In the full picker, press Enter on a note to select it. To add a folder as one task, open it and choose **Use this folder as task** beside its path. You can select the folder and individual notes together. Press Cmd+Enter on macOS or Ctrl+Enter on Windows and Linux to add the selection. Choose **Single selection** before selecting anything to add one file or folder immediately.
 
-Check a task to move it to the bottom of the checklist. Completed tasks stay visible. Uncheck one to put it after the other unfinished tasks. Click a folder reference to reveal it in File explorer. Click a note to open it, or Cmd-click or Ctrl-click for a new tab. In **Edit plan**, drag the handle or use the arrow keys to reorder it. The trash button removes the task from the plan. To move a **Later** note into the checklist, drag it onto the module or choose **Move to module…**.
+Check a task to move it to the bottom of the checklist. Completed titles are dimmed and struck through. **Done** appears on the right, followed by the completion time when available. Uncheck one to put it after the other unfinished tasks. Click a folder reference to reveal it in File explorer. Click a note to open it, or Cmd-click or Ctrl-click for a new tab. In **Edit plan**, drag the handle or use the arrow keys to reorder it. The trash button removes the task from the plan. To move a **Later** note into the checklist, drag it onto the module or choose **Move to module…**.
 
 ![The plus button on Writing opens a task field and From folder above its checklist.](docs/images/daily-plan-tasks.png)
 
@@ -113,11 +113,11 @@ To reuse module budgets and order on future days, open **Default plan** beside *
 
 ![Default plan with the same allocation controls.](docs/images/plan-default-editor.png)
 
-To reapply saved defaults today, finish any pending edits and choose **Regenerate from default** on **Today's plan**. Confirm to apply the module order and targets immediately. **Cancel** leaves the plan unchanged. Regeneration preserves open and completed tasks, subtasks, focus records and the running timer. Modules outside the default with tasks or focus remain at zero minutes. Empty extras are removed. The button is disabled until the default contains at least one module.
+To reapply saved defaults, save or cancel any pending edits. In **Today's plan**, choose **Edit plan** and then **Regenerate from default**. Confirm to apply the module order and targets immediately. **Cancel** leaves the plan unchanged. Regeneration preserves open and completed tasks, subtasks, focus records and the running timer. Modules outside the default with tasks or focus remain at zero minutes. Empty extras are removed. The button is disabled until the default contains at least one module.
 
 ![Confirming regeneration of today's plan](docs/images/regenerate-plan.png)
 
-Enable **Carry over unfinished tasks** under **Day** to bring open checklist items into the next plan day. New vaults start with this enabled. Upgrades keep your existing setting. Enabling it starts with today's list. If you skip days, the next open plan gets the tasks once. A small arrow shows the source day and first planned date on hover. Checking or removing a task stops it from continuing. Earlier plans, focus time and session links stay on their original dates.
+Enable **Carry over unfinished tasks** under **Day** to bring open checklist items into the next plan day. New vaults start with this enabled. Upgrades keep your existing setting. Enabling it starts with today's list. If you skip days, the next open plan gets the tasks once. Checking or removing a task stops it from continuing. Earlier plans, focus time and session links stay on their original dates.
 
 A carried chapter offers **Resume focus** for the most recently linked unfinished lesson. The shortcut shows its last available note. When several lessons share that round, the first open one in plan order wins. With no matching round it offers the first unfinished lesson. If the timer is busy or the module lacks a budget, **Locate lesson** takes you to the row.
 
@@ -154,7 +154,7 @@ Set **Daily focus hours** under **Settings → OpenPomodoro → Day**. Choose **
 
 Before the window opens you can plan, log activities and take breaks. Only focus sessions that fit before the deadline can start. Moving the start later leaves running timers alone. Moving the end earlier can settle a running timer. At the deadline the plan and its records become read-only.
 
-For one late night, choose **Extend deadline** on the idle timer, even after the usual cutoff. Choose a single time and check the date before confirming. For example, selecting 03:00 after a 23:00 deadline keeps the same plan active through midnight until 03:00. The next plan still ends at 23:00. You can extend again up to the next focus start or choose **Finish early** to lock the plan. A settled timer stays recorded.
+For one late night, choose **Extend deadline** on the timer when there is too little time left to start a focus session or after the usual cutoff. Choose a single time and check the date before confirming. For example, selecting 03:00 after a 23:00 deadline keeps the same plan active through midnight until 03:00. The next plan still ends at 23:00. You can extend again up to the next focus start or choose **Finish early** to lock the plan. A settled timer stays recorded.
 
 Before the next focus window opens, you can also extend the previous evening's plan if the new morning has no saved edits or records and the previous plan did not already end overnight or finish early. With carry-over enabled, an untouched automatic copy is replaced by the final unfinished checklist at rollover.
 

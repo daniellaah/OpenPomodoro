@@ -1107,20 +1107,18 @@ export class PlannerView extends ItemView implements HoverParent {
     }
     const later = card.createDiv({ cls: 'op-now-later' })
     if (running) this.renderFocusLater(later)
-    else if (!resting) {
+    else if (!resting && extension && !extension.finished) {
       later.addClass('op-deadline-links')
       if (appearance !== 'near') extend(later, false)
-      if (extension && !extension.finished) {
-        const finish = t('Finish early', '提前收工')
-        const control = textButton(later, finish, () => runUiAction(async () => {
-          if (!this.canNavigate(today) || (this.editor?.dirty() && !await this.releaseEditor())) return
-          if (await confirm(this.app, { title: finish, action: finish, keep: t('Cancel', '取消'),
-            message: t('End the extension and lock the plan and records for ', '结束本次延长，锁定计划和记录 · ') + today })) {
-            await this.plugin.act({ type: 'finish-day', day: today, expected: extension.until })
-          }
-        }), 'op-deadline-link')
-        control.dataset.opFocus = 'finish-day'
-      }
+      const finish = t('Finish early', '提前收工')
+      const control = textButton(later, finish, () => runUiAction(async () => {
+        if (!this.canNavigate(today) || (this.editor?.dirty() && !await this.releaseEditor())) return
+        if (await confirm(this.app, { title: finish, action: finish, keep: t('Cancel', '取消'),
+          message: t('End the extension and lock the plan and records for ', '结束本次延长，锁定计划和记录 · ') + today })) {
+          await this.plugin.act({ type: 'finish-day', day: today, expected: extension.until })
+        }
+      }), 'op-deadline-link')
+      control.dataset.opFocus = 'finish-day'
     }
     const actions = card.createDiv({ cls: 'op-now-actions' })
     const press = (label: string, run: () => Promise<unknown>, solid = false) => {

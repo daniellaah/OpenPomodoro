@@ -1627,7 +1627,7 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-child-line { min-height: 36px; padding: 2px 6px; border-radius: 8px; background: transparent; }
 .op-child-line:hover { background: var(--op-row-hover); }
 .op-child-line input[type="checkbox"] { flex: none; margin: 0 4px; cursor: pointer; }
-.op-child-line .op-plan-reason { font-variant-numeric: tabular-nums; }
+.op-child-line .op-plan-reason { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .op-plan-no-tasks { padding: 6px; color: var(--op-muted); font-size: var(--font-ui-small); }
 
 .op-plan-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 48px 24px; text-align: center; }
@@ -1668,7 +1668,6 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 }
 .op-view .op-tasks button.op-plan-task-link:hover { color: var(--text-accent-hover); text-decoration-color: currentColor; }
 .op-view .op-tasks button.op-plan-task-link:focus-visible { outline: 2px solid var(--op-accent); outline-offset: 2px; border-radius: 3px; }
-.op-view .op-tasks .op-task-done button.op-plan-task-link { color: var(--op-muted); }
 
 /* The last module keeps its divider; the -1px lets it share the footer's line when the list reaches the footer. */
 .op-plan-modules { container: op-modules / inline-size; margin-block-end: -1px; }
@@ -2224,8 +2223,8 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
 .mod-reduce-motion .op-view .op-restored { animation: none; }
 
 /* A task can be reused from the same module without opening its file. */
-.op-task-carry, .op-history-task-title small, .op-history-choice small, .op-recent-tasks small { color: var(--text-muted); }
-.op-task-carry svg, .op-recent-tasks svg { display: block; width: 14px; height: 14px; }
+.op-history-task-title small, .op-history-choice small, .op-recent-tasks small { color: var(--text-muted); }
+.op-recent-tasks svg { display: block; width: 14px; height: 14px; }
 .op-child-add:has([data-op-focus^="history-"]) { grid-template-columns: minmax(0, 1fr) auto auto; }
 .op-suggestion-popup {
   position: fixed; inset: var(--op-top) auto var(--op-bottom) var(--op-left);
@@ -2461,7 +2460,7 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
 .op-item-main, .op-item-actions, .op-subtask-controls { display: flex; align-items: center; }
 .op-item-main { min-width: 0; gap: 6px; }
 .op-item-actions { flex: none; gap: 3px; margin-inline-start: auto; }
-.op-item-actions :is(time, .op-task-carry) { order: -1; margin-inline-end: 4px; }
+.op-item-actions > :is(time, .op-plan-reason) { order: -1; margin-inline-end: 4px; }
 .op-subtask-controls { flex: none; border-radius: 6px; background: var(--op-selection); }
 .op-subtask-controls:empty { display: none; }
 .op-tasks.op-plan-editing .op-module-line { background: var(--op-surface); }
@@ -2575,7 +2574,6 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
 .op-entry-choices input { flex: none; }
 .op-entry-choices small, .op-entry-location, .op-entry-empty { color: var(--text-muted); }
 .op-entry-empty { padding: 8px; font-size: var(--font-ui-small); }
-.op-view .op-tasks .op-subtask:has(input:checked) button.op-plan-task-link { color: var(--op-muted); }
 
 /* References flow with prose, including long chapter names in a narrow pane. */
 .op-view .op-composer {
@@ -2599,7 +2597,10 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
 .op-view .op-tasks button.op-plan-task-link.op-spaced-link { margin-inline-start: 4px; }
 .op-view .op-tasks .op-rich-label button.op-plan-task-link:focus-visible { outline-offset: -2px; }
 .op-child-line time, .op-subtask time { white-space: nowrap; }
-.op-view .op-tasks .op-task-done .op-rich-label button, .op-view .op-tasks .op-subtask:has(:checked) .op-rich-label button { color: var(--op-muted); }
+.op-view .op-tasks :is(.op-child-line.op-task-done, .op-subtask:has(:checked)) :is(.op-rich-label, button.op-plan-task-link) {
+  color: var(--op-muted);
+  text-decoration: line-through;
+}
 .op-view .op-tasks .op-rich-label button svg, .op-view .op-atom svg {
   display: inline-block; width: 14px; height: 14px; vertical-align: -2px; margin: 0 3px 0 0;
 }

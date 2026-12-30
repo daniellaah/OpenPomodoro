@@ -430,11 +430,13 @@ test('before opening previews the queue head, and no session fits near cutoff', 
   assert.equal(await page.$(key('now-main')), null)
   await tick(page, 14 * 60)
   await press(page, 'longer')
+  assert.equal(await page.$(key('extend-deadline')), null)
   assert.equal(await page.$eval(key('longer'), el => el.disabled), true)
   assert.match(await panel(page), /Start 30m/)
   await tick(page, 6)
   // When no session fits, extend the deadline or take a break.
   await page.waitForSelector('.op-now[data-face="near"]')
+  assert.equal(await page.$('.op-now-later ' + key('extend-deadline')), null)
   assert.equal(await page.$eval(key('extend-deadline'), el => el.textContent), 'Extend deadline')
   assert.equal(await page.$eval(key('now-other'), el => el.textContent), 'Break')
   for (const id of ['shorter','longer']) assert.equal(await page.$(key(id)), null)
