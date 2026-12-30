@@ -160,7 +160,7 @@ The timer shows the next module and session length. Use the play button on a tas
 
 When you record a focus, the timer saves the interval and starts the break. Review the tasks you worked on and choose **Confirm**, even if you have no tasks to link. The round starts with any tasks linked during focus. Search by name, alias or path. Use **+** to link a task and **×** to unlink it. Removing all links keeps the time on the module.
 
-Check the box beside each linked task you finished. Leaving it unchecked records the work without changing completion. Expand chapters to check individual lessons. You can add notes for individual tasks or the whole round. **Confirm** saves the links, checks and notes together.
+Linking a task leaves its completion status unchanged. Check a linked task to mark it complete, or [uncheck it to reopen it and keep the link](docs/images/reopen-lesson.png). For a chapter, change individual lessons. Removing a link discards any pending change to that task’s checkbox. You can add notes for individual tasks or the whole round. **Confirm** saves the links, checks and notes together.
 
 Escape and clicks outside the dialog leave it open. If you quit before confirming, the draft reopens on this device when the vault loads. If the plan day has locked, confirm to keep the saved interval and its original links.
 

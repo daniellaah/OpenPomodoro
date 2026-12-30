@@ -323,3 +323,34 @@ test('settlement completes only explicit linked leaves and saves both levels of 
   assert.equal(result.days[day][0].children[1].done, true)
   assert.deepEqual(result.days[day][0].children[1].subtasks[0].completed, { day, at: now })
 })
+
+test('reopening requires the linked leaf and its original completion, and never rewrites previous rounds', () => {
+  const state = fixture()
+  const at = now - 5 * MINUTE
+  const chapter = { id: 'chapter', title: 'Course', path: null, done: true, completedAt: at, subtasks: [
+    { id: 'one', title: 'First', completed: { day, at } },
+    { id: 'two', title: 'Second', completed: { day, at } },
+  ] }
+  state.tasks[0].children = [{ ...planned, done: true }, chapter]
+  const [task, parent, first, second] = planAssignments(state.tasks[0].children)
+  const record = { kind: 'focus', taskId: 'm', type: null, title: '', start: now - MINUTE, end: now, tasks: [task, parent, first] }
+  const prior = reduce(state, { type: 'add-record', id: 'earlier', record: {
+    ...record, start: at - MINUTE, end: at, comment: 'Previous work',
+  } }, now)
+  const initial = reduce(prior, { type: 'add-record', id: 'round', record }, now)
+  const edit = reopen => reduce(initial, { type: 'edit-record', id: 'round', record: { ...record, reopen } }, now)
+  assert.deepEqual(edit([]).days[day], state.days[day])
+  for (const invalid of [{ ...first, completedAt: at - 1 }, { ...second, completedAt: at },
+    { ...parent, completedAt: at }, { ...first, title: 'Changed', completedAt: at }]) {
+    assert.throws(() => edit([invalid]), /plan changed/)
+  }
+  const saved = readPlan(edit([{ ...task, completedAt: null }, { ...first, completedAt: at }]))
+  const [plain, course] = saved.days[day][0].children
+  assert.deepEqual(plain, planned)
+  assert.equal(course.done, false)
+  assert.ok(!('completedAt' in course))
+  assert.ok(!('completed' in course.subtasks[0]))
+  assert.deepEqual(course.subtasks[1], chapter.subtasks[1])
+  assert.deepEqual(saved.tasks, saved.days[day])
+  assert.deepEqual(saved.records, initial.records)
+})

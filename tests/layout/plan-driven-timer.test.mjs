@@ -847,6 +847,44 @@ test('focus a lesson directly, revise the running selection and retain it at set
   assert.deepEqual((await read(page)).days[day].find(row => row.id === 'Study').children[0], chapter)
 })
 
+test('linking a lesson leaves it open and settlement can reopen a completed lesson without unlinking it', async t => {
+  const chapter = { ...task('Study notes', 60), subtasks: [
+    { id: 'one', title: 'Outline', path: 'Writing/' + outline, customTitle: true },
+    { id: 'two', title: 'Review', completed: { day, at: at('08:45') } },
+  ] }
+  const desktop = await fixture(t, [row('Study', 90, [chapter])])
+  const { page } = desktop
+  await press(page, 'expand-Study')
+  await press(page, 'subtasks-Study notes')
+  await page.locator('.op-subtask[data-sort-id=one] .op-item-start').click()
+  await page.waitForSelector('.op-focus-name')
+  await record(page)
+  const check = id => round + ' [data-task-id=' + id + '] .op-complete-choice input'
+  await page.waitForSelector(check('one'))
+  assert.equal(await page.$eval(check('one'), el => el.checked), false)
+  await select(page, round, 'two')
+  assert.deepEqual((await read(page)).days[day][0].children[0], chapter)
+  assert.deepEqual(await page.$eval(check('two'), el => [el.checked, el.disabled]), [true, false])
+  if (process.env.OP_REVIEW_DIR) {
+    await page.focus(check('two'))
+    await (await page.$('.modal:has(.op-round-tasks)')).screenshot({ path: join(process.env.OP_REVIEW_DIR, 'reopen-lesson.png') })
+  }
+  await page.locator(check('two')).click()
+  await page.locator(round + ' [data-task-id=two] .op-task-action').click()
+  await select(page, round, 'two')
+  assert.equal(await page.$eval(check('two'), el => el.checked), true)
+  await page.locator(check('two')).click()
+  assert.equal(await page.$eval(round + ' [data-task-id=two] .op-session-title', el => getComputedStyle(el).textDecorationLine), 'none')
+  assert.deepEqual((await read(page)).days[day][0].children[0], chapter)
+  const reopened = await restartAtCurrentTime(desktop)
+  await reopened.waitForSelector(check('two'))
+  assert.equal(await reopened.$eval(check('two'), el => el.checked), false)
+  await confirmRound(reopened)
+  const saved = await read(reopened)
+  assert.deepEqual(saved.days[day][0].children[0].subtasks.map(item => item.completed), [undefined, undefined])
+  assert.deepEqual(focusRecords(saved).map(row => row.tasks.map(item => item.id)), [['one', 'two']])
+})
+
 test('settlement filters a single chapter tree, annotates and completes only the chosen leaf', async t => {
   const chapter = { ...task('Ch07', 60), subtasks: [
     { id: 'one', title: '01 Requirements', completed: { day, at: at('08:15') } },

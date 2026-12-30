@@ -7,7 +7,7 @@ import {
 import { recordFields, type OpenModuleMenu } from './record-fields.ts'
 import type { RoundDraft } from './pending-round.ts'
 import { renderSessionPicker, SessionTaskDraft } from './session-task-picker.ts'
-import { assignmentKey, sameAssignment, planAssignments, type PlanTask, type TaskAssignment } from './plan-list.ts'
+import { assignmentKey, completionTimes, sameAssignment, planAssignments, type PlanTask, type TaskAssignment } from './plan-list.ts'
 import { CATEGORIES, UI_ICONS } from './catalog.ts'
 import { drawIcon, inFlight, intervalText, textButton } from './ui.ts'
 
@@ -127,10 +127,10 @@ export function promptDeadline(app: App, range: ExtensionWindow, settings: Setti
 }
 
 export function promptFocusTasks(app: App, candidates: PlanTask[], assigned: TaskAssignment[], save: (items: TaskAssignment[]) => Promise<void>) {
-  return promptTasks(app, candidates, assigned, save)
+  return promptTasks(app, candidates, assigned, draft => save(draft.tasks))
 }
 
-type SaveRound = (tasks: TaskAssignment[], comment: string | undefined, complete: TaskAssignment[]) => Promise<void>
+type SaveRound = (draft: RoundDraft) => Promise<void>
 
 // Obsidian routes Escape, history back and backdrop clicks through close().
 // Only a successful confirmation or plugin unload can release this modal.
@@ -161,6 +161,7 @@ function promptTasks(app: App, candidates: PlanTask[], assigned: TaskAssignment[
   root.addClass('op-round-tasks')
   const draft = new SessionTaskDraft(settlement?.draft?.tasks ?? assigned, candidates)
   for (const task of settlement?.draft?.complete ?? []) draft.complete.set(assignmentKey(task), task)
+  for (const task of settlement?.draft?.reopen ?? []) draft.reopen.set(assignmentKey(task), task)
   const toolbar = root.createDiv({ cls: 'op-round-toolbar' })
   const hint = t('Search tasks, aliases or paths', '搜索任务、别名或路径')
   const search = toolbar.createEl('input', { type: 'search', placeholder: hint, attr: { 'aria-label': hint } })
@@ -170,9 +171,12 @@ function promptTasks(app: App, candidates: PlanTask[], assigned: TaskAssignment[
   const notes = record && root.createEl('label', { cls: 'op-round-note', text: t('Session note', '本轮备注') })
   const note = notes?.createEl('input', { type: 'text', value: settlement?.draft?.comment ?? record?.comment ?? '',
     placeholder: t('Optional', '选填'), attr: { maxlength: NOTES_LIMIT, 'aria-label': t('Session note', '本轮备注') } })
-  const remember = () => settlement?.changed({
-    tasks: [...draft.selected.values()], complete: [...draft.complete.values()], comment: note?.value ?? '',
+  const snapshot = (): RoundDraft => ({
+    tasks: [...draft.selected.values()], comment: note?.value ?? '',
+    complete: [...draft.complete.values()].filter(item => draft.selected.has(assignmentKey(item))),
+    reopen: [...draft.reopen.values()].filter(item => draft.selected.has(assignmentKey(item))),
   })
+  const remember = () => settlement?.changed(snapshot())
   const render = () => {
     const n = draft.selected.size
     count.setText(t(n + ' linked', '已关联 ' + n + ' 项'))
@@ -197,11 +201,8 @@ function promptTasks(app: App, candidates: PlanTask[], assigned: TaskAssignment[
     candidates = tasks
     const live = new Map(planAssignments(tasks).map(item => [assignmentKey(item), item]))
     const original = new Set(assigned.map(assignmentKey))
-    const eligible = new Set<string>()
-    for (const task of tasks) {
-      if (!task.done && !task.subtasks) eligible.add(assignmentKey(task))
-      for (const item of task.subtasks ?? []) if (!item.completed) eligible.add(assignmentKey({ ...item, parent: task }))
-    }
+    const done = completionTimes(tasks)
+    const parents = new Set(tasks.filter(task => task.subtasks).map(assignmentKey))
     for (const map of [draft.selected, draft.removed]) {
       for (const [key, item] of map) {
         const current = live.get(key)
@@ -216,9 +217,15 @@ function promptTasks(app: App, candidates: PlanTask[], assigned: TaskAssignment[
         textButton(alert, t('Dismiss', '知道了'), () => { alert.remove(); search.focus() })
       }
     }
-    for (const [key, item] of draft.complete) {
+    const eligible = (key: string, item: TaskAssignment) => {
       const current = live.get(key)
-      if (!draft.selected.has(key) || !current || !eligible.has(key) || !sameAssignment(current, item)) draft.complete.delete(key)
+      return draft.selected.has(key) && !parents.has(key) && current && sameAssignment(current, item)
+    }
+    for (const [key, item] of draft.complete) {
+      if (!eligible(key, item) || done.has(key)) draft.complete.delete(key)
+    }
+    for (const [key, item] of draft.reopen) {
+      if (!eligible(key, item) || done.get(key) !== item.completedAt) draft.reopen.delete(key)
     }
     const focused = choices.doc.activeElement?.closest<HTMLElement>('[data-assignment]')?.dataset.assignment
     render()
@@ -240,10 +247,7 @@ function promptTasks(app: App, candidates: PlanTask[], assigned: TaskAssignment[
       recovery.querySelector<HTMLElement>('textarea, button')?.focus()
       return
     }
-    if (!message) {
-      await save([...draft.selected.values()], note?.value || undefined,
-        [...draft.complete].filter(([key]) => draft.selected.has(key)).map(([, item]) => item))
-    }
+    if (!message) await save(snapshot())
     settlement?.confirmed()
     close()
   }, undefined, !!settlement)
