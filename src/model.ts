@@ -562,7 +562,7 @@ function validSnapshot(value: unknown): value is TaskAssignment {
     && (value.customTitle === undefined || (value.customTitle === true && isText(value.path)))
 }
 
-function isAssignment(value: unknown): value is TaskAssignment {
+export function isAssignment(value: unknown): value is TaskAssignment {
   return validSnapshot(value)
     && (value.parent === undefined || (!value.standalone && validSnapshot(value.parent)
       && value.parent.parent === undefined && value.parent.standalone === undefined && value.parent.comment === undefined))

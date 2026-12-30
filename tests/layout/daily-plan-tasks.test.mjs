@@ -3,7 +3,7 @@ import { copyFile, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import test from 'node:test'
 import { emptyPlan, MINUTE, planBasis } from '../../src/model.ts'
-import { openHistoryTimeline, openPlanner, openTestVault } from './obsidian.mjs'
+import { confirmRound, openHistoryTimeline, openPlanner, openTestVault } from './obsidian.mjs'
 
 const day = '2026-12-02', earlier = '2026-11-30', now = Date.parse(day + 'T12:00Z')
 const key = id => '[data-op-focus="' + id + '"]'
@@ -331,6 +331,7 @@ test('browse one folder level at a time and keep past focus linked when its pare
     window.plannerTestTime += 25 * 60000
     await plugin.run({ type: 'stop-focus', id: 'session', breakId: 'rest' })
   }, added.id)
+  await confirmRound(page)
   const tomorrow = now + 24 * 60 * MINUTE
   await openPlanner(page, vault, 'en', tomorrow)
   await page.evaluate(async parent => app.fileManager.renameFile(app.vault.getFolderByPath(parent), 'interview-prep'), parent)
@@ -369,6 +370,7 @@ test('the root module shows the vault name but keeps / through planning, focus a
     window.plannerTestTime += 25 * 60000
     await plugin.run({ type: 'stop-focus', id: plugin.store.state.timer.id, breakId: 'rest' })
   })
+  await confirmRound(page)
   const [saved] = (await read(page)).records
   assert.equal(saved.folder, '/')
   await openPlanner(page, vault, 'zh', now + 24 * 60 * MINUTE)
@@ -422,6 +424,7 @@ test('a restored folder follows manual queue order after another module had a tu
   await run(page, { type: 'start-focus', id: 'reading', taskId: 'Reading', minutes: 25 })
   await page.evaluate(() => { window.plannerTestTime += 25 * 60000 })
   await run(page, { type: 'stop-focus', id: 'reading', breakId: 'rest' })
+  await confirmRound(page)
   await run(page, { type: 'end-break', id: 'rest' })
   await page.evaluate(() => app.vault.createFolder('Research'))
   await page.waitForSelector('.op-folder-missing', { hidden: true })
@@ -777,6 +780,7 @@ for (const scenario of ['planned break', 'full overtime', 'discard', 'edit then 
       await expect(floor ? '1h 40m' : '32m')
       if (floor) assert.equal(await page.$eval('.op-actual-total', el => el.textContent), '2h2m')
       await run(page, full ? { type: 'add-overtime', id, breakId: 'break' } : { type: 'start-break', focusId: id, id: 'break' })
+      await confirmRound(page)
     }
     // Recording only the planned 25 minutes leaves the overtime out of today's focus.
     const check = () => expect(floor ? '1h 40m' : discard ? '0m' : full ? '32m' : '25m', edited ? '3h' : headBudget)

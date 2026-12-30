@@ -3,7 +3,7 @@ import { readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { emptyPlan, MINUTE, totals } from '../../src/model.ts'
-import { openPlanner, openTestVault } from './obsidian.mjs'
+import { confirmRound, openPlanner, openTestVault } from './obsidian.mjs'
 
 const day = '2026-11-20'
 const at = time => Date.parse(day + 'T' + time + ':00Z')
@@ -238,6 +238,7 @@ for (const endBreak of [true, false]) {
     await advance('13:55')
     assert.equal(await page.$eval(timerButton, el => el.textContent), 'Record 15m & rest')
     await press(timerButton)
+    await confirmRound(page)
     const row = key('timeline-record-' + timer.id)
     await page.waitForSelector(row)
     const state = await read()
