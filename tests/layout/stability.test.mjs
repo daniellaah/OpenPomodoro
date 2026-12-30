@@ -4348,6 +4348,9 @@ test('opting in records a short gap when the focus finishes and the break stays 
   const after = await quickLabelTimeline(page).read()
   assert.deepEqual(after.records, before.records)
   assert.equal(after.settings.autoBreakShortGaps, true)
+  // The module has no tasks, but the interrupted round still needs confirmation.
+  await confirmRound(page)
+  assert.deepEqual((await quickLabelTimeline(page).read()).records, before.records)
   await page.click(row + ' button')
   await waitForEditor(page)
 })
