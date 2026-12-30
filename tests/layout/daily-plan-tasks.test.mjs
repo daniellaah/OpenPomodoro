@@ -60,7 +60,7 @@ test('expand all and filter unfinished work across modules without changing the 
     { id: second, title: second },
   ] })
   const writing = module('Writing', 90, [chapter('Draft chapter 3', 'Outline', 'Write the introduction'),
-    child('Check citations'), child('Review notes', true)])
+    child('Check citations'), { ...child('Review notes', true), completedAt: now - 30 * MINUTE }])
   const research = module('Research', 60, [chapter('Compare models', 'Pick a baseline', 'Run benchmarks'), child('Summarize findings')])
   const { page } = await fixture(t, [writing, research, module('Reading', 30, [child('Read the abstract', true)])],
     [record('session', writing, 25)])
@@ -72,6 +72,8 @@ test('expand all and filter unfinished work across modules without changing the 
   assert.deepEqual(await totals(), ['2/6', '2/4'])
   assert.equal(await count('.op-child-list'), 3)
   assert.equal(await count('.op-subtask'), 4)
+  assert.equal(await page.$eval('.op-subtask:has(:checked) .op-rich-label', el => getComputedStyle(el).textDecorationLine), 'line-through')
+  assert.equal(await page.$eval('[data-sort-id="Review notes"] .op-plan-reason', el => el.textContent), 'Done · 11:30')
   if (process.env.OPENPOMODORO_EXPANDED_SCREENSHOT) {
     await page.mouse.move(0, 0)
     await (await page.$('.op-columns')).screenshot({ path: process.env.OPENPOMODORO_EXPANDED_SCREENSHOT })
@@ -1394,20 +1396,29 @@ test('fresh plan handles first/last targets, automatic and manual completion, an
 })
 
 test('expanded modules show all tasks with completed tasks last across changes and reloads', async t => {
-  const writing = module('Writing', 60, [child('A', true), child('B'), child('C', true), child('D')])
+  const writing = module('Writing', 60, [child('A', true), child('B', false, 25, outline), child('C', true), child('D')])
   const { page, vault } = await fixture(t, [writing])
   await expand(page, 'Writing')
   assert.deepEqual(await childOrder(page), ['B', 'D', 'A', 'C'])
+  const decoration = selector => page.$eval(selector, el => getComputedStyle(el).textDecorationLine)
+  assert.equal(await decoration('[data-sort-id="C"] .op-rich-label'), 'line-through')
+  assert.equal(await page.$eval('[data-sort-id="A"] .op-plan-reason', el => el.textContent), 'Done')
+  assert.notEqual(await decoration(key('open-B')), 'line-through')
   await click(page, 'done-B')
   assert.deepEqual(await childOrder(page), ['D', 'A', 'C', 'B'])
-  assert.ok(await page.$('[data-sort-id="B"] time'))
+  assert.equal(await decoration(key('open-B')), 'line-through')
+  assert.equal(await page.$eval('[data-sort-id="B"] .op-item-actions .op-plan-reason', el => el.textContent), 'Done · 12:00')
+  assert.equal(await decoration('[data-sort-id="B"] time'), 'none')
   await click(page, 'done-C')
+  assert.equal(await decoration('[data-sort-id="C"] .op-rich-label'), 'none')
+  assert.equal(await page.$('[data-sort-id="C"] .op-plan-reason'), null)
   assert.deepEqual(await childOrder(page), ['D', 'C', 'A', 'B'])
   assert.ok(await page.$(key('done-C') + ':not(:checked)'))
-  await openPlanner(page, vault, 'en', now)
+  await openPlanner(page, vault, 'zh', now)
   await expand(page, 'Writing')
   assert.deepEqual(await childOrder(page), ['D', 'C', 'A', 'B'])
   assert.ok(await page.$(key('done-B') + ':checked'))
+  assert.equal(await page.$eval('[data-sort-id="B"] .op-plan-reason', el => el.textContent), '已完成 · 12:00')
 })
 
 test('drag and keyboard respect group boundaries, and removal preserves recorded time', async t => {
@@ -1881,7 +1892,7 @@ test('today starts from defaults, updates its budget live, and moves Later by dr
     for (const id of ['Writing', 'Email']) await expand(page, id)
     assert.deepEqual(await childOrder(page), [])
     assert.deepEqual(await page.$$eval('.op-plan-header button', buttons =>
-      buttons.map(button => [button.ariaLabel, button.textContent])), [[null, "Today's plan"], [null, 'Default plan'], [null, 'Regenerate from default'], [null, 'Edit plan']])
+      buttons.map(button => [button.ariaLabel, button.textContent])), [[null, "Today's plan"], [null, 'Default plan'], [null, 'Edit plan']])
     await editMode(page, true)
     // Each module exposes its own task action even when collapsed.
     const controls = await page.$$eval('.op-module-line button', buttons => buttons.map(button => button.ariaLabel ?? ''))
@@ -2067,7 +2078,8 @@ test('rollover without a timer, inline recommendations and batch history reuse s
   assert.equal((await rows(page))[0].children.length, 1)
   await editMode(page, true)
   await click(page, 'add-task-Writing')
-  assert.ok(await page.$('.op-task-carry'))
+  assert.equal(await page.$('.op-task-carry'), null)
+  assert.equal((await rows(page))[0].children[0].carry.from, '2026-12-01')
   const input = '.op-plan-task-entry .op-composer'
   const option = '.op-recent-tasks [role=option]'
   assert.deepEqual(await page.$$eval(option + ' .op-history-task-title', els => els.slice(0, 4).map(el => el.firstChild.textContent)),
@@ -2697,6 +2709,19 @@ test('plan actions stay coral in both themes while linked notes keep the vault a
   }
 })
 
+test('an empty plan can still be restored from defaults through Edit plan', async t => {
+  const { page } = await fixture(t, [])
+  await run(page, { type: 'save-default-plan', day, basis: '[]', rows: [module('Writing', 60)] })
+  await page.waitForSelector(key('plan-edit'))
+  assert.equal(await page.$(key('regenerate-plan')), null)
+  assert.deepEqual(await order(page), [])
+  await editMode(page, true)
+  await click(page, 'regenerate-plan')
+  await page.locator('.modal-content .mod-warning').click()
+  await page.waitForSelector(key('expand-Writing'))
+  assert.equal(await editing(page), false)
+})
+
 test('the two plan tabs share budget controls and regeneration requires confirmation and retains work', async t => {
   const base = 'Projects'
   const coding = { ...module('coding', 180, [child('Review', true), child('Practice')]), folder: base + '/coding' }
@@ -2705,7 +2730,10 @@ test('the two plan tabs share budget controls and regeneration requires confirma
   const { page, vault } = await fixture(t, [coding, design], [record('session', coding, 25)],
     [base, coding.folder, design.folder, extra.folder])
   await page.setViewport({ width: 1512, height: 960 })
+  assert.equal(await page.$(key('regenerate-plan')), null)
+  await editMode(page, true)
   assert.ok(await page.$(key('regenerate-plan') + ':disabled'))
+  await click(page, 'plan-cancel')
   await run(page, { type: 'save-default-plan', day, basis: '[]', rows: [{ ...coding, id: 'template-code', children: [] }, design, extra] })
   await openPlanner(page, vault, 'zh', now)
   const before = await read(page)
@@ -2752,6 +2780,8 @@ test('the two plan tabs share budget controls and regeneration requires confirma
   await shot('narrow')
   await page.setViewport({ width: 1512, height: 960 })
   await click(page, 'plan-cancel')
+  assert.equal(await page.$(key('regenerate-plan')), null)
+  await editMode(page, true)
   await click(page, 'regenerate-plan')
   await page.waitForSelector('.modal-content .mod-warning')
   await shot('confirm', '.modal')
@@ -2761,6 +2791,7 @@ test('the two plan tabs share budget controls and regeneration requires confirma
   await click(page, 'regenerate-plan')
   await page.locator('.modal-content .mod-warning').click()
   await page.waitForSelector(key('expand-reading'))
+  assert.equal(await page.$(key('regenerate-plan')), null)
   const after = await read(page)
   assert.deepEqual(after.days[day].map(row => row.id), ['coding', design.id, 'reading'])
   assert.deepEqual(after.days[day][0].children, before.days[day][0].children)

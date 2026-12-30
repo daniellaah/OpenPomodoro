@@ -1284,17 +1284,17 @@ export class DailyPlanList {
     const editing = this.editing
     panel.toggleClass('op-plan-editing', editing)
     const actions = header.createDiv({ cls: 'op-plan-actions' })
-    if (day === today) {
+    if (editingToday) {
       const regenerate = textButton(actions, '', () => runUiAction(() => this.regenerate(state, day)), 'op-plan-regenerate')
       regenerate.dataset.opFocus = 'regenerate-plan'
       drawIcon(regenerate.createSpan(), 'refresh-cw')
       regenerate.createSpan({ text: t('Regenerate from default', '按默认计划重新生成') })
-      regenerate.disabled = !editable || !defaultPlanOn(state, day).length
-      if (!editable) regenerate.title = t('Read-only', '只读')
-      else if (regenerate.disabled) regenerate.title = t('Save a default plan first.', '请先保存默认计划。')
+      regenerate.disabled = !defaultPlanOn(state, day).length
+      if (regenerate.disabled) regenerate.title = t('Save a default plan first.', '请先保存默认计划。')
     }
     const controls = editingToday ? panel.createDiv({ cls: 'op-plan-actions' }) : actions
-    if (rows.length || editing) {
+    // An explicitly empty plan can still be restored from a saved default in the editor.
+    if (rows.length || editing || (editable && day === today && defaultPlanOn(state, day).length)) {
       if (editing) {
         const cancel = textButton(controls, t('Cancel', '取消'), () => void this.finish(false), 'op-plan-cancel')
         cancel.dataset.opFocus = 'plan-cancel'
@@ -1553,16 +1553,15 @@ export class DailyPlanList {
           const ordered = next.done === child.done ? changed : groupRows(changed, childDone, item => item === next)
           return this.save(state, day, underlying.map(item => item === row ? withTasks(row, ordered) : item), { historical: !currentDay })
         })
-        if (child.carry) {
-          const { first, from } = child.carry
-          const hint = t('Carried from ' + from + ' · Created ' + first, '继承自 ' + from + ' · 首次创建于 ' + first)
-          drawIcon(actions.createSpan({ cls: 'op-task-carry', attr: { title: hint, 'aria-label': hint } }), 'corner-down-right')
-        }
-        if (child.done && child.completedAt !== undefined) {
-          const time = dayClock(child.completedAt, day, state.settings)
-          actions.createEl('time', { cls: 'op-plan-reason', text: time, attr: {
-            datetime: new Date(child.completedAt).toISOString(), title: time, 'aria-label': t('Completed at ', '完成于 ') + time,
-          } })
+        if (child.done) {
+          const status = actions.createSpan({ cls: 'op-plan-reason', text: t('Done', '已完成') })
+          if (child.completedAt !== undefined) {
+            const time = dayClock(child.completedAt, day, state.settings)
+            status.appendText(' · ')
+            status.createEl('time', { text: time, attr: {
+              datetime: new Date(child.completedAt).toISOString(), title: time, 'aria-label': t('Completed at ', '完成于 ') + time,
+            } })
+          }
         }
         if (editing) {
           const remove = iconButton(actions, 'trash-2', t('Remove task · ', '移除任务 · ') + child.title, () => {
