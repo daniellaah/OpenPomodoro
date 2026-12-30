@@ -2815,7 +2815,7 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
 
 /* The reflection is the last full-width row, even on a day without records. */
 .op-reflection { padding: 16px 24px 20px; }
-.op-reflection:focus-within {
+.op-reflection:has(textarea:focus) {
   border-color: color-mix(in srgb, var(--op-accent) 50%, var(--op-border));
 }
 .op-reflection-head {
@@ -2828,27 +2828,28 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
   margin-bottom: 12px;
 }
 .op-reflection-head h2 { font-size: 15px; line-height: 1.5; font-weight: 600; }
-.op-reflection-date, .op-reflection-status, .op-view .op-reflection-head button:not(.op-dial-press) {
+.op-reflection-status { color: var(--op-muted); font-size: var(--font-ui-smaller); }
+.op-reflection-status:empty { display: none; }
+.op-reflection-actions { margin-inline-start: auto; display: flex; align-items: center; gap: 6px; }
+.op-view .op-reflection-actions button {
   display: inline-flex;
-  gap: 5px;
   align-items: center;
-  font-size: var(--font-ui-smaller);
-  color: var(--op-muted);
+  gap: 5px;
+  height: 30px;
+  padding-inline: 10px;
+  font-size: var(--font-ui-small);
 }
-.op-view .op-reflection-head button:not(.op-dial-press) {
-  --op-btn-bg: transparent;
-  --op-btn-line: transparent;
-  padding: 4px 6px;
-  height: 28px;
+.op-view .op-reflection-actions button.op-reflection-edit { font-weight: 600; }
+.op-reflection-actions svg { width: 14px; height: 14px; }
+.op-view .op-reflection-actions button.op-reflection-cancel { background: transparent; border-color: transparent; }
+.op-view .op-reflection-actions button.op-reflection-toggle { padding: 4px; color: var(--op-muted); }
+.op-view .op-reflection-actions button.op-reflection-toggle[aria-pressed="true"] {
+  background: var(--op-selection);
+  color: var(--op-accent);
 }
-.op-reflection-toggle > span, .op-reflection-status > span { display: inline-flex; }
-.op-reflection-head svg { width: 15px; height: 15px; }
-.op-reflection-status { margin-inline-start: auto; }
-.op-reflection-date { font-variant-numeric: tabular-nums; }
-.op-view .op-reflection-head button:enabled:hover { color: var(--op-ink); }
+.op-view .op-reflection-actions button[hidden] { display: none; }
 .op-view .op-reflection textarea, .op-reflection-preview {
   width: 100%;
-  min-height: 5.4em;
   padding: 0;
   margin: 0;
   font: 15px/1.8 var(--font-text);
@@ -2856,6 +2857,7 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
   overflow-wrap: anywhere;
 }
 .op-view .op-reflection textarea, .op-view .op-reflection textarea:focus {
+  min-height: 5.4em;
   field-sizing: content;
   height: var(--op-reflection-height, auto);
   max-height: none;
@@ -2888,5 +2890,5 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
   .op-reflection { padding: 12px; }
   .op-reflection-head { column-gap: 4px; }
   .op-reflection-status { order: 1; margin-inline-start: 0; flex-basis: 100%; }
-  .op-reflection-toggle { margin-inline-start: auto; }
+  .op-reflection-actions { gap: 3px; }
 }
