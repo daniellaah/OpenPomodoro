@@ -68,7 +68,7 @@ type Options = {
   changed: () => void
   app: App
   search?: string
-  worked?: Set<string>
+  draftChanged?: () => void
   settlement?: boolean
   editor?: {
     planDay?: string
@@ -149,10 +149,9 @@ export function renderSessionPicker(parent: HTMLElement, draft: SessionTaskDraft
     const info = line.createDiv({ cls: 'op-session-task-info' })
     const path = task.path
     title(info, task, name)
-    if (!editor && plan) {
-      const status = done.has(key) ? t('Completed', '已完成')
-        : options.worked?.has(key) ? t('Worked on', '进行过') : t('Open', '未完成')
-      info.createSpan({ cls: 'op-round-status', text: status + (linked ? t(' · Linked', ' · 本轮已选') : '') })
+    if (!editor && plan && done.has(key)) {
+      line.addClass('op-task-done')
+      info.setAttribute('aria-label', t('Completed', '已完成') + ' · ' + name)
     }
     if (lessons.length) {
       const nested = entry.createDiv({ cls: 'op-session-lessons', attr: { role: 'group', 'aria-label': name } })
@@ -171,9 +170,7 @@ export function renderSessionPicker(parent: HTMLElement, draft: SessionTaskDraft
       display()
       const amount = query && count < total ? t(count + ' of ' + total + ' subtasks', '子任务 ' + count + '/' + total)
         : count < total ? t(count + ' more', '另有 ' + count + ' 个子任务') : t(count + (count === 1 ? ' subtask' : ' subtasks'), count + ' 个子任务')
-      const status = info.querySelector('.op-round-status')
-      if (status) status.appendText(' · ' + amount)
-      else info.createSpan({ cls: 'op-session-status', text: amount })
+      info.createSpan({ cls: 'op-session-status', text: amount })
       if (editor && selected.has(key)) {
         if (!revised) line.createSpan({ cls: 'op-session-status', text: t('Linked', '已关联') })
         return
@@ -205,6 +202,7 @@ export function renderSessionPicker(parent: HTMLElement, draft: SessionTaskDraft
       input.oninput = () => {
         selected.set(key, { ...task, comment: input.value })
         updateLabel()
+        options.draftChanged?.()
       }
       input.onkeydown = event => {
         if (event.isComposing || !['Enter', 'Escape'].includes(event.key)) return
@@ -214,17 +212,26 @@ export function renderSessionPicker(parent: HTMLElement, draft: SessionTaskDraft
         note.focus()
       }
       const current = live.get(key)
-      if (options.settlement && current && sameAssignment(current, task) && !task.standalone && !done.has(key)
-        && (task.parent || !tasks.some(item => item.id === task.id && item.subtasks?.length))) {
-        const label = entry.createEl('label', { cls: 'op-complete-choice' })
+      if (options.settlement) {
+        const label = line.createEl('label', { cls: 'op-complete-choice' })
+        line.insertBefore(label, info)
         const check = label.createEl('input', { type: 'checkbox' })
-        check.checked = draft.complete.has(key)
+        const matches = current && sameAssignment(current, task) && !task.standalone
+        const finished = matches && done.has(key)
+        const parent = !task.parent && tasks.some(item => item.id === task.id && item.subtasks?.length)
+        check.disabled = !matches || !!finished || parent
+        check.checked = !!finished || draft.complete.has(key)
+        check.indeterminate = !!matches && parent && !finished
+        const action = !matches ? t('No matching plan task', '没有对应的计划任务')
+          : finished ? t('Completed', '已完成') : parent ? t('Complete subtasks individually', '请逐项勾选子任务')
+          : t('Mark complete', '标记完成')
+        check.setAttribute('aria-label', action + ' · ' + name)
+        label.title = action
         check.onchange = () => {
           if (check.checked) draft.complete.set(key, task)
           else draft.complete.delete(key)
+          options.draftChanged?.()
         }
-        label.appendText(t('Mark complete on save', '保存时标记完成'))
-        check.setAttribute('aria-label', label.textContent + ' · ' + name)
       }
       if (state && !task.parent && editor?.planDay && !(task.standalone && all.some(child => child.path === path))) {
         const date = editor.planDay
@@ -289,7 +296,8 @@ export function renderSessionPicker(parent: HTMLElement, draft: SessionTaskDraft
         for (const item of visible) row(tree, item, selected.has(assignmentKey(item)))
       } else row(tree, heading, selected.has(assignmentKey(heading)), visible, lessons.length)
     }
-    if (!tree.childElementCount) tree.createDiv({ cls: 'op-session-status', text: t('No matching tasks', '没有匹配的任务') })
+    if (!tree.childElementCount) tree.createDiv({ cls: 'op-session-status',
+      text: options.settlement && !query ? t('No tasks in this module', '此模块暂无任务') : t('No matching tasks', '没有匹配的任务') })
     return
   }
   renderGroups(parent, inPlanOrder(selected.values(), tasks), true)

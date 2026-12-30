@@ -3,7 +3,7 @@ import { copyFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { activePlanDay, dayDeadline, emptyPlan, MINUTE, moduleStats, planBasis, readPlan, recordsOn, shiftDay, totals, wallClock } from '../../src/model.ts'
-import { openHistoryTimeline, openPlanner, openTestVault } from './obsidian.mjs'
+import { confirmRound, openHistoryTimeline, openPlanner, openTestVault } from './obsidian.mjs'
 
 const day = '2026-11-28'
 const now = Date.parse(day + 'T15:00:00Z')
@@ -1024,6 +1024,7 @@ test("Today's summary follows the running focus, saved records and editable esti
   await check(['1h45m', '/ 2h', 4, 'By 16:45 · 1h 35m ahead'], 102)
   await click('now-main')
   await page.waitForSelector('.op-now[data-face="break"]')
+  await confirmRound(page)
   await check(['1h45m', '/ 2h', 5, 'By 16:45 · 1h 35m ahead'], 102)
   await tick('16:47')
   await check(['1h45m', '/ 2h', 5, 'By 16:47 · 1h 35m ahead'], 102)
@@ -1458,6 +1459,7 @@ test('the focus button shows whole elapsed minutes in the saved record before an
     const label = await labelAt(finish)
     await page.click('.op-now-actions button')
     const duration = await page.waitForSelector('[data-op-focus="timeline-record-focus"] .op-record-length')
+    await confirmRound(page)
     const record = await page.evaluate(() => app.plugins.plugins['open-pomodoro'].store.state.records.find(r => r.id === 'focus'))
     assert.deepEqual([record.start, record.end], [state.timer.startedAt, at(finish)])
     const minutes = Math.floor((record.end - record.start) / MINUTE)
@@ -1478,8 +1480,11 @@ test('the focus button shows whole elapsed minutes in the saved record before an
 test('overtime commands keep the full focus and the menu can record just the planned time', async t => {
   const { page, vault } = await openTestVault(t)
   await openPlanner(page, vault, 'en', now)
-  // The desktop-native menu lives outside the renderer that Puppeteer can inspect.
-  await page.evaluate(() => app.vault.setConfig('nativeMenus', false))
+  // Commands open settlement in the active window, including detached settings.
+  await page.evaluate(() => {
+    if (app.setting.activeTab?.containerEl.isConnected) app.setting.close()
+    app.vault.setConfig('nativeMenus', false)
+  })
   const state = fixture('focus overtime')
   for (const choice of ['stop-focus', 'start-break', 'planned']) {
     await page.evaluate(measure, state)
@@ -1497,6 +1502,7 @@ test('overtime commands keep the full focus and the menu can record just the pla
     assert.equal(record.end - record.start, (choice === 'planned' ? 60 : 62) * MINUTE, choice)
     assert.equal(result.timer.startedAt, now)
     assert.equal(result.timer.planned, state.settings.shortBreak)
+    await confirmRound(page)
   }
 })
 
@@ -4342,6 +4348,9 @@ test('opting in records a short gap when the focus finishes and the break stays 
   const after = await quickLabelTimeline(page).read()
   assert.deepEqual(after.records, before.records)
   assert.equal(after.settings.autoBreakShortGaps, true)
+  // The module has no tasks, but the interrupted round still needs confirmation.
+  await confirmRound(page)
+  assert.deepEqual((await quickLabelTimeline(page).read()).records, before.records)
   await page.click(row + ' button')
   await waitForEditor(page)
 })

@@ -5,6 +5,7 @@ import {
   type Plan, type RecordInput, type RecordKind, type Settings, type TimeRecord,
 } from './model.ts'
 import { recordFields, type OpenModuleMenu } from './record-fields.ts'
+import type { RoundDraft } from './pending-round.ts'
 import { renderSessionPicker, SessionTaskDraft } from './session-task-picker.ts'
 import { assignmentKey, sameAssignment, planAssignments, type PlanTask, type TaskAssignment } from './plan-list.ts'
 import { CATEGORIES, UI_ICONS } from './catalog.ts'
@@ -56,7 +57,7 @@ export function describeSettingRow(row: HTMLElement) {
 
 /** Buttons at the foot of a modal: a destructive one on the far left, then Cancel and the main action. */
 function footer(modal: Pick<Modal, 'contentEl' | 'close'>, main: string, save: () => Promise<void>, remove?: { label: string; run: () => Promise<void> },
-  secondary?: { label: string; run: () => Promise<void> }) {
+  requireConfirmation = false) {
   const error = modal.contentEl.createEl('p', { cls: 'op-form-error', attr: { role: 'alert' } })
   error.hidden = true
   const row = modal.contentEl.createDiv({ cls: 'modal-button-container' })
@@ -73,10 +74,13 @@ function footer(modal: Pick<Modal, 'contentEl' | 'close'>, main: string, save: (
     const control = row.createEl('button', { text: remove.label, cls: 'mod-warning op-form-remove', attr: { type: 'button' } })
     control.addEventListener('click', () => guard(control, remove.run))
   }
-  const cancel = row.createEl('button', { text: secondary?.label ?? t('Cancel', '取消'), attr: { type: 'button' } })
-  cancel.addEventListener('click', () => secondary ? guard(cancel, secondary.run) : modal.close())
+  if (!requireConfirmation) {
+    const cancel = row.createEl('button', { text: t('Cancel', '取消'), attr: { type: 'button' } })
+    cancel.addEventListener('click', () => modal.close())
+  }
   const submit = row.createEl('button', { text: main, cls: 'mod-cta', attr: { type: 'button' } })
   submit.addEventListener('click', () => guard(submit, save))
+  if (requireConfirmation) return submit
   // Enter in a field saves, as in a form.
   modal.contentEl.addEventListener('keydown', event => {
     if (event.key !== 'Enter' || event.isComposing || !(event.target instanceof HTMLInputElement) || ['radio', 'checkbox'].includes(event.target.type)) return
@@ -128,18 +132,35 @@ export function promptFocusTasks(app: App, candidates: PlanTask[], assigned: Tas
 
 type SaveRound = (tasks: TaskAssignment[], comment: string | undefined, complete: TaskAssignment[]) => Promise<void>
 
-export function promptRecordTasks(app: App, candidates: PlanTask[], record: TimeRecord, worked: Set<string>, save: SaveRound) {
-  const assigned = record.tasks ?? []
-  if (!candidates.length && !assigned.length) return
-  return promptTasks(app, candidates, assigned, save, record, worked)
+// Obsidian routes Escape, history back and backdrop clicks through close().
+// Only a successful confirmation or plugin unload can release this modal.
+class SettlementModal extends Modal {
+  override close() { /* Wait for explicit confirmation. */ }
+  finish() { super.close() }
 }
 
-function promptTasks(app: App, candidates: PlanTask[], assigned: TaskAssignment[], save: SaveRound, record?: TimeRecord, worked?: Set<string>) {
-  const modal = new Modal(app)
+type Settlement = {
+  record: TimeRecord
+  draft?: RoundDraft
+  changed: (draft: RoundDraft) => void
+  unavailable: () => string
+  confirmed: () => void
+}
+
+export function promptRecordTasks(app: App, candidates: PlanTask[], settlement: Settlement, save: SaveRound) {
+  return promptTasks(app, candidates, settlement.record.tasks ?? [], save, settlement)
+}
+
+function promptTasks(app: App, candidates: PlanTask[], assigned: TaskAssignment[], save: SaveRound, settlement?: Settlement) {
+  const record = settlement?.record
+  const modal = settlement ? new SettlementModal(app) : new Modal(app)
+  const close = () => modal instanceof SettlementModal ? modal.finish() : modal.close()
+  if (settlement) modal.modalEl.addClass('op-settlement')
   modal.setTitle(record ? t('Which tasks did you work on this round?', '这一轮做了哪些任务？') : t('Focus tasks', '本轮任务'))
   const root = modal.contentEl
   root.addClass('op-round-tasks')
-  const draft = new SessionTaskDraft(assigned, candidates)
+  const draft = new SessionTaskDraft(settlement?.draft?.tasks ?? assigned, candidates)
+  for (const task of settlement?.draft?.complete ?? []) draft.complete.set(assignmentKey(task), task)
   const toolbar = root.createDiv({ cls: 'op-round-toolbar' })
   const hint = t('Search tasks, aliases or paths', '搜索任务、别名或路径')
   const search = toolbar.createEl('input', { type: 'search', placeholder: hint, attr: { 'aria-label': hint } })
@@ -147,24 +168,21 @@ function promptTasks(app: App, candidates: PlanTask[], assigned: TaskAssignment[
   const recovery = root.createDiv({ cls: 'op-round-recovery' })
   const choices = root.createDiv({ cls: 'op-record-plan-choice' })
   const notes = record && root.createEl('label', { cls: 'op-round-note', text: t('Session note', '本轮备注') })
-  const note = notes?.createEl('input', { type: 'text', value: record?.comment ?? '',
+  const note = notes?.createEl('input', { type: 'text', value: settlement?.draft?.comment ?? record?.comment ?? '',
     placeholder: t('Optional', '选填'), attr: { maxlength: NOTES_LIMIT, 'aria-label': t('Session note', '本轮备注') } })
-  const update = () => {
+  const remember = () => settlement?.changed({
+    tasks: [...draft.selected.values()], complete: [...draft.complete.values()], comment: note?.value ?? '',
+  })
+  const render = () => {
     const n = draft.selected.size
     count.setText(t(n + ' linked', '已关联 ' + n + ' 项'))
-    const submit = root.querySelector<HTMLButtonElement>('.modal-button-container .mod-cta')!
-    if (record) {
-      submit.hidden = !n && !assigned.length && !note?.value.trim()
-      submit.setText(n ? t('Save ' + n + (n === 1 ? ' link' : ' links'), '保存 ' + n + ' 项关联') : t('Save module only', '保存为仅模块记录'))
-      const secondary = root.querySelector<HTMLButtonElement>('.modal-button-container button')!
-      secondary.setText(submit.hidden ? t('Record module only', '仅记录模块') : t('Keep original record', '保留原记录'))
-    }
+    toolbar.hidden = !!settlement && !candidates.length && !n
+    renderSessionPicker(choices, draft, candidates, {
+      app, changed: () => { render(); remember() }, draftChanged: remember,
+      search: search.value, settlement: !!settlement,
+    })
   }
-  const render = () => {
-    renderSessionPicker(choices, draft, candidates, { app, changed: render, search: search.value, worked, settlement: !!record })
-    update()
-  }
-  if (note) note.oninput = update
+  if (note) note.oninput = remember
   search.oninput = () => { render(); choices.scrollTop = 0 }
   search.onkeydown = event => {
     if (event.isComposing) return
@@ -174,8 +192,8 @@ function promptTasks(app: App, candidates: PlanTask[], assigned: TaskAssignment[
       choices.querySelector<HTMLElement>('.op-task-action')?.focus()
     }
   }
-  const refresh = (tasks: PlanTask[]) => {
-    if (tasks.length === candidates.length && tasks.every((task, i) => task === candidates[i])) return
+  const refresh = (tasks: PlanTask[], force = false) => {
+    if (!force && tasks.length === candidates.length && tasks.every((task, i) => task === candidates[i])) return
     candidates = tasks
     const live = new Map(planAssignments(tasks).map(item => [assignmentKey(item), item]))
     const original = new Set(assigned.map(assignmentKey))
@@ -200,24 +218,40 @@ function promptTasks(app: App, candidates: PlanTask[], assigned: TaskAssignment[
     }
     for (const [key, item] of draft.complete) {
       const current = live.get(key)
-      if (!current || !eligible.has(key) || !sameAssignment(current, item)) draft.complete.delete(key)
+      if (!draft.selected.has(key) || !current || !eligible.has(key) || !sameAssignment(current, item)) draft.complete.delete(key)
     }
     const focused = choices.doc.activeElement?.closest<HTMLElement>('[data-assignment]')?.dataset.assignment
     render()
     if (focused) choices.querySelector<HTMLElement>('[data-assignment="' + CSS.escape(focused) + '"] .op-task-action')?.focus()
   }
-  footer(modal, t('Apply', '应用'), async () => {
-    if (recovery.childElementCount) {
+  const warning = root.createEl('p', { cls: 'op-form-error', attr: { role: 'alert' } })
+  const checkAvailability = () => {
+    const message = settlement?.unavailable() ?? ''
+    warning.hidden = !message
+    warning.setText(message)
+    for (const area of [toolbar, choices, recovery, notes]) if (area) area.inert = !!message
+    return message
+  }
+  footer(modal, settlement ? t('Confirm', '确认') : t('Apply', '应用'), async () => {
+    const previous = warning.textContent
+    const message = checkAvailability()
+    if (message && previous !== message) return
+    if (!message && recovery.childElementCount) {
       recovery.querySelector<HTMLElement>('textarea, button')?.focus()
       return
     }
-    await save([...draft.selected.values()], note?.value || undefined,
-      [...draft.complete].filter(([key]) => draft.selected.has(key)).map(([, item]) => item))
-    modal.close()
-  }, undefined, record ? { label: '', run: async () => modal.close() } : undefined)
-  render()
+    if (!message) {
+      await save([...draft.selected.values()], note?.value || undefined,
+        [...draft.complete].filter(([key]) => draft.selected.has(key)).map(([, item]) => item))
+    }
+    settlement?.confirmed()
+    close()
+  }, undefined, !!settlement)
+  if (settlement?.draft) refresh(candidates, true)
+  else render()
+  checkAvailability()
   modal.open()
-  return { modal, refresh }
+  return { host: modal.containerEl.win, close, refresh: (next: PlanTask[]) => { refresh(next); checkAvailability() } }
 }
 
 /** Resolves true when the user confirms. */

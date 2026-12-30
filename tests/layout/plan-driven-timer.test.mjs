@@ -3,7 +3,7 @@ import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import test from 'node:test'
 import { emptyPlan, MINUTE, planBasis } from '../../src/model.ts'
-import { openHistoryTimeline, openPlanner, openTestVault } from './obsidian.mjs'
+import { confirmRound, openHistoryTimeline, openPlanner, openTestVault } from './obsidian.mjs'
 
 const day = '2026-11-30'
 const at = time => Date.parse(day + 'T' + time + ':00Z')
@@ -97,7 +97,7 @@ async function endBreak(page) {
 async function session(page, length = 25) {
   await start(page, length)
   await record(page, length)
-  if (await page.$(round)) await moduleOnly(page)
+  await confirmRound(page)
   await endBreak(page)
 }
 async function manual(page, id, module, minutes) {
@@ -136,9 +136,9 @@ test('command settlement drops removed choices and a locked day rejects an open 
   await page.waitForSelector(round)
   await select(page, round, draft)
   await tick(page, 15)
-  await page.click(round + ' .mod-cta')
   await page.waitForSelector(round + ' [role="alert"]:not([hidden])')
-  assert.match(await page.$eval(round + ' [role="alert"]', el => el.textContent), /plan day is locked/i)
+  assert.match(await page.$eval(round + ' [role="alert"]:not([hidden])', el => el.textContent), /plan day is locked/i)
+  await confirmRound(page)
   const locked = (await read(page)).records.find(record => record.id === second.id)
   assert.deepEqual(locked.tasks ?? [], [])
   assert.equal(locked.end - locked.start, 30 * MINUTE)
@@ -197,10 +197,6 @@ test('restoring a vault folder preserves the current module’s new 90-minute tu
 })
 
 const actions = '.op-record-plan-choice .op-task-action'
-async function moduleOnly(page) {
-  await page.$eval(round + ' .modal-button-container button', el => el.click())
-  await page.waitForSelector(round, { hidden: true })
-}
 async function select(page, parent, id) {
   if (await page.$(parent + ' .op-plan-candidates:not([open])')) {
     await page.focus(parent + ' .op-plan-candidates > summary')
@@ -276,7 +272,9 @@ for (const width of [360, 1024]) test('record tasks once, edit after dismissal, 
   await reopened.waitForSelector(round)
   assert.ok(await reopened.$(round + ' .op-round-tree > .op-task-candidate .op-task-action[value="' + outline + '"]'))
   await reopened.keyboard.press('Escape')
-  await reopened.waitForSelector(round, { hidden: true })
+  await painted(reopened)
+  assert.ok(await reopened.$(round))
+  await confirmRound(reopened)
   await press(reopened, 'record-' + second.id)
   await reopened.waitForSelector('.op-record-form:not([inert])', { visible: true })
   await checkDuplicateLabels(reopened, '.op-record-form')
@@ -315,6 +313,7 @@ test('discard leaves no record and early finish saves elapsed focus after subtra
   assert.equal((await read(page)).records.length, 0)
   await start(page)
   await record(page, 20, 'early')
+  await confirmRound(page)
   assert.equal((await read(page)).turn.elapsed, 20 * MINUTE)
   await tick(page, 5)
   await endBreak(page)
@@ -327,7 +326,7 @@ test('a module over its target with unchecked tasks can start another focus', as
   await start(page)
   await record(page)
   await page.waitForSelector(round)
-  await moduleOnly(page)
+  await confirmRound(page)
   const state = await read(page)
   assert.deepEqual(await order(page), ['Writing','Research'])
   assert.equal(focusRecords(state).reduce((n, r) => n + r.end-r.start, 0), 75 * MINUTE)
@@ -384,7 +383,7 @@ test('legacy removed, module-only and running links keep their IDs and metadata 
   await page.waitForSelector(round)
   assert.equal(await page.$eval(round + ' .op-task-entry .op-task-action', input => input.value), outline)
   await page.keyboard.press('Escape')
-  await page.waitForSelector(round, { hidden: true })
+  await confirmRound(page)
   const records = focusRecords(await read(page))
   assert.deepEqual(records.map(r => [r.id, r.tasks ?? [], r.end-r.start]), [
     ['previous', [removed], 25*MINUTE], ['module-only', [], 25*MINUTE], ['already-running', [assignment], 25*MINUTE],
@@ -404,9 +403,9 @@ test('legacy removed, module-only and running links keep their IDs and metadata 
     assert.equal(await page.$(round), null)
   }
   for (const [id, choose, excluded] of [['module-only', review.id, outline], ['previous', outline, review.id]]) {
-    await page.locator(key('record-' + id)).click()
+    // Activate the exact edit button while the restored timeline is still scrolling.
+    await page.$eval(key('record-' + id), button => button.click())
     const form = await page.waitForSelector('.op-record-form:not([inert])', { visible: true })
-    // The first record after restarting can still be scrolling into view when Enter arrives.
     await form.evaluate(el => Promise.allSettled(el.getAnimations().map(animation => animation.finished)))
     assert.equal(await page.$('.op-record-form .op-task-action[value="' + excluded + '"]'), null)
     await select(page, '.op-record-form', choose)
@@ -498,7 +497,7 @@ test('choose a finished module from the timer for one extra Pomodoro', async t =
   await record(page)
   // The completed task is available to link. Dismiss the picker before using the timer behind it.
   await page.waitForSelector(round + ' .op-round-tree > .op-task-candidate .op-task-action[value="Practice"]', { visible: true })
-  await moduleOnly(page)
+  await confirmRound(page)
   await endBreak(page)
   assert.equal(await heading(page), project.id)
   const state = await read(page)
@@ -535,7 +534,7 @@ test('the start command follows the reordered queue, reports an ended queue and 
   await tick(page, 15)
   await press(page, 'now-main')
   await page.waitForSelector(round)
-  await moduleOnly(page)
+  await confirmRound(page)
   await endBreak(page)
   const replaceRows = async rows => page.evaluate(action => app.plugins.plugins['open-pomodoro'].run(action),
     { type: 'save-plan', day, rows, basis: planBasis(await read(page), day) })
@@ -615,7 +614,7 @@ test('early and overtime saves through the timer card both open a picker and pre
     await record(page, length, action)
     await page.waitForSelector(round)
     assert.equal(await page.$(round + ' .op-task-entry .op-task-action'), null)
-    await moduleOnly(page)
+    await confirmRound(page)
     const saved = focusRecords(await read(page)).find(record => record.id === timer.id)
     assert.deepEqual([saved.end-saved.start, saved.tasks ?? []], [length*MINUTE, []])
     await endBreak(page)
@@ -858,7 +857,9 @@ test('settlement filters a single chapter tree, annotates and completes only the
   await start(page)
   await record(page)
   await page.waitForSelector(round)
-  assert.ok(await page.$(round + ' .mod-cta[hidden]'))
+  assert.deepEqual(await page.$$eval(round + ' .modal-button-container button', els => els.map(el => el.innerText)), ['Confirm'])
+  assert.ok(await page.$eval(round, el => [...el.closest('.modal').querySelectorAll(':scope > .modal-close-button, :scope > .modal-header-button')]
+    .every(button => !button.offsetWidth)))
   const search = round + ' input[type=search]'
   await page.locator(search).fill('Writing/Chapter')
   assert.equal(await page.$(round + ' [data-task-id=three]'), null)
@@ -867,7 +868,8 @@ test('settlement filters a single chapter tree, annotates and completes only the
   await page.keyboard.press('Backspace')
   await page.waitForSelector(round + ' [data-task-id=one]')
   assert.equal(await page.$$eval(round + ' [data-task-id=Ch07]', els => els.length), 1)
-  assert.match(await page.$eval(round + ' [data-task-id=one]', el => el.innerText), /Completed/)
+  assert.ok(await page.$(round + ' [data-task-id=one] .op-task-done'))
+  assert.equal(await page.$(round + ' .op-round-status'), null)
   assert.equal(await page.$eval(round + ' .op-round-toolbar span', el => el.innerText), '1 linked')
   await page.locator(round + ' .op-edit-task-note').click()
   await page.locator(round + ' .op-assignment-comment').fill('Check coverage')
@@ -904,7 +906,7 @@ test('settlement keeps orphaned notes available and drops hidden completion afte
   }, day)
   await page.waitForSelector('.op-round-recovery textarea')
   assert.equal(await page.$eval('.op-round-recovery textarea', el => el.value), 'Recover me')
-  assert.equal(await page.$('.op-complete-choice'), null)
+  assert.equal(await page.$('.op-complete-choice input:enabled, .op-complete-choice input:checked'), null)
   await page.locator('.op-round-recovery button').click()
   await page.locator(round + ' .mod-cta').click()
   await page.waitForSelector(round, { hidden: true })
@@ -1015,4 +1017,94 @@ test('Chinese morning recovery, repeat extension and early finish share one dead
   await page.waitForSelector('.op-now[data-face=waiting]')
   assert.equal(await page.$(extend), null)
   assert.equal((await read(page)).extensions[day].finished, true)
+})
+
+test('settlement waits for explicit confirmation, restores the draft and writes the original interval once', async t => {
+  const desktop = await fixture(t, [writing()])
+  const { page } = desktop
+  const timer = await start(page)
+  await press(page, 'focus-items')
+  await select(page, round, outline)
+  await page.locator(round + ' .mod-cta').click()
+  await page.waitForSelector(round, { hidden: true })
+  await record(page)
+  const checkbox = round + ' .op-task-entry > .op-session-task-line > .op-complete-choice input'
+  await page.waitForSelector(checkbox)
+  assert.equal(await page.$eval(checkbox, el => el.checked), false)
+  await page.locator(checkbox).click()
+  await page.locator(round + ' .op-edit-task-note').click()
+  await page.locator(round + ' .op-assignment-comment').fill('Proofread')
+  await select(page, round, draft)
+  const note = round + ' .op-round-note input'
+  await page.locator(note).fill('Two sections')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Escape')
+  await page.mouse.click(8, 8)
+  await painted(page)
+  assert.ok(await page.$(round))
+  const before = await read(page)
+  assert.deepEqual(before.records[0].tasks.map(task => task.id), [outline])
+  assert.equal(before.records[0].comment, undefined)
+  assert.equal(before.days[day][0].children[0].done, false)
+
+  const reopened = await restartAtCurrentTime(desktop)
+  await reopened.waitForSelector(checkbox)
+  assert.equal(await reopened.$eval(note, el => el.value), 'Two sections')
+  assert.deepEqual(await reopened.$$eval(checkbox, els => els.map(el => el.checked)), [true, false])
+  assert.ok(await reopened.$$eval(checkbox, els => els.every(el => {
+    const line = el.closest('.op-session-task-line')
+    const info = line.querySelector('.op-session-task-info')
+    return el.getBoundingClientRect().right <= info.getBoundingClientRect().left && info.clientHeight < 32
+  })))
+  if (process.env.OP_REVIEW_DIR)
+    await (await reopened.$('.modal:has(.op-round-tasks)')).screenshot({ path: join(process.env.OP_REVIEW_DIR, 'confirmation.png') })
+  await reopened.locator(round + ' .mod-cta').click()
+  await reopened.waitForSelector(round, { hidden: true })
+  const after = await read(reopened)
+  assert.equal(after.records.length, 1)
+  const [saved] = after.records
+  assert.deepEqual([saved.id, saved.end - saved.start, saved.comment], [timer.id, 25 * MINUTE, 'Two sections'])
+  assert.deepEqual(saved.tasks.map(item => [item.id, item.comment]), [[outline, 'Proofread'], [draft, undefined]])
+  assert.deepEqual(after.days[day][0].children.filter(item => item.done).map(item => item.id), [outline])
+  assert.equal(await reopened.evaluate(() => app.loadLocalStorage('open-pomodoro:pending-round')), null)
+})
+
+test('unlinking the last inherited task clears its check and confirms an empty selection', async t => {
+  const { page } = await fixture(t, [writing()])
+  await start(page)
+  await press(page, 'focus-items')
+  await select(page, round, draft)
+  await page.locator(round + ' .mod-cta').click()
+  await page.waitForSelector(round, { hidden: true })
+  await record(page)
+  await page.locator(round + ' .op-complete-choice input').click()
+  await page.locator(round + ' .op-task-entry .op-task-action').click()
+  assert.equal(await page.$(round + ' .op-complete-choice'), null)
+  await confirmRound(page)
+  const state = await read(page)
+  assert.deepEqual(state.records[0].tasks, [])
+  assert.equal(state.records[0].taskId, 'Writing')
+  assert.ok(state.days[day][0].children.every(item => !item.done))
+})
+
+test('closing the window that hosts settlement reopens the pending draft in the planner', async t => {
+  const { page } = await fixture(t, [writing()])
+  const timer = await start(page)
+  await tick(page, 25)
+  await page.evaluate(() => app.plugins.plugins['open-pomodoro'].openModuleSettings())
+  await page.waitForFunction(() => app.setting.activeTab?.containerEl.querySelector('.op-settings'))
+  // Desktop versions with inline settings have no secondary window to close.
+  if (await page.evaluate(() => app.setting.activeTab.containerEl.doc === document)) return t.skip('Inline settings')
+  await page.waitForFunction(() => activeDocument === app.setting.activeTab.containerEl.doc)
+  await page.evaluate(async id => {
+    await app.plugins.plugins['open-pomodoro'].run({ type: 'stop-focus', id, breakId: 'rest' })
+    const host = app.setting.activeTab.containerEl.doc
+    host.querySelector('.op-settlement .op-task-action').click()
+    host.querySelector('.op-settlement input[type=checkbox]').click()
+    app.setting.close()
+  }, timer.id)
+  await page.waitForSelector('.op-settlement input:checked')
+  assert.equal((await read(page)).days[day][0].children[0].done, false)
+  await confirmRound(page)
+  assert.deepEqual((await read(page)).records[0].tasks.map(item => item.id), [outline])
 })

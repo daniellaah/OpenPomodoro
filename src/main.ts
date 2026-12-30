@@ -1,17 +1,19 @@
-import { assignmentKey } from './plan-list.ts'
+import { restoreRound, roundBase } from './pending-round.ts'
 import { bindingKey, pathsOf } from './task-content.ts'
 import { CATEGORIES, sessionTitle } from './catalog.ts'
 import { errorText, t } from './locale.ts'
-import { addIcon, debounce, type Modal, Notice, Plugin, type TAbstractFile, TFolder } from 'obsidian'
+import { addIcon, debounce, Notice, Plugin, type TAbstractFile, TFolder } from 'obsidian'
 import { TOMATO_ICON, TOMATO_ICON_SVG } from './tomato-icon.ts'
 import { NoteIndex } from './note-index.ts'
 import { DeviceTimerStorage } from './device-timer.ts'
 import { promptRecordTasks } from './modals.ts'
 import { PlanStore } from './store.ts'
-import { focusModuleKey, isObject, readStoredPlan, dailyPlan, defaultPlanOn, dayDeadline, focusOpensAt, wallClock, availableFocusMinutes, planBasis, advance, carryDue, phase, activePlanDay, dayLocked, recordDay, roundTasks, type Plan, type Task, type Action } from './model.ts'
+import { isObject, readStoredPlan, dailyPlan, defaultPlanOn, dayDeadline, focusOpensAt, wallClock, availableFocusMinutes, planBasis, advance, carryDue, phase, activePlanDay, dayLocked, recordDay, roundTasks, type Plan, type Task, type Action } from './model.ts'
 import { LONG_OTHER_MINUTES, SettingsTab } from './settings.ts'
 import { clockText, drawIcon, overText } from './ui.ts'
 import { PlannerView, VIEW_TYPE } from './view.ts'
+
+const pendingRoundKey = 'open-pomodoro:pending-round'
 
 type PlanBindings = Map<string, { path: string; file: TAbstractFile | null }>
 
@@ -30,7 +32,7 @@ export default class OpenPomodoro extends Plugin {
   private settling = false
   private lastWriteError = ''
   private opening?: Promise<void>
-  private taskPrompt?: { modal: Modal; refresh: (state: Plan) => void }
+  private taskPrompt?: { host: Window; close: () => void; refresh: (state: Plan) => void }
 
   moduleAvailable = (row: Task) => !row.folder || !!this.app.vault.getFolderByPath(row.folder)
 
@@ -57,6 +59,12 @@ export default class OpenPomodoro extends Plugin {
       const initial = await this.persistence.load(data, true)
       if (data == null) initial.settings.carryDay = activePlanDay(initial, Date.now())
       this.store = new PlanStore(initial, async (next, previous, action) => {
+        // Write the device marker first. If the interval never reaches disk,
+        // restoreRound ignores it, just as it ignores a deleted record.
+        if (previous.timer?.kind === 'focus' && next.timer?.kind === 'break' &&
+          (action?.type === 'stop-focus' || action?.type === 'add-overtime' || action?.type === 'start-break')) {
+          this.app.saveLocalStorage(pendingRoundKey, { id: previous.timer.id, start: previous.timer.startedAt })
+        }
         if (action?.type !== 'set-best-alignment') return this.persistence.save(next, previous)
         // Changing the chart alignment must preserve the vault's original record and settings format.
         await this.app.vault.adapter.process(path, text => {
@@ -65,33 +73,59 @@ export default class OpenPomodoro extends Plugin {
           readStoredPlan(raw)
           return JSON.stringify({ ...raw, settings: { ...(isObject(raw.settings) ? raw.settings : {}), bestAlignment: action.value } }, null, 2)
         })
-      }, (state, previous, action) => this.planUpdated(state, previous, action), Date.now, this.moduleAvailable)
+      }, state => this.planUpdated(state), Date.now, this.moduleAvailable)
     } catch (error) {
       this.loadError = error instanceof Error ? errorText(error.message) : 'OpenPomodoro data could not be loaded.'
     }
 
   }
 
-  private planUpdated(state: Plan, previous: Plan, action?: Action) {
+  private planUpdated(state: Plan) {
     this.renderViews()
-    if (this.taskPrompt?.modal.containerEl.isConnected) this.taskPrompt.refresh(state)
-    else this.taskPrompt = undefined
-    const timer = previous.timer
-    if (timer?.kind !== 'focus' || state.timer?.kind !== 'break') return
-    if (action?.type !== 'stop-focus' && action?.type !== 'add-overtime' && action?.type !== 'start-break') return
-    const record = state.records.find(item => item.id === timer.id)
-    if (!record) return
-    const day = recordDay(state, record)
-    if (dayLocked(state, day, Date.now())) return
-    this.taskPrompt?.modal.close()
-    const worked = new Set<string>()
-    for (const past of state.records) {
-      if (past.kind === 'focus' && past.id !== record.id && recordDay(state, past) === day && focusModuleKey(past) === focusModuleKey(record))
-        for (const item of past.tasks ?? []) worked.add(assignmentKey(item))
+    if (this.taskPrompt) this.taskPrompt.refresh(state)
+    else this.resumeRound()
+  }
+
+  private resumeRound() {
+    const store = this.store
+    if (!store || this.taskPrompt) return
+    const state = store.state
+    const pending: unknown = this.app.loadLocalStorage(pendingRoundKey)
+    if (!pending) return
+    const restored = restoreRound(state.records, pending)
+    if (!restored) {
+      this.app.saveLocalStorage(pendingRoundKey, null)
+      return
     }
-    const prompt = promptRecordTasks(this.app, roundTasks(state, record), record, worked, (tasks, comment, complete) =>
-      this.run({ type: 'edit-record', id: record.id, expected: record, record: { ...record, tasks, comment, complete } }))
-    this.taskPrompt = prompt && { modal: prompt.modal, refresh: next => prompt.refresh(roundTasks(next, record)) }
+    const { record, draft } = restored
+    const unavailable = () => {
+      const live = store.state
+      const current = live.records.find(item => item.id === record.id)
+      if (JSON.stringify(current) !== JSON.stringify(record))
+        return t('The record changed elsewhere. Confirm to keep the latest version.', '记录已在别处更改，确认后保留最新版本。')
+      if (dayLocked(live, recordDay(live, record), Date.now()))
+        return t('This plan day is locked. Confirm to keep the saved record.', '当天计划已截止，确认后保留已保存的记录。')
+      return ''
+    }
+    // Confirming an untouched draft must not backfill legacy paths or rewrite history.
+    let dirty = !!draft
+    const prompt = promptRecordTasks(this.app, roundTasks(state, record), {
+      record, draft, unavailable,
+      changed: value => {
+        dirty = true
+        this.app.saveLocalStorage(pendingRoundKey, {
+          id: record.id, start: record.start, base: roundBase(record), draft: value,
+        })
+      },
+      confirmed: () => {
+        this.app.saveLocalStorage(pendingRoundKey, null)
+        this.taskPrompt = undefined
+      },
+    }, async (tasks, comment, complete) => {
+      if (!dirty) return
+      await this.run({ type: 'edit-record', id: record.id, expected: record, record: { ...record, tasks, comment, complete } })
+    })
+    this.taskPrompt = { host: prompt.host, close: prompt.close, refresh: next => prompt.refresh(roundTasks(next, record)) }
   }
 
   async retryLoad() {
@@ -99,6 +133,7 @@ export default class OpenPomodoro extends Plugin {
       await this.loadPlan(true)
       if (this.store) await this.act({ type: 'refresh-module-availability' })
     }
+    this.resumeRound()
     this.renderViews()
     this.tick()
   }
@@ -113,7 +148,7 @@ export default class OpenPomodoro extends Plugin {
     const minutes: unknown = this.app.loadLocalStorage('open-pomodoro:long-other-minutes')
     if (typeof minutes === 'number' && LONG_OTHER_MINUTES.includes(minutes)) this.longOtherMinutes = minutes
     await this.loadPlan(false)
-    this.register(() => this.taskPrompt?.modal.close())
+    this.register(() => this.taskPrompt?.close())
     this.registerView(VIEW_TYPE, leaf => new PlannerView(leaf, this))
     this.registerHoverLinkSource(VIEW_TYPE, { display: 'OpenPomodoro', defaultMod: true })
     this.settingsTab = new SettingsTab(this.app, this)
@@ -150,7 +185,10 @@ export default class OpenPomodoro extends Plugin {
     const refreshAvailability = () => {
       if (this.store) void this.act({ type: 'refresh-module-availability' }).then(() => this.renderViews())
     }
-    this.app.workspace.onLayoutReady(refreshAvailability)
+    this.app.workspace.onLayoutReady(() => {
+      this.resumeRound()
+      refreshAvailability()
+    })
     const refreshPath = (file: TAbstractFile) => {
       this.notes.invalidate()
       const state = this.store?.state
@@ -320,6 +358,7 @@ export default class OpenPomodoro extends Plugin {
       }
     }
     if (action.type === 'start-focus') {
+      if (this.taskPrompt) throw new Error(t('Confirm the previous round first.', '请先确认上一轮专注。'))
       const row = dailyPlan(state, activePlanDay(state, Date.now())).find(r => r.id === action.taskId)
       if (row?.folder) verify(row.folder, action.note ?? null)
     }
@@ -379,6 +418,12 @@ export default class OpenPomodoro extends Plugin {
   }
 
   private tick() {
+    // Obsidian opens a modal in the active window, which can be a popout.
+    // Closing that window must neither accept the draft nor strand the timer.
+    if (this.taskPrompt?.host.closed) {
+      this.taskPrompt = undefined
+      this.resumeRound()
+    }
     const now = Date.now()
     const state = this.store?.state
     if (!state) return

@@ -98,3 +98,9 @@ export async function openHistoryTimeline(page) {
   // A pending vault refresh can replace the button between a lookup and a later click.
   await page.evaluate(() => document.querySelector('[data-op-focus="history-timeline"][aria-pressed="false"]')?.click())
 }
+
+export async function confirmRound(page) {
+  const button = await page.waitForSelector('.op-round-tasks .modal-button-container .mod-cta', { visible: true })
+  await button.evaluate(el => el.click())
+  await page.waitForSelector('.op-round-tasks', { hidden: true })
+}

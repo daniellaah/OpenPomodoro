@@ -140,7 +140,11 @@ The timer shows the next module and session length. Use the play button on a tas
 
 ![The timer offers a 25-minute focus for Writing, with 4 hours and 10 minutes left in its budget.](docs/images/plan-driven-timer.png)
 
-When you record a focus, the timer saves the interval and starts the break. Search the checklist by name, alias or path. Expand a chapter to select lessons individually. Linking the parent alone leaves its lessons unselected. Add notes for individual tasks or the whole round. Check **Mark complete on save** for each item you finished. Linking alone leaves completion unchanged. Closing the prompt preserves the original record and its existing links.
+When you record a focus, the timer saves the interval and starts the break. Review the tasks you worked on and choose **Confirm**, even if you have no tasks to link. The round starts with any tasks linked during focus. Search by name, alias or path. Use **+** to link a task and **×** to unlink it. Removing all links keeps the time on the module.
+
+Check the box beside each linked task you finished. Leaving it unchecked records the work without changing completion. Expand chapters to check individual lessons. You can add notes for individual tasks or the whole round. **Confirm** saves the links, checks and notes together.
+
+Escape and clicks outside the dialog leave it open. If you quit before confirming, the draft reopens on this device when the vault loads. If the plan day has locked, confirm to keep the saved interval and its original links.
 
 ![Saving a lesson link, a completion choice and notes for the round.](docs/images/round-tree.png)
 
