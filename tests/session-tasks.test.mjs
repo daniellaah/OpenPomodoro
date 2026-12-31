@@ -245,6 +245,52 @@ test('a file resolves only an unambiguous lesson and preserves the recorded chap
   assert.throws(() => edit({ addToPlan: [saved.id] }), /plan changed/)
 })
 
+test('renaming a chapter and lesson updates linked records and a running timer, including stale saved headings', () => {
+  const state = fixture()
+  const folder = { type: 'folder', path: 'Coding/Week 1' }
+  const chapter = { id: 'chapter', title: 'Review Week 1', path: folder.path, customTitle: true, done: true,
+    content: [{ type: 'text', text: 'Review ' }, folder],
+    subtasks: [{ id: 'lesson', title: 'Read', completed: { day, at: now } }] }
+  state.tasks[0].children = [chapter, planned]
+  const [heading, lesson] = planAssignments([chapter])
+  const record = { kind: 'focus', type: null, taskId: 'm', title: '', start: now - 25 * MINUTE, end: now,
+    tasks: [{ ...lesson, comment: 'Keep this note' }], comment: 'Round note' }
+  const saved = reduce(state, { type: 'add-record', id: 'round', record }, now)
+  const running = reduce(saved, { type: 'start-focus', id: 'timer', taskId: 'm', minutes: 25,
+    tasks: [{ ...heading, comment: 'Chapter note' }, lesson] }, now)
+  const renamed = { ...chapter, title: 'Week 1', customTitle: undefined, content: [folder],
+    subtasks: [{ ...chapter.subtasks[0], title: 'Summarize' }] }
+  const rows = [{ ...state.tasks[0], children: [renamed, planned] }]
+  const updated = reduce(running, { type: 'save-plan', day, basis: planBasis(running, day), rows }, now)
+  const [parent, child] = planAssignments([renamed])
+  const stale = { ...updated, records: running.records, timer: running.timer }
+  for (const plan of [updated, readPlan(JSON.parse(JSON.stringify(stale)))]) {
+    assert.deepEqual(plan.records[0], { ...running.records[0], tasks: [{ ...child, comment: 'Keep this note' }] })
+    assert.deepEqual(plan.timer, { ...running.timer, tasks: [{ ...parent, comment: 'Chapter note' }, child] })
+    assert.equal(assignmentGroups(plan.timer.tasks).length, 1)
+    assert.equal(readPlan(plan).timer, plan.timer)
+  }
+  assert.deepEqual(running.records[0].tasks, record.tasks)
+})
+
+test('editing aliases updates a linked task without retargeting earlier records to new files', () => {
+  const state = fixture()
+  const compare = (alias, other) => ({ id: 'compare', title: alias + ' vs B', path: null, done: false,
+    content: [{ type: 'file', path, alias }, { type: 'text', text: ' vs ' }, { type: 'file', path: other, alias: 'B' }] })
+  state.tasks[0].children = [compare('A', namesake)]
+  const saved = reduce(state, { type: 'add-record', id: 'round', record: {
+    kind: 'focus', type: null, taskId: 'm', title: '', start: now - MINUTE, end: now,
+    tasks: planAssignments(state.tasks[0].children),
+  } }, now)
+  const save = (plan, task) => reduce(plan, { type: 'save-plan', day, basis: planBasis(plan, day),
+    rows: [{ ...state.tasks[0], children: [task] }] }, now)
+  const renamed = compare('First', namesake)
+  const updated = save(saved, renamed)
+  assert.deepEqual(updated.records[0].tasks, planAssignments([renamed]))
+  const replaced = save(updated, compare('Second', 'Coding/B.md'))
+  assert.deepEqual(readPlan(replaced).records, updated.records)
+})
+
 test('an edited chapter keeps previous links separate until the user reselects a lesson', () => {
   const state = fixture()
   const chapter = folder => ({

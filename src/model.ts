@@ -2,7 +2,7 @@ import { moveContent, validContent } from './task-content.ts'
 /** The planner's rules, with no Obsidian in them: what a day is, what a timer means at a moment, and every change
  *  a user can make. `reduce` answers with the next state or throws the sentence the user is shown. */
 
-import { completionTimes, type ReopenTask, withSubtasks, legacyPath, noteBase, specificTask, groupRows, markPlanTask, restoreRow, bindSessionTask, addRecordTasksToPlan, assignmentKey, sameAssignment, planAssignments, taskForPath, sessionFile, type PlanTask, type TaskAssignment } from './plan-list.ts'
+import { completionTimes, type ReopenTask, withSubtasks, legacyPath, noteBase, specificTask, groupRows, markPlanTask, restoreRow, bindSessionTask, addRecordTasksToPlan, assignmentKey, sameAssignment, syncAssignmentTitle, planAssignments, taskForPath, sessionFile, type PlanTask, type TaskAssignment } from './plan-list.ts'
 import { matchingModule, mergeChecklists } from './task-history.ts'
 import { isGapLabel } from './activity-types.ts'
 
@@ -768,9 +768,16 @@ export function readStoredPlan(value: unknown): StoredPlan {
   return state
 }
 
-function syncPlanTitles(state: Plan): Plan {
+function syncPlanTitles(state: Plan, editedDay?: string): Plan {
   function sync<T extends TimeRecord | FocusTimer>(entry: T, day: string): T {
-    if (!entry.taskId || entry.activityName || entry.tasks?.length) return entry
+    if (editedDay && editedDay !== day) return entry
+    if (entry.tasks?.length) {
+      const children = planModuleForFocus(state.days[day] ?? [], entry)?.children
+      if (!children?.length) return entry
+      const tasks = entry.tasks.map(item => syncAssignmentTitle(item, children))
+      return tasks.some((item, i) => item !== entry.tasks![i]) ? { ...entry, tasks } : entry
+    }
+    if (!entry.taskId || entry.activityName) return entry
     const task = state.days[day]?.find(row => row.id === entry.taskId)
     // Folder modules capture their own task per session. Other tasks are named by the plan.
     if (!task || task.folder || (entry.note !== undefined && entry.note !== task.note)
@@ -1678,7 +1685,7 @@ function applyAction(state: Plan, request: Exclude<Action, { type: 'refresh-modu
           next.days = { ...next.days, [date]: mergeChecklists(next, base, days[date], date, date) }
         }
       }
-      return templateOnly || regenerate ? next : syncPlanTitles(next)
+      return templateOnly || regenerate ? next : syncPlanTitles(next, day)
     }
     case 'park': {
       const text = action.text.trim()
