@@ -112,6 +112,28 @@ export function renderSessionPicker(parent: HTMLElement, draft: SessionTaskDraft
   const query = options.search?.trim().toLowerCase() ?? ''
   const live = new Map(all.map(item => [assignmentKey(item), item]))
   const done = completionTimes(tasks)
+  // A search or a collapsed branch can hide rows, but the checkbox represents the full plan group.
+  const children = new Map<string, TaskAssignment[]>()
+  if (options.settlement) {
+    for (const { heading, lessons } of assignmentGroups(all)) {
+      if (lessons.length) children.set(assignmentKey(heading), lessons)
+    }
+  }
+  const checked = (item: TaskAssignment) => {
+    const key = assignmentKey(item)
+    return done.has(key) ? !draft.reopen.has(key) : draft.complete.has(key)
+  }
+  const setChecked = (item: TaskAssignment, value: boolean) => {
+    if (checked(item) === value) return
+    const key = assignmentKey(item)
+    if (!selected.has(key)) draft.link(item)
+    const completedAt = done.get(key)
+    if (completedAt !== undefined) {
+      if (value) draft.reopen.delete(key)
+      else draft.reopen.set(key, { ...item, completedAt })
+    } else if (value) draft.complete.set(key, item)
+    else draft.complete.delete(key)
+  }
   parent.empty()
 
   function title(info: HTMLElement, task: TaskAssignment, name: string) {
@@ -214,29 +236,25 @@ export function renderSessionPicker(parent: HTMLElement, draft: SessionTaskDraft
         const label = line.createEl('label', { cls: 'op-complete-choice' })
         line.insertBefore(label, info)
         const check = label.createEl('input', { type: 'checkbox' })
-        const matches = current && sameAssignment(current, task) && !task.standalone
-        const completedAt = matches ? done.get(key) : undefined
-        const finished = completedAt !== undefined
-        const parent = !task.parent && tasks.some(item => item.id === task.id && item.subtasks?.length)
-        check.disabled = !matches || parent
-        check.checked = finished ? !draft.reopen.has(key) : draft.complete.has(key)
-        check.indeterminate = !!matches && parent && !finished
-        const updateAction = () => {
-          const action = !matches ? t('No matching plan task', '没有对应的计划任务')
-            : parent ? t('Complete subtasks individually', '请逐项勾选子任务')
-            : check.checked ? t('Reopen task', '取消完成') : t('Mark complete', '标记完成')
-          check.setAttribute('aria-label', action + ' · ' + name)
-          label.title = action
-        }
-        updateAction()
+        const group = children.get(key)
+        const targets = group ?? [task]
+        const matches = current && sameAssignment(current, task) && !task.standalone && targets.every(item => {
+          const saved = selected.get(assignmentKey(item))
+          return !saved || !saved.standalone && sameAssignment(item, saved)
+        })
+        check.disabled = !matches
+        check.checked = !!matches && targets.every(checked)
+        check.indeterminate = !!matches && !check.checked && targets.some(checked)
+        const action = !matches ? t('No matching plan task', '没有对应的计划任务')
+          : group ? check.checked ? t('Reopen all subtasks', '取消完成所有子任务') : t('Complete all subtasks', '完成所有子任务')
+          : check.checked ? t('Reopen task', '取消完成') : t('Mark complete', '标记完成')
+        check.setAttribute('aria-label', action + ' · ' + name)
+        label.title = action
         check.onchange = () => {
-          if (finished) {
-            if (check.checked) draft.reopen.delete(key)
-            else draft.reopen.set(key, { ...task, completedAt })
-          } else if (check.checked) draft.complete.set(key, task)
-          else draft.complete.delete(key)
-          updateAction()
-          options.draftChanged?.()
+          for (const item of targets) setChecked(item, check.checked)
+          options.changed()
+          parent.querySelector<HTMLInputElement>('[data-assignment="' + CSS.escape(key) + '"] > .op-session-task-line .op-complete-choice input')
+            ?.focus({ preventScroll: true })
         }
       }
       if (state && !task.parent && editor?.planDay && !(task.standalone && all.some(child => child.path === path))) {

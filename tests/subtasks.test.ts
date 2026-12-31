@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { advance, dailyPlan, emptyPlan, planBasis, readPlan, reduce, type Plan, type Task } from '../src/model.ts'
-import { addRecordTasksToPlan, planAssignments, parseSubtasks, taskSnapshot, withSubtaskTitle, withSubtasks, type PlanTask } from '../src/plan-list.ts'
+import { addRecordTasksToPlan, checkPlanTask, planAssignments, parseSubtasks, taskSnapshot, withSubtaskTitle, withSubtasks, type PlanTask } from '../src/plan-list.ts'
 import { mergeChecklists, reuseTask, sameHistoryItem, taskHistory } from '../src/task-history.ts'
 
 const first = '2026-12-27', second = '2026-12-28', third = '2026-12-31'
@@ -30,6 +30,21 @@ test('paste supports Markdown and plain lines, including duplicate names, withou
   assert.deepEqual(items.map(item => !!item.completed), [true, false, false, false])
   assert.equal(new Set(items.map(item => item.id)).size, 4)
   assert.deepEqual(taskSnapshot(partial), taskSnapshot(chapter))
+})
+
+test('checking a carried chapter preserves older marks and reopening changes only the current plan', () => {
+  const plan = advance(reload(fixture()), at(second))
+  const finish = checkPlanTask(child(plan, second), true, second, at(second))
+  const saved = reload(save(plan, second, finish))
+  const now = { day: second, at: at(second) }
+  assert.deepEqual(child(saved, second).subtasks!.map(item => item.completed), [lessons[0].completed, now, now])
+  assert.equal(child(saved, second).completedAt, at(second))
+  const reopen = checkPlanTask(child(saved, second), false, second, at(second))
+  const updated = reload(save(saved, second, reopen))
+  assert.equal(child(updated, second).done, false)
+  assert.equal(child(updated, second).completedAt, undefined)
+  assert.ok(child(updated, second).subtasks!.every(item => !item.completed))
+  assert.deepEqual(child(updated, first), partial)
 })
 
 test('partial chapter carries across skipped days once, keeps daily history and stops after completion', () => {

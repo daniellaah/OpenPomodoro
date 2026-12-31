@@ -116,6 +116,20 @@ test('an expanded checklist follows the planner into a popout and folds only on 
   assert.ok(await popout.$(key('subtasks-chapter') + '[aria-expanded=false]'))
 })
 
+test('a parent checkbox completes and reopens its whole checklist even when collapsed', async t => {
+  const { page } = await fixture(t)
+  await add(page, 'First\nSecond')
+  await click(page, 'plan-edit')
+  await click(page, 'subtasks-chapter')
+  await click(page, 'done-chapter')
+  assert.equal(await page.$eval('.op-subtask-progress', el => el.textContent), '2/2')
+  assert.ok(await page.$(key('done-chapter') + ':checked'))
+  await click(page, 'done-chapter')
+  await click(page, 'subtasks-chapter')
+  assert.equal(await page.$eval('.op-subtask-progress', el => el.textContent), '0/2')
+  assert.equal(await page.$('.op-subtask input:checked'), null)
+})
+
 test('lesson progress survives restart, rolls forward once, and keeps the original daily plan', async t => {
   const { page, vault } = await fixture(t)
   await add(page, '- [x] Lesson 01 · Introduction\nLesson 02 · Problem definition\nLesson 03 · Feature engineering\nLesson 04 · Model evaluation')
@@ -123,7 +137,7 @@ test('lesson progress survives restart, rolls forward once, and keeps the origin
   const [, two, three, four] = await rows()
   await click(page, 'plan-edit')
   await click(page, 'subtask-' + two.id)
-  assert.equal(await page.$eval(key('done-chapter'), el => el.disabled && el.indeterminate), true)
+  assert.equal(await page.$eval(key('done-chapter'), el => !el.disabled && el.indeterminate), true)
   assert.equal(await page.$eval('.op-subtask-progress', el => el.textContent), '2/4')
   await page.setViewport({ width: 1280, height: 920 })
   await page.mouse.move(10, 10)

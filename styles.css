@@ -1459,6 +1459,7 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-task-done .op-plan-label { color: var(--op-muted); }
 .op-plan-module.op-lifted, .op-child-line.op-lifted { position: relative; z-index: 1; box-shadow: var(--op-lip); }
 .op-record-plan-choice {
+  --op-session-action-size: 32px;
   display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px;
   width: 100%; min-width: 0; text-align: start; font-size: var(--font-ui-small);
 }
@@ -1492,7 +1493,7 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
 .op-record-plan-choice :is(summary, button):focus-visible { outline: 2px solid var(--interactive-accent); }
 .op-record-plan-choice .op-session-task-line button.clickable-icon {
   position: relative; display: inline-grid; place-items: center; flex: none; box-sizing: border-box;
-  width: 32px; height: 32px; padding: 0; border-radius: 7px; cursor: pointer;
+  width: var(--op-session-action-size); height: var(--op-session-action-size); padding: 0; border-radius: 7px; cursor: pointer;
   border: 1px solid var(--background-modifier-border); background: var(--background-primary);
   color: var(--text-muted); box-shadow: 0 1px 1px rgb(0 0 0 / .04);
 }
@@ -1530,7 +1531,7 @@ body.mod-reduce-motion .op-disclosure-chevron { transition: none; }
   color: var(--text-error); border-color: color-mix(in srgb, currentColor 55%, var(--background-primary));
 }
 @media (pointer: coarse) {
-  .op-record-plan-choice .op-session-task-line button.clickable-icon { width: 44px; height: 44px; }
+  .op-record-plan-choice { --op-session-action-size: 44px; }
 }
 @container op-planner (max-width: 440px) {
   .op-record-plan-choice .op-session-lessons, .op-record-expanded ul.op-session-lessons {
@@ -2451,10 +2452,12 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
 .op-task-branch:not(:last-child) > .op-child-line::before { display: none; }
 .op-task-branch:last-child > .op-child-line::before { bottom: 50%; }
 .op-task-branch > .op-child-line input[type=checkbox]:disabled { cursor: default; opacity: 1; }
-.op-task-branch > .op-child-line input[type=checkbox]:indeterminate {
+.op-task-branch > .op-child-line input[type=checkbox]:indeterminate,
+.op-settlement .op-complete-choice input[type=checkbox]:indeterminate {
   background: var(--checkbox-color); border-color: var(--checkbox-color);
 }
-.op-task-branch input[type=checkbox]:indeterminate::after {
+.op-task-branch input[type=checkbox]:indeterminate::after,
+.op-settlement .op-complete-choice input[type=checkbox]:indeterminate::after {
   content: ''; display: block; width: 8px; height: 2px; margin: 5px auto; background: var(--checkbox-marker-color);
 }
 .op-view .op-tasks button.op-subtask-progress, .op-view .op-subtask-footer button {
@@ -2750,7 +2753,12 @@ body.mod-reduce-motion .op-view .op-tasks button.op-plan-expand svg { transition
   white-space: nowrap; overflow-x: auto; scrollbar-width: thin;
 }
 .op-settlement .op-session-task-info button.op-session-title { white-space: nowrap; }
+/* Center the guide below the parent checkbox and align child checks with the parent title. */
+.op-settlement .op-round-tree .op-session-lessons {
+  margin-inline-start: calc(var(--op-session-action-size) + 20px); padding-inline-start: 7px;
+}
 .op-settlement .op-task-candidate > .op-session-task-line:not(:has(.op-session-toggle)) { padding-inline-start: 28px; }
+.op-settlement .op-task-candidate > .op-session-task-line > .op-session-toggle { margin-inline-end: 22px; }
 .op-settlement .op-complete-choice { display: flex; align-items: center; flex: none; min-height: 32px; cursor: pointer; }
 .op-settlement .op-task-entry .op-complete-choice input[type=checkbox] { width: 16px; height: 16px; margin: 0; }
 .op-round-tree :is(.op-task-done, .op-session-task-line:has(> .op-complete-choice input:checked)) > .op-session-task-info :is(.op-session-title, .op-session-sentence) {

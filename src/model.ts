@@ -2,7 +2,7 @@ import { moveContent, validContent } from './task-content.ts'
 /** The planner's rules, with no Obsidian in them: what a day is, what a timer means at a moment, and every change
  *  a user can make. `reduce` answers with the next state or throws the sentence the user is shown. */
 
-import { completionTimes, type ReopenTask, withSubtasks, legacyPath, noteBase, specificTask, groupRows, markPlanTask, restoreRow, bindSessionTask, addRecordTasksToPlan, assignmentKey, sameAssignment, syncAssignmentTitle, planAssignments, taskForPath, sessionFile, type PlanTask, type TaskAssignment } from './plan-list.ts'
+import { completionTimes, type ReopenTask, withSubtasks, legacyPath, noteBase, specificTask, groupRows, markPlanTask, markSubtask, restoreRow, bindSessionTask, addRecordTasksToPlan, assignmentKey, sameAssignment, syncAssignmentTitle, planAssignments, taskForPath, sessionFile, type PlanTask, type TaskAssignment } from './plan-list.ts'
 import { matchingModule, mergeChecklists } from './task-history.ts'
 import { isGapLabel } from './activity-types.ts'
 
@@ -1481,11 +1481,7 @@ function updateCompletion(state: Plan, record: TimeRecord, { complete = [], reop
     if (!task.subtasks) return task
     return withSubtasks(task, task.subtasks.map(lesson => {
       const checked = changes.get(assignmentKey({ ...lesson, parent: task }))
-      if (checked === undefined || checked === !!lesson.completed) return lesson
-      const updated = { ...lesson }
-      if (checked) updated.completed = { day, at: now }
-      else delete updated.completed
-      return updated
+      return checked === undefined ? lesson : markSubtask(lesson, checked, day, now)
     }), now)
   })
   const updated = { ...module, children: groupRows(children, task => task.done) }
