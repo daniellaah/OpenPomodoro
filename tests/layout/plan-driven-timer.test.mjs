@@ -953,6 +953,37 @@ test('settlement keeps orphaned notes available and drops hidden completion afte
   assert.deepEqual(focusRecords(await read(page))[0].tasks.map(item => item.id), [draft])
 })
 
+test('a lesson-only record follows its completed chapter title on load and when edited in the planner', async t => {
+  const folder = { type: 'folder', path: 'Writing/Ch01' }
+  const parent = suffix => ({ id: 'chapter', title: 'Ch01' + suffix, path: folder.path, customTitle: true,
+    content: [folder, { type: 'text', text: suffix }] })
+  const lesson = { id: 'one', title: '01 Framework' }
+  const chapter = { ...parent('!'), done: true, subtasks: [{ ...lesson, completed: { day, at: at('08:30') } }] }
+  const { page } = await fixture(t, [row('Writing', 90, [chapter], 'Writing')], '09:00', async (page, state) => {
+    await page.evaluate(async path => { await app.vault.createFolder(path) }, folder.path)
+    state.records = [{ id: 'review', kind: 'focus', title: 'Writing', type: null, planDay: day, taskId: 'Writing',
+      folder: 'Writing', start: at('08:05'), end: at('08:30'), planned: 25,
+      tasks: [{ ...lesson, parent: parent(' and take notes'), comment: 'Keep this note' }] }]
+  })
+  await press(page, 'record-summary-review')
+  const detail = key('timeline-record-review') + ' details[open]'
+  const title = () => page.$eval(detail + ' .op-session-context', el => el.textContent)
+  assert.equal(await title(), 'Ch01!')
+  await press(page, 'expand-Writing')
+  await press(page, 'plan-edit')
+  await page.$eval(key('edit-task-chapter'), button => button.click())
+  await page.waitForSelector('.op-composer:focus')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.press('Enter')
+  await page.waitForSelector('.op-composer', { hidden: true })
+  await press(page, 'plan-edit')
+  assert.equal(await title(), 'Ch01')
+  assert.equal(await page.$eval(detail + ' .op-session-context button', el => el.ariaLabel), 'Open ' + folder.path)
+  assert.equal(await page.$eval(detail + ' .op-record-comment', el => el.textContent), 'Keep this note')
+  if (process.env.OPENPOMODORO_LESSONS_DIR)
+    await (await page.$(key('timeline-record-review'))).screenshot({ path: join(process.env.OPENPOMODORO_LESSONS_DIR, 'renamed-chapter.png') })
+})
+
 test('a saved shared round still locates the exact lesson and the planner offers only direct focus', async t => {
   const parent = { id: 'Ch07', title: 'Ch07 · Video recommendation' }
   const lessons = [{ id: 'one', title: '01 Requirements' }, { id: 'two', title: '02 Features', path: 'Writing/' + outline, customTitle: true }]

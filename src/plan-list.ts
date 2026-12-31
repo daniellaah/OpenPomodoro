@@ -1,4 +1,4 @@
-import { pathsOf, type Part } from './task-content.ts'
+import { pathsOf, references, type Part } from './task-content.ts'
 export function specificTask(task: { title: string; note: string | null }): string {
   return task.title || task.note?.split('/').at(-1)?.replace(/\.md$/i, '') || ''
 }
@@ -142,6 +142,32 @@ export function legacyPath(task: TaskAssignment, child?: PlanTask | TaskSnapshot
 
 export function taskSnapshot(task: PlanTask | Subtask): TaskSnapshot {
   return { id: task.id, title: task.title, ...(task.content && { content: task.content }), ...(task.path && { path: task.path }), ...(task.customTitle && { customTitle: true }) }
+}
+
+// A new label can include different prose or aliases. Changing the destinations
+// is a different edit and requires explicitly relinking the recorded work.
+function syncLabel(saved: TaskSnapshot, current: PlanTask | Subtask): TaskSnapshot {
+  if (saved.path !== (current.path ?? undefined)) return saved
+  const next = taskSnapshot(current)
+  if (snapshotKey(saved) === snapshotKey(next)) return saved
+  if (saved.content && current.content) {
+    const before = references(saved.content), after = references(current.content)
+    if (before.length !== after.length || before.some((ref, i) =>
+      ref.type !== after[i].type || ref.path !== after[i].path)) return saved
+  } else if (!saved.path && (saved.content || current.content)) return saved
+  return next
+}
+
+export function syncAssignmentTitle(saved: TaskAssignment, children: PlanTask[]): TaskAssignment {
+  if (saved.standalone) return saved
+  const chapter = children.find(task => task.id === (saved.parent?.id ?? saved.id))
+  if (!chapter) return saved
+  const item = saved.parent ? chapter.subtasks?.find(lesson => lesson.id === saved.id) : chapter
+  if (!item) return saved
+  const parent = saved.parent && syncLabel(saved.parent, chapter)
+  const label = syncLabel(saved, item)
+  if (label === saved && parent === saved.parent) return saved
+  return { ...label, ...(parent && { parent }), ...(saved.comment !== undefined && { comment: saved.comment }) }
 }
 
 export function planAssignments(children: PlanTask[]): TaskAssignment[] {
