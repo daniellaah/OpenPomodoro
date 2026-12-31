@@ -21,7 +21,7 @@ import {
   moduleStats, planBasis, planModuleKey, planProgress, recentOtherModuleNames, recordsOn, runningModuleId, timerDay, TITLE_LIMIT,
   type Action, type DailyRecord, type LaterNote, type LaterTransfer, type Plan, type Task,
 } from './model.ts'
-import { assignmentKey, taskSnapshot, type TaskAssignment, groupRows, markPlanTask, moveRow, restoreRow, withSubtasks, withTasks, type PlanTask, type Subtask } from './plan-list.ts'
+import { assignmentKey, taskSnapshot, type TaskAssignment, groupRows, checkPlanTask, markSubtask, moveRow, restoreRow, withSubtasks, withTasks, type PlanTask, type Subtask } from './plan-list.ts'
 import { openSubtaskEditor } from './subtask-editor.ts'
 import { UndoToast } from './undo-toast.ts'
 import { dayClock, drawIcon, iconButton, minutesText, planTaskLabel, runUiAction, textButton } from './ui.ts'
@@ -1091,9 +1091,7 @@ export class DailyPlanList {
       const editItem = (index?: number) => this.beginEntry(day, module, task, item, index)
       this.taskLabel(main.createSpan(), item, 'open-subtask-' + item.id, editing ? editItem : undefined, compact.get(item))
       check.onchange = () => {
-        const changed: Subtask = { ...item }
-        delete changed.completed
-        if (check.checked) changed.completed = { day, at: Date.now() }
+        const changed = markSubtask(item, check.checked, day, Date.now())
         const keyboard = check.matches(':focus-visible')
         void save(items.map(entry => entry === item ? changed : entry)).then(ok => {
           if (!ok || !keyboard || this.root.doc.activeElement !== this.root.doc.body) return
@@ -1522,14 +1520,14 @@ export class DailyPlanList {
         const checkbox = main.createEl('input', { type: 'checkbox', attr: { 'aria-label': child.title } })
         checkbox.checked = child.done
         checkbox.hidden = editing
-        checkbox.disabled = !editable || !!child.subtasks
+        checkbox.disabled = !editable
         if (child.subtasks) {
           checkbox.indeterminate = !child.done && child.subtasks.some(item => item.completed)
-          checkbox.title = t('Complete all subtasks to finish this task', '完成所有子任务后自动勾选')
+          checkbox.title = child.done ? t('Reopen all subtasks', '取消完成所有子任务') : t('Complete all subtasks', '完成所有子任务')
         }
         checkbox.dataset.opFocus = 'done-' + child.id
         checkbox.onchange = () => {
-          const changed = children.map(item => item === child ? markPlanTask(item, checkbox.checked, Date.now()) : item)
+          const changed = children.map(item => item === child ? checkPlanTask(item, checkbox.checked, day, Date.now()) : item)
           // Follow keyboard focus to the moved task without scrolling away from a pointer click.
           const focused = checkbox.matches(':focus')
           const keyboard = checkbox.matches(':focus-visible')

@@ -94,6 +94,19 @@ export function markPlanTask(task: PlanTask, done: boolean, now: number): PlanTa
   return changed
 }
 
+export function markSubtask(item: Subtask, done: boolean, day: string, now: number): Subtask {
+  if (!!item.completed === done) return item
+  const next = { ...item }
+  if (done) next.completed = { day, at: now }
+  else delete next.completed
+  return next
+}
+
+export function checkPlanTask(task: PlanTask, done: boolean, day: string, now: number): PlanTask {
+  if (!task.subtasks) return markPlanTask(task, done, now)
+  return withSubtasks(task, task.subtasks.map(item => markSubtask(item, done, day, now)), now)
+}
+
 /** A task worked on during a focus, captured independently of the editable daily plan. */
 export type TaskSnapshot = Pick<Subtask, 'id' | 'title' | 'customTitle' | 'content' | 'path'>
 export type TaskAssignment = TaskSnapshot & { parent?: TaskSnapshot; comment?: string; standalone?: true }

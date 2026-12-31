@@ -885,6 +885,60 @@ test('linking a lesson leaves it open and settlement can reopen a completed less
   assert.deepEqual(focusRecords(saved).map(row => row.tasks.map(item => item.id)), [['one', 'two']])
 })
 
+test('settlement checks a whole chapter across search results and keeps individual edits', async t => {
+  const prior = { day, at: at('08:15') }
+  const chapter = { ...task('Ch07', 60), subtasks: [
+    { id: 'one', title: '01 Requirements', completed: prior },
+    { id: 'two', title: '02 Features' },
+    { id: 'three', title: '03 Model' },
+  ] }
+  const other = { ...task('Ch08', 30), subtasks: [{ id: 'two', title: 'Other lesson' }] }
+  const { page } = await fixture(t, [row('Study', 90, [chapter, other])])
+  await start(page)
+  await record(page)
+  await select(page, round, 'Ch07')
+  await select(page, round, 'two')
+  const check = id => round + ' [data-task-id="' + id + '"] > .op-session-task-line .op-complete-choice input'
+  const parent = check('Ch07')
+  const checks = () => page.$$eval(round + ' .op-complete-choice input', els => els.map(el => el.indeterminate ? 'mixed' : el.checked))
+  assert.deepEqual(await checks(), ['mixed', false])
+  await page.locator(round + ' [data-task-id=two] .op-edit-task-note').click()
+  await page.locator(round + ' .op-assignment-comment:not([hidden])').fill('Keep this note')
+  const search = round + ' input[type=search]'
+  await page.locator(search).fill('Features')
+  assert.equal(await page.$(round + ' [data-task-id=three]'), null)
+  await page.focus(parent)
+  await page.keyboard.press('Space')
+  assert.ok(await page.$(parent + ':checked:focus'))
+  await page.$eval(search, el => { el.focus(); el.select() })
+  await page.keyboard.press('Backspace')
+  assert.deepEqual(await checks(), [true, true, true])
+  assert.equal(await page.$eval(round + ' .op-round-toolbar span', el => el.innerText), '3 linked')
+  await page.click(parent)
+  assert.deepEqual(await checks(), [false, false, false, false])
+  await page.click(check('one'))
+  assert.deepEqual(await checks(), ['mixed', true, false, false])
+  await page.click(parent)
+  assert.deepEqual(await checks(), [true, true, true, true])
+  await page.click(check('three'))
+  assert.deepEqual(await checks(), ['mixed', true, true, false])
+  assert.deepEqual((await read(page)).days[day][0].children, [chapter, other])
+  const left = selector => page.$eval(selector, el => el.getBoundingClientRect().left)
+  assert.equal(await left(check('one')), await left(round + ' [data-task-id=Ch07] > .op-session-task-line .op-session-task-info'))
+  assert.equal(await left(check('one')), await left(check('three')))
+  if (process.env.OP_REVIEW_DIR) {
+    await page.mouse.move(0, 0)
+    await (await page.$('.modal.op-settlement')).screenshot({ path: join(process.env.OP_REVIEW_DIR, 'chapter-checks.png') })
+  }
+  await confirmRound(page)
+  const saved = await read(page)
+  const [course, untouched] = saved.days[day][0].children
+  assert.equal(course.done, false)
+  assert.deepEqual(course.subtasks.map(item => item.completed), [prior, { day, at: at('09:25') }, undefined])
+  assert.deepEqual(untouched, other)
+  assert.equal(focusRecords(saved)[0].tasks.find(item => item.id === 'two').comment, 'Keep this note')
+})
+
 test('settlement filters a single chapter tree, annotates and completes only the chosen leaf', async t => {
   const chapter = { ...task('Ch07', 60), subtasks: [
     { id: 'one', title: '01 Requirements', completed: { day, at: at('08:15') } },
@@ -946,11 +1000,15 @@ test('settlement keeps orphaned notes available and drops hidden completion afte
   }, day)
   await page.waitForSelector('.op-round-recovery textarea')
   assert.equal(await page.$eval('.op-round-recovery textarea', el => el.value), 'Recover me')
-  assert.equal(await page.$('.op-complete-choice input:enabled, .op-complete-choice input:checked'), null)
+  // The old leaf check must not transfer to the newly created checklist.
+  assert.equal(await page.$('.op-complete-choice input:checked, .op-complete-choice input:indeterminate'), null)
+  assert.ok(await page.$('.op-complete-choice input:enabled'))
   await page.locator('.op-round-recovery button').click()
   await page.locator(round + ' .mod-cta').click()
   await page.waitForSelector(round, { hidden: true })
-  assert.deepEqual(focusRecords(await read(page))[0].tasks.map(item => item.id), [draft])
+  const saved = await read(page)
+  assert.deepEqual(focusRecords(saved)[0].tasks.map(item => item.id), [draft])
+  assert.equal(saved.days[day][0].children[0].subtasks[0].completed, undefined)
 })
 
 test('a lesson-only record follows its completed chapter title on load and when edited in the planner', async t => {
