@@ -1,6 +1,6 @@
 import type { App } from 'obsidian'
 import { openTaskReference } from './open-reference.ts'
-import { partText, pathsOf } from './task-content.ts'
+import { linkText, partText, pathsOf } from './task-content.ts'
 import { t } from './locale.ts'
 import { NOTES_LIMIT } from './model.ts'
 import { inPlanOrder, legacyPath, bindSessionTask, assignmentKey, assignmentGroups, completionTimes, sameAssignment, planAssignments, type PlanTask, type ReopenTask, type TaskAssignment } from './plan-list.ts'
@@ -137,19 +137,19 @@ export function renderSessionPicker(parent: HTMLElement, draft: SessionTaskDraft
   parent.empty()
 
   function title(info: HTMLElement, task: TaskAssignment, name: string) {
-    const reference = (host: HTMLElement, path: string, text: string) => {
+    const reference = (host: HTMLElement, path: string, text: string, heading?: string) => {
       const link = textButton(host, text, event => {
         if (editor && task.standalone) editor.openNote(path, event)
-        else openTaskReference(app, path, event)
+        else openTaskReference(app, path, event, heading)
       }, 'op-session-title')
-      link.setAttribute('aria-label', t('Open ', '打开 ') + path)
-      link.title = path
+      link.title = linkText(path, heading)
+      link.setAttribute('aria-label', t('Open ', '打开 ') + link.title)
     }
     if (task.content) {
       const sentence = info.createSpan({ cls: 'op-session-sentence' })
       for (const part of task.content) {
         if (part.type === 'text' || !app.vault.getAbstractFileByPath(part.path)) sentence.appendText(partText(part))
-        else reference(sentence, part.path, partText(part))
+        else reference(sentence, part.path, partText(part), part.heading)
       }
       if (name.startsWith(task.title)) sentence.appendText(name.slice(task.title.length))
     } else if (task.path && app.vault.getAbstractFileByPath(task.path)) reference(info, task.path, name)

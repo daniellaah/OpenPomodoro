@@ -87,6 +87,10 @@ Daily Plan uses the width of its Obsidian pane. Widen the pane to give the check
 
 Tasks and subtasks share one editor. Type `[[` or use the link icon to search notes and folders. Type a name to match the file or folder itself. For example, `[[edu` finds `educative` without listing every lesson inside. Include a slash to search paths, as in `[[ch02/`. Exact names come first, followed by prefixes and then other matches. Pick a path with ↑/↓ and Enter. [See an example search for `edu`](docs/images/reference-search.png).
 
+To link to a heading, type `[[README#`. If several notes have the same name, highlight the right path with ↑/↓ before typing `#`. The list shows heading levels from H1 to H6. Type part of a heading to filter, then press Enter or click a result. Clicking the saved link opens that section. [See the heading picker](docs/images/task-headings.png).
+
+Use `[[##` to search headings across the vault. In a subtask, `[[#` searches the parent task’s linked notes when available. To change the section of an existing link, click it in the editor and type `#` in the replacement field.
+
 Keep typing after the reference and insert as many as needed, then press Enter to add the task to the draft. Backspace removes a reference as a unit. The × turns it back into text. In **Edit plan**, click the pencil on a task or subtask to edit it in place. Leaving an edit keeps a draft in this view. Reopen the editor to continue or choose **Discard draft**. Drafts are temporary and do not survive closing the view.
 
 ![A task with a course folder and a note above a lesson with two references.](docs/images/task-references.png)

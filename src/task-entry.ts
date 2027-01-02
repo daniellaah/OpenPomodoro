@@ -3,12 +3,13 @@ import { inspectReference, type Inspection } from './reference-editor.ts'
 import { contents, directoryContext, folderBatch, type DirectoryDraft } from './task-directory.ts'
 import { composer, contentOf, type Composition } from './task-composer.ts'
 import { labelOf, pathsOf } from './task-content.ts'
-import { Notice, TFolder, type TAbstractFile } from 'obsidian'
+import { Notice, TFile, TFolder, type TAbstractFile } from 'obsidian'
 import type OpenPomodoro from './main.ts'
 import { t } from './locale.ts'
 import { TITLE_LIMIT } from './model.ts'
 import { parseSubtasks, type PlanTask, type Subtask } from './plan-list.ts'
 import { sameHistoryItem, searchHistory, type HistoryItem } from './task-history.ts'
+import { headingOptions } from './task-headings.ts'
 import { taskSuggestions } from './task-suggestions.ts'
 import { dateLabel } from './task-history-picker.ts'
 import { drawIcon, iconButton, textButton } from './ui.ts'
@@ -39,10 +40,10 @@ export type EntryTarget = {
   add: (items: Subtask[], history?: HistoryItem[], entry?: 'close' | 'continue') => Promise<boolean>
 }
 
-type Option = { file: TAbstractFile; detail: string } | { history: HistoryItem }
+type Option = { file: TAbstractFile; detail: string; heading?: string; title?: string } | { history: HistoryItem }
 
-function showMatch(host: HTMLElement, text: string, needle: string) {
-  const at = needle ? referenceOffset(text.toLowerCase(), needle) : -1
+function showMatch(host: HTMLElement, text: string, needle: string, heading = false) {
+  const at = !needle ? -1 : heading ? text.toLowerCase().indexOf(needle) : referenceOffset(text.toLowerCase(), needle)
   if (at < 0) { host.setText(text); return }
   host.appendText(text.slice(0, at))
   host.createEl('mark', { text: text.slice(at, at + needle.length) })
@@ -135,7 +136,7 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
       new Notice(t('Shorten the display name to 160 characters.', '请将显示名称缩短至 160 个字符以内。'))
       return
     }
-    editor.link(start < 0 ? 0 : start, start < 0 ? draft.text.length : end, file, alias)
+    editor.link(start < 0 ? 0 : start, start < 0 ? draft.text.length : end, file, alias, item.heading)
   }
   const suggest = (query: string, linking: boolean) => {
     const seen = new Set(linking ? [] : paths)
@@ -197,6 +198,18 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
       }
     }
     return matches.flat().slice(0, limit)
+  }
+
+  function headings(query: string, hash: number) {
+    const name = query.slice(0, hash).trim()
+    if (!name) {
+      const files = query.startsWith('##') || !notes.length ? vault.getMarkdownFiles() : notes
+      return headingOptions(metadataCache, files, query.replace(/^##?/, ''))
+    }
+    const explicit = /\.md$/i.test(name) ? vault.getFileByPath(name) : null
+    const files = explicit ? [explicit] : suggest(name, true).flatMap(item =>
+      'file' in item && item.file instanceof TFile ? [item.file] : [])
+    return headingOptions(metadataCache, files.slice(0, 1), query.slice(hash + 1))
   }
 
   function historyBatch() {
@@ -275,19 +288,21 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
     if (start < 0 && (target.cancelEdit || draft.atoms?.length)) return
     const [query, ...custom] = prefix.slice(start + 2).split('|')
     alias = start < 0 ? '' : custom.join('|').trim()
-    options = suggest(start < 0 ? draft.text : query, start >= 0)
+    const hash = start < 0 ? -1 : query.indexOf('#')
+    options = hash < 0 ? suggest(start < 0 ? draft.text : query, start >= 0) : headings(query, hash)
     if (!options.length && start < 0) return
     input.setAttribute('aria-expanded', 'true')
-    if (!options.length) menu.createDiv({ cls: 'op-entry-empty', text: t('No matching files or folders', '没有匹配的文件或目录') })
-    const needle = start >= 0 ? query.trim().toLowerCase() : ''
+    if (!options.length) menu.createDiv({ cls: 'op-entry-empty', text: hash < 0
+      ? t('No matching files or folders', '没有匹配的文件或目录') : t('No matching headings', '没有匹配的标题') })
+    const needle = start >= 0 ? query.slice(hash + 1).replace(/^#/, '').trim().toLowerCase() : ''
     options.forEach((item, index) => {
       const row = menu.createDiv({ attr: { role: 'option', id: menuId + '-' + index, 'aria-selected': 'false' } })
       const history = 'history' in item
-      drawIcon(row.createSpan({ attr: { 'aria-hidden': 'true' } }), history ? 'history' : item.file instanceof TFolder ? 'folder' : 'file-text')
+      drawIcon(row.createSpan({ attr: { 'aria-hidden': 'true' } }), history ? 'history' : item.heading ? 'heading' : item.file instanceof TFolder ? 'folder' : 'file-text')
       const name = row.createSpan({ cls: 'op-history-task-title' })
-      const title = history ? item.history.task.title : item.file.name.replace(/\.md$/i, '')
+      const title = history ? item.history.task.title : item.title ?? item.file.name.replace(/\.md$/i, '')
       const path = history ? item.history.task.path : item.file.path
-      showMatch(name, title, needle)
+      showMatch(name, title, needle, hash >= 0)
       if (path) {
         const location = history && path.endsWith('/' + title) ? path.slice(0, -title.length - 1).replaceAll('/', ' / ') : path
         const detail = name.createEl('small')
@@ -296,7 +311,7 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
       row.createEl('small', { text: history ? dateLabel(item.history.day, day) : item.detail })
       row.onclick = () => choose(item)
     })
-    show(start >= 0, !options.length)
+    show(start >= 0, !options.length, start >= 0 && hash < 0 && options.some(item => 'file' in item && item.file instanceof TFile))
     if (start >= 0 && options.length) highlight(0)
   }
 
@@ -338,6 +353,14 @@ export function renderEntry(plugin: OpenPomodoro, line: HTMLElement, draft: Entr
       close()
       draft.suggestionsClosed = true
     } else if (event.target === input) {
+      const selected = options[active]
+      // Keep the exact note when the user moves past a same-named result before typing #.
+      if (event.key === '#' && start >= 0 && !menu.hidden && active > 0 && 'file' in selected
+        && selected.file instanceof TFile && !selected.heading && !draft.text.slice(start, end).includes('|')) {
+        event.preventDefault()
+        editor.replace(start + 2, editor.caret(), selected.file.path + '#')
+        return
+      }
       const arrow = event.key === 'ArrowUp' || event.key === 'ArrowDown'
       const reopening = arrow && draft.suggestionsClosed
       if (reopening) refresh()

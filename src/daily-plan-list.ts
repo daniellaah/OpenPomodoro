@@ -1,5 +1,5 @@
 import { compose, contentOf, partsOf } from './task-composer.ts'
-import { bindingKey, partText, pathsOf, type TaskLabel } from './task-content.ts'
+import { bindingKey, linkText, partText, pathsOf, type TaskLabel } from './task-content.ts'
 import { DefaultPlanEditor, renderDefaultPreview } from './default-plan-editor.ts'
 import { displayTooltip, Menu, Modal, Notice, type TAbstractFile } from 'obsidian'
 import type OpenPomodoro from './main.ts'
@@ -177,7 +177,7 @@ export class DailyPlanList {
   private cancelLaterDrag?: () => void
 
   constructor(private plugin: OpenPomodoro, private root: HTMLElement, private redraw: () => void, private movedLater: () => void,
-    private openNote: (path: string, event: MouseEvent) => void,
+    private openNote: (path: string, event: MouseEvent, heading?: string) => void,
     private startItem: (day: string, module: Task, item: TaskAssignment) => void) {}
 
   updateRunning?: (stamp: number) => void
@@ -933,6 +933,7 @@ export class DailyPlanList {
     for (const part of partsOf(item, vault)) {
       if (part.type === 'text') { host.appendText(part.text); continue }
       const name = partText(part)
+      const destination = linkText(part.path, part.heading)
       const file = vault.getAbstractFileByPath(part.path)
       if (this.draft) this.shownLinks.set(part.path, file)
       const missing = !file
@@ -940,7 +941,7 @@ export class DailyPlanList {
       const open = (event: MouseEvent) => {
         event.preventDefault()
         if (missing && edit) edit(position)
-        else this.openNote(part.path, event)
+        else this.openNote(part.path, event, part.heading)
       }
       const button = textButton(host, '', open, 'op-plan-task-link')
       const previous = button.previousSibling
@@ -948,8 +949,8 @@ export class DailyPlanList {
       button.dataset.opFocus = key + (index ? '-' + index : '')
       index++
       button.toggleClass('is-missing', missing)
-      button.title = (missing ? t('Missing · ', '已失效 · ') : '') + part.path
-      button.setAttribute('aria-label', (missing && edit ? t('Repair ', '重新关联 ') : t('Open ', '打开 ')) + part.path)
+      button.title = (missing ? t('Missing · ', '已失效 · ') : '') + destination
+      button.setAttribute('aria-label', (missing && edit ? t('Repair ', '重新关联 ') : t('Open ', '打开 ')) + destination)
       drawIcon(button.createSpan(), missing ? 'alert-triangle' : part.type === 'folder' ? 'folder' : 'file-text')
       button.appendText(name)
       button.addEventListener('auxclick', event => { if (event.button === 1) open(event) })

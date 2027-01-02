@@ -12,6 +12,7 @@ export function taskSuggestions(line: HTMLElement, field: HTMLElement, id: strin
   }
   hint('↑ ↓', t('Navigate', '选择'))
   const enter = hint('↵', '')
+  const headings = hint('#', t('Headings', '标题')).parentElement!
   hint('Esc', t('Close', '关闭'))
   popup.onmousedown = event => event.preventDefault()
 
@@ -63,7 +64,8 @@ export function taskSuggestions(line: HTMLElement, field: HTMLElement, id: strin
     win.removeEventListener('resize', position)
     doc.removeEventListener('scroll', scroll, true)
   }
-  function show(linking: boolean, empty: boolean) {
+  function show(linking: boolean, empty: boolean, canLinkHeading: boolean) {
+    headings.hidden = !canLinkHeading
     menu.hidden = false
     hints.hidden = empty
     enter.textContent = linking ? t('Insert', '插入') : t('Add', '添加')

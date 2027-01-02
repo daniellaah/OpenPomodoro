@@ -133,7 +133,7 @@ export function assignmentKey(task: { id: string; parent?: { id: string } }) {
 // A chapter can be edited between two selections on the same record. Distinguish
 // its display and destinations, without letting a session comment split the group.
 export function snapshotKey(task: TaskSnapshot) {
-  const parts = task.content?.map(part => part.type === 'text' ? part.text : [part.type, part.path, part.alias])
+  const parts = task.content?.map(part => part.type === 'text' ? part.text : [part.type, part.path, part.alias, part.heading])
   return JSON.stringify([task.id, task.title, task.path, parts, task.customTitle])
 }
 
@@ -166,8 +166,11 @@ function syncLabel(saved: TaskSnapshot, current: PlanTask | Subtask): TaskSnapsh
   if (saved.content && current.content) {
     const before = references(saved.content), after = references(current.content)
     if (before.length !== after.length || before.some((ref, i) =>
-      ref.type !== after[i].type || ref.path !== after[i].path)) return saved
-  } else if (!saved.path && (saved.content || current.content)) return saved
+      ref.type !== after[i].type || ref.path !== after[i].path || ref.heading !== after[i].heading)) return saved
+  } else {
+    const content = saved.content ?? current.content
+    if (content && (!saved.path || references(content).some(ref => ref.heading))) return saved
+  }
   return next
 }
 

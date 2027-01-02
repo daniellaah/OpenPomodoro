@@ -1,7 +1,7 @@
 import { DailyReflection } from './daily-reflection.ts'
 import { openTaskReference, openNote } from './open-reference.ts'
 import { assignmentGroups, assignmentKey, hasPlanItem, inPlanOrder, type TaskAssignment } from './plan-list.ts'
-import { partText, pathsOf } from './task-content.ts'
+import { linkText, partText, pathsOf } from './task-content.ts'
 import type { OpenModuleMenu } from './record-fields.ts'
 import { DailyPlanList } from './daily-plan-list.ts'
 import { dayText, longDay, locale, t } from './locale.ts'
@@ -273,7 +273,7 @@ export class PlannerView extends ItemView implements HoverParent {
     this.planList = new DailyPlanList(plugin, this.contentEl, () => this.render(), () => {
       this.later = false
       this.render()
-    }, (path, event) => openTaskReference(this.app, path, event),
+    }, (path, event, heading) => openTaskReference(this.app, path, event, heading),
     (day, module, item) => void this.startFocus({ day, id: module.id, item }))
     this.scope = new Scope(this.app.scope)
     // Cmd/Ctrl+Z undoes the latest removal from the plan while its prompt shows; text fields keep their own undo.
@@ -893,13 +893,14 @@ export class PlannerView extends ItemView implements HoverParent {
     return this.planList.render(columns, state, day, today, selected ?? undefined)
   }
 
-  private noteLink(parent: HTMLElement, path: string, key: string, iconOnly = false, title?: string, taskReference = false) {
+  private noteLink(parent: HTMLElement, path: string, key: string, iconOnly = false, title?: string, taskReference = false, heading?: string) {
     const folder = this.app.vault.getAbstractFileByPath(path) instanceof TFolder
     const name = title ?? linkedPathLabel(path, folder)
-    const label = t('Open ', '打开 ') + path
+    const destination = linkText(path, heading)
+    const label = t('Open ', '打开 ') + destination
     let link: HTMLElement
     if (!iconOnly && !folder) {
-      const href = 'obsidian://open?vault=' + encodeURIComponent(this.app.vault.getName()) + '&file=' + encodeURIComponent(path)
+      const href = 'obsidian://open?vault=' + encodeURIComponent(this.app.vault.getName()) + '&file=' + encodeURIComponent(destination)
       link = parent.createEl('a', { cls: 'op-file-link', text: name,
         attr: { href, 'aria-label': label } })
     } else {
@@ -910,13 +911,13 @@ export class PlannerView extends ItemView implements HoverParent {
     link.dataset.opFocus = key
     const open = (event: MouseEvent) => {
       event.preventDefault()
-      if (taskReference) openTaskReference(this.app, path, event)
+      if (taskReference) openTaskReference(this.app, path, event, heading)
       else openNote(this.app, path, event)
     }
     link.addEventListener('click', open)
     link.addEventListener('auxclick', event => { if (event.button === 1) open(event) })
     if (!folder) link.addEventListener('mouseenter', event => {
-      this.app.workspace.trigger('hover-link', { event, source: VIEW_TYPE, hoverParent: this, targetEl: link, linktext: path, sourcePath: '' })
+      this.app.workspace.trigger('hover-link', { event, source: VIEW_TYPE, hoverParent: this, targetEl: link, linktext: destination, sourcePath: '' })
     })
     return link
   }
@@ -1786,7 +1787,7 @@ export class PlannerView extends ItemView implements HoverParent {
           const label = row.createSpan()
           task.content.forEach((part, i) => {
             if (part.type === 'text' || !this.app.vault.getAbstractFileByPath(part.path)) label.appendText(partText(part))
-            else this.noteLink(label, part.path, key + '-' + i, false, partText(part), true)
+            else this.noteLink(label, part.path, key + '-' + i, false, partText(part), true, part.heading)
           })
         } else if (task.path && this.app.vault.getAbstractFileByPath(task.path)) {
           this.noteLink(row, task.path, key, false, task.title, !task.standalone)
