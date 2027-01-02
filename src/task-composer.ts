@@ -1,6 +1,6 @@
 import { TFolder, type TAbstractFile, type Vault } from 'obsidian'
 import { t } from './locale.ts'
-import { partText, type Part, type Reference, type TaskLabel } from './task-content.ts'
+import { linkText, partText, type Part, type Reference, type TaskLabel } from './task-content.ts'
 import { drawIcon } from './ui.ts'
 
 export type Atom = { ref: Reference; file: TAbstractFile | null; selected?: boolean }
@@ -86,7 +86,7 @@ export function composer(field: HTMLElement, draft: Composition, multiline: bool
     draft.text.split(marker).forEach((text, i) => {
       const atom = draft.atoms?.[i - 1]
       if (atom) {
-        const token = input.createSpan({ cls: 'op-atom', attr: { contenteditable: 'false', title: atom.file?.path ?? atom.ref.path } })
+        const token = input.createSpan({ cls: 'op-atom', attr: { contenteditable: 'false', title: linkText(atom.file?.path ?? atom.ref.path, atom.ref.heading) } })
         atoms.set(token, atom)
         token.tabIndex = 0
         token.setAttribute('role', 'button')
@@ -173,8 +173,9 @@ export function composer(field: HTMLElement, draft: Composition, multiline: bool
   return {
     input, caret,
     insert: () => replace(caret(), caret(), '[['),
-    link: (from: number, to: number, file: TAbstractFile, alias?: string) =>
-      replace(from, to, marker, { ref: { ...reference(file), ...(alias && { alias }) }, file, selected: true }),
+    replace,
+    link: (from: number, to: number, file: TAbstractFile, alias?: string, heading?: string) =>
+      replace(from, to, marker, { ref: { ...reference(file), ...(heading && { heading }), ...(alias && { alias }) }, file, selected: true }),
     update: (index: number, atom: Atom) => {
       if (!draft.atoms?.[index]) return
       draft.atoms[index] = atom

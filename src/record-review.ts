@@ -4,7 +4,7 @@ import { t } from './locale.ts'
 import { MINUTE, type Plan, type TimeRecord } from './model.ts'
 import { openTaskReference } from './open-reference.ts'
 import { assignmentGroups, type TaskAssignment } from './plan-list.ts'
-import { partText } from './task-content.ts'
+import { linkText, partText } from './task-content.ts'
 import { dayClock, textButton } from './ui.ts'
 
 // Preserve sub-minute contributions so the displayed records add up even when timers overlap.
@@ -31,15 +31,18 @@ export function reviewEntry(modal: Modal, list: HTMLElement, state: Plan, day: s
   }, 'op-review-open')
   function show(parent: HTMLElement, task: TaskAssignment) {
     const line = parent.createDiv({ cls: 'op-review-title' })
-    const link = (label: string, path?: string) => {
+    const link = (label: string, path?: string, heading?: string) => {
       if (!path || !app.vault.getAbstractFileByPath(path)) return line.appendText(label)
       textButton(line, label, event => {
         modal.close()
-        openTaskReference(app, path, event)
-      }, 'op-review-link').title = path
+        openTaskReference(app, path, event, heading)
+      }, 'op-review-link').title = linkText(path, heading)
     }
     if (task.content) {
-      for (const part of task.content) link(partText(part), part.type === 'text' ? undefined : part.path)
+      for (const part of task.content) {
+        if (part.type === 'text') line.appendText(part.text)
+        else link(partText(part), part.path, part.heading)
+      }
     } else link(task.title, task.path)
     if (task.comment) parent.createDiv({ cls: 'op-review-comment', text: task.comment })
   }

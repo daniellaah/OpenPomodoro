@@ -1,12 +1,16 @@
 /** Content is optional on legacy tasks. A single path remains available to older focus tools. */
-export type Reference = { type: 'file' | 'folder'; path: string; alias?: string }
+export type Reference = { type: 'file' | 'folder'; path: string; heading?: string; alias?: string }
 export type Part = { type: 'text'; text: string } | Reference
 export type TaskLabel = { title: string; path?: string | null; content?: Part[]; customTitle?: true }
+
+export function linkText(path: string, heading?: string) {
+  return heading ? path + '#' + heading : path
+}
 
 export function partText(part: Part) {
   if (part.type === 'text') return part.text
   const name = part.path.split('/').at(-1)!
-  return part.alias ?? (part.type === 'folder' ? name : name.replace(/\.md$/i, ''))
+  return part.alias ?? (part.type === 'folder' ? name : linkText(name.replace(/\.md$/i, ''), part.heading))
 }
 
 export function references(content: Part[]) {
@@ -29,7 +33,7 @@ export function labelOf(content: Part[]) {
     title,
     ...(refs.length && { content }),
     ...(refs.length === 1 && { path: refs[0].path }),
-    ...(refs.length === 1 && (content.length > 1 || refs[0].alias) && { customTitle: true as const }),
+    ...(refs.length === 1 && (content.length > 1 || refs[0].alias || refs[0].heading) && { customTitle: true as const }),
   }
 }
 
@@ -40,6 +44,7 @@ export function validContent(item: Record<string, unknown>) {
     if (!part || typeof part !== 'object') return false
     if (part.type === 'text') return typeof part.text === 'string'
     return (part.type === 'file' || part.type === 'folder') && typeof part.path === 'string' && !!part.path.trim()
+      && (part.heading === undefined || (part.type === 'file' && typeof part.heading === 'string' && !!part.heading.trim() && !/[\r\n]/.test(part.heading)))
       && (part.alias === undefined || (typeof part.alias === 'string' && !!part.alias.trim()))
   })) return false
   const label = labelOf(parts)
